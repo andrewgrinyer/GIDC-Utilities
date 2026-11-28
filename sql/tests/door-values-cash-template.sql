@@ -9,7 +9,7 @@
 --  Andrew, 28 November: there is no table of our cost for each door, so
 --  a blank door value is the quote sheet's Cash price (contract workbook
 --  v21, Pricing - Cash) times a multiplier he gives. Every value filled
---  here is marked "Cash price x multiplier", so the screens can say it
+--  here is marked "Estimated, Cash price x 0.7", so the screens say it
 --  is not our real cost yet. Typing a value on the Door Inventory page
 --  takes the mark off.
 --
@@ -31,9 +31,11 @@
 -- ====================================================================
 
 -- THE ONE NUMBER TO CHANGE: what we pay as a share of the Cash price.
--- 0.55 means our cost is 55% of the Cash price.
+-- 0.70 means our cost is 70% of the Cash price. Andrew, 28 November: 0.7,
+-- one time, to be updated later. This file reads the quote sheet's Cash
+-- prices from the copy below and never changes the price list.
 drop table if exists door_cash_multiplier;
-create temporary table door_cash_multiplier as select 0.00::numeric as m;
+create temporary table door_cash_multiplier as select 0.70::numeric as m;
 -- ====================================================================
 
 do $$
@@ -54,7 +56,7 @@ end $$;
 -- where a value came from; blank means typed by somebody
 alter table public.door_inventory add column if not exists value_source text;
 comment on column public.door_inventory.value_source is
-  'Where unit_value came from when it was not typed, such as "Cash price x 0.55", a stand in until our cost is put in. '
+  'Where unit_value came from when it was not typed, such as "Estimated, Cash price x 0.7", a stand in until our cost is put in. '
   'Blank when typed on the page.';
 
 -- typing a value on the page takes the mark off
@@ -125,7 +127,7 @@ select c.id, c.band, c.ck, round(p.cash * (select m from door_cash_multiplier), 
   left join cash p on p.st = c.st and p.band = c.band and p.core = c.ck;
 
 update public.door_inventory d
-   set unit_value = t.value, value_source = 'Cash price x ' || (select m from door_cash_multiplier)
+   set unit_value = t.value, value_source = 'Estimated, Cash price x ' || trim(trailing '0' from (select m from door_cash_multiplier)::text)
   from door_value_try t
  where t.id = d.id and d.unit_value is null and t.value is not null;
 
@@ -136,7 +138,7 @@ select d.style, d.width_in as width, d.height_in as height, coalesce(d.core, '')
        d.unit_value as value_each,
        case when d.unit_value is null then '' else coalesce(d.value_source, 'Typed') end as value_from,
        case when d.unit_value is null then coalesce(t.why_not, 'No price')
-            when d.height_in is null and d.value_source like 'Cash price%' then 'Height not recorded, priced as 6/8'
+            when d.height_in is null and d.value_source like 'Estimated%' then 'Height not recorded, priced as 6/8'
             else '' end as note
   from public.door_inventory d join door_value_try t on t.id = d.id
  order by (d.unit_value is null) desc, d.style, d.width_in, d.height_in;

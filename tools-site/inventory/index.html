@@ -415,7 +415,7 @@ function draw(){
           '<div class="meta">' + esc(sizeOf(d)) +
             (d.unit_value != null ? ' · $' + Number(d.unit_value).toLocaleString('en-CA', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' each' +
               /* Andrew, 28 November: filled from the Cash price until our cost is in */
-              (d.value_source ? ' (' + esc(d.value_source) + ', not our cost yet)' : '') : '') +
+              (d.value_source ? ' (' + esc(d.value_source) + ')' : '') : '') +
             (d.updated_by ? ' · last changed by ' + esc(d.updated_by) : '') + '</div>' +
           (d.notes ? '<div class="note">' + esc(d.notes) + '</div>' : '') +
         '</div>' +
