@@ -156,7 +156,7 @@ button.danger{border:1px solid var(--brass);background:var(--card);color:var(--b
   <div class="list" id="list"><div class="empty">Loading&hellip;</div></div>
   <p class="count" id="count"></p>
 </div>
-<div class="gidc-build">Inventory 1.5 &middot; 27 Nov 2026</div>
+<div class="gidc-build">Inventory 1.6 &middot; 28 Nov 2026</div>
 
 <script>
 (function(){
@@ -413,7 +413,9 @@ function draw(){
             (REF.ok && !isOther(d.style) && !REF.name[styleKey(d.style)] ? '<span class="chip warn">Not on the price list</span>' : '') +
           '</div>' +
           '<div class="meta">' + esc(sizeOf(d)) +
-            (d.unit_value != null ? ' · $' + Number(d.unit_value).toLocaleString('en-CA', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' each' : '') +
+            (d.unit_value != null ? ' · $' + Number(d.unit_value).toLocaleString('en-CA', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' each' +
+              /* Andrew, 28 November: filled from the Cash price until our cost is in */
+              (d.value_source ? ' (' + esc(d.value_source) + ', not our cost yet)' : '') : '') +
             (d.updated_by ? ' · last changed by ' + esc(d.updated_by) : '') + '</div>' +
           (d.notes ? '<div class="note">' + esc(d.notes) + '</div>' : '') +
         '</div>' +

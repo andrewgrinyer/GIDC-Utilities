@@ -122,7 +122,7 @@ function doors(){
       L.note = 'Run inventory-value.sql to give doors a value.';
     L.rows = rows.map(function(d){
       var size = inch(d.width_in) + (d.height_in == null ? '' : ' x ' + inch(d.height_in));
-      return {name: d.style + ' ' + size + (d.core ? ' ' + d.core : ''), unit: 'door', now: Number(d.qty) || 0, counted: true,
+      return {name: d.style + ' ' + size + (d.core ? ' ' + d.core : '') + (d.value_source ? ' (' + d.value_source + ')' : ''), unit: 'door', now: Number(d.qty) || 0, counted: true,
               price: d.unit_value == null ? null : Number(d.unit_value)};
     });
   }).catch(function(err){ L.error = err.message; }).then(function(){ L.done = true; draw(); });
