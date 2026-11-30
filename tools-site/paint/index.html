@@ -964,26 +964,13 @@ document.addEventListener('change', function(e){
 });
 
 /* ---- the count sheet ---------------------------------------------------------
-   Andrew, 30 November: a printed sheet to hand out for an on hand count,
-   and the filled sheet read back from a photo (countsheet.js). Primer and
-   the stocked colours, then the other colours on the shelf, in gallons.
-   Saved like a count typed on a card, for the day written on the sheet. */
+   Andrew, 30 November: a printed sheet to hand out for an on hand count
+   (countsheet.js). Primer and the stocked colours, then the other colours
+   on the shelf, in gallons. */
 function countItems(){
-  return stocked().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Primer and stocked colours', now: stockOf(c).now}; })
-    .concat(others().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Other colours in stock', now: stockOf(c).now}; }));
+  return stocked().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Primer and stocked colours'}; })
+    .concat(others().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Other colours in stock'}; }));
 }
-function saveSheetCounts(rows, day, by){
-  var h = GIDCAuth.headers(true); h.Prefer = 'return=representation';
-  var note = 'Count sheet' + (by ? ', counted by ' + by : '');
-  return GIDCAuth.api('/rest/v1/paint_counts', {method: 'POST', headers: h, body: JSON.stringify(rows.map(function(r){
-      return {colour: r.item, gallons: r.qty, counted_on: day, note: note}; }))})
-    .then(function(r){ if(!r.ok) return failText(r, 'The database would not take the counts'); return r.json(); })
-    .then(function(saved){
-      if(!saved || saved.length !== rows.length) throw new Error('The database would not allow that. Only the shop and administrators can change paint.');
-      return load().then(function(){ message('good', 'Saved ' + saved.length + ' paint counts from the count sheet, counted ' + nice(day, true) + '.'); scrollTo(0, 0); });
-    });
-}
-
 /* ---- start ------------------------------------------------------------------ */
 setRange('week', TODAY);
 GIDCAuth.load();
@@ -991,7 +978,7 @@ GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;              /* the guard is already holding the page */
   if(window.GIDCCountSheet) GIDCCountSheet.attach({
-    list: 'Paint', prefix: 'PD', buttons: $('csbtns'), items: countItems, save: saveSheetCounts,
+    list: 'Paint', prefix: 'PD', buttons: $('csbtns'), items: countItems,
     unitNote: 'Paint is in gallons: add up part pails as best you can, a half full 5 gal pail is 2.5.'
   });
   load();

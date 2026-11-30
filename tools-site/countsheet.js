@@ -6,38 +6,26 @@
    that I can take a photo of the hand written counts and upload it here
    to entry."
 
-   Two buttons on a tracker:
+   Print count sheet, on each tracker: every item on the list, one row
+   each, with a row number, a short code, the name and unit, and a big
+   empty box for the count. Who counted and the day go at the top of every
+   page, and black squares mark the corners, so a phone photo of the
+   filled sheet reads cleanly. No stock figures are printed, so the count
+   is a real count, not a copy. (Andrew, 30 November: no reading of the
+   photo in the tools site; the photo comes to Claude.)
 
-     Print count sheet       every item on the list, one row each, with a
-                             row number, a short code, the name and unit,
-                             and a big empty box for the count. Who
-                             counted and the day go at the top of every
-                             page. No stock figures are printed, so the
-                             count is a real count, not a copy.
-
-     Enter counts from photo photos of the filled sheet go to the
-                             count-sheet-read edge function, which reads
-                             the handwriting (Claude) and sends back a
-                             number for each row. Nothing is saved until
-                             somebody has looked at every number on the
-                             review screen, changed what is wrong, and
-                             pressed Save. Unclear numbers are marked.
-
-   A tracker hands over what it lists and how a count is saved:
+   A tracker hands over what it lists:
 
      GIDCCountSheet.attach({
        list:    'Shop Supplies',         the sheet title
        prefix:  'SHP',                   printed beside the title
-       buttons: element,                 where the two buttons go
-       canSave: function(){ true },      false hides the photo button
-       items:   function(){ return [{key, name, sub, unit, group, now}] },
-       save:    function(rows, day, by){ Promise }  rows = [{item, qty}]
+       buttons: element,                 where the button goes
+       items:   function(){ return [{key, name, sub, unit, group}] },
        unitNote: optional line printed under the instructions
      });
 
-   The short code is worked out from the item's own id, so it stays the
-   same between printing and reading even if items are added to the list
-   in between. Paper is US Letter, portrait, 13 rows a page. */
+   The short code is worked out from the item's own id, so a row can be
+   told apart even if two items have similar names. Paper is US Letter, portrait, 13 rows a page. */
 (function(){
 'use strict';
 
@@ -53,8 +41,6 @@ function iso(d){
 }
 var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 function longDay(s){ var p = String(s).split('-').map(Number); return MONTHS[p[1] - 1] + ' ' + p[2] + ', ' + p[0]; }
-function norm(s){ return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
-function n2(n){ n = Number(n); if(!isFinite(n)) return ''; var r = Math.round(n * 100) / 100; return String(r); }
 
 /* A short code from the item's id: the same id always gives the same
    code. Two items that land on the same three letters: the later one in
@@ -75,7 +61,7 @@ function withCodes(items){
     var c = codeFor(it.key, 3);
     if(seen[c]) c = codeFor(it.key, 4);
     seen[c] = 1;
-    return {key: it.key, name: it.name, sub: it.sub || '', unit: it.unit || '', group: it.group || '', now: it.now, code: c, row: i + 1};
+    return {key: it.key, name: it.name, sub: it.sub || '', unit: it.unit || '', group: it.group || '', code: c, row: i + 1};
   });
 }
 
@@ -118,31 +104,10 @@ var STYLE = [
 '.cs-t tr.x td.i div{border-bottom:1px dotted #000;height:.3in}',
 '.cs-foot{position:absolute;left:.5in;right:.5in;bottom:.3in;font-size:10.5px;display:flex;justify-content:space-between}',
 '#cs-sheet{display:block}',
-/* the review screen */
+/* a short note in the same frame */
 '#cs-box{max-width:820px;margin:0 auto;background:#fff;border-radius:12px;padding:14px 16px 18px;color:#17171A;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}',
-'#cs-box h3{margin:0 0 6px;font-size:18px}',
 '#cs-box p{margin:6px 0}',
-'#cs-box .cs-sub{color:#6E6E76;font-size:13.5px}',
-'#cs-box .cs-msg{padding:10px 12px;border-radius:9px;font-size:14px;margin:8px 0}',
-'#cs-box .cs-msg.bad{background:#FCECEC;color:#C80000}',
-'#cs-box .cs-msg.good{background:#ECF5EE;color:#2F6B3A}',
-'#cs-box .cs-msg.warn{background:#FBF1E7;color:#9A4A12}',
-'#cs-box .cs-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}',
-'#cs-box .cs-thumbs img{height:110px;border-radius:8px;border:1px solid #E2E2E6}',
-'#cs-box .cs-form{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}',
-'#cs-box .cs-form label{display:block;font-size:12px;color:#6E6E76;text-transform:uppercase;letter-spacing:.05em;font-weight:600;margin-bottom:3px}',
-'#cs-box .cs-form input{padding:8px 10px;border:1px solid #E2E2E6;border-radius:9px;font:inherit;min-height:40px}',
-'#cs-box table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}',
-'#cs-box th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#6E6E76;text-align:left;padding:6px 8px;border-bottom:1px solid #E2E2E6;background:#FAFAFB}',
-'#cs-box td{padding:6px 8px;border-bottom:1px solid #EFEFF2;vertical-align:middle}',
-'#cs-box td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}',
-'#cs-box td input{width:84px;padding:6px 8px;border:1px solid #E2E2E6;border-radius:8px;font:inherit;text-align:right}',
-'#cs-box tr.unclear td{background:#FFF6E5}',
-'#cs-box tr.unclear td input{border-color:#D9822B;border-width:2px}',
-'#cs-box tr.none td{color:#8E8E99}',
-'#cs-box td small{display:block;color:#6E6E76;font-size:12px}',
 '#cs-box .cs-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}',
-'#cs-box .chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:#FBF1E7;color:#9A4A12;margin-left:4px}',
 '@media print{',
 '  @page{size:letter portrait;margin:0}',
 '  html.cs-printing body{background:#fff !important;padding:0 !important;margin:0 !important}',
@@ -266,155 +231,6 @@ function alertBox(text){
   document.getElementById('cs-close').onclick = closeShade;
 }
 
-/* ---- reading a photo ----------------------------------------------------------- */
-/* A phone photo is 12 megapixels and more; 2000 pixels on the long side
-   is plenty to read handwriting and keeps each upload under a megabyte. */
-function shrink(file){
-  return new Promise(function(ok, fail){
-    var url = URL.createObjectURL(file), img = new Image();
-    img.onload = function(){
-      var max = 2000, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
-      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.86));
-    };
-    img.onerror = function(){ URL.revokeObjectURL(url); fail(new Error('That file is not a photo this browser can open. Take the photo as a JPEG (on an iPhone: Settings, Camera, Formats, Most Compatible).')); };
-    img.src = url;
-  });
-}
-
-function photoStart(o){
-  var s = shade();
-  s.innerHTML = '<div id="cs-box"><h3>Enter counts from a photo: ' + esc(o.list) + '</h3>' +
-    '<p class="cs-sub">Take a photo of each page of the filled in count sheet, flat and in good light, with all four black corner squares in the picture. ' +
-    'Pick every page at once. The numbers are read for you and shown here to check before anything is saved.</p>' +
-    '<p><input type="file" id="cs-file" accept="image/*" multiple></p>' +
-    '<div class="cs-thumbs" id="cs-thumbs"></div><div id="cs-msg"></div>' +
-    '<div class="cs-acts"><button class="cs-go" id="cs-read" disabled>Read the counts</button><button class="cs-plain" id="cs-close">Cancel</button></div></div>';
-  var files = [];
-  document.getElementById('cs-close').onclick = closeShade;
-  document.getElementById('cs-file').onchange = function(e){
-    files = Array.prototype.slice.call(e.target.files || []).slice(0, 8);
-    document.getElementById('cs-thumbs').innerHTML = files.map(function(f){ return '<img alt="" src="' + URL.createObjectURL(f) + '">'; }).join('');
-    document.getElementById('cs-read').disabled = !files.length;
-    msg(e.target.files.length > 8 ? 'warn' : '', e.target.files.length > 8 ? 'Only the first 8 photos are read at once. Do the rest after.' : '');
-  };
-  document.getElementById('cs-read').onclick = function(){
-    var btn = this; btn.disabled = true;
-    var items = withCodes(o.items());
-    msg('warn', 'Reading ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '. This takes up to a minute.');
-    Promise.all(files.map(shrink)).then(function(images){
-      return GIDCAuth.api('/functions/v1/count-sheet-read', {method: 'POST', headers: GIDCAuth.headers(true), body: JSON.stringify({
-        list: o.list, prefix: o.prefix || '', today: iso(new Date()),
-        items: items.map(function(it){ return {row: it.row, code: it.code, name: it.name, sub: it.sub, unit: it.unit}; }),
-        images: images.map(function(d){ return d.replace(/^data:image\/jpeg;base64,/, ''); })
-      })});
-    }).then(function(r){
-      return r.json().catch(function(){ return {}; }).then(function(j){
-        if(r.status === 404) throw new Error('The photo reader is not set up in Supabase yet (edge function count-sheet-read). See the steps that came with this version.');
-        if(!r.ok || j.error) throw new Error(j.error || ('The photo could not be read (' + r.status + ').'));
-        return j;
-      });
-    }).then(function(j){ review(o, items, j); })
-    .catch(function(err){ msg('bad', err.message); btn.disabled = false; });
-  };
-}
-function msg(kind, text){
-  var m = document.getElementById('cs-msg');
-  if(m) m.innerHTML = text ? '<div class="cs-msg ' + kind + '">' + esc(text) + '</div>' : '';
-}
-
-/* "12", "12.5", " 7 ", "1/2", "2 1/2" as a number; anything else is not one */
-function parseCount(t){
-  t = String(t == null ? '' : t).trim().replace(',', '.');
-  if(t === '') return null;
-  var m = t.match(/^(\d+)\s+(\d+)\/(\d+)$/); if(m && Number(m[3])) return Number(m[1]) + Number(m[2]) / Number(m[3]);
-  m = t.match(/^(\d+)\/(\d+)$/); if(m && Number(m[2])) return Number(m[1]) / Number(m[2]);
-  m = t.match(/^\d*\.?\d+$/); if(m) return Number(t);
-  return NaN;
-}
-
-/* What came back, put against the list. A row is matched by its code;
-   if the code was not read, by its row number, but only when the name
-   read there is the same item. */
-function match(items, j){
-  var byCode = {}, byRow = {};
-  items.forEach(function(it){ byCode[it.code] = it; byRow[it.row] = it; });
-  var got = {};
-  (j.rows || []).forEach(function(r){
-    var it = byCode[String(r.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')];
-    if(!it){
-      var cand = byRow[Number(r.row)];
-      var nm = norm(r.name);
-      if(cand && nm && (norm(cand.name).indexOf(nm.slice(0, 8)) >= 0 || nm.indexOf(norm(cand.name).slice(0, 8)) >= 0)) it = cand;
-    }
-    if(!it || got[it.key]) return;
-    got[it.key] = {text: String(r.count == null ? '' : r.count).trim(), unclear: !!r.unclear, comment: r.comment || ''};
-  });
-  return got;
-}
-
-function review(o, items, j){
-  var got = match(items, j);
-  var sheet = j.sheet || {};
-  var day = /^\d{4}-\d{2}-\d{2}$/.test(sheet.date_counted || '') && sheet.date_counted <= iso(new Date()) ? sheet.date_counted : iso(new Date());
-  var readN = Object.keys(got).filter(function(k){ return got[k].text !== ''; }).length;
-  var unclear = Object.keys(got).filter(function(k){ return got[k].unclear; }).length;
-  var s = shade();
-  s.innerHTML = '<div id="cs-box"><h3>Check the counts: ' + esc(o.list) + '</h3>' +
-    '<p class="cs-sub">Read ' + readN + ' of ' + items.length + ' items from the photo. Check each number against the sheet, ' +
-    'fix anything wrong, then Save. Rows marked <span class="chip">check</span> were hard to read. An empty box is not saved.</p>' +
-    (j.problems ? '<div class="cs-msg warn">' + esc(j.problems) + '</div>' : '') +
-    ((j.extra || []).length ? '<div class="cs-msg warn"><b>Written in as not on the list:</b> ' + j.extra.map(function(x){
-        return esc(x.written + (x.count ? ': ' + x.count : '')); }).join('; ') + '. Add these by hand.</div>' : '') +
-    '<div class="cs-form"><div><label for="cs-day">Counted at the end of</label><input type="date" id="cs-day" value="' + esc(day) + '" max="' + iso(new Date()) + '"></div>' +
-      '<div><label for="cs-by">Counted by</label><input id="cs-by" value="' + esc(sheet.counted_by || '') + '" placeholder="Name on the sheet"></div></div>' +
-    '<div style="overflow-x:auto"><table><thead><tr><th>#</th><th>Item</th><th class="r">Now</th><th class="r">Counted</th><th class="r">Change</th></tr></thead><tbody>' +
-    items.map(function(it){
-      var g = got[it.key] || {text: '', unclear: false, comment: ''};
-      var v = parseCount(g.text);
-      var bad = g.text !== '' && !(v >= 0);
-      return '<tr class="' + (g.unclear || bad ? 'unclear' : g.text === '' ? 'none' : '') + '">' +
-        '<td>' + it.row + '</td>' +
-        '<td>' + esc(it.name) + (g.unclear || bad ? '<span class="chip">check</span>' : '') +
-          '<small>' + esc([it.code, it.unit].filter(Boolean).join(' · ')) + (g.comment ? '. ' + esc(g.comment) : '') + '</small></td>' +
-        '<td class="r">' + (it.now == null ? '?' : esc(n2(it.now))) + '</td>' +
-        '<td class="r"><input data-cs="' + esc(it.key) + '" inputmode="decimal" value="' + esc(bad ? g.text : v == null ? '' : n2(v)) + '" aria-label="Count for ' + esc(it.name) + '"></td>' +
-        '<td class="r" data-csd="' + esc(it.key) + '"></td></tr>';
-    }).join('') + '</tbody></table></div><div id="cs-msg"></div>' +
-    '<div class="cs-acts"><button class="cs-go" id="cs-save">Save counts</button><button class="cs-plain" id="cs-close">Cancel</button>' +
-      '<span class="cs-sub">' + (unclear ? unclear + ' marked to check. ' : '') + 'Nothing is saved until you press Save.</span></div></div>';
-  s.scrollTop = 0;
-  function diffs(){
-    items.forEach(function(it){
-      var inp = s.querySelector('[data-cs="' + CSS_ESC(it.key) + '"]'), cell = s.querySelector('[data-csd="' + CSS_ESC(it.key) + '"]');
-      var v = parseCount(inp.value);
-      cell.textContent = v == null || !(v >= 0) || it.now == null ? '' : (v - it.now > 0 ? '+' : '') + n2(v - it.now);
-    });
-  }
-  diffs();
-  s.addEventListener('input', diffs);
-  document.getElementById('cs-close').onclick = closeShade;
-  document.getElementById('cs-save').onclick = function(){
-    var btn = this, rows = [], wrong = [];
-    items.forEach(function(it){
-      var t = s.querySelector('[data-cs="' + CSS_ESC(it.key) + '"]').value, v = parseCount(t);
-      if(v == null) return;
-      if(!(v >= 0)) wrong.push(it.name); else rows.push({item: it.key, qty: Math.round(v * 100) / 100});
-    });
-    var d = document.getElementById('cs-day').value;
-    if(wrong.length) return msg('bad', 'Not a number: ' + wrong.join(', ') + '. Fix it or empty the box.');
-    if(!rows.length) return msg('bad', 'There is no count to save.');
-    if(!d || d > iso(new Date())) return msg('bad', 'Pick the day it was counted, today or earlier.');
-    btn.disabled = true; msg('warn', 'Saving ' + rows.length + ' counts.');
-    Promise.resolve(o.save(rows, d, document.getElementById('cs-by').value.trim()))
-      .then(function(){ closeShade(); })
-      .catch(function(err){ msg('bad', err.message); btn.disabled = false; });
-  };
-}
-function CSS_ESC(s){ return window.CSS && window.CSS.escape ? window.CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'); }
-
 /* ---- the buttons ------------------------------------------------------------------ */
 function attach(o){
   addCss();
@@ -424,15 +240,8 @@ function attach(o){
   p.type = 'button'; p.className = o.buttonClass || 'plain small'; p.textContent = 'Print count sheet';
   p.title = 'A sheet listing every item with a box for the count, to hand out for an on hand count';
   p.onclick = function(){ printSheet(o); };
-  var u = document.createElement('button');
-  u.type = 'button'; u.className = o.buttonClass || 'plain small'; u.textContent = 'Enter counts from photo';
-  u.title = 'Photo the filled in count sheet; the counts are read and shown to check before saving';
-  u.onclick = function(){ photoStart(o); };
-  wrap.appendChild(p); wrap.appendChild(u);
-  function canSave(){ return !o.canSave || o.canSave(); }
-  u.style.display = canSave() ? '' : 'none';
-  return {refresh: function(){ u.style.display = canSave() ? '' : 'none'; }};
+  wrap.appendChild(p);
 }
 
-window.GIDCCountSheet = {attach: attach, _codes: withCodes, _parse: parseCount, _match: match};
+window.GIDCCountSheet = {attach: attach};
 })();

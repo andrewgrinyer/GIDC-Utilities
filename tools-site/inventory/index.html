@@ -605,32 +605,15 @@ $('q').addEventListener('input', function(e){ query = e.target.value; draw(); })
 $('f-style').addEventListener('change', function(){ fillCores(); });
 
 /* ---- the count sheet ---------------------------------------------------
-   Andrew, 30 November: a printed sheet to hand out for an on hand count,
-   and the filled sheet read back from a photo (countsheet.js). Every line
-   with doors on the shelf, in the order of the list. Doors found that are
-   not on it are written in at the bottom and added by hand. A count from
-   the sheet sets that line's number of doors, like the + and - buttons. */
+   Andrew, 30 November: a printed sheet to hand out for an on hand count
+   (countsheet.js). Every line with doors on the shelf, in the order of
+   the list. Doors found that are not on it are written in at the bottom. */
 function countItems(){
   return ROWS.filter(function(d){ return d.qty > 0; }).map(function(d){
-    return {key: d.id, name: d.style + ', ' + sizeOf(d), unit: 'doors', now: d.qty,
+    return {key: d.id, name: d.style + ', ' + sizeOf(d), unit: 'doors',
             sub: [d.core || 'core not recorded', d.notes].filter(Boolean).join(' \u00b7 ')};
   });
 }
-function saveSheetCounts(rows){
-  var bad = rows.filter(function(r){ return r.qty % 1; });
-  if(bad.length) return Promise.reject(new Error('A count of doors is a whole number. Fix the ones with a decimal.'));
-  var todo = rows.filter(function(r){ var d = ROWS.filter(function(x){ return x.id === r.item; })[0]; return d && d.qty !== r.qty; });
-  var done = 0;
-  return todo.reduce(function(p, r){
-    return p.then(function(){ return send('PATCH', '/rest/v1/door_inventory?id=eq.' + encodeURIComponent(r.item), {qty: r.qty}).then(function(row){ put(row); done++; }); });
-  }, Promise.resolve()).then(function(){
-    draw();
-    message('good', 'Count sheet saved: ' + rows.length + ' lines counted, ' + done + (done === 1 ? ' changed.' : ' changed.') +
-      (rows.length - done ? ' The rest were already right.' : ''));
-    scrollTo(0, 0);
-  }, function(err){ draw(); throw new Error((done ? done + ' lines were saved before this: ' : '') + err.message); });
-}
-
 /* ---- start ------------------------------------------------------------ */
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
@@ -638,7 +621,7 @@ GIDCAuth.whoami().then(function(me){
   if(!me) return;              /* the guard is already holding the page */
   if(window.GIDCCountSheet) GIDCCountSheet.attach({
     list: 'Door Inventory', prefix: 'DOORS', buttons: $('csbtns'), buttonClass: 'chipbtn',
-    items: countItems, save: saveSheetCounts, canSave: canChange,
+    items: countItems,
     unitNote: 'Count whole doors. A door found that is not on the list goes on the lines at the end: style, width x height, hollow or solid.'
   });
   fillCores('Hollow');
