@@ -1,0 +1,25 @@
+SALES COMMISSION TOOLS
+
+1. On SVR-GDDC, unzip this into C:\GIDC (say yes to replace).
+
+2. Double click 2-RUN-COMMISSION-FIND.bat (right click, Run as administrator).
+   It finds the Access file people open to print the commission summary,
+   copies it, and reads the copy: the commission queries, the report and
+   any code behind it. It never opens or changes the real files.
+   If Access itself is on the server it also reads the report and code.
+   If it says Access is not installed, copy this folder to an office PC
+   that has Access and run the same file there.
+
+3. It saves gidc-commission-find-result.txt in C:\GIDC.
+   Send that file back in this thread. It holds query and code text and
+   counts only: no names and no dollar figures.
+   I use it to check how the summary works and report any problems.
+
+4. For payroll: double click 4-RUN-PAYROLL-COMMISSION.bat.
+   The first time it asks which query payroll is paid from (pick the one
+   the result file shows) and, if needed, which date sets the pay period.
+   Then pick From and To dates. It saves a spreadsheet in
+   C:\GIDC\sales-commission\output and opens it, with a totals sheet per
+   salesperson when it can tell the columns apart.
+   It remembers your choices. To choose again, delete
+   C:\GIDC\sales-commission\settings.json and run step 2 again.
