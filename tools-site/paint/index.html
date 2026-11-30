@@ -35,6 +35,7 @@
 <script>window.GIDC_TOOL = {who: 'shop'};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
+<script src="/countsheet.js"></script>
 
 <style>
 :root{
@@ -188,7 +189,7 @@ table.cov{border-collapse:collapse;font-size:14px;margin-top:10px;background:var
     <div id="msg" class="hide"></div>
     <div id="panel"></div>
 
-    <h2 class="withbtn">Stock <button class="plain small" id="lowonly" aria-pressed="false" title="Only colours below their minimum, or that run short in the next two weeks">Low or running out</button></h2>
+    <h2 class="withbtn">Stock <button class="plain small" id="lowonly" aria-pressed="false" title="Only colours below their minimum, or that run short in the next two weeks">Low or running out</button><span id="csbtns" style="display:contents"></span></h2>
     <div class="stock" id="stock"><div class="empty">Loading&hellip;</div></div>
 
     <h2 class="withbtn">Other colours in stock <button class="plain small" id="newcolour">New paint colour</button></h2>
@@ -226,7 +227,7 @@ table.cov{border-collapse:collapse;font-size:14px;margin-top:10px;background:var
     </details>
   </div>
 </div>
-<div class="gidc-build">Paint 1.7 &middot; 27 Nov 2026</div>
+<div class="gidc-build">Paint 1.8 &middot; 30 Nov 2026</div>
 
 <script>
 (function(){
@@ -962,12 +963,24 @@ document.addEventListener('change', function(e){
   }
 });
 
+/* ---- the count sheet ---------------------------------------------------------
+   Andrew, 30 November: a printed sheet to hand out for an on hand count
+   (countsheet.js). Primer and the stocked colours, then the other colours
+   on the shelf, in gallons. */
+function countItems(){
+  return stocked().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Primer and stocked colours'}; })
+    .concat(others().map(function(c){ return {key: c.name, name: c.name, unit: 'gallons', group: 'Other colours in stock'}; }));
+}
 /* ---- start ------------------------------------------------------------------ */
 setRange('week', TODAY);
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;              /* the guard is already holding the page */
+  if(window.GIDCCountSheet) GIDCCountSheet.attach({
+    list: 'Paint', prefix: 'PD', buttons: $('csbtns'), items: countItems,
+    unitNote: 'Paint is in gallons: add up part pails as best you can, a half full 5 gal pail is 2.5.'
+  });
   load();
 });
 })();

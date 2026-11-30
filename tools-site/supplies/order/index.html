@@ -34,6 +34,7 @@
 <script>window.GIDC_TOOL = {who: 'shop'};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
+<script src="/countsheet.js"></script>
 
 <style>
 :root{
@@ -186,7 +187,7 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
 
   <div class="find"><input id="find" type="search" placeholder="Search items: name, supplier, size, colour" aria-label="Search items" autocomplete="off"><button class="plain small" id="lowonly" aria-pressed="false" title="Only items below their minimum, or that run short in the next two weeks">Low or running out</button><span class="tiny" id="findn"></span></div>
 
-  <h2 class="withbtn">Stock <button class="plain small" id="newitem">New item</button></h2>
+  <h2 class="withbtn">Stock <button class="plain small" id="newitem">New item</button><span id="csbtns" style="display:contents"></span></h2>
   <div class="stock" id="stock"><div class="empty">Loading&hellip;</div></div>
 
   <h2 class="withbtn">New order
@@ -226,7 +227,7 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
     <div id="setbody"></div>
   </details>
 </div>
-<div class="gidc-build">Order Supplies 1.5 &middot; 27 Nov 2026</div>
+<div class="gidc-build">Order Supplies 1.6 &middot; 30 Nov 2026</div>
 
 <script>
 (function(){
@@ -1239,11 +1240,36 @@ document.addEventListener('change', function(e){
   }
 });
 
+/* ---- the count sheet ---------------------------------------------------------
+   Andrew, 30 November: a printed sheet to hand out for an on hand count
+   (countsheet.js). Items in the order the Stock cards show them:
+   ungrouped first, then each group. */
+function countItems(){
+  var groups = [], by = {};
+  ITEMS.forEach(function(it){ var g = groupOf(it); if(!by[g]){ by[g] = []; groups.push(g); } by[g].push(it); });
+  groups.sort(function(a, b){ return a === '' ? -1 : b === '' ? 1 : 0; });
+  var out = [];
+  groups.forEach(function(g){ by[g].forEach(function(it){
+    var sup = supplierOf(it), per = boxOf(it);
+    out.push({key: it.id, name: it.shop_name, group: groups.length > 1 ? (g || 'Other') : '',
+      sub: [it.supplier_item, it.spec ? niceSpec(it.spec) : '', sup && sup.name].filter(Boolean).join(' \u00b7 '),
+      unit: per > 1 ? 'boxes of ' + n1(per) : lengthOf(it) ? lengthText(lengthOf(it)) + ' ' + plural(2, it.unit) : plural(2, it.unit)});
+  }); });
+  return out;
+}
+/* Andrew, 30 November: "hinges come in boxes of two". On the shelf they
+   are counted in boxes, so the sheet asks for boxes (a box size typed
+   under Comes in packs of wins). Each box is two hinges in stock. */
+function boxOf(it){ return it.uses === 'hinge' ? (stepOf(it) || 2) : 1; }
 /* ---- start ------------------------------------------------------------------ */
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;              /* the guard is already holding the page */
+  if(window.GIDCCountSheet) GIDCCountSheet.attach({
+    buttons: $('csbtns'), items: countItems,
+    get list(){ return CAT ? CAT.name : 'Supplies'; }, get prefix(){ return CAT ? CAT.po_prefix : ''; }
+  });
   load();
 });
 })();
