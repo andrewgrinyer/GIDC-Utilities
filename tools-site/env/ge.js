@@ -18,6 +18,18 @@
       'display:grid;place-items:center;font:15px/1.5 -apple-system,BlinkMacSystemFont,' +
       '"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#557A93;text-align:center;padding:24px}' +
     '#ge-hold b{color:#0D2B45;font-size:17px}' +
+    '#ge-hold form{width:min(340px,100%);text-align:left;background:#fff;border:1px solid #CDE9F7;' +
+      'border-radius:14px;padding:22px;box-shadow:0 1px 2px rgba(0,40,80,.05)}' +
+    '#ge-hold form img{display:block;width:100%;height:auto;margin:0 0 6px}' +
+    '#ge-hold .band{height:5px;border-radius:3px;margin:0 0 16px;' +
+      'background:linear-gradient(90deg,#74D9FA,#31CFFB 35%,#20AAED 65%,#0065D3)}' +
+    '#ge-hold label{display:block;font-size:13px;margin:12px 0 5px}' +
+    '#ge-hold input{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;font:inherit;' +
+      'border:1px solid #CDE9F7;border-radius:9px;color:#0D2B45}' +
+    '#ge-hold button{width:100%;margin-top:18px;min-height:46px;border:0;border-radius:10px;cursor:pointer;' +
+      'background:linear-gradient(135deg,#20AAED,#0065D3);color:#fff;font:600 15px/1 inherit}' +
+    '#ge-hold .err{color:#C0392B;font-size:14px;margin-top:12px}' +
+    '#ge-hold .small{font-size:13px;margin-top:12px}' +
     '#ge-hold a{color:#0065D3;font-weight:600}' +
     '#ge-bar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;' +
       'padding:7px 14px;background:linear-gradient(90deg,#20AAED,#0065D3);color:#E8F7FE;' +
@@ -39,8 +51,9 @@
     var b = document.createElement('div');
     b.id = 'ge-bar';
     b.innerHTML = links + '<span class="who">' + (me.offline ? '<span class="off">No signal</span> ' : '') +
-      esc(me.name) + '</span>';
+      esc(me.name) + '</span><a href="#" id="ge-signout">Sign out</a>';
     document.body.insertBefore(b, document.body.firstChild);
+    document.getElementById('ge-signout').onclick = function(e){ e.preventDefault(); GIDCAuth.signOut(); location.reload(); };
   }
 
   function remember(yes){
@@ -64,17 +77,35 @@
       .catch(function(e){ if(e && e.message === 'setup') throw e; return null; });
   }
 
+  /* Andrew, 1 December: the way in is gidc.ca, so these pages sign in
+     themselves rather than sending anybody to the tools page. Same
+     accounts as the tools site and the measurement app. */
+  function signInForm(){
+    var logo = location.pathname.indexOf('/forms') >= 0 ? '../ge-logo.png' : './ge-logo.png';
+    hold.innerHTML = '<form id="ge-si" autocomplete="on"><img src="' + logo + '" alt="Grinyer Environmental">' +
+      '<div class="band"></div><b>Sign in</b>' +
+      '<label for="ge-u">Email</label><input id="ge-u" type="email" autocapitalize="none" autocomplete="username">' +
+      '<label for="ge-p">Password</label><input id="ge-p" type="password" autocomplete="current-password">' +
+      '<button type="submit">Sign in</button><div class="err" id="ge-err"></div>' +
+      '<div class="small"><a href="' + (GIDCAuth.FORGOT_URL || 'https://dealers.gidc.ca/account') + '">Forgotten your password?</a></div></form>';
+    document.getElementById('ge-si').onsubmit = function(e){
+      e.preventDefault();
+      var btn = this.querySelector('button'), err = document.getElementById('ge-err');
+      btn.disabled = true; btn.textContent = 'Signing in\u2026'; err.textContent = '';
+      GIDCAuth.signIn(document.getElementById('ge-u').value.trim(), document.getElementById('ge-p').value)
+        .then(function(){ location.reload(); })
+        .catch(function(x){ btn.disabled = false; btn.textContent = 'Sign in';
+          err.textContent = (x && x.message) || 'Could not sign in'; });
+    };
+  }
+
   var ready = new Promise(function(resolve){
     function start(){
       document.body.appendChild(hold);
       if(!window.GIDCAuth){ hold.innerHTML = '<div><b>Something is missing</b><p>The sign in script did not load. Reload the page.</p></div>'; return; }
       GIDCAuth.load();
       GIDCAuth.whoami().then(function(me){
-        if(!me){
-          hold.innerHTML = '<div><b>Please sign in</b><p>Sign in on the tools page and this will open.</p>' +
-            '<p><a href="/">Go to the tools page</a></p></div>';
-          return;
-        }
+        if(!me){ signInForm(); return; }
         var ask = me.offline ? Promise.resolve(null) : canUse();
         ask.then(function(yes){
           if(yes === null) yes = remembered() ? 'offline' : false;
@@ -82,7 +113,7 @@
             if(yes === true) remember(true);
             else me.offline = true;
             hold.parentNode && hold.parentNode.removeChild(hold);
-            bar(me, (window.GE_BAR_LINKS || '<a href="/">&larr; All tools</a>'));
+            bar(me, (window.GE_BAR_LINKS || '<a href="https://gidc.ca">&larr; gidc.ca</a>'));
             if(GIDCAuth.verifyBanner && !me.offline) GIDCAuth.verifyBanner(me);
             resolve(me);
             return;
@@ -90,7 +121,8 @@
           remember(false);
           hold.innerHTML = '<div><b>Not one of yours</b>' +
             '<p>Grinyer Environmental is open to Andrew Grinyer, Ashley Grinyer and Kevin Good.</p>' +
-            '<p><a href="/">Back to the tools page</a></p></div>';
+            '<p><a href="#" id="ge-out">Sign in as somebody else</a></p></div>';
+          document.getElementById('ge-out').onclick = function(e){ e.preventDefault(); GIDCAuth.signOut(); location.reload(); };
         }).catch(function(){
           hold.innerHTML = '<div><b>Not set up yet</b>' +
             '<p>Run ge-environmental.sql in the Supabase SQL editor, then reload this page.</p></div>';
