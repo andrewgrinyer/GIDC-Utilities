@@ -511,38 +511,85 @@ document.addEventListener('click', function(e){
   }
 });
 
-/* Certificates loaded by SQL (Andrew, 1 December: Andrew's and Kevin's
-   training). A file cannot be put in Storage from SQL, so they wait in
-   ge_training_load; the first page open by somebody on the list moves
-   each into the ge-training bucket and onto its card. A row is taken
-   (deleted) before it is moved, so two pages open at once cannot load
-   the same one twice; if the move fails, the row is put back. */
+/* Andrew's and Kevin's training (Andrew, 1 December: load them for me).
+   The six certificates ride along in this folder under names nobody can
+   guess, and the first page open by somebody on the list puts each one
+   it does not already have onto that person's card. A certificate that
+   is already on the card (same person, same file name) is left alone,
+   so this does nothing once they are in. Take the files and this list
+   out in the next version. */
+var STARTING_CERTS = [
+ {
+  "person": "Andrew Grinyer",
+  "course": "whmis",
+  "file_name": "Andrew Grinyer WHMIS 2025-07-09.pdf",
+  "url": "./load-2f991e27c85049464a1b04ea.pdf",
+  "completed_on": "2025-07-09",
+  "expires_on": "2028-07-09"
+ },
+ {
+  "person": "Andrew Grinyer",
+  "course": "confined",
+  "file_name": "Andrew Grinyer Confined Space 2025-07-09.pdf",
+  "url": "./load-8c533cf751436605a91de19c.pdf",
+  "completed_on": "2025-07-09",
+  "expires_on": "2028-07-09"
+ },
+ {
+  "person": "Andrew Grinyer",
+  "course": "steps",
+  "file_name": "Andrew Grinyer Five Step 2024-05-12.pdf",
+  "url": "./load-7329394ec72ce4d6a77f8aa3.pdf",
+  "completed_on": "2024-05-12",
+  "expires_on": null
+ },
+ {
+  "person": "Kevin Good",
+  "course": "whmis",
+  "file_name": "Kevin Good WHMIS 2025-03-19.pdf",
+  "url": "./load-0963864f379d5f86c1849b70.pdf",
+  "completed_on": "2025-03-19",
+  "expires_on": "2028-03-19"
+ },
+ {
+  "person": "Kevin Good",
+  "course": "confined",
+  "file_name": "Kevin Good Confined Space 2024-07-09.pdf",
+  "url": "./load-a7787c88d5e7bed11219874e.pdf",
+  "completed_on": "2024-07-09",
+  "expires_on": "2027-07-09"
+ },
+ {
+  "person": "Kevin Good",
+  "course": "steps",
+  "file_name": "Kevin Good Five Step 2023-05-12.pdf",
+  "url": "./load-bbe9a01d8f23e951f59df3e8.pdf",
+  "completed_on": "2023-05-12",
+  "expires_on": null
+ }
+];
 function loadWaiting(){
-  return GE.get('/rest/v1/ge_training_load?select=id').then(function(ids){
-    if(!ids.length) return;
-    $('people').innerHTML = '<div class="empty">Loading ' + ids.length + ' training certificates&hellip;</div>';
-    return ids.reduce(function(p, r){
+  return GE.get('/rest/v1/ge_training?select=person,file_name').then(function(have){
+    var todo = STARTING_CERTS.filter(function(c){
+      return !have.some(function(h){ return h.person === c.person && h.file_name === c.file_name; });
+    });
+    if(!todo.length) return;
+    $('people').innerHTML = '<div class="empty">Loading ' + todo.length + ' training certificates&hellip;</div>';
+    return todo.reduce(function(p, c){
       return p.then(function(){
-        return GE.send('/rest/v1/ge_training_load?id=eq.' + r.id, 'DELETE', null, {Prefer: 'return=representation'})
-          .then(function(rows){
-            var w = rows && rows[0]; if(!w) return;
-            var bin = atob(w.data_base64), bytes = new Uint8Array(bin.length);
-            for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            var blob = new Blob([bytes], {type: w.content_type || 'application/pdf'});
-            var path = w.course + '/' + GE.uid4() + '/' + safeName(w.file_name);
-            return GE.upload(TBUCKET, path, blob, blob.type)
-              .then(function(){
-                return GE.send('/rest/v1/ge_training', 'POST', {person: w.person, course: w.course,
-                  file_name: w.file_name, path: path, content_type: blob.type, size_bytes: bytes.length,
-                  completed_on: w.completed_on, expires_on: w.expires_on}, {Prefer: 'return=minimal'});
-              })
-              .catch(function(){
-                return GE.send('/rest/v1/ge_training_load', 'POST', w, {Prefer: 'return=minimal'}).catch(function(){});
-              });
-          });
+        return fetch(c.url).then(function(r){ if(!r.ok) throw new Error('missing'); return r.blob(); })
+          .then(function(blob){
+            var path = c.course + '/' + GE.uid4() + '/' + safeName(c.file_name);
+            return GE.upload(TBUCKET, path, blob, 'application/pdf').then(function(){
+              return GE.send('/rest/v1/ge_training', 'POST', {person: c.person, course: c.course,
+                file_name: c.file_name, path: path, content_type: 'application/pdf', size_bytes: blob.size,
+                completed_on: c.completed_on, expires_on: c.expires_on}, {Prefer: 'return=minimal'});
+            });
+          })
+          .catch(function(){ /* tried again next time the page opens */ });
       });
     }, Promise.resolve());
-  }).catch(function(){ /* no table: nothing waiting */ });
+  }).catch(function(){});
 }
 
 GE.ready.then(function(){ loadDocs(); loadWaiting().then(loadTraining); loadSubs(); });
