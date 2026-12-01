@@ -511,7 +511,41 @@ document.addEventListener('click', function(e){
   }
 });
 
-GE.ready.then(function(){ loadDocs(); loadTraining(); loadSubs(); });
+/* Certificates loaded by SQL (Andrew, 1 December: Andrew's and Kevin's
+   training). A file cannot be put in Storage from SQL, so they wait in
+   ge_training_load; the first page open by somebody on the list moves
+   each into the ge-training bucket and onto its card. A row is taken
+   (deleted) before it is moved, so two pages open at once cannot load
+   the same one twice; if the move fails, the row is put back. */
+function loadWaiting(){
+  return GE.get('/rest/v1/ge_training_load?select=id').then(function(ids){
+    if(!ids.length) return;
+    $('people').innerHTML = '<div class="empty">Loading ' + ids.length + ' training certificates&hellip;</div>';
+    return ids.reduce(function(p, r){
+      return p.then(function(){
+        return GE.send('/rest/v1/ge_training_load?id=eq.' + r.id, 'DELETE', null, {Prefer: 'return=representation'})
+          .then(function(rows){
+            var w = rows && rows[0]; if(!w) return;
+            var bin = atob(w.data_base64), bytes = new Uint8Array(bin.length);
+            for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var blob = new Blob([bytes], {type: w.content_type || 'application/pdf'});
+            var path = w.course + '/' + GE.uid4() + '/' + safeName(w.file_name);
+            return GE.upload(TBUCKET, path, blob, blob.type)
+              .then(function(){
+                return GE.send('/rest/v1/ge_training', 'POST', {person: w.person, course: w.course,
+                  file_name: w.file_name, path: path, content_type: blob.type, size_bytes: bytes.length,
+                  completed_on: w.completed_on, expires_on: w.expires_on}, {Prefer: 'return=minimal'});
+              })
+              .catch(function(){
+                return GE.send('/rest/v1/ge_training_load', 'POST', w, {Prefer: 'return=minimal'}).catch(function(){});
+              });
+          });
+      });
+    }, Promise.resolve());
+  }).catch(function(){ /* no table: nothing waiting */ });
+}
+
+GE.ready.then(function(){ loadDocs(); loadWaiting().then(loadTraining); loadSubs(); });
 drawFolders();
 })();
 </script>
