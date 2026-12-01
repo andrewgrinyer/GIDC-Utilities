@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Grinyer Environmental</title>
+<meta name="theme-color" content="#0A58C0">
+<link rel="icon" href="./ge-mark.png">
+<link rel="apple-touch-icon" href="./ge-mark.png">
+<!-- Grinyer Environmental, Andrew, 1 December 2026. Open to Andrew Grinyer,
+     Ashley Grinyer and Kevin Good only (ge.js here, can_use_ge() in the
+     database). The document library, the two safety forms, and every
+     form that has been submitted. -->
+<script src="/gate.js"></script>
+<script src="./ge.js"></script>
+<style>
+:root{
+  --bg:#F2F6FA; --card:#FFFFFF; --ink:#10263C; --muted:#5B7487; --line:#C9D8E4; --soft:#E6F1FA;
+  --primary:#0A58C0; --accent:#54C3EF; --danger:#C0392B; --ok:#1E7A46; --pad:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{background:var(--card)}
+header .in{max-width:1000px;margin:0 auto;padding:18px var(--pad) 0}
+header img{height:46px;width:auto;display:block;max-width:100%}
+.b1{height:5px;background:var(--accent);margin-top:14px}
+.b2{height:2px;background:var(--primary)}
+.wrap{max-width:1000px;margin:0 auto;padding:24px var(--pad) 72px}
+h1{font-size:25px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:14px;margin:0 0 18px;max-width:70ch}
+h2{font-size:18px;color:var(--primary);margin:30px 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2 .r{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.forms{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:640px){.forms{grid-template-columns:1fr 1fr}}
+a.form{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:16px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+a.form:hover,a.form:focus-visible{border-color:var(--primary);box-shadow:0 6px 18px rgba(10,88,192,.12);outline:none}
+a.form .ico{width:44px;height:44px;border-radius:11px;background:var(--soft);color:var(--primary);display:grid;place-items:center;flex:none}
+a.form svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a.form b{display:block;font-size:16px}
+a.form small{color:var(--muted);font-size:13px}
+a.form .go{margin-left:auto;color:var(--primary);font-size:19px}
+.folders{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:820px){.folders{grid-template-columns:1fr 1fr}}
+.folder{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.folder .head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+.folder .head b{font-size:16px;color:var(--primary)}
+.folder .head svg{width:22px;height:22px;stroke:var(--primary);fill:none;stroke-width:1.8;stroke-linejoin:round}
+.folder .head button{margin-left:auto}
+.doc{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #EDF2F6;flex-wrap:wrap}
+.doc:last-child{border-bottom:0}
+.doc .name{flex:1;min-width:160px;word-break:break-word}
+.doc .name small{display:block;color:var(--muted);font-size:12px}
+.doc .acts{display:flex;gap:6px}
+.empty{padding:16px 14px;color:var(--muted);font-size:14px}
+button,select{font:inherit;font-size:14px;padding:7px 12px;border-radius:9px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--primary);color:var(--primary)}
+button.go{background:var(--primary);border-color:var(--primary);color:#fff}
+button.go:hover{color:#fff;filter:brightness(1.08)}
+button.bad{color:var(--danger)}
+button:disabled{opacity:.55;cursor:default}
+.msg{font-size:13px;padding:8px 14px;color:var(--muted)}
+.msg.err{color:var(--danger)}
+.tablewrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid #EDF2F6;text-align:left;vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#F7FAFC;white-space:nowrap}
+td.n{white-space:nowrap}
+.flag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#FBE9E7;color:var(--danger);white-space:nowrap}
+.kind{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--primary);white-space:nowrap}
+.drop.over{outline:2px dashed var(--primary);outline-offset:-6px}
+.ge-build{position:fixed;right:10px;bottom:8px;font-size:11px;color:#8AA3B5;opacity:.8;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<header><div class="in"><img src="./ge-logo.png" alt="Grinyer Environmental, Stormwater Services"></div>
+  <div class="b1"></div><div class="b2"></div></header>
+<div class="wrap">
+  <h1>Grinyer Environmental</h1>
+  <p class="sub">Safety forms for the crew, the product documents, and every form that has been submitted.</p>
+
+  <h2>Safety forms</h2>
+  <div class="forms">
+    <a class="form" href="./forms/?f=dha"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></span>
+      <span><b>Daily Hazard Assessment</b><small>GE DHA 001 / 002</small></span><span class="go">&rarr;</span></a>
+    <a class="form" href="./forms/?f=csp"><span class="ico"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M12 9v8M9 14l3 3 3-3"/></svg></span>
+      <span><b>Confined Space Entry Permit</b><small>GE CSP 001 / 002</small></span><span class="go">&rarr;</span></a>
+  </div>
+
+  <h2>Documents</h2>
+  <div class="folders" id="folders"></div>
+
+  <h2>Submitted forms <span class="r"><select id="kind"><option value="">All forms</option>
+    <option value="dha">Daily Hazard Assessments</option><option value="csp">Confined Space Permits</option></select></span></h2>
+  <div class="tablewrap"><div id="subs" class="empty">Loading&hellip;</div></div>
+  <p class="sub" style="margin-top:10px">A submitted form is a record: it cannot be changed or deleted. The time is the database's, not the phone's.</p>
+</div>
+<div class="ge-build">Grinyer Environmental 1.0 &middot; 1 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var esc = GE.esc;
+var FOLDERS = [{key: 'cb_shield', name: 'CB Shield'}, {key: 'hydroguard', name: 'Hydroguard'}];
+var DOCS = {cb_shield: [], hydroguard: []};
+var BUCKET = 'ge-documents', PHOTOS = 'ge-form-photos';
+
+function size(n){
+  n = Number(n) || 0;
+  if(n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  if(n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' bytes';
+}
+function when(t){
+  if(!t) return '';
+  var d = new Date(t);
+  return d.toLocaleDateString('en-CA', {year: 'numeric', month: 'short', day: 'numeric'}) + ' ' +
+         d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit'});
+}
+
+/* ---- documents ---------------------------------------------------- */
+function drawFolders(msgs){
+  msgs = msgs || {};
+  $('folders').innerHTML = FOLDERS.map(function(f){
+    var list = DOCS[f.key];
+    return '<div class="folder drop" data-folder="' + f.key + '">' +
+      '<div class="head"><svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>' +
+      '<b>' + esc(f.name) + '</b><button class="go" data-add="' + f.key + '">Add documents</button>' +
+      '<input type="file" multiple hidden id="pick-' + f.key + '"></div>' +
+      (msgs[f.key] ? '<div class="msg' + (msgs[f.key].err ? ' err' : '') + '">' + esc(msgs[f.key].text) + '</div>' : '') +
+      (list.length ? list.map(function(d){
+        return '<div class="doc"><span class="name">' + esc(d.title) +
+          '<small>' + esc(size(d.size_bytes)) + ' &middot; added ' + esc(when(d.uploaded_at)) +
+          (d.uploaded_by_name ? ' by ' + esc(d.uploaded_by_name) : '') + '</small></span>' +
+          '<span class="acts"><button data-view="' + d.id + '">View</button>' +
+          '<button data-dl="' + d.id + '">Download</button>' +
+          '<button class="bad" data-rm="' + d.id + '">Remove</button></span></div>';
+      }).join('') : '<div class="empty">No documents yet. Add documents, or drop files here.</div>') +
+      '</div>';
+  }).join('');
+  FOLDERS.forEach(function(f){
+    $('pick-' + f.key).addEventListener('change', function(){ addFiles(f.key, this.files); this.value = ''; });
+  });
+}
+function loadDocs(){
+  return GE.get('/rest/v1/ge_documents?select=*&order=title.asc').then(function(rows){
+    DOCS = {cb_shield: [], hydroguard: []};
+    rows.forEach(function(r){ if(DOCS[r.folder]) DOCS[r.folder].push(r); });
+    drawFolders();
+  }).catch(function(e){
+    drawFolders({cb_shield: {err: true, text: e.message}, hydroguard: {err: true, text: e.message}});
+  });
+}
+function findDoc(id){
+  var all = DOCS.cb_shield.concat(DOCS.hydroguard);
+  for(var i = 0; i < all.length; i++) if(all[i].id === id) return all[i];
+  return null;
+}
+function safeName(n){
+  return String(n).normalize('NFKD').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'document';
+}
+function addFiles(folder, files){
+  files = Array.prototype.slice.call(files || []);
+  if(!files.length) return;
+  var done = 0, failed = [];
+  var msgs = {}; msgs[folder] = {text: 'Adding ' + files.length + (files.length === 1 ? ' document' : ' documents') + '…'};
+  drawFolders(msgs);
+  files.reduce(function(p, file){
+    return p.then(function(){
+      var path = folder + '/' + GE.uid4() + '/' + safeName(file.name);
+      return GE.upload(BUCKET, path, file, file.type || 'application/octet-stream')
+        .then(function(){
+          return GE.send('/rest/v1/ge_documents', 'POST', {
+            folder: folder, title: file.name.replace(/\.[^.]+$/, '') || file.name,
+            file_name: file.name, path: path, size_bytes: file.size, content_type: file.type || null
+          }, {Prefer: 'return=minimal'});
+        })
+        .then(function(){ done++; })
+        .catch(function(e){ failed.push(file.name + ': ' + e.message); });
+    });
+  }, Promise.resolve()).then(function(){
+    return loadDocs();
+  }).then(function(){
+    var m = {};
+    m[folder] = failed.length ? {err: true, text: 'Added ' + done + '. Not added: ' + failed.join('; ')}
+                              : {text: 'Added ' + done + (done === 1 ? ' document.' : ' documents.')};
+    drawFolders(m);
+  });
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button'); if(!t) return;
+  var d = t.dataset;
+  if(d.add){ $('pick-' + d.add).click(); return; }
+  var doc = findDoc(d.view || d.dl || d.rm);
+  if(!doc) return;
+  if(d.view || d.dl){
+    /* The window is opened now, while the press still counts, or a phone
+       blocks it; the address arrives a moment later. */
+    var w = d.view ? window.open('', '_blank') : null;
+    GE.link(BUCKET, doc.path, d.dl ? doc.file_name : null).then(function(u){
+      if(w) w.location = u; else location.href = u;
+    }).catch(function(err){ if(w) w.close(); alertMsg(doc.folder, err.message); });
+    return;
+  }
+  if(d.rm){
+    if(!confirm('Remove ' + doc.title + ' from ' + (doc.folder === 'cb_shield' ? 'CB Shield' : 'Hydroguard') + '?')) return;
+    GE.send('/rest/v1/ge_documents?id=eq.' + doc.id, 'DELETE', null, {Prefer: 'return=representation'})
+      .then(function(rows){
+        if(!rows || !rows.length) throw new Error('Not removed. It may already be gone.');
+        return GE.removeFile(BUCKET, doc.path).catch(function(){});
+      })
+      .then(loadDocs)
+      .catch(function(err){ alertMsg(doc.folder, err.message); });
+  }
+});
+function alertMsg(folder, text){ var m = {}; m[folder] = {err: true, text: text}; drawFolders(m); }
+/* Drop files straight onto a folder. */
+document.addEventListener('dragover', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(!f) return;
+  e.preventDefault(); f.classList.add('over');
+});
+document.addEventListener('dragleave', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(f) f.classList.remove('over');
+});
+document.addEventListener('drop', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(!f) return;
+  e.preventDefault(); f.classList.remove('over');
+  addFiles(f.dataset.folder, e.dataTransfer.files);
+});
+
+/* ---- submitted forms ---------------------------------------------- */
+var SUBS = [];
+function loadSubs(){
+  return GE.get('/rest/v1/ge_form_submissions?select=id,form_type,submitted_at,form_date,site,project,' +
+                'structure_ids,photo_path,gas_out_of_range,submitted_by_name,payload&order=submitted_at.desc&limit=500')
+    .then(function(rows){ SUBS = rows; drawSubs(); })
+    .catch(function(e){ $('subs').className = 'msg err'; $('subs').textContent = e.message; });
+}
+function drawSubs(){
+  var k = $('kind').value;
+  var list = SUBS.filter(function(s){ return !k || s.form_type === k; });
+  var box = $('subs');
+  if(!list.length){ box.className = 'empty'; box.textContent = 'Nothing submitted yet.'; return; }
+  box.className = '';
+  box.innerHTML = '<table><thead><tr><th>Submitted</th><th>Form</th><th>Form date</th><th>Site</th>' +
+    '<th>Structures</th><th>Project or permit</th><th>People</th><th>By</th><th></th></tr></thead><tbody>' +
+    list.map(function(s){
+      var p = s.payload || {}, f = p.fields || {};
+      var people = s.form_type === 'csp'
+        ? [f.p_entrant ? 'Entrant ' + f.p_entrant : '', f.p_attendant ? 'Attendant ' + f.p_attendant : ''].filter(Boolean).join(', ')
+        : (p.crew || []).map(function(c){ return c.name; }).filter(Boolean).join(', ');
+      return '<tr><td class="n">' + esc(when(s.submitted_at)) + '</td>' +
+        '<td><span class="kind">' + (s.form_type === 'csp' ? 'Permit' : 'DHA') + '</span>' +
+        (s.gas_out_of_range ? ' <span class="flag">Gas out of range</span>' : '') + '</td>' +
+        '<td class="n">' + esc(s.form_date || '') + '</td><td>' + esc(s.site || '') + '</td>' +
+        '<td>' + esc(s.structure_ids || '') + '</td><td>' + esc(s.project || '') + '</td>' +
+        '<td>' + esc(people) + '</td><td>' + esc(s.submitted_by_name || '') + '</td>' +
+        '<td class="n">' + (s.photo_path ? '<button data-photo="' + esc(s.photo_path) + '">Photo</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+$('kind').addEventListener('change', drawSubs);
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button[data-photo]'); if(!t) return;
+  var w = window.open('', '_blank');
+  GE.link(PHOTOS, t.dataset.photo).then(function(u){ w.location = u; })
+    .catch(function(err){ w.close(); alert(err.message); });
+});
+
+GE.ready.then(function(){ loadDocs(); loadSubs(); });
+drawFolders();
+})();
+</script>
+</body>
+</html>
