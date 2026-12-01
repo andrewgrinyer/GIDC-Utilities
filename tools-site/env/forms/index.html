@@ -149,7 +149,6 @@
     </div>
     <div class="actions">
       <button class="clear" onclick="clearForm('D')">Clear</button>
-      <button class="export" onclick="exportForm('D')">Export to Photo</button>
       <button class="submit" id="submitD" onclick="submitForm('D')">Submit</button>
     </div>
   </div>
@@ -204,7 +203,6 @@
     </div>
     <div class="actions">
       <button class="clear" onclick="clearForm('P')">Clear</button>
-      <button class="export" onclick="exportForm('P')">Export to Photo</button>
       <button class="submit" id="submitP" onclick="submitForm('P')">Submit</button>
     </div>
   </div>
@@ -212,10 +210,9 @@
 
 <div id="overlay">
   <div class="status" id="substatus" style="display:none"></div>
-  <p>Press and hold the image, then choose "Add to Photos"</p>
-  <small id="overnote">Export to Photo does not submit the form. Nothing is stored in the browser, so save the photo before closing, and press Submit to keep it in the office records.</small>
+  <small id="overnote">This is the copy kept in the office records.</small>
   <img id="outimg" alt="Completed form">
-  <button onclick="document.getElementById('overlay').classList.remove('show')">Done</button>
+  <button id="overdone" onclick="document.getElementById('overlay').classList.remove('show')">Done</button>
 </div>
 
 <script>
@@ -305,13 +302,14 @@ function addCrew() {
   const i = ++state.crew;
   const c = el(`<div class="crew">
     <div class="grid2">
-      <div><label>Name</label><input type="text" id="d_cn${i}"></div>
+      <div><label>Name</label><select id="d_cn${i}" class="crewpick"></select></div>
       <div><label>Role</label><input type="text" id="d_cr${i}" placeholder="Entrant / Attendant"></div>
     </div>
     <div class="siglabel"><label style="margin:0">Signature</label><button onclick="pads['d_cs${i}'].clear()">Clear</button></div>
     <canvas class="sig" id="d_cs${i}"></canvas></div>`);
   document.getElementById('d_crew').appendChild(c);
   pads['d_cs' + i] = makePad(document.getElementById('d_cs' + i));
+  fillPick(document.getElementById('d_cn' + i));
 }
 
 const GASCOLS = [["t","Time","time"],["s","Struct","text"],["o","O2 %","text"],["l","LEL %","text"],["c","CO","text"],["h","H2S","text"]];
@@ -359,6 +357,7 @@ function clearForm(t) {
   document.querySelectorAll(`#pane${t} input, #pane${t} textarea, #pane${t} select`).forEach(i => i.value = '');
   document.querySelectorAll(`#pane${t} input.bad`).forEach(i => i.classList.remove('bad'));
   delete lastSubmit[t];
+  unsent[t] = false;
   document.querySelectorAll(`#pane${t} .yn button`).forEach(b => b.classList.remove('on'));
   for (const k in state.yn) if (k.startsWith(t === 'D' ? 'd' : 'p')) delete state.yn[k];
   for (const k in pads) if (k.startsWith(t === 'D' ? 'd_' : 'p_')) pads[k].clear();
@@ -606,24 +605,73 @@ async function fetchJSON(url, opts, ms) {
   try { const r = await fetch(url, Object.assign({ signal: stop.signal }, opts || {})); if (!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(t); }
 }
-async function nearestHospital(lat, lon) {
-  const q = `[out:json][timeout:20];(nwr["amenity"="hospital"](around:60000,${lat},${lon}););out center tags;`;
-  const j = await fetchJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q),
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 25000);
-  const list = (j.elements || []).map(e => {
-    const la = e.lat || (e.center && e.center.lat), lo = e.lon || (e.center && e.center.lon), t = e.tags || {};
-    return { name: t.name || '', er: t.emergency, la, lo, t, d: la ? km(lat, lon, la, lo) : 1e9 };
-  }).filter(h => h.name && h.la && h.er !== 'no' && !/psychiatric|rehab|long term|continuing care/i.test(h.name + ' ' + (t => t['healthcare:speciality'] || '')(h.t)));
+/* Andrew, 1 December, round 2: "the nearest hospital part didn't work".
+   The public map servers are often busy, so this now asks four of them in
+   turn, nearest 25 km first then 60 km, each with its own time limit,
+   then the OpenStreetMap place search as a last try. If all of them fail,
+   the message under the address says so, and Map search opens a map of
+   hospitals near the phone so the crew can type it in. */
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
+                  'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+function pickHospital(list, lat, lon) {
+  list = list.filter(h => h.name && h.la && h.er !== 'no' &&
+    !/psychiatr|rehab|long term|continuing care|mental health|veterinar|animal|hospice|clinic\b/i.test(h.name));
+  list.forEach(h => { h.d = km(lat, lon, h.la, h.lo); });
   if (!list.length) return null;
+  list.sort((a, b) => a.d - b.d);
   /* A hospital marked with an emergency department wins over a slightly
      nearer one that is not marked. */
-  list.sort((a, b) => a.d - b.d);
   const er = list.filter(h => h.er === 'yes');
   const pick = er.length && er[0].d <= list[0].d + 10 ? er[0] : list[0];
-  const t = pick.t;
-  const street = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ');
-  const where = [street, t['addr:city']].filter(Boolean).join(', ');
-  return pick.name + (where ? ', ' + where : '') + ' (' + pick.d.toFixed(1) + ' km)';
+  return pick.name + (pick.where ? ', ' + pick.where : '') + ' (' + pick.d.toFixed(1) + ' km)';
+}
+async function fromOverpass(lat, lon) {
+  const started = Date.now();
+  for (const radius of [25000, 60000]) {
+    const q = `[out:json][timeout:8];nwr["amenity"="hospital"]["name"](around:${radius},${lat},${lon});out center tags;`;
+    for (const base of OVERPASS) {
+      if (Date.now() - started > 20000) return null;     /* the place search answers instead */
+      try {
+        const j = await fetchJSON(base + '?data=' + encodeURIComponent(q), null, 8000);
+        const list = (j.elements || []).map(e => {
+          const t = e.tags || {};
+          return { name: t.name, er: t.emergency, la: e.lat || (e.center && e.center.lat), lo: e.lon || (e.center && e.center.lon),
+                   where: [[t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ') };
+        });
+        const h = pickHospital(list, lat, lon);
+        if (h) return h;
+        break;              /* this server answered: none this close, so widen */
+      } catch (e) { /* busy or no answer: the next server */ }
+    }
+  }
+  return null;
+}
+async function fromNominatim(lat, lon) {
+  const d = 0.6;
+  const j = await fetchJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=40&bounded=1' +
+    `&q=hospital&viewbox=${lon - d},${lat + d},${lon + d},${lat - d}`, { headers: { 'Accept-Language': 'en-CA' } }, 15000);
+  const list = (j || []).filter(r => r.type === 'hospital' || r.category === 'amenity').map(r => ({
+    name: r.name || (r.display_name || '').split(',')[0], la: +r.lat, lo: +r.lon,
+    where: addrOf(r.address).replace(/, ON$/, '') }));
+  return pickHospital(list, lat, lon);
+}
+/* The place search (the same service that found the address, which
+   works on the crew's phones) starts at once, alongside the hospital map
+   servers. The map servers' answer is better, because it knows which
+   hospitals have an emergency department, so it is used when it comes
+   in time; otherwise the place search's answer is. */
+async function nearestHospital(lat, lon) {
+  const backup = fromNominatim(lat, lon).catch(() => null);
+  const best = await fromOverpass(lat, lon).catch(() => null);
+  return best || (await backup);
+}
+function mapLink(lat, lon) {
+  document.querySelectorAll('.locmsg').forEach(m => {
+    const a = document.createElement('a');
+    a.href = `https://www.google.com/maps/search/hospital+emergency/@${lat},${lon},12z`;
+    a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Map search';
+    m.appendChild(a);
+  });
 }
 let locating = false;
 function locate(force) {
@@ -641,11 +689,11 @@ function locate(force) {
       ['d_site', 'p_site'].forEach(id => { if (a && (force || empty(id))) document.getElementById(id).value = a; });
       locMsg('Address found. Looking for the nearest hospital\u2026');
     } catch (e) { locMsg('No address found (no signal?). Type the address.'); }
-    try {
-      const h = await nearestHospital(lat, lon);
-      if (h && (force || empty('d_hosp'))) document.getElementById('d_hosp').value = h;
-      locMsg(h ? 'Filled from your location. Check them before signing.' : 'No hospital found within 60 km. Type it in.');
-    } catch (e) { locMsg('Could not look up the hospital (no signal?). Type it in.'); }
+    let h = null;
+    try { h = await nearestHospital(lat, lon); } catch (e) { h = null; }
+    if (h && (force || empty('d_hosp'))) document.getElementById('d_hosp').value = h;
+    if (h) locMsg('Filled from your location. Check them before signing.');
+    else { locMsg('The map services did not answer with a hospital. Type it in, or use'); mapLink(lat, lon); }
     locating = false;
   }, err => {
     locating = false;
@@ -662,6 +710,12 @@ function locate(force) {
    once in, the record cannot be changed or deleted. With no signal the
    crew is told plainly that the photo is their record. */
 const lastSubmit = {};
+/* A form with something typed that has not gone in yet. Leaving or
+   reloading the page asks first, because nothing is kept in the browser. */
+const unsent = { D: false, P: false };
+document.addEventListener('input', e => { const p = e.target.closest && e.target.closest('#paneD, #paneP'); if (p) unsent[p.id.slice(4)] = true; });
+document.addEventListener('change', e => { const p = e.target.closest && e.target.closest('#paneD, #paneP'); if (p) unsent[p.id.slice(4)] = true; });
+window.addEventListener('beforeunload', e => { if (unsent.D || unsent.P) { e.preventDefault(); e.returnValue = ''; } });
 function payloadOf(t) {
   const pane = document.getElementById('pane' + t);
   const fields = {};
@@ -726,12 +780,19 @@ async function submitForm(t) {
       payload: payload, photo_path: path
     }, { Prefer: 'return=minimal' });
     lastSubmit[t] = sig;
-    status('ok', 'Submitted. The office has this form and its photo.');
+    unsent[t] = false;
+    status('ok', 'Submitted. The office has this form.');
+    document.getElementById('overnote').textContent = 'This is the copy kept in the office records.';
+    document.getElementById('overdone').textContent = 'Done';
   } catch (e) {
     const offline = !navigator.onLine || e.message === 'offline' || e instanceof TypeError;
-    status('bad', offline
-      ? 'Not submitted: no signal. This photo is your record, so save it now. Press Submit again when you have signal.'
-      : 'Not submitted: ' + e.message + '. This photo is your record, so save it now.');
+    /* Andrew, 1 December: Export to Photo is gone, so the form itself is
+       the crew's copy until it goes in. It stays filled in on screen,
+       and leaving the page asks first. */
+    status('bad', (offline ? 'Not submitted: no signal.' : 'Not submitted: ' + e.message + '.') +
+      ' Your form is still filled in. Keep this page open and press Submit again when you have signal.');
+    document.getElementById('overnote').textContent = 'Not sent yet. This is what will be sent.';
+    document.getElementById('overdone').textContent = 'Back to the form';
   } finally {
     btn.disabled = false;
   }
@@ -763,6 +824,6 @@ async function submitForm(t) {
   if (window.GE) GE.ready.then(() => { loadNames(); locate(false); });
 })();
 </script>
-<div class="ge-build">GE Field Forms 1.2 &middot; 1 Dec 2026</div>
+<div class="ge-build">GE Field Forms 1.4 &middot; 1 Dec 2026</div>
 </body>
 </html>
