@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Grinyer Environmental</title>
-<meta name="theme-color" content="#0A58C0">
+<meta name="theme-color" content="#0065D3">
 <link rel="icon" href="./ge-mark.png">
 <link rel="apple-touch-icon" href="./ge-mark.png">
 <!-- Grinyer Environmental, Andrew, 1 December 2026. Open to Andrew Grinyer,
@@ -15,9 +15,17 @@
 <script src="/gate.js"></script>
 <script src="./ge.js"></script>
 <style>
+/* The colours and feel of the Grinyer Environmental logo (Andrew,
+   1 December): the sky of the wordmark #74D9FA, the aqua and mid blue of
+   the drop #31CFFB and #20AAED, the deep blue of STORMWATER SERVICES
+   #0065D3. Headings are wide spaced capitals like the logo's lettering,
+   and the water drop's sky to deep blue runs through the bands and
+   buttons. Light and airy, like water. */
 :root{
-  --bg:#F2F6FA; --card:#FFFFFF; --ink:#10263C; --muted:#5B7487; --line:#C9D8E4; --soft:#E6F1FA;
-  --primary:#0A58C0; --accent:#54C3EF; --danger:#C0392B; --ok:#1E7A46; --pad:16px;
+  --bg:#F3FAFE; --card:#FFFFFF; --ink:#0D2B45; --muted:#557A93; --line:#CDE9F7; --soft:#E8F7FE;
+  --primary:#0065D3; --mid:#20AAED; --aqua:#31CFFB; --accent:#74D9FA;
+  --drop:linear-gradient(90deg,#74D9FA 0%,#31CFFB 35%,#20AAED 65%,#0065D3 100%);
+  --danger:#C0392B; --ok:#1E7A46; --pad:16px;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -26,19 +34,19 @@ body{margin:0;background:var(--bg);color:var(--ink);
 header{background:var(--card)}
 header .in{max-width:1000px;margin:0 auto;padding:18px var(--pad) 0}
 header img{height:46px;width:auto;display:block;max-width:100%}
-.b1{height:5px;background:var(--accent);margin-top:14px}
-.b2{height:2px;background:var(--primary)}
+.b1{height:6px;background:var(--drop);margin-top:16px}
+.b2{height:0}
 .wrap{max-width:1000px;margin:0 auto;padding:24px var(--pad) 72px}
-h1{font-size:25px;margin:0 0 4px;letter-spacing:-.01em}
+h1{font-size:22px;margin:0 0 6px;font-weight:400;letter-spacing:.2em;text-transform:uppercase;color:var(--mid)}
 .sub{color:var(--muted);font-size:14px;margin:0 0 18px;max-width:70ch}
-h2{font-size:18px;color:var(--primary);margin:30px 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2{font-size:13.5px;font-weight:800;letter-spacing:.22em;text-transform:uppercase;color:var(--primary);margin:34px 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 h2 .r{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 .forms{display:grid;gap:12px;grid-template-columns:1fr}
 @media(min-width:640px){.forms{grid-template-columns:1fr 1fr}}
 a.form{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);
   border-radius:14px;padding:16px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
-a.form:hover,a.form:focus-visible{border-color:var(--primary);box-shadow:0 6px 18px rgba(10,88,192,.12);outline:none}
-a.form .ico{width:44px;height:44px;border-radius:11px;background:var(--soft);color:var(--primary);display:grid;place-items:center;flex:none}
+a.form:hover,a.form:focus-visible{border-color:var(--mid);box-shadow:0 6px 18px rgba(0,101,211,.12);outline:none}
+a.form .ico{width:44px;height:44px;border-radius:50% 50% 50% 50% / 60% 60% 40% 40%;background:var(--drop);color:#fff;display:grid;place-items:center;flex:none}
 a.form svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 a.form b{display:block;font-size:16px}
 a.form small{color:var(--muted);font-size:13px}
@@ -46,7 +54,7 @@ a.form .go{margin-left:auto;color:var(--primary);font-size:19px}
 .folders{display:grid;gap:14px;grid-template-columns:1fr}
 @media(min-width:820px){.folders{grid-template-columns:1fr 1fr}}
 .folder{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.folder .head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+.folder .head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(90deg,#E8F7FE,#F7FCFF);border-bottom:1px solid var(--line);border-top:3px solid var(--aqua)}
 .folder .head b{font-size:16px;color:var(--primary)}
 .folder .head svg{width:22px;height:22px;stroke:var(--primary);fill:none;stroke-width:1.8;stroke-linejoin:round}
 .folder .head button{margin-left:auto}
@@ -59,7 +67,7 @@ a.form .go{margin-left:auto;color:var(--primary);font-size:19px}
 button,select{font:inherit;font-size:14px;padding:7px 12px;border-radius:9px;border:1px solid var(--line);
   background:var(--card);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--primary);color:var(--primary)}
-button.go{background:var(--primary);border-color:var(--primary);color:#fff}
+button.go{background:linear-gradient(135deg,#20AAED,#0065D3);border-color:#0065D3;color:#fff;font-weight:600}
 button.go:hover{color:#fff;filter:brightness(1.08)}
 button.bad{color:var(--danger)}
 button:disabled{opacity:.55;cursor:default}
@@ -86,6 +94,10 @@ td.n{white-space:nowrap}
 .course .add{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px}
 .course .add label{display:block;font-size:12px;color:var(--muted);margin:0 0 3px}
 .course .add input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);max-width:100%}
+.bulk{background:var(--card);border:1.5px dashed var(--line);border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:var(--muted)}
+.bulk b{color:var(--ink)}
+.bulk button{font-size:13px;padding:3px 9px}
+.bulk .msg{padding:8px 0 0}
 .flag.ok{background:#E7F4EC;color:var(--ok)}
 .flag.soon{background:#FFF3E0;color:#A55A00}
 .ge-build{position:fixed;right:10px;bottom:8px;font-size:11px;color:#8AA3B5;opacity:.8;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -112,6 +124,11 @@ td.n{white-space:nowrap}
   <h2>Employee training <span class="r"><button id="addperson">Add employee</button></span></h2>
   <p class="sub">WHMIS, Working at Heights, Confined Space, and Four or Five Step for each person. Add a certificate as a PDF or a photo.
     Share my training emails one PDF of all of that person's certificates to any address.</p>
+  <div class="bulk drop" id="bulk"><div><b>Add several at once.</b> Drop certificates here, or
+    <button id="bulkpick">choose files</button>, named with the person, the course and the date completed,
+    like <i>Kevin Good WHMIS 2025-03-19.pdf</i>. WHMIS, Working at Heights and Confined Space get an expiry
+    36 months after that date.</div><input type="file" multiple hidden id="bulkfile" accept="application/pdf,image/png,image/jpeg">
+    <div class="msg" id="bulkmsg" hidden></div></div>
   <div class="people" id="people"><div class="empty">Loading&hellip;</div></div>
 
   <h2>Submitted forms <span class="r"><select id="kind"><option value="">All forms</option>
@@ -250,6 +267,7 @@ document.addEventListener('dragleave', function(e){
 document.addEventListener('drop', function(e){
   var f = e.target.closest && e.target.closest('.drop'); if(!f) return;
   e.preventDefault(); f.classList.remove('over');
+  if(f.id === 'bulk') return bulkAdd(e.dataTransfer.files);
   addFiles(f.dataset.folder, e.dataTransfer.files);
 });
 
@@ -365,6 +383,65 @@ function findCert(id){
   return null;
 }
 function trainMsg(name, text, err){ TRAIN.msg = {}; TRAIN.msg[name] = {text: text, err: !!err}; drawTraining(); }
+/* Andrew, 1 December: Safety First certificates expire 36 months from
+   the date completed, so that is filled in for WHMIS, Working at Heights
+   and Confined Space when Expires is left empty. Four or Five Step
+   (the Ministry's awareness modules) does not expire. */
+var EXPIRES_MONTHS = {whmis: 36, heights: 36, confined: 36};
+function plusMonths(day, months){
+  if(!day || !months) return null;
+  var d = new Date(day + 'T12:00:00'); d.setMonth(d.getMonth() + months);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+document.addEventListener('change', function(e){
+  if(e.target.id !== 'cert-done' || !TRAIN.adding) return;
+  var exp = $('cert-exp');
+  if(exp && !exp.value) exp.value = plusMonths(e.target.value, EXPIRES_MONTHS[TRAIN.adding.c]) || '';
+});
+/* Several certificates at once, named "Person Course yyyy-mm-dd". */
+function parseCert(fileName){
+  var base = fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  var low = base.toLowerCase();
+  var person = TRAIN.people.slice().sort(function(a, b){ return b.length - a.length; })
+    .filter(function(p){ return low.indexOf(p.toLowerCase()) === 0; })[0];
+  var rest = person ? low.slice(person.length) : low;
+  var course = /whmis/.test(rest) ? 'whmis' : /height/.test(rest) ? 'heights'
+             : /confined/.test(rest) ? 'confined' : /(four|five|4|5) ?step|step/.test(rest) ? 'steps' : null;
+  var m = base.match(/(\d{4})-(\d{2})-(\d{2})/);
+  var done = m ? m[0] : null;
+  return {person: person || null, course: course, done: done, exp: plusMonths(done, EXPIRES_MONTHS[course])};
+}
+function bulkAdd(files){
+  files = Array.prototype.slice.call(files || []);
+  if(!files.length) return;
+  var box = $('bulkmsg'), added = 0, notAdded = [];
+  box.hidden = false; box.className = 'msg'; box.textContent = 'Adding ' + files.length + ' certificates\u2026';
+  files.reduce(function(p, file){
+    return p.then(function(){
+      var c = parseCert(file.name);
+      if(!c.person){ notAdded.push(file.name + ' (no name it starts with is on the list)'); return; }
+      if(!c.course){ notAdded.push(file.name + ' (which course?)'); return; }
+      if(!/^(application\/pdf|image\/png|image\/jpeg)$/.test(file.type)){ notAdded.push(file.name + ' (not a PDF or photo)'); return; }
+      var already = TRAIN.certs.some(function(x){ return x.person === c.person && x.course === c.course && x.file_name === file.name; });
+      if(already){ notAdded.push(file.name + ' (already on file)'); return; }
+      var path = c.course + '/' + GE.uid4() + '/' + safeName(file.name);
+      return GE.upload(TBUCKET, path, file, file.type)
+        .then(function(){
+          return GE.send('/rest/v1/ge_training', 'POST', {person: c.person, course: c.course, file_name: file.name,
+            path: path, content_type: file.type, size_bytes: file.size, completed_on: c.done, expires_on: c.exp},
+            {Prefer: 'return=minimal'});
+        })
+        .then(function(){ added++; })
+        .catch(function(e){ notAdded.push(file.name + ' (' + e.message + ')'); });
+    });
+  }, Promise.resolve()).then(loadTraining).then(function(){
+    box.className = 'msg' + (notAdded.length ? ' err' : '');
+    box.textContent = 'Added ' + added + (added === 1 ? ' certificate.' : ' certificates.') +
+      (notAdded.length ? ' Not added: ' + notAdded.join('; ') : '');
+  });
+}
+$('bulkfile').addEventListener('change', function(){ bulkAdd(this.files); this.value = ''; });
+
 function saveCert(){
   var a = TRAIN.adding, name = TRAIN.people[a.p];
   var file = $('cert-file').files[0];
@@ -409,6 +486,7 @@ document.addEventListener('click', function(e){
     return;
   }
   if(t.id === 'cert-save') return saveCert();
+  if(t.id === 'bulkpick') return $('bulkfile').click();
   if(t.id === 'cert-cancel'){ TRAIN.adding = null; return drawTraining(); }
   if(d.addcert){ var bits = d.addcert.split('|'); TRAIN.adding = {p: +bits[0], c: bits[1]}; TRAIN.msg = {}; return drawTraining(); }
   if(d.share !== undefined) return share(TRAIN.people[+d.share]);

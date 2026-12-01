@@ -150,14 +150,16 @@ a.tile:active{transform:translateY(0)}
 /* Grinyer Environmental (Andrew, 1 December 2026): its own section in its
    own blues, open to Andrew Grinyer, Ashley Grinyer and Kevin Good only. */
 a.tile.ge{grid-column:1 / -1;flex-direction:row;align-items:center;flex-wrap:wrap;gap:14px 22px;
-  border-color:#BFD8F0;background:linear-gradient(90deg,#FFFFFF 0%,#F2F8FD 100%);
-  border-bottom:4px solid #54C3EF}
-a.tile.ge:hover,a.tile.ge:focus-visible{border-color:#0A58C0;border-bottom-color:#54C3EF;box-shadow:0 6px 18px rgba(10,88,192,.14)}
+  border-color:#CDE9F7;padding-bottom:24px;
+  background:linear-gradient(90deg,#74D9FA 0%,#31CFFB 35%,#20AAED 65%,#0065D3 100%) bottom / 100% 6px no-repeat,
+             linear-gradient(90deg,#FFFFFF 0%,#F3FAFE 100%)}
+a.tile.ge:hover,a.tile.ge:focus-visible{border-color:#20AAED;box-shadow:0 6px 18px rgba(0,101,211,.14)}
 a.tile.ge img{height:40px;width:auto;max-width:100%;display:block}
 a.tile.ge .what{flex:1;min-width:200px}
-a.tile.ge .what p{color:#5B7487}
-a.tile.ge .chip{background:#E6F1FA;color:#0A58C0}
-a.tile.ge .go{color:#0A58C0;margin-left:0}
+a.tile.ge .what b{color:#0065D3;font-weight:800;font-size:14px;letter-spacing:.2em;text-transform:uppercase}
+a.tile.ge .what p{color:#557A93}
+a.tile.ge .chip{background:linear-gradient(135deg,#20AAED,#0065D3);color:#fff}
+a.tile.ge .go{color:#0065D3;margin-left:0}
 a.tile.ge .foot{margin:0;padding:0}
 
 .note{

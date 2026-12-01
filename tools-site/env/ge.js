@@ -14,18 +14,18 @@
 (function(){
   var css = document.createElement('style');
   css.textContent =
-    '#ge-hold{position:fixed;inset:0;z-index:2147483647;background:#F2F6FA;' +
+    '#ge-hold{position:fixed;inset:0;z-index:2147483647;background:#F3FAFE;' +
       'display:grid;place-items:center;font:15px/1.5 -apple-system,BlinkMacSystemFont,' +
-      '"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#5B7487;text-align:center;padding:24px}' +
-    '#ge-hold b{color:#10263C;font-size:17px}' +
-    '#ge-hold a{color:#0A58C0;font-weight:600}' +
+      '"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#557A93;text-align:center;padding:24px}' +
+    '#ge-hold b{color:#0D2B45;font-size:17px}' +
+    '#ge-hold a{color:#0065D3;font-weight:600}' +
     '#ge-bar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;' +
-      'padding:7px 14px;background:#0A58C0;color:#DCEEFB;' +
+      'padding:7px 14px;background:linear-gradient(90deg,#20AAED,#0065D3);color:#E8F7FE;' +
       'font:13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}' +
     '#ge-bar a{color:#fff;text-decoration:none;font-weight:600}' +
     '#ge-bar a:hover{text-decoration:underline}' +
     '#ge-bar .who{margin-left:auto}' +
-    '#ge-bar .off{background:#54C3EF;color:#082338;border-radius:999px;padding:1px 8px;font-weight:700}';
+    '#ge-bar .off{background:#74D9FA;color:#082338;border-radius:999px;padding:1px 8px;font-weight:700}';
   document.head.appendChild(css);
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>GE Field Forms</title>
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0A58C0">
+<meta name="theme-color" content="#0065D3">
 <link rel="icon" href="../ge-mark.png">
 <link rel="apple-touch-icon" href="../ge-mark.png">
 <!-- Grinyer Environmental field forms (Andrew, 1 December 2026). The page Andrew supplied,
@@ -18,13 +18,13 @@
 <script src="../ge.js"></script>
 <style>
   :root {
-    --bg: #f2f6fa;
+    --bg: #f3fafe;
     --card: #ffffff;
     --ink: #10263c;
     --muted: #5b7487;
-    --primary: #0a58c0;
-    --accent: #54c3ef;
-    --line: #c9d8e4;
+    --primary: #0065d3;
+    --accent: #31cffb;
+    --line: #cde9f7;
     --danger: #c0392b;
     --ok: #1e7a46;
     --fieldbg: #ffffff;
@@ -32,24 +32,25 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #0e1824; --card: #16222f; --ink: #e8f0f7; --muted: #8aa3b5;
-      --primary: #4d94e8; --accent: #54c3ef; --line: #2c4154; --fieldbg: #0f1b27;
+      --primary: #4d94e8; --accent: #31cffb; --line: #2c4154; --fieldbg: #0f1b27;
     }
   }
   :root[data-theme="dark"] {
     --bg: #0e1824; --card: #16222f; --ink: #e8f0f7; --muted: #8aa3b5;
-    --primary: #4d94e8; --accent: #54c3ef; --line: #2c4154; --fieldbg: #0f1b27;
+    --primary: #4d94e8; --accent: #31cffb; --line: #2c4154; --fieldbg: #0f1b27;
   }
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; padding: 0 0 60px; }
   .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
   header img { width: 240px; max-width: 80%; display: block; }
-  .bar { height: 5px; background: var(--accent); border-radius: 3px; margin: 10px 0 2px; }
-  .bar2 { height: 2px; background: var(--primary); border-radius: 2px; margin-bottom: 12px; }
+  /* The water drop of the logo, sky to deep blue (Andrew, 1 December: the colour and feel of the logo). */
+  .bar { height: 6px; background: linear-gradient(90deg, #74d9fa 0%, #31cffb 35%, #20aaed 65%, #0065d3 100%); border-radius: 3px; margin: 10px 0 12px; }
+  .bar2 { display: none; }
   .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
   .tabs button { flex: 1; padding: 12px 6px; font-size: 15px; font-weight: 700; border: 2px solid var(--primary); background: var(--card); color: var(--primary); border-radius: 10px; }
   .tabs button.on { background: var(--primary); color: #fff; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
-  h2 { font-size: 17px; color: var(--primary); margin-bottom: 10px; }
+  h2 { font-size: 14px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--primary); margin-bottom: 10px; }
   h3 { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin: 10px 0 6px; }
   label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 8px 0 3px; }
   input[type=text], input[type=time], input[type=date], textarea {
@@ -78,7 +79,7 @@
   .limits b { color: var(--danger); }
   .actions { position: sticky; bottom: 10px; display: flex; gap: 10px; margin-top: 8px; }
   .actions button { flex: 1; padding: 15px; font-size: 16px; font-weight: 800; border-radius: 12px; border: none; }
-  .export { background: var(--primary); color: #fff; }
+  .export { background: linear-gradient(135deg, #20aaed, #0065d3); color: #fff; }
   .clear { background: var(--card); color: var(--danger); border: 1.5px solid var(--danger) !important; }
   #overlay { position: fixed; inset: 0; background: rgba(8,16,26,0.92); z-index: 50; display: none; flex-direction: column; align-items: center; padding: 16px; overflow-y: auto; }
   #overlay.show { display: flex; }
@@ -94,7 +95,7 @@
   #overlay .status { max-width: 560px; width: 100%; border-radius: 10px; padding: 10px 14px; margin: 4px 0 10px; font-size: 15px; font-weight: 700; text-align: center; }
   #overlay .status.ok { background: #1e7a46; color: #fff; }
   #overlay .status.bad { background: #c0392b; color: #fff; }
-  #overlay .status.wait { background: #54c3ef; color: #082338; }
+  #overlay .status.wait { background: #74d9fa; color: #082338; }
   .ge-build { position: fixed; right: 10px; bottom: 4px; font-size: 11px; color: var(--muted); opacity: .7; pointer-events: none; font-family: ui-monospace, Menlo, monospace; }
 </style>
 </head>
@@ -375,8 +376,8 @@ function exportForm(t, quiet) {
   // header
   if (logo.complete && logo.naturalWidth) x.drawImage(logo, M, 40, 420, 420 * logo.naturalHeight / logo.naturalWidth);
   y = 140;
-  x.fillStyle = '#54c3ef'; x.fillRect(M, y, W - 2 * M, 8); y += 14;
-  x.fillStyle = '#0a58c0'; x.fillRect(M, y, W - 2 * M, 3); y += 50;
+  x.fillStyle = '#31cffb'; x.fillRect(M, y, W - 2 * M, 8); y += 14;
+  x.fillStyle = '#0065d3'; x.fillRect(M, y, W - 2 * M, 3); y += 50;
   text(t === 'D' ? 'GE DHA: DAILY HAZARD ASSESSMENT' : 'GE CSP: CONFINED SPACE ENTRY PERMIT', M, y, 34, true); y += 20;
   text('Grinyer Environmental  ·  Exported ' + new Date().toLocaleString(), M, y + 24, 20, false, '#5b7487'); y += 60;
 
@@ -389,7 +390,7 @@ function exportForm(t, quiet) {
     x.strokeStyle = '#d7e2ea'; x.beginPath(); x.moveTo(M, y + 42); x.lineTo(W - M, y + 42); x.stroke();
     y += 72;
   }
-  function section(title) { y += 10; text(title, M, y, 26, true, '#0a58c0'); y += 14; x.fillStyle = '#54c3ef'; x.fillRect(M, y, W - 2 * M, 4); y += 36; }
+  function section(title) { y += 10; text(title, M, y, 26, true, '#0065d3'); y += 14; x.fillStyle = '#31cffb'; x.fillRect(M, y, W - 2 * M, 4); y += 36; }
   function checkLine(label, v, color) {
     text(v || '--', M, y, 22, true, color || (v === 'N' ? '#c0392b' : '#1e7a46'));
     x.fillStyle = '#10263c'; font(21); wrap(label, M + 60, W - M, 26); y += 10;
@@ -483,7 +484,7 @@ function exportForm(t, quiet) {
     sig('Closeout signature', pads['p_closesig'], (val('p_closed') || '') + (val('p_ctime') ? '  ·  ' + val('p_ctime') : ''));
   }
   y += 20;
-  x.fillStyle = '#0a58c0'; x.fillRect(0, y, W, 16); y += 16;
+  x.fillStyle = '#0065d3'; x.fillRect(0, y, W, 16); y += 16;
 
   const out = document.createElement('canvas');
   out.width = W; out.height = y;
