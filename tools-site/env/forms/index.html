@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>GE Field Forms</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0A58C0">
+<link rel="icon" href="../ge-mark.png">
+<link rel="apple-touch-icon" href="../ge-mark.png">
+<!-- Grinyer Environmental field forms (Andrew, 1 December 2026). The page Andrew supplied,
+     with Submit added: each completed form is kept in Supabase (ge_form_submissions) and its
+     photo in the ge-form-photos bucket, as well as the photo export, which still works with
+     no signal. Open to Andrew Grinyer, Ashley Grinyer and Kevin Good (../ge.js, can_use_ge()).
+     Nothing about a form is kept in the browser, so stale safety data never carries over. -->
+<script>window.GE_BAR_LINKS = '<a href="/">&larr; All tools</a><a href="../">Grinyer Environmental</a>';</script>
+<script src="/gate.js"></script>
+<script src="../ge.js"></script>
 <style>
   :root {
     --bg: #f2f6fa;
@@ -75,6 +87,15 @@
   #overlay img { width: 100%; max-width: 560px; border-radius: 6px; background: #fff; }
   #overlay button { margin-top: 14px; padding: 12px 30px; font-size: 15px; font-weight: 700; border-radius: 10px; border: none; background: var(--accent); color: #082338; }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  select { width: 100%; padding: 10px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--fieldbg); color: var(--ink); }
+  table.log select { padding: 8px 4px; font-size: 15px; }
+  .submit { background: var(--ok); color: #fff; }
+  .actions button:disabled { opacity: .6; }
+  #overlay .status { max-width: 560px; width: 100%; border-radius: 10px; padding: 10px 14px; margin: 4px 0 10px; font-size: 15px; font-weight: 700; text-align: center; }
+  #overlay .status.ok { background: #1e7a46; color: #fff; }
+  #overlay .status.bad { background: #c0392b; color: #fff; }
+  #overlay .status.wait { background: #54c3ef; color: #082338; }
+  .ge-build { position: fixed; right: 10px; bottom: 4px; font-size: 11px; color: var(--muted); opacity: .7; pointer-events: none; font-family: ui-monospace, Menlo, monospace; }
 </style>
 </head>
 <body>
@@ -124,6 +145,7 @@
     <div class="actions">
       <button class="clear" onclick="clearForm('D')">Clear</button>
       <button class="export" onclick="exportForm('D')">Export to Photo</button>
+      <button class="submit" id="submitD" onclick="submitForm('D')">Submit</button>
     </div>
   </div>
 
@@ -140,8 +162,8 @@
       <label>Site / Address</label><input type="text" id="p_site">
       <label>Structure ID(s)</label><input type="text" id="p_structs">
       <div class="grid2">
-        <div><label>Entrant</label><input type="text" id="p_entrant"></div>
-        <div><label>Attendant</label><input type="text" id="p_attendant"></div>
+        <div><label>Entrant</label><select id="p_entrant" class="crewpick"></select></div>
+        <div><label>Attendant</label><select id="p_attendant" class="crewpick"></select></div>
       </div>
       <p class="note">Work: stormwater unit installation per the applicable Safe Work Practice (CB Shield or Hydroworks products). Cold work only. No hot work permitted under this permit. One permit covers one site for one shift and may include several structures.</p>
     </div>
@@ -177,13 +199,15 @@
     <div class="actions">
       <button class="clear" onclick="clearForm('P')">Clear</button>
       <button class="export" onclick="exportForm('P')">Export to Photo</button>
+      <button class="submit" id="submitP" onclick="submitForm('P')">Submit</button>
     </div>
   </div>
 </div>
 
 <div id="overlay">
+  <div class="status" id="substatus" style="display:none"></div>
   <p>Press and hold the image, then choose "Add to Photos"</p>
-  <small>The form is saved only as this image. Nothing is stored in the browser, so save the photo before closing.</small>
+  <small id="overnote">Export to Photo does not submit the form. Nothing is stored in the browser, so save the photo before closing, and press Submit to keep it in the office records.</small>
   <img id="outimg" alt="Completed form">
   <button onclick="document.getElementById('overlay').classList.remove('show')">Done</button>
 </div>
@@ -220,7 +244,10 @@ const PERMIT_CHECKS = [
 const state = { yn: {}, crew: 0, gas: 0, entry: 0 };
 const pads = {};
 
-function el(h) { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; }
+/* A table row has to be read inside a table body. Read inside a div, the
+   browser throws the row and cell tags away, which left the gas log, the
+   entry log and both permit signature pads empty in the page as supplied. */
+function el(h) { const d = document.createElement(/^\s*<tr/i.test(h) ? 'tbody' : 'div'); d.innerHTML = h; return d.firstElementChild; }
 
 function ynRow(group, i, text) {
   const id = group + i;
@@ -310,8 +337,9 @@ function addEntryRow() {
   const tbl = document.getElementById('p_entry');
   if (!state.entry) tbl.appendChild(el('<tr><th>Structure</th><th>Entrant</th><th>In</th><th>Out</th></tr>'));
   const i = ++state.entry;
-  tbl.appendChild(el(`<tr><td><input type="text" id="p_es${i}"></td><td><input type="text" id="p_en${i}"></td>
+  tbl.appendChild(el(`<tr><td><input type="text" id="p_es${i}"></td><td><select id="p_en${i}" class="crewpick"></select></td>
     <td><input type="time" id="p_ei${i}"></td><td><input type="time" id="p_eo${i}"></td></tr>`));
+  fillPick(document.getElementById('p_en' + i));
 }
 
 function showTab(t) {
@@ -322,7 +350,9 @@ function showTab(t) {
 }
 function clearForm(t) {
   if (!confirm('Clear this form?')) return;
-  document.querySelectorAll(`#pane${t} input, #pane${t} textarea`).forEach(i => i.value = '');
+  document.querySelectorAll(`#pane${t} input, #pane${t} textarea, #pane${t} select`).forEach(i => i.value = '');
+  document.querySelectorAll(`#pane${t} input.bad`).forEach(i => i.classList.remove('bad'));
+  delete lastSubmit[t];
   document.querySelectorAll(`#pane${t} .yn button`).forEach(b => b.classList.remove('on'));
   for (const k in state.yn) if (k.startsWith(t === 'D' ? 'd' : 'p')) delete state.yn[k];
   for (const k in pads) if (k.startsWith(t === 'D' ? 'd_' : 'p_')) pads[k].clear();
@@ -333,7 +363,7 @@ const logo = new Image();
 logo.src = document.querySelector('header img').src;
 function val(id) { const e = document.getElementById(id); return e ? e.value : ''; }
 
-function exportForm(t) {
+function exportForm(t, quiet) {
   const W = 1240; let y = 0;
   const c = document.createElement('canvas');
   c.width = W; c.height = 4000;
@@ -377,8 +407,16 @@ function exportForm(t) {
     const sw = 420, sh = 110;
     x.strokeStyle = '#c9d8e4'; x.strokeRect(M, y, sw, sh);
     if (pad) {
-      const pc = pad.canvas, r = pc.getBoundingClientRect();
-      x.drawImage(pc, 0, 0, pc.width, pc.height, M + 4, y + 4, sw - 8, sh - 8);
+      /* The strokes are drawn again in dark ink, because on a phone in dark
+         mode the pad draws in light ink, which vanished on the white photo. */
+      const pc = pad.canvas, cw = pc.width / 2, ch = pc.height / 2;
+      if (cw && ch) {
+        x.save(); x.beginPath(); x.rect(M + 4, y + 4, sw - 8, sh - 8); x.clip();
+        x.translate(M + 4, y + 4); x.scale((sw - 8) / cw, (sh - 8) / ch);
+        x.strokeStyle = '#10263c'; x.lineWidth = 2; x.lineCap = 'round'; x.lineJoin = 'round';
+        for (const s of pad.strokes()) { x.beginPath(); s.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); x.stroke(); }
+        x.restore();
+      }
     }
     if (nameLine) text(nameLine, M + sw + 24, y + sh - 10, 23, true);
     y += sh + 34;
@@ -450,8 +488,141 @@ function exportForm(t) {
   const out = document.createElement('canvas');
   out.width = W; out.height = y;
   out.getContext('2d').drawImage(c, 0, 0);
-  document.getElementById('outimg').src = out.toDataURL('image/png');
+  const png = out.toDataURL('image/png');
+  document.getElementById('outimg').src = png;
+  if (!quiet) {
+    document.getElementById('substatus').style.display = 'none';
+    document.getElementById('overlay').classList.add('show');
+  }
+  return png;
+}
+
+/* ---------- entrant and attendant names (Andrew, 1 December) ----------
+   A drop down of the crew, with Add new. The list lives in the database
+   (ge_crew_names) so a name added on one phone is there on the others. A
+   name added with no signal is used on this form and saved to the list
+   once the page can reach the database. */
+let CREW = ['Andrew Grinyer', 'Kevin Good', 'Scott Astley', 'Larry Ferriman'];
+const ADD_NEW = '__add_new__';
+function sortCrew() { CREW = Array.from(new Set(CREW)).sort((a, b) => a.localeCompare(b)); }
+function fillPick(sel) {
+  const keep = sel.value;
+  const names = CREW.slice();
+  if (keep && keep !== ADD_NEW && names.indexOf(keep) < 0) names.push(keep);
+  sel.innerHTML = '<option value="">Choose</option>' +
+    names.map(n => `<option>${n.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</option>`).join('') +
+    `<option value="${ADD_NEW}">Add new name…</option>`;
+  sel.value = keep === ADD_NEW ? '' : keep;
+  sel.dataset.was = sel.value;
+}
+function fillPicks() { document.querySelectorAll('select.crewpick').forEach(fillPick); }
+document.addEventListener('change', e => {
+  const sel = e.target;
+  if (!sel.classList || !sel.classList.contains('crewpick')) return;
+  if (sel.value !== ADD_NEW) { sel.dataset.was = sel.value; return; }
+  const typed = (prompt('New name (first and last)') || '').replace(/\s+/g, ' ').trim();
+  if (!typed) { sel.value = sel.dataset.was || ''; return; }
+  const known = CREW.find(n => n.toLowerCase() === typed.toLowerCase());
+  const name = known || typed;
+  if (!known) { CREW.push(name); sortCrew(); saveName(name); }
+  fillPicks();
+  sel.value = name; sel.dataset.was = name;
+});
+const unsavedNames = [];
+function saveName(name) {
+  if (!window.GE) return;
+  GE.send('/rest/v1/ge_crew_names', 'POST', { name: name }, { Prefer: 'return=minimal,resolution=ignore-duplicates' })
+    .catch(() => { if (unsavedNames.indexOf(name) < 0) unsavedNames.push(name); });
+}
+function loadNames() {
+  return GE.get('/rest/v1/ge_crew_names?select=name&order=name.asc').then(rows => {
+    CREW = CREW.filter(n => unsavedNames.indexOf(n) >= 0).concat(rows.map(r => r.name));
+    if (rows.length) { sortCrew(); fillPicks(); }
+    unsavedNames.splice(0).forEach(saveName);
+  }).catch(() => {});
+}
+
+/* ---------- Submit (Andrew, 1 December) ----------
+   Keeps the completed form in the office records as well as (never
+   instead of) the photo: the photo is made first and always shown, then
+   the photo goes to the ge-form-photos bucket and the form to
+   ge_form_submissions. The database stamps the time and who sent it, and
+   once in, the record cannot be changed or deleted. With no signal the
+   crew is told plainly that the photo is their record. */
+const lastSubmit = {};
+function payloadOf(t) {
+  const pane = document.getElementById('pane' + t);
+  const fields = {};
+  pane.querySelectorAll('input[id], textarea[id], select[id]').forEach(e => { fields[e.id] = e.value; });
+  const pre = t === 'D' ? 'd' : 'p';
+  const yn = {};
+  for (const k in state.yn) if (k.startsWith(pre)) yn[k] = state.yn[k];
+  const sigs = {};
+  for (const k in pads) if (k.startsWith(pre + '_') && pads[k].strokes().length)
+    sigs[k] = { strokes: pads[k].strokes(), image: pads[k].canvas.toDataURL('image/png') };
+  const p = { form: t === 'D' ? 'GE DHA 001 / 002' : 'GE CSP 001 / 002', fields, yn, signatures: sigs,
+              questions: t === 'D' ? { dc: DHA_CHECKS, dr: RESCUE } : { pc: PERMIT_CHECKS },
+              phone_time: new Date().toISOString() };
+  if (t === 'D') {
+    p.rows = { crew: state.crew };
+    p.crew = [];
+    for (let i = 1; i <= state.crew; i++)
+      p.crew.push({ name: val('d_cn' + i), role: val('d_cr' + i), signed: !!(pads['d_cs' + i] && pads['d_cs' + i].strokes().length) });
+  } else {
+    p.rows = { gas: state.gas, entry: state.entry };
+    p.gas = []; p.entry = [];
+    for (let i = 1; i <= state.gas; i++) {
+      const g = { t: val('p_gt' + i), s: val('p_gs' + i), o: val('p_go' + i), l: val('p_gl' + i), c: val('p_gc' + i), h: val('p_gh' + i) };
+      if (Object.values(g).some(v => v)) p.gas.push(g);
+    }
+    for (let i = 1; i <= state.entry; i++) {
+      const e = { s: val('p_es' + i), n: val('p_en' + i), i: val('p_ei' + i), o: val('p_eo' + i) };
+      if (Object.values(e).some(v => v)) p.entry.push(e);
+    }
+  }
+  return p;
+}
+function status(kind, text) {
+  const s = document.getElementById('substatus');
+  s.className = 'status ' + kind; s.textContent = text; s.style.display = '';
+}
+async function submitForm(t) {
+  const btn = document.getElementById('submit' + t);
+  if (btn.disabled) return;
+  const payload = payloadOf(t);
+  const sig = JSON.stringify([payload.fields, payload.yn, Object.keys(payload.signatures).map(k => payload.signatures[k].strokes)]);
+  if (lastSubmit[t] === sig &&
+      !confirm('This form has already been submitted. Submit it again as a second record?')) return;
+  const date = t === 'D' ? val('d_date') : val('p_date');
+  if (!date) { alert('Fill in the date first.'); return; }
+  const png = exportForm(t, true);
+  status('wait', 'Submitting…');
   document.getElementById('overlay').classList.add('show');
+  btn.disabled = true;
+  try {
+    if (!window.GE || !navigator.onLine) throw new Error('offline');
+    const id = GE.uid4();
+    const now = new Date();
+    const path = now.getUTCFullYear() + '/' + String(now.getUTCMonth() + 1).padStart(2, '0') + '/' + id + '.png';
+    const blob = await (await fetch(png)).blob();
+    await GE.upload('ge-form-photos', path, blob, 'image/png');
+    await GE.send('/rest/v1/ge_form_submissions', 'POST', {
+      id: id, form_type: t === 'D' ? 'dha' : 'csp', form_date: date,
+      site: t === 'D' ? val('d_site') : val('p_site'),
+      project: t === 'D' ? val('d_proj') : val('p_no'),
+      structure_ids: t === 'D' ? val('d_structs') : val('p_structs'),
+      payload: payload, photo_path: path
+    }, { Prefer: 'return=minimal' });
+    lastSubmit[t] = sig;
+    status('ok', 'Submitted. The office has this form and its photo.');
+  } catch (e) {
+    const offline = !navigator.onLine || e.message === 'offline' || e instanceof TypeError;
+    status('bad', offline
+      ? 'Not submitted: no signal. This photo is your record, so save it now. Press Submit again when you have signal.'
+      : 'Not submitted: ' + e.message + '. This photo is your record, so save it now.');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* init */
@@ -464,15 +635,21 @@ function exportForm(t) {
   PERMIT_CHECKS.forEach((q, i) => pc.appendChild(ynRow('pc', i, q)));
   addCrew(); addCrew();
   addGasRow(); addGasRow(); addGasRow();
+  fillPick(document.getElementById('p_entrant')); fillPick(document.getElementById('p_attendant'));
   addEntryRow(); addEntryRow();
   pads['p_authsig'] = makePad(document.getElementById('p_authsig'));
   pads['p_closesig'] = makePad(document.getElementById('p_closesig'));
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    /* The phone's own date. toISOString gave tomorrow's date after 7 or 8 PM in Ontario. */
+    const n = new Date(), today = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
     document.getElementById('d_date').value = today;
     document.getElementById('p_date').value = today;
   } catch (e) {}
+  /* Opened from a form's own button on the Grinyer Environmental page. */
+  if (/[?&]f=csp\b/.test(location.search)) showTab('P');
+  if (window.GE) GE.ready.then(loadNames);
 })();
 </script>
+<div class="ge-build">GE Field Forms 1.1 &middot; 1 Dec 2026</div>
 </body>
 </html>

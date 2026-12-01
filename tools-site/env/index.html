@@ -73,6 +73,21 @@ td.n{white-space:nowrap}
 .flag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#FBE9E7;color:var(--danger);white-space:nowrap}
 .kind{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--primary);white-space:nowrap}
 .drop.over{outline:2px dashed var(--primary);outline-offset:-6px}
+.people{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:820px){.people{grid-template-columns:1fr 1fr}}
+.person .head b{font-size:16px;color:var(--primary)}
+.course{padding:10px 14px;border-bottom:1px solid #EDF2F6}
+.course:last-child{border-bottom:0}
+.course .top{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+.course .top b{font-size:14px;white-space:nowrap}
+.course .top small{color:var(--muted);font-size:12px}
+.course .top button{margin-left:auto;font-size:13px;padding:5px 10px}
+.course .doc{padding:6px 0 0;border:0}
+.course .add{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px}
+.course .add label{display:block;font-size:12px;color:var(--muted);margin:0 0 3px}
+.course .add input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);max-width:100%}
+.flag.ok{background:#E7F4EC;color:var(--ok)}
+.flag.soon{background:#FFF3E0;color:#A55A00}
 .ge-build{position:fixed;right:10px;bottom:8px;font-size:11px;color:#8AA3B5;opacity:.8;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 </style>
 </head>
@@ -81,7 +96,7 @@ td.n{white-space:nowrap}
   <div class="b1"></div><div class="b2"></div></header>
 <div class="wrap">
   <h1>Grinyer Environmental</h1>
-  <p class="sub">Safety forms for the crew, the product documents, and every form that has been submitted.</p>
+  <p class="sub">Safety forms for the crew, the product documents, each employee’s training, and every form that has been submitted.</p>
 
   <h2>Safety forms</h2>
   <div class="forms">
@@ -93,6 +108,11 @@ td.n{white-space:nowrap}
 
   <h2>Documents</h2>
   <div class="folders" id="folders"></div>
+
+  <h2>Employee training <span class="r"><button id="addperson">Add employee</button></span></h2>
+  <p class="sub">WHMIS, Working at Heights, Confined Space, and Four or Five Step for each person. Add a certificate as a PDF or a photo.
+    Share my training emails one PDF of all of that person's certificates to any address.</p>
+  <div class="people" id="people"><div class="empty">Loading&hellip;</div></div>
 
   <h2>Submitted forms <span class="r"><select id="kind"><option value="">All forms</option>
     <option value="dha">Daily Hazard Assessments</option><option value="csp">Confined Space Permits</option></select></span></h2>
@@ -271,7 +291,149 @@ document.addEventListener('click', function(e){
     .catch(function(err){ w.close(); alert(err.message); });
 });
 
-GE.ready.then(function(){ loadDocs(); loadSubs(); });
+/* ---- employee training (Andrew, 1 December) ------------------------
+   One card per person in ge_crew_names (the same names as the permit's
+   entrant and attendant drop downs), with WHMIS, Working at Heights,
+   Confined Space and Four or Five Step. Share my training asks for an
+   email address and the ge-share-training function sends one PDF of
+   that person's certificates there. */
+var COURSES = [
+  {key: 'whmis', name: 'WHMIS'},
+  {key: 'heights', name: 'Working at Heights'},
+  {key: 'confined', name: 'Confined Space'},
+  {key: 'steps', name: 'Four or Five Step', note: 'Worker awareness in 4 Steps, or Supervisor in 5 Steps'}
+];
+var TRAIN = {people: [], certs: [], adding: null, msg: {}};
+var TBUCKET = 'ge-training';
+function loadTraining(){
+  return Promise.all([
+    GE.get('/rest/v1/ge_crew_names?select=name&order=name.asc'),
+    GE.get('/rest/v1/ge_training?select=*&order=completed_on.desc.nullslast,uploaded_at.desc')
+  ]).then(function(got){
+    TRAIN.people = got[0].map(function(r){ return r.name; });
+    TRAIN.certs = got[1];
+    drawTraining();
+  }).catch(function(e){ $('people').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function dayText(d){
+  if(!d) return '';
+  return new Date(d + 'T12:00:00').toLocaleDateString('en-CA', {year: 'numeric', month: 'short', day: 'numeric'});
+}
+function expiryFlag(d){
+  if(!d) return '';
+  var now = new Date(); now.setHours(0, 0, 0, 0);
+  var e = new Date(d + 'T00:00:00'), days = Math.round((e - now) / 86400000);
+  if(days < 0) return ' <span class="flag">Expired ' + esc(dayText(d)) + '</span>';
+  if(days <= 60) return ' <span class="flag soon">Expires ' + esc(dayText(d)) + '</span>';
+  return ' <span class="flag ok">Good to ' + esc(dayText(d)) + '</span>';
+}
+function drawTraining(){
+  if(!TRAIN.people.length){ $('people').innerHTML = '<div class="empty">Nobody yet. Add employee.</div>'; return; }
+  $('people').innerHTML = TRAIN.people.map(function(name, pi){
+    var mine = TRAIN.certs.filter(function(c){ return c.person === name; });
+    var m = TRAIN.msg[name];
+    return '<div class="folder person"><div class="head"><b>' + esc(name) + '</b>' +
+      '<button class="go" data-share="' + pi + '"' + (mine.length ? '' : ' disabled title="No training on file yet"') +
+      '>Share my training</button></div>' +
+      (m ? '<div class="msg' + (m.err ? ' err' : '') + '">' + esc(m.text) + '</div>' : '') +
+      COURSES.map(function(c){
+        var list = mine.filter(function(x){ return x.course === c.key; });
+        var open = TRAIN.adding && TRAIN.adding.p === pi && TRAIN.adding.c === c.key;
+        return '<div class="course"><div class="top"><b>' + esc(c.name) + '</b>' +
+          (c.note ? '<small>' + esc(c.note) + '</small>' : '') +
+          (list.length ? '' : '<small>Nothing on file</small>') +
+          '<button data-addcert="' + pi + '|' + c.key + '">Add</button></div>' +
+          list.map(function(x){
+            return '<div class="doc"><span class="name">' + esc(x.file_name) + expiryFlag(x.expires_on) +
+              '<small>' + (x.completed_on ? 'Completed ' + esc(dayText(x.completed_on)) + ' &middot; ' : '') +
+              'added ' + esc(when(x.uploaded_at)) + (x.uploaded_by_name ? ' by ' + esc(x.uploaded_by_name) : '') + '</small></span>' +
+              '<span class="acts"><button data-tview="' + x.id + '">View</button>' +
+              '<button data-tdl="' + x.id + '">Download</button>' +
+              '<button class="bad" data-trm="' + x.id + '">Remove</button></span></div>';
+          }).join('') +
+          (open ? '<div class="add"><div><label>Certificate (PDF or photo)</label>' +
+            '<input type="file" id="cert-file" accept="application/pdf,image/png,image/jpeg"></div>' +
+            '<div><label>Completed</label><input type="date" id="cert-done"></div>' +
+            '<div><label>Expires (if it does)</label><input type="date" id="cert-exp"></div>' +
+            '<div><button class="go" id="cert-save">Save</button> <button id="cert-cancel">Cancel</button></div></div>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+  }).join('');
+}
+function findCert(id){
+  for(var i = 0; i < TRAIN.certs.length; i++) if(TRAIN.certs[i].id === id) return TRAIN.certs[i];
+  return null;
+}
+function trainMsg(name, text, err){ TRAIN.msg = {}; TRAIN.msg[name] = {text: text, err: !!err}; drawTraining(); }
+function saveCert(){
+  var a = TRAIN.adding, name = TRAIN.people[a.p];
+  var file = $('cert-file').files[0];
+  if(!file) return alert('Choose the certificate first.');
+  if(!/^(application\/pdf|image\/png|image\/jpeg)$/.test(file.type))
+    return alert('A certificate has to be a PDF, or a photo as PNG or JPEG.');
+  var done = $('cert-done').value || null, exp = $('cert-exp').value || null;
+  $('cert-save').disabled = true; $('cert-save').textContent = 'Saving…';
+  var path = a.c + '/' + GE.uid4() + '/' + safeName(file.name);
+  GE.upload(TBUCKET, path, file, file.type)
+    .then(function(){
+      return GE.send('/rest/v1/ge_training', 'POST', {person: name, course: a.c, file_name: file.name, path: path,
+        content_type: file.type, size_bytes: file.size, completed_on: done, expires_on: exp}, {Prefer: 'return=minimal'});
+    })
+    .then(function(){ TRAIN.adding = null; TRAIN.msg = {}; return loadTraining(); })
+    .catch(function(e){ TRAIN.adding = null; trainMsg(name, 'Not saved: ' + e.message, true); });
+}
+function share(name){
+  var email = (prompt('Send ' + name + '’s training to which email address?') || '').trim();
+  if(!email) return;
+  if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return trainMsg(name, 'That email address does not look right.', true);
+  trainMsg(name, 'Making the PDF and sending it to ' + email + '…');
+  GE.send('/functions/v1/ge-share-training', 'POST', {person: name, email: email})
+    .then(function(j){
+      var skipped = j && j.skipped && j.skipped.length ? ' Left out: ' + j.skipped.join(', ') + '.' : '';
+      trainMsg(name, 'Sent to ' + email + ': one PDF with ' + (j && j.files) + (j && j.files === 1 ? ' certificate.' : ' certificates.') + skipped);
+    })
+    .catch(function(e){
+      trainMsg(name, /404|not found|Failed to fetch/i.test(e.message) && !/training/i.test(e.message)
+        ? 'Not sent: the ge-share-training function is not in Supabase yet.' : 'Not sent: ' + e.message, true);
+    });
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button'); if(!t) return;
+  var d = t.dataset;
+  if(t.id === 'addperson'){
+    var n = (prompt('Name of the employee (first and last)') || '').replace(/\s+/g, ' ').trim();
+    if(!n) return;
+    if(TRAIN.people.some(function(p){ return p.toLowerCase() === n.toLowerCase(); })) return;
+    GE.send('/rest/v1/ge_crew_names', 'POST', {name: n}, {Prefer: 'return=minimal,resolution=ignore-duplicates'})
+      .then(loadTraining).catch(function(err){ alert('Not added: ' + err.message); });
+    return;
+  }
+  if(t.id === 'cert-save') return saveCert();
+  if(t.id === 'cert-cancel'){ TRAIN.adding = null; return drawTraining(); }
+  if(d.addcert){ var bits = d.addcert.split('|'); TRAIN.adding = {p: +bits[0], c: bits[1]}; TRAIN.msg = {}; return drawTraining(); }
+  if(d.share !== undefined) return share(TRAIN.people[+d.share]);
+  var cert = findCert(d.tview || d.tdl || d.trm);
+  if(!cert) return;
+  if(d.tview || d.tdl){
+    var w = d.tview ? window.open('', '_blank') : null;
+    GE.link(TBUCKET, cert.path, d.tdl ? cert.file_name : null).then(function(u){
+      if(w) w.location = u; else location.href = u;
+    }).catch(function(err){ if(w) w.close(); trainMsg(cert.person, err.message, true); });
+    return;
+  }
+  if(d.trm){
+    if(!confirm('Remove ' + cert.file_name + ' from ' + cert.person + '’s training?')) return;
+    GE.send('/rest/v1/ge_training?id=eq.' + cert.id, 'DELETE', null, {Prefer: 'return=representation'})
+      .then(function(rows){
+        if(!rows || !rows.length) throw new Error('Not removed. It may already be gone.');
+        return GE.removeFile(TBUCKET, cert.path).catch(function(){});
+      })
+      .then(loadTraining)
+      .catch(function(err){ trainMsg(cert.person, err.message, true); });
+  }
+});
+
+GE.ready.then(function(){ loadDocs(); loadTraining(); loadSubs(); });
 drawFolders();
 })();
 </script>

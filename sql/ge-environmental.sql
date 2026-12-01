@@ -17,6 +17,9 @@
 --      submitted form is kept here with the photo of it
 --    entrant and attendant drop downs: Andrew Grinyer, Kevin Good,
 --      Scott Astley, Larry Ferriman, with Add new (Andrew, 1 December)
+--    each employee's training certificates (WHMIS, Working at Heights,
+--      Confined Space, Four or Five Step) with Share my training, which
+--      emails a PDF of them to an address typed in (Andrew, 1 December)
 --
 --  WHO MAY
 --    can_use_ge()   true only for a login listed in ge_access. A list of
@@ -266,9 +269,99 @@ create policy ge_form_photos_add on storage.objects for insert to authenticated
   with check (bucket_id = 'ge-form-photos' and public.can_use_ge()
               and name ~ '^[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}\.png$');
 
+-- ---------- 6. each employee's training --------------------------------
+-- Andrew, 1 December: a space for each employee's safety training:
+-- WHMIS, Working at Heights, Confined Space, and Four or Five Step
+-- (Worker Health and Safety Awareness in 4 Steps, Supervisor in 5 Steps).
+-- The employees are the names in ge_crew_names, the same list as the
+-- entrant and attendant drop downs. "Share my training" emails one PDF
+-- of a person's certificates through the ge-share-training function,
+-- which reads them as the person pressing the button, so it can only
+-- send what that login may see here. Every share is logged.
+create table if not exists public.ge_training (
+  id            uuid primary key default gen_random_uuid(),
+  person        text not null references public.ge_crew_names (name) on update cascade,
+  course        text not null check (course in ('whmis', 'heights', 'confined', 'steps')),
+  file_name     text not null,
+  path          text not null unique,      -- in the ge-training bucket
+  content_type  text,
+  size_bytes    bigint,
+  completed_on  date,
+  expires_on    date,
+  uploaded_by_name text,
+  uploaded_at   timestamptz not null default now()
+);
+create index if not exists ge_training_person on public.ge_training (person, course);
+alter table public.ge_training enable row level security;
+revoke all on public.ge_training from anon, authenticated;
+grant select, insert, delete on public.ge_training to authenticated;
+
+create or replace function public.ge_training_stamp()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.uploaded_at := now();
+  new.uploaded_by_name := (select name from public.profiles where id = auth.uid());
+  if new.path not like new.course || '/%' then
+    raise exception 'A certificate must be kept under its own course';
+  end if;
+  return new;
+end $$;
+drop trigger if exists ge_training_stamp on public.ge_training;
+create trigger ge_training_stamp before insert on public.ge_training
+  for each row execute function public.ge_training_stamp();
+
+drop policy if exists ge_training_read   on public.ge_training;
+drop policy if exists ge_training_add    on public.ge_training;
+drop policy if exists ge_training_remove on public.ge_training;
+create policy ge_training_read   on public.ge_training for select to authenticated using (public.can_use_ge());
+create policy ge_training_add    on public.ge_training for insert to authenticated with check (public.can_use_ge());
+create policy ge_training_remove on public.ge_training for delete to authenticated using (public.can_use_ge());
+
+create table if not exists public.ge_training_shares (
+  id            uuid primary key default gen_random_uuid(),
+  person        text not null,
+  email         text not null,
+  files         integer,
+  sent_by_name  text,
+  sent_at       timestamptz not null default now()
+);
+alter table public.ge_training_shares enable row level security;
+revoke all on public.ge_training_shares from anon, authenticated;
+grant select, insert on public.ge_training_shares to authenticated;
+create or replace function public.ge_training_shares_stamp()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.sent_at := now();
+  new.sent_by_name := (select name from public.profiles where id = auth.uid());
+  return new;
+end $$;
+drop trigger if exists ge_training_shares_stamp on public.ge_training_shares;
+create trigger ge_training_shares_stamp before insert on public.ge_training_shares
+  for each row execute function public.ge_training_shares_stamp();
+drop policy if exists ge_training_shares_read on public.ge_training_shares;
+drop policy if exists ge_training_shares_add  on public.ge_training_shares;
+create policy ge_training_shares_read on public.ge_training_shares for select to authenticated using (public.can_use_ge());
+create policy ge_training_shares_add  on public.ge_training_shares for insert to authenticated with check (public.can_use_ge());
+
+-- Certificates: PDF or a photo (PNG or JPEG), up to 25 MB each.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('ge-training', 'ge-training', false, 26214400,
+        array['application/pdf', 'image/png', 'image/jpeg'])
+on conflict (id) do nothing;
+drop policy if exists ge_training_files_read   on storage.objects;
+drop policy if exists ge_training_files_add    on storage.objects;
+drop policy if exists ge_training_files_remove on storage.objects;
+create policy ge_training_files_read on storage.objects for select to authenticated
+  using (bucket_id = 'ge-training' and public.can_use_ge());
+create policy ge_training_files_add on storage.objects for insert to authenticated
+  with check (bucket_id = 'ge-training' and public.can_use_ge()
+              and split_part(name, '/', 1) in ('whmis', 'heights', 'confined', 'steps'));
+create policy ge_training_files_remove on storage.objects for delete to authenticated
+  using (bucket_id = 'ge-training' and public.can_use_ge());
+
 notify pgrst, 'reload schema';
 
--- ---------- 6. who has access now -------------------------------------
+-- ---------- 7. who has access now -------------------------------------
 -- The result shows the three names and whether each has a login on the
 -- list. "No login with this name" means make that login (People and
 -- logins on the tools site), then run this file again.

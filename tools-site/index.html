@@ -147,6 +147,19 @@ a.tile:active{transform:translateY(0)}
 .go{margin-left:auto;color:var(--brass-line);font-size:19px;line-height:1}
 .tile.soon .go{display:none}
 
+/* Grinyer Environmental (Andrew, 1 December 2026): its own section in its
+   own blues, open to Andrew Grinyer, Ashley Grinyer and Kevin Good only. */
+a.tile.ge{grid-column:1 / -1;flex-direction:row;align-items:center;flex-wrap:wrap;gap:14px 22px;
+  border-color:#BFD8F0;background:linear-gradient(90deg,#FFFFFF 0%,#F2F8FD 100%);
+  border-bottom:4px solid #54C3EF}
+a.tile.ge:hover,a.tile.ge:focus-visible{border-color:#0A58C0;border-bottom-color:#54C3EF;box-shadow:0 6px 18px rgba(10,88,192,.14)}
+a.tile.ge img{height:40px;width:auto;max-width:100%;display:block}
+a.tile.ge .what{flex:1;min-width:200px}
+a.tile.ge .what p{color:#5B7487}
+a.tile.ge .chip{background:#E6F1FA;color:#0A58C0}
+a.tile.ge .go{color:#0A58C0;margin-left:0}
+a.tile.ge .foot{margin:0;padding:0}
+
 .note{
   margin-top:34px;padding-top:18px;border-top:1px solid var(--rule);
   color:var(--muted);font-size:13px;
@@ -377,9 +390,37 @@ function tileHtml(a){
    this site, because they all sit on the one address. */
 var $ = function(id){ return document.getElementById(id); };
 var ME = null;
-function showSignedIn(me){
+/* Grinyer Environmental goes by a list of people, not a role, so the
+   database is asked: can_use_ge() in ge-environmental.sql. Until that file
+   has run the answer is no, and nobody sees the tile. */
+function mayUseGE(me){
+  if(!me) return Promise.resolve(false);
+  if(me.offline){
+    try{ var s = GIDCAuth.load(); return Promise.resolve(!!(s && s.ge)); }catch(e){ return Promise.resolve(false); }
+  }
+  return GIDCAuth.api('/rest/v1/rpc/can_use_ge', {method:'POST', headers:GIDCAuth.headers(true), body:'{}'})
+    .then(function(r){ return r.ok ? r.json().then(function(v){ return v === true; }) : false; })
+    .then(function(yes){
+      try{ var s = GIDCAuth.load(); if(s){ s.ge = yes; GIDCAuth.save(s); } }catch(e){}
+      return yes;
+    })
+    .catch(function(){ return false; });
+}
+function geTile(){
+  return '<a class="tile ge" href="./env/">' +
+    '<img src="./env/ge-logo.png" alt="Grinyer Environmental, Stormwater Services">' +
+    '<span class="what"><b>Grinyer Environmental</b><p>Daily Hazard Assessment and Confined Space Permit, ' +
+    'submitted forms, employee training, and the CB Shield and Hydroguard documents.</p></span>' +
+    '<span class="foot"><span class="chip">Open</span><span class="go" aria-hidden="true">&rarr;</span></span></a>';
+}
+function showSignedIn(me, ge){
   ME = me;
   drawGrid(me);
+  if(ge) $('grid').insertAdjacentHTML('afterbegin', geTile());
+  else if(ge === undefined) mayUseGE(me).then(function(yes){
+    if(yes && ME === me && !document.querySelector('a.tile.ge'))
+      $('grid').insertAdjacentHTML('afterbegin', geTile());
+  });
   $('signin').style.display = 'none';
   $('grid').classList.add('show');
   var w = $('whoami');
@@ -802,8 +843,13 @@ function attempt(){
          enough: let go of the session and say where they belong. An
          installer does belong, with one tile. */
       if(!GIDCAuth.isStaff(me) && !GIDCAuth.isInstaller(me)){
-        GIDCAuth.signOut();
-        throw new Error(GIDCAuth.whyNot(me));
+        /* Somebody on the Grinyer Environmental list with no team access
+           still gets in, to that one section. */
+        return mayUseGE(me).then(function(yes){
+          if(yes) return showSignedIn(me, true);
+          GIDCAuth.signOut();
+          throw new Error(GIDCAuth.whyNot(me));
+        });
       }
       showSignedIn(me);
     })
@@ -819,6 +865,8 @@ $('si-go').addEventListener('click', attempt);
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   if(GIDCAuth.isStaff(me) || GIDCAuth.isInstaller(me)) return showSignedIn(me);
+  return mayUseGE(me).then(function(yes){
+  if(yes) return showSignedIn(me, true);
   /* Signed in as a dealer, here or on the portal in the same browser: this
      site is not theirs, so the session goes and the reason stays on screen. */
   if(me){
@@ -828,8 +876,9 @@ GIDCAuth.whoami().then(function(me){
     err.classList.add('show');
   }
   showSignIn();
+  });
 });
 </script>
-<div class="gidc-build">Tools 3.12 · 30 Nov 2026</div>
+<div class="gidc-build">Tools 3.13 · 1 Dec 2026</div>
 </body>
 </html>
