@@ -96,6 +96,9 @@
   #overlay .status.ok { background: #1e7a46; color: #fff; }
   #overlay .status.bad { background: #c0392b; color: #fff; }
   #overlay .status.wait { background: #74d9fa; color: #082338; }
+  .locrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+  .locbtn { font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--fieldbg); color: var(--primary); font-weight: 600; }
+  .locmsg { font-size: 12.5px; color: var(--muted); }
   .ge-build { position: fixed; right: 10px; bottom: 4px; font-size: 11px; color: var(--muted); opacity: .7; pointer-events: none; font-family: ui-monospace, Menlo, monospace; }
 </style>
 </head>
@@ -120,11 +123,12 @@
         <div><label>Project / PO</label><input type="text" id="d_proj"></div>
       </div>
       <label>Site Address</label><input type="text" id="d_site">
+      <div class="locrow"><button type="button" class="locbtn" onclick="locate(true)">Find from my location</button><span class="locmsg"></span></div>
       <label>Structure ID(s)</label><input type="text" id="d_structs">
       <div class="grid2">
         <div><label>Weather Now</label><input type="text" id="d_wx"></div>
         <div><label>Forecast (rain?)</label><input type="text" id="d_fc"></div>
-        <div><label>Supervisor Contact</label><input type="text" id="d_sup"></div>
+        <div><label>Supervisor Contact</label><select id="d_sup" class="suppick"></select></div>
         <div><label>Nearest Hospital</label><input type="text" id="d_hosp"></div>
       </div>
     </div>
@@ -161,6 +165,7 @@
         <div><label>Valid To</label><input type="time" id="p_to"></div>
       </div>
       <label>Site / Address</label><input type="text" id="p_site">
+      <div class="locrow"><button type="button" class="locbtn" onclick="locate(true)">Find from my location</button><span class="locmsg"></span></div>
       <label>Structure ID(s)</label><input type="text" id="p_structs">
       <div class="grid2">
         <div><label>Entrant</label><select id="p_entrant" class="crewpick"></select></div>
@@ -504,6 +509,23 @@ function exportForm(t, quiet) {
    name added with no signal is used on this form and saved to the list
    once the page can reach the database. */
 let CREW = ['Andrew Grinyer', 'Kevin Good', 'Scott Astley', 'Larry Ferriman'];
+/* Andrew, 1 December: the supervisor is picked from the same list and
+   comes with their number. Kept in ge_crew_names.phone; these are here
+   too so the list works with no signal. */
+const PHONES = { 'Andrew Grinyer': '519 820 6386', 'Kevin Good': '416 986 0690',
+                 'Larry Ferriman': '647 519 5711', 'Scott Astley': '905 691 1773' };
+function supText(n) { return n + (PHONES[n] ? ', ' + PHONES[n] : ''); }
+function fillSup(sel) {
+  const keep = sel.value;
+  const opts = CREW.map(supText);
+  if (keep && keep !== ADD_NEW && opts.indexOf(keep) < 0) opts.push(keep);
+  const e = t => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sel.innerHTML = '<option value="">Choose</option>' + opts.map(o => `<option>${e(o)}</option>`).join('') +
+    `<option value="${ADD_NEW}">Add new supervisor\u2026</option>`;
+  sel.value = keep === ADD_NEW ? '' : keep;
+  sel.dataset.was = sel.value;
+}
+function fillSups() { document.querySelectorAll('select.suppick').forEach(fillSup); }
 const ADD_NEW = '__add_new__';
 function sortCrew() { CREW = Array.from(new Set(CREW)).sort((a, b) => a.localeCompare(b)); }
 function fillPick(sel) {
@@ -516,9 +538,25 @@ function fillPick(sel) {
   sel.value = keep === ADD_NEW ? '' : keep;
   sel.dataset.was = sel.value;
 }
-function fillPicks() { document.querySelectorAll('select.crewpick').forEach(fillPick); }
+function fillPicks() { document.querySelectorAll('select.crewpick').forEach(fillPick); fillSups(); }
 document.addEventListener('change', e => {
   const sel = e.target;
+  if (sel.classList && sel.classList.contains('suppick')) {
+    if (sel.value !== ADD_NEW) { sel.dataset.was = sel.value; return; }
+    const typed = (prompt('Supervisor name (first and last)') || '').replace(/\s+/g, ' ').trim();
+    if (!typed) { sel.value = sel.dataset.was || ''; return; }
+    const known = CREW.find(n => n.toLowerCase() === typed.toLowerCase());
+    const name = known || typed;
+    if (!PHONES[name]) {
+      const ph = (prompt('Phone number for ' + name) || '').replace(/[^0-9+]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (ph) PHONES[name] = ph;
+    }
+    if (!known) { CREW.push(name); sortCrew(); }
+    if (!known || PHONES[name]) saveName(name, PHONES[name]);
+    fillPicks();
+    sel.value = supText(name); sel.dataset.was = sel.value;
+    return;
+  }
   if (!sel.classList || !sel.classList.contains('crewpick')) return;
   if (sel.value !== ADD_NEW) { sel.dataset.was = sel.value; return; }
   const typed = (prompt('New name (first and last)') || '').replace(/\s+/g, ' ').trim();
@@ -530,17 +568,90 @@ document.addEventListener('change', e => {
   sel.value = name; sel.dataset.was = name;
 });
 const unsavedNames = [];
-function saveName(name) {
+function saveName(name, phone) {
   if (!window.GE) return;
-  GE.send('/rest/v1/ge_crew_names', 'POST', { name: name }, { Prefer: 'return=minimal,resolution=ignore-duplicates' })
+  GE.send('/rest/v1/ge_crew_names', 'POST', phone ? { name: name, phone: phone } : { name: name },
+          { Prefer: 'return=minimal,resolution=ignore-duplicates' })
     .catch(() => { if (unsavedNames.indexOf(name) < 0) unsavedNames.push(name); });
 }
 function loadNames() {
-  return GE.get('/rest/v1/ge_crew_names?select=name&order=name.asc').then(rows => {
+  return GE.get('/rest/v1/ge_crew_names?select=name,phone&order=name.asc').then(rows => {
+    rows.forEach(r => { if (r.phone) PHONES[r.name] = r.phone; });
     CREW = CREW.filter(n => unsavedNames.indexOf(n) >= 0).concat(rows.map(r => r.name));
     if (rows.length) { sortCrew(); fillPicks(); }
     unsavedNames.splice(0).forEach(saveName);
   }).catch(() => {});
+}
+
+/* ---------- Site address and nearest hospital (Andrew, 1 December) ----------
+   On opening, the phone's location gives the site address (OpenStreetMap,
+   the same maps the sales map uses) and the nearest hospital with an
+   emergency department, which fill in by themselves. Anything already
+   typed is left alone; Find from my location fills them again. With no
+   signal or no permission it says so and the fields are typed by hand. */
+function locMsg(t) { document.querySelectorAll('.locmsg').forEach(m => m.textContent = t); }
+function km(a, b, c, d) {
+  const R = 6371, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+  const h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function addrOf(a) {
+  if (!a) return '';
+  const street = [a.house_number, a.road].filter(Boolean).join(' ');
+  const town = a.city || a.town || a.village || a.hamlet || a.municipality || '';
+  return [street, town, a.state === 'Ontario' ? 'ON' : a.state].filter(Boolean).join(', ');
+}
+async function fetchJSON(url, opts, ms) {
+  const stop = new AbortController(); const t = setTimeout(() => stop.abort(), ms || 15000);
+  try { const r = await fetch(url, Object.assign({ signal: stop.signal }, opts || {})); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function nearestHospital(lat, lon) {
+  const q = `[out:json][timeout:20];(nwr["amenity"="hospital"](around:60000,${lat},${lon}););out center tags;`;
+  const j = await fetchJSON('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 25000);
+  const list = (j.elements || []).map(e => {
+    const la = e.lat || (e.center && e.center.lat), lo = e.lon || (e.center && e.center.lon), t = e.tags || {};
+    return { name: t.name || '', er: t.emergency, la, lo, t, d: la ? km(lat, lon, la, lo) : 1e9 };
+  }).filter(h => h.name && h.la && h.er !== 'no' && !/psychiatric|rehab|long term|continuing care/i.test(h.name + ' ' + (t => t['healthcare:speciality'] || '')(h.t)));
+  if (!list.length) return null;
+  /* A hospital marked with an emergency department wins over a slightly
+     nearer one that is not marked. */
+  list.sort((a, b) => a.d - b.d);
+  const er = list.filter(h => h.er === 'yes');
+  const pick = er.length && er[0].d <= list[0].d + 10 ? er[0] : list[0];
+  const t = pick.t;
+  const street = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ');
+  const where = [street, t['addr:city']].filter(Boolean).join(', ');
+  return pick.name + (where ? ', ' + where : '') + ' (' + pick.d.toFixed(1) + ' km)';
+}
+let locating = false;
+function locate(force) {
+  if (locating) return;
+  const empty = id => !document.getElementById(id).value.trim();
+  if (!force && !empty('d_site') && !empty('p_site') && !empty('d_hosp')) return;
+  if (!navigator.geolocation) { locMsg('This phone cannot share its location. Type the address.'); return; }
+  locating = true; locMsg('Finding where you are\u2026');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    try {
+      const j = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`,
+        { headers: { 'Accept-Language': 'en-CA' } });
+      const a = addrOf(j.address) || j.display_name || '';
+      ['d_site', 'p_site'].forEach(id => { if (a && (force || empty(id))) document.getElementById(id).value = a; });
+      locMsg('Address found. Looking for the nearest hospital\u2026');
+    } catch (e) { locMsg('No address found (no signal?). Type the address.'); }
+    try {
+      const h = await nearestHospital(lat, lon);
+      if (h && (force || empty('d_hosp'))) document.getElementById('d_hosp').value = h;
+      locMsg(h ? 'Filled from your location. Check them before signing.' : 'No hospital found within 60 km. Type it in.');
+    } catch (e) { locMsg('Could not look up the hospital (no signal?). Type it in.'); }
+    locating = false;
+  }, err => {
+    locating = false;
+    locMsg(err.code === 1 ? 'Location is turned off for this page. Allow it, or type the address.'
+                          : 'Could not find your location. Type the address.');
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
 }
 
 /* ---------- Submit (Andrew, 1 December) ----------
@@ -637,6 +748,7 @@ async function submitForm(t) {
   addCrew(); addCrew();
   addGasRow(); addGasRow(); addGasRow();
   fillPick(document.getElementById('p_entrant')); fillPick(document.getElementById('p_attendant'));
+  fillSups();
   addEntryRow(); addEntryRow();
   pads['p_authsig'] = makePad(document.getElementById('p_authsig'));
   pads['p_closesig'] = makePad(document.getElementById('p_closesig'));
@@ -648,9 +760,9 @@ async function submitForm(t) {
   } catch (e) {}
   /* Opened from a form's own button on the Grinyer Environmental page. */
   if (/[?&]f=csp\b/.test(location.search)) showTab('P');
-  if (window.GE) GE.ready.then(loadNames);
+  if (window.GE) GE.ready.then(() => { loadNames(); locate(false); });
 })();
 </script>
-<div class="ge-build">GE Field Forms 1.1 &middot; 1 Dec 2026</div>
+<div class="ge-build">GE Field Forms 1.2 &middot; 1 Dec 2026</div>
 </body>
 </html>

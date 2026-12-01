@@ -16,7 +16,8 @@
 --      Space Entry Permit (GE CSP 001 / 002), filled on a phone; each
 --      submitted form is kept here with the photo of it
 --    entrant and attendant drop downs: Andrew Grinyer, Kevin Good,
---      Scott Astley, Larry Ferriman, with Add new (Andrew, 1 December)
+--      Scott Astley, Larry Ferriman, with Add new (Andrew, 1 December);
+--      the same list for the DHA supervisor, with their phone numbers
 --    each employee's training certificates (WHMIS, Working at Heights,
 --      Confined Space, Four or Five Step) with Share my training, which
 --      emails a PDF of them to an address typed in (Andrew, 1 December)
@@ -148,6 +149,14 @@ insert into public.ge_crew_names (name, added_by_name) values
   ('Scott Astley',   'Andrew, 1 December'),
   ('Larry Ferriman', 'Andrew, 1 December')
 on conflict (name) do nothing;
+
+-- Andrew, 1 December: the DHA supervisor is picked from this list and
+-- comes with their number. A number already here is left as it is.
+alter table public.ge_crew_names add column if not exists phone text;
+update public.ge_crew_names n set phone = v.phone
+  from (values ('Andrew Grinyer', '519 820 6386'), ('Kevin Good',     '416 986 0690'),
+               ('Larry Ferriman', '647 519 5711'), ('Scott Astley',   '905 691 1773')) v(name, phone)
+ where n.name = v.name and coalesce(n.phone, '') = '';
 
 create or replace function public.ge_crew_names_stamp()
 returns trigger language plpgsql security definer set search_path = public as $$

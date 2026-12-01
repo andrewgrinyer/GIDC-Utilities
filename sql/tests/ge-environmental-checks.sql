@@ -69,3 +69,4 @@ set role authenticated;
 select count(*) as admin_sees_training from ge_training;
 insert into storage.objects(bucket_id, name) values ('ge-training','whmis/x/cert.pdf');
 reset role;
+select name, phone from ge_crew_names order by 1;
