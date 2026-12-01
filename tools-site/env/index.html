@@ -134,6 +134,7 @@ td.n{white-space:nowrap}
   <h2>Submitted forms <span class="r"><select id="kind"><option value="">All forms</option>
     <option value="dha">Daily Hazard Assessments</option><option value="csp">Confined Space Permits</option></select></span></h2>
   <div class="tablewrap"><div id="subs" class="empty">Loading&hellip;</div></div>
+  <div class="msg" id="formmsg" hidden></div>
   <p class="sub" style="margin-top:10px">A submitted form is a record: it cannot be changed or deleted. The time is the database's, not the phone's.</p>
 </div>
 <div class="ge-build">Grinyer Environmental 1.0 &middot; 1 Dec 2026</div>
@@ -176,6 +177,7 @@ function drawFolders(msgs){
           (d.uploaded_by_name ? ' by ' + esc(d.uploaded_by_name) : '') + '</small></span>' +
           '<span class="acts"><button data-view="' + d.id + '">View</button>' +
           '<button data-dl="' + d.id + '">Download</button>' +
+          '<button data-mail="' + d.id + '">Email</button>' +
           '<button class="bad" data-rm="' + d.id + '">Remove</button></span></div>';
       }).join('') : '<div class="empty">No documents yet. Add documents, or drop files here.</div>') +
       '</div>';
@@ -255,6 +257,36 @@ document.addEventListener('click', function(e){
       .catch(function(err){ alertMsg(doc.folder, err.message); });
   }
 });
+/* Share by email (Andrew, 1 December): a library document as it is, or
+   a submitted form's picture, sent by the ge-share-training function to
+   an address typed in. */
+function askEmail(what){
+  var e = (prompt('Send ' + what + ' to which email address?') || '').trim();
+  if(!e) return null;
+  if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e)){ alert('That email address does not look right.'); return null; }
+  return e;
+}
+function shareErr(e){
+  return /Failed to fetch|not found|404/i.test(e.message) && !/not there|could not be read/i.test(e.message)
+    ? 'Not sent: the ge-share-training function in Supabase needs updating.' : 'Not sent: ' + e.message;
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button[data-mail], button[data-fmail]'); if(!t) return;
+  if(t.dataset.mail){
+    var doc = findDoc(t.dataset.mail); if(!doc) return;
+    var to = askEmail(doc.title); if(!to) return;
+    var m = {}; m[doc.folder] = {text: 'Sending ' + doc.title + ' to ' + to + '\u2026'}; drawFolders(m);
+    GE.send('/functions/v1/ge-share-training', 'POST', {kind: 'document', id: doc.id, email: to})
+      .then(function(){ var k = {}; k[doc.folder] = {text: 'Sent ' + doc.title + ' to ' + to + '.'}; drawFolders(k); })
+      .catch(function(err){ alertMsg(doc.folder, shareErr(err)); });
+    return;
+  }
+  var to2 = askEmail('this form'); if(!to2) return;
+  var box = $('formmsg'); box.hidden = false; box.className = 'msg'; box.textContent = 'Sending the form to ' + to2 + '\u2026';
+  GE.send('/functions/v1/ge-share-training', 'POST', {kind: 'form', id: t.dataset.fmail, email: to2})
+    .then(function(){ box.textContent = 'Sent the form to ' + to2 + '.'; })
+    .catch(function(err){ box.className = 'msg err'; box.textContent = shareErr(err); });
+});
 function alertMsg(folder, text){ var m = {}; m[folder] = {err: true, text: text}; drawFolders(m); }
 /* Drop files straight onto a folder. */
 document.addEventListener('dragover', function(e){
@@ -298,7 +330,8 @@ function drawSubs(){
         '<td class="n">' + esc(s.form_date || '') + '</td><td>' + esc(s.site || '') + '</td>' +
         '<td>' + esc(s.structure_ids || '') + '</td><td>' + esc(s.project || '') + '</td>' +
         '<td>' + esc(people) + '</td><td>' + esc(s.submitted_by_name || '') + '</td>' +
-        '<td class="n">' + (s.photo_path ? '<button data-photo="' + esc(s.photo_path) + '">Photo</button>' : '') + '</td></tr>';
+        '<td class="n">' + (s.photo_path ? '<button data-photo="' + esc(s.photo_path) + '">Photo</button> ' +
+          '<button data-fmail="' + s.id + '">Email</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
 $('kind').addEventListener('change', drawSubs);

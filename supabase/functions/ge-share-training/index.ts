@@ -1,6 +1,7 @@
 // Supabase Edge Function: ge-share-training
 //
-// Grinyer Environmental, Andrew, 1 December 2026: "Share my training".
+// Grinyer Environmental, Andrew, 1 December 2026: "Share my training",
+// and (same day) Share by email for a library document or a submitted form.
 // Emails ONE PDF of a person's safety training (WHMIS, Working at
 // Heights, Confined Space, Four or Five Step) to an address typed in on
 // the Grinyer Environmental page. The PDF starts with a summary page
@@ -85,6 +86,57 @@ function b64(bytes: Uint8Array) {
   return btoa(s);
 }
 
+// Andrew, 1 December: share one library document (CB Shield or
+// Hydroguard), or one submitted form's picture, by email. Read as the
+// caller like the training, so only what that login may see goes out.
+async function shareOne(kind: string, id: string, email: string,
+                        c: { url: string; asCaller: Record<string, string>; resendKey: string; from: string }) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Which one?" }, 400);
+  const table = kind === "document" ? "ge_documents" : "ge_form_submissions";
+  const got = await call(`read the ${kind}`, `${c.url}/rest/v1/${table}?select=*&id=eq.${id}`, { headers: c.asCaller });
+  const rows = got.ok ? await got.json().catch(() => []) : [];
+  if (!rows.length) return json({ error: "That is not there, or is not yours to send" }, 404);
+  const r = rows[0];
+  let bucket: string, path: string, fileName: string, subject: string, html: string, text: string;
+  if (kind === "document") {
+    const folder = r.folder === "cb_shield" ? "CB Shield" : "Hydroguard";
+    bucket = "ge-documents"; path = r.path; fileName = r.file_name;
+    subject = `${r.title}, ${folder}, Grinyer Environmental`;
+    text = `Attached is ${r.title} (${folder}) from Grinyer Environmental.`;
+    html = `<p>Attached is <b>${esc(r.title)}</b> (${esc(folder)}) from Grinyer Environmental.</p><p>Grinyer Environmental, Stormwater Services</p>`;
+  } else {
+    if (!r.photo_path) return json({ error: "That form has no picture to send" }, 404);
+    const name = r.form_type === "csp" ? "Confined Space Entry Permit" : "Daily Hazard Assessment";
+    const bits = [r.site, r.form_date ? nice(r.form_date) : ""].filter(Boolean).join(", ");
+    bucket = "ge-form-photos"; path = r.photo_path;
+    fileName = `${name} ${r.form_date ?? ""} ${String(r.site ?? "").replace(/[^\w ]+/g, "")}`.replace(/\s+/g, " ").trim() + ".png";
+    subject = `${name}${bits ? ", " + bits : ""}, Grinyer Environmental`;
+    text = `Attached is the ${name}${bits ? " for " + bits : ""}, as submitted by ${r.submitted_by_name ?? "the crew"}.`;
+    html = `<p>Attached is the <b>${esc(name)}</b>${bits ? " for " + esc(bits) : ""}, as submitted by ${esc(r.submitted_by_name ?? "the crew")}.</p><p>Grinyer Environmental, Stormwater Services</p>`;
+  }
+  const f = await call("fetch the file",
+    `${c.url}/storage/v1/object/authenticated/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`,
+    { headers: c.asCaller });
+  if (!f.ok) return json({ error: "The file could not be read, so nothing was sent" }, 404);
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length > LIMIT_BYTES) return json({ error: "That file is too large to email. Send a download link instead." }, 413);
+  const sent = await call("resend", "https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.resendKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: c.from, to: [email], subject, html, text,
+                           attachments: [{ filename: fileName, content: b64(bytes) }] }),
+  }, 45000);
+  if (!sent.ok) {
+    console.log("resend refused it: " + (await sent.text().catch(() => "")).slice(0, 400));
+    return json({ error: "The email would not send. Try again in a minute." }, 502);
+  }
+  await call("log the share", `${c.url}/rest/v1/ge_email_shares`, {
+    method: "POST", headers: { ...c.asCaller, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ kind, ref: id, title: kind === "document" ? r.title : subject, email }),
+  }).catch(() => {});
+  return json({ ok: true, files: 1 });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -101,11 +153,12 @@ Deno.serve(async (req) => {
     if (!auth) return json({ error: "Not signed in" }, 401);
     const asCaller = { apikey: anon, Authorization: auth };
 
-    let body: { person?: string; email?: string };
+    let body: { person?: string; email?: string; kind?: string; id?: string };
     try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
     const person = String(body.person ?? "").trim();
     const email = String(body.email ?? "").trim();
-    if (!person) return json({ error: "Whose training?" }, 400);
+    const kind = String(body.kind ?? "training");
+    if (kind === "training" && !person) return json({ error: "Whose training?" }, 400);
     if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email))
       return json({ error: "That email address does not look right" }, 400);
 
@@ -113,6 +166,10 @@ Deno.serve(async (req) => {
       { method: "POST", headers: { ...asCaller, "Content-Type": "application/json" }, body: "{}" });
     if (!ok.ok || (await ok.json().catch(() => false)) !== true)
       return json({ error: "Grinyer Environmental is not open to this login" }, 403);
+
+    const from = Deno.env.get("GE_EMAIL_FROM") ?? Deno.env.get("ORDER_EMAIL_FROM") ?? "onboarding@resend.dev";
+    if (kind === "document" || kind === "form")
+      return await shareOne(kind, String(body.id ?? ""), email, { url, asCaller, resendKey, from });
 
     const got = await call("read the training",
       `${url}/rest/v1/ge_training?select=*&person=eq.${encodeURIComponent(person)}&order=course.asc,completed_on.desc.nullslast`,
@@ -200,7 +257,6 @@ Deno.serve(async (req) => {
     if (!added) return json({ error: "None of the certificates could be read, so nothing was sent" }, 422);
     const pdf = await out.save();
 
-    const from = Deno.env.get("GE_EMAIL_FROM") ?? Deno.env.get("ORDER_EMAIL_FROM") ?? "onboarding@resend.dev";
     const subject = `Training records: ${person}, Grinyer Environmental`;
     const list = COURSES.map(([key, label]) => {
       const mine = certs.filter((c) => c.course === key);

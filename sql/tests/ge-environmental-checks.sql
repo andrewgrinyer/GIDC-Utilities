@@ -70,3 +70,8 @@ select count(*) as admin_sees_training from ge_training;
 insert into storage.objects(bucket_id, name) values ('ge-training','whmis/x/cert.pdf');
 reset role;
 select name, phone from ge_crew_names order by 1;
+select pg_temp.as_user('kevin');
+set role authenticated;
+insert into ge_email_shares(kind, ref, title, email) values ('document', gen_random_uuid(), 'Manual', 'x@y.ca');
+select kind, title, sent_by_name from ge_email_shares;
+reset role;

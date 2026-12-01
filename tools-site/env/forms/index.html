@@ -129,7 +129,8 @@
         <div><label>Weather Now</label><input type="text" id="d_wx"></div>
         <div><label>Forecast (rain?)</label><input type="text" id="d_fc"></div>
         <div><label>Supervisor Contact</label><select id="d_sup" class="suppick"></select></div>
-        <div><label>Nearest Hospital</label><input type="text" id="d_hosp"></div>
+        <div><label>Nearest Hospital</label><input type="text" id="d_hosp">
+          <button type="button" class="locbtn" style="margin-top:6px" onclick="findHospital()">Find hospital again</button></div>
       </div>
     </div>
     <div class="card">
@@ -673,6 +674,31 @@ function mapLink(lat, lon) {
     m.appendChild(a);
   });
 }
+/* Andrew, 1 December: a button to look again, and it looks again by
+   itself when the crew comes back to this screen with the hospital still
+   empty (after a failed try, or with no signal at first). */
+let lastSpot = null;
+async function findHospital() {
+  if (locating) return;
+  const go = async (lat, lon) => {
+    locating = true; locMsg('Looking for the nearest hospital\u2026');
+    let h = null;
+    try { h = await nearestHospital(lat, lon); } catch (e) { h = null; }
+    if (h) { document.getElementById('d_hosp').value = h; locMsg('Hospital found. Check it before signing.'); }
+    else { locMsg('The map services did not answer with a hospital. Type it in, or use'); mapLink(lat, lon); }
+    locating = false;
+  };
+  if (lastSpot && Date.now() - lastSpot.at < 10 * 60000) return go(lastSpot.lat, lastSpot.lon);
+  if (!navigator.geolocation) { locMsg('This phone cannot share its location. Type the hospital.'); return; }
+  locMsg('Finding where you are\u2026');
+  navigator.geolocation.getCurrentPosition(pos => go(pos.coords.latitude, pos.coords.longitude),
+    () => locMsg('Could not find your location. Type the hospital.'), { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !window.GE) return;
+  const empty = id => !document.getElementById(id).value.trim();
+  if (empty('d_hosp')) { if (empty('d_site') && empty('p_site')) locate(false); else findHospital(); }
+});
 let locating = false;
 function locate(force) {
   if (locating) return;
@@ -682,6 +708,7 @@ function locate(force) {
   locating = true; locMsg('Finding where you are\u2026');
   navigator.geolocation.getCurrentPosition(async pos => {
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    lastSpot = { lat, lon, at: Date.now() };
     try {
       const j = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`,
         { headers: { 'Accept-Language': 'en-CA' } });
@@ -824,6 +851,6 @@ async function submitForm(t) {
   if (window.GE) GE.ready.then(() => { loadNames(); locate(false); });
 })();
 </script>
-<div class="ge-build">GE Field Forms 1.4 &middot; 1 Dec 2026</div>
+<div class="ge-build">GE Field Forms 1.5 &middot; 1 Dec 2026</div>
 </body>
 </html>

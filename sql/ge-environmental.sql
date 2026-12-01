@@ -352,6 +352,28 @@ drop policy if exists ge_training_shares_add  on public.ge_training_shares;
 create policy ge_training_shares_read on public.ge_training_shares for select to authenticated using (public.can_use_ge());
 create policy ge_training_shares_add  on public.ge_training_shares for insert to authenticated with check (public.can_use_ge());
 
+-- Andrew, 1 December: library documents and submitted forms can be
+-- emailed too (Share by email, the same function). Every one is logged.
+create table if not exists public.ge_email_shares (
+  id            uuid primary key default gen_random_uuid(),
+  kind          text not null check (kind in ('document', 'form')),
+  ref           uuid not null,
+  title         text,
+  email         text not null,
+  sent_by_name  text,
+  sent_at       timestamptz not null default now()
+);
+alter table public.ge_email_shares enable row level security;
+revoke all on public.ge_email_shares from anon, authenticated;
+grant select, insert on public.ge_email_shares to authenticated;
+drop trigger if exists ge_email_shares_stamp on public.ge_email_shares;
+create trigger ge_email_shares_stamp before insert on public.ge_email_shares
+  for each row execute function public.ge_training_shares_stamp();
+drop policy if exists ge_email_shares_read on public.ge_email_shares;
+drop policy if exists ge_email_shares_add  on public.ge_email_shares;
+create policy ge_email_shares_read on public.ge_email_shares for select to authenticated using (public.can_use_ge());
+create policy ge_email_shares_add  on public.ge_email_shares for insert to authenticated with check (public.can_use_ge());
+
 -- Certificates: PDF or a photo (PNG or JPEG), up to 25 MB each.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('ge-training', 'ge-training', false, 26214400,
