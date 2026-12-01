@@ -22,6 +22,8 @@ live together.
     tools.gidc.ca/salesmap/      Sales Map (administrators only)
     tools.gidc.ca/webleads/      Web Leads (administrators and office staff)
     tools.gidc.ca/value/         Inventory Value (administrators only)
+    tools.gidc.ca/env/           Grinyer Environmental (Andrew Grinyer, Ashley Grinyer, Kevin Good only)
+    tools.gidc.ca/env/forms/     GE Field Forms: Daily Hazard Assessment and Confined Space Permit
 
 No subdomains, no DNS, no certificates. The tiles link to the folders sitting
 beside them, so they work whatever address the project ends up on.
