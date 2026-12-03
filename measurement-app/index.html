@@ -925,6 +925,21 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .cl-switch small{display:inline-block;min-width:22px;padding:1px 6px;border-radius:10px;background:var(--rule-soft);color:var(--ink);font-size:12px;margin-left:4px}
 .cl-switch button.on small{background:#fff}
 .cl-empty{padding-top:16px;color:var(--muted);font-size:15px}
+/* 2.85 original measurements and removed openings */
+.origbox .card-body:first-child{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.origbox .ob-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 220px}
+.origbox .ob-t span{font-size:13px;color:var(--muted)}
+.origbox:not(.locked){border-color:var(--brass-line)}
+.ob-list{overflow-x:auto}
+.ob-tab{width:100%;border-collapse:collapse;font-size:13px}
+.ob-tab th,.ob-tab td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--rule);vertical-align:middle}
+.ob-tab tr.off td{color:var(--muted)}
+.ob-tab small{display:block;font-size:11px;color:var(--muted)}
+.orig-new{font-style:normal;color:var(--brass)}
+.removedbox .rm-row{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);opacity:.75}
+.removedbox .rm-row .n{min-width:28px;font-weight:700}
+.removedbox .rm-row .t{flex:1;display:flex;flex-direction:column;min-width:0}
+.removedbox .rm-row .t span{font-size:13px;color:var(--muted)}
 .pad-head.pad-cl b{font-size:30px;color:var(--brass)}
 .cl-start{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.cl-start .btn{flex:1 1 160px;justify-content:center;min-height:48px}
 .cl-shapes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
@@ -1538,6 +1553,7 @@ const quoteRef = job => quoteNo(job) + optLabel(job) + ' Rev ' + quoteRev(job);
 const liveTotal = () => calc && typeof cv('U54') === 'number' ? cv('U54') : null;
 // what the customer was given is locked as this revision
 function lockRev(job, kind, extra){
+  lockOriginal(job, kind);                     // 2.85: an estimate locks the original in home measurements
   const O = ensureQuotes(job).opts[activeOpt(job)], fp = signFp(job), last = O.revs[O.revs.length - 1];
   let r = last && last.fp === fp && !O.next ? last : null;
   if(!r){ r = {rev:quoteRev(job), at:new Date().toISOString(), fp, data:choicesOf(job), total:liveTotal(), events:[]}; O.revs.push(r); }
@@ -1603,16 +1619,9 @@ function switchOpt(job, k){
   Q.active = k;
 }
 // 2.84: the next opening number, counting openings set aside for the signed option
-const nextOpNumber = job => Math.max(0, ...job.openings.map(o => parseFloat(o.number) || 0),
-  ...Object.values((job.qt && job.qt.parked) || {}).map(o => parseFloat(o.number) || 0)) + 1;
-// 2.84: removing an opening on another option keeps it for the signed option
-function keepForSigned(job, op){
-  const Q = job.qt, k = signedKey(job);
-  if(!Q || !Q.opts || !k || k === Q.active || !Q.opts[k] || !Q.opts[k].data || !Q.opts[k].data.ops[op.id]) return false;
-  (Q.parked = Q.parked || {})[op.id] = op;
-  (Q.opts[Q.active].dropped = Q.opts[Q.active].dropped || {})[op.id] = 1;     // removed from this option for good
-  return true;
-}
+// 2.85: and removed openings and the original, so a number is never used twice
+const nextOpNumber = job => Math.max(0, ...allOpenings(job).concat((job.orig && job.orig.ops) || []).map(o => parseFloat(o.number) || 0)) + 1;
+// 2.84 keepForSigned became keepForOthers in 2.85: kept for any option that has it
 // 2.84: the signed option put back exactly as signed (its contract revision)
 function signedRev(job){
   const k = signedKey(job), Q = job.qt;
@@ -1627,6 +1636,73 @@ function restoreSigned(job){
   applyChoices(job, r.data);
   return true;
 }
+/* 2.85, Andrew 3 Dec: the original in home measurements are locked for good
+ * as the job's master record (job.orig), and every option is worked from it.
+ * Before this a door the rep deleted was gone, so if the customer wanted it
+ * back nobody had its measurements.
+ *  - It locks after 45 minutes with no changes to the job, when the rep taps
+ *    Lock original measurements, or when an estimate is made (any lockRev:
+ *    estimate, send to sign, signing, revise), whichever comes first.
+ *  - A removed opening is never deleted. If another option still has it, it
+ *    is kept for that option (2.84 parked); otherwise it goes to job.removed.
+ *    Either way it shows under Removed openings with Add back.
+ *  - An opening in the original that is nowhere else any more comes back
+ *    from the original copy, as first measured.
+ *  - Door numbers never change (Andrew's rule): no renumbering on removal,
+ *    and a new number is always above every number the job has ever used.
+ *  - sql/measurement-original-lock.sql stops a save from changing job.orig. */
+const ORIG_IDLE = 45 * 60 * 1000;
+const ORIG_WHY = {idle:'after 45 minutes with no changes', button:'with the Lock button', estimate:'when the estimate was made',
+  'send-sign':'when it was sent to sign', contract:'when it was signed', revised:'when the quote was revised'};
+const prune = (o, k) => { if(o[k] && !Object.keys(o[k]).length) delete o[k]; };
+function allOpenings(job){
+  return job.openings.concat(Object.values((job.qt && job.qt.parked) || {}), Object.values(job.removed || {}));
+}
+function lockOriginal(job, why){
+  if(!job || job.orig || !(job.openings || []).length) return false;
+  job.orig = {at:new Date().toISOString(), by:(state.me && state.me.name) || '', why:why || 'button',
+              ops:deep(allOpenings(job)).sort(byNumber)};
+  return true;
+}
+const idleLock = job => !!(job && !job.orig && (job.openings || []).length && job.updated &&
+  Date.now() - job.updated >= ORIG_IDLE && lockOriginal(job, 'idle'));
+const afterOrig = (job, op) => !!(job.orig && !job.orig.ops.some(o => o.id === op.id));
+// the options other than the one open that still have this opening
+const otherOptsWith = (job, id) => { const Q = job.qt;
+  return Q && Q.opts ? Object.keys(Q.opts).filter(x => x !== Q.active && Q.opts[x].data && Q.opts[x].data.ops[id]) : []; };
+// removing an opening: kept for any other option that has it, else into the removed list
+function removeOpening(job, op){
+  if(!keepForOthers(job, op))
+    (job.removed = job.removed || {})[op.id] = Object.assign(op, {removedAt:new Date().toISOString(), removedOn:activeOpt(job)});
+  job.openings = job.openings.filter(x => x.id !== op.id);
+}
+function keepForOthers(job, op){
+  const Q = job.qt;
+  if(!otherOptsWith(job, op.id).length) return false;
+  (Q.parked = Q.parked || {})[op.id] = op;
+  (Q.opts[Q.active].dropped = Q.opts[Q.active].dropped || {})[op.id] = 1;
+  return true;
+}
+// what Removed openings lists: openings this option does not have, from anywhere
+function offThisOption(job){
+  const here = new Set(job.openings.map(o => o.id)), out = [], seen = new Set();
+  Object.values(job.removed || {}).forEach(op => { seen.add(op.id); out.push({op, from:'removed'}); });
+  Object.values((job.qt && job.qt.parked) || {}).forEach(op => { seen.add(op.id); out.push({op, from:'parked', opts:otherOptsWith(job, op.id)}); });
+  ((job.orig && job.orig.ops) || []).forEach(op => { if(!here.has(op.id) && !seen.has(op.id)) out.push({op, from:'orig'}); });
+  return out.sort((a, b) => byNumber(a.op, b.op));
+}
+function addBack(job, id){
+  const Q = job.qt; let op = null;
+  if(job.openings.some(o => o.id === id)) return null;
+  if(job.removed && job.removed[id]){ op = job.removed[id]; delete job.removed[id]; prune(job, 'removed'); }
+  else if(Q && Q.parked && Q.parked[id]){ op = Q.parked[id]; delete Q.parked[id]; prune(Q, 'parked'); }
+  else { const o = job.orig && job.orig.ops.find(x => x.id === id); if(o) op = deep(o); }
+  if(!op) return null;
+  delete op.removedAt; delete op.removedOn;
+  if(Q && Q.opts && Q.opts[Q.active] && Q.opts[Q.active].dropped){ delete Q.opts[Q.active].dropped[id]; prune(Q.opts[Q.active], 'dropped'); }
+  job.openings.push(op); job.openings.sort(byNumber);
+  return op;
+}
 function newOpt(job){
   const Q = ensureQuotes(job), k = OPT_KEYS.split('').find(x => !Q.opts[x]);
   if(!k) return null;
@@ -1640,8 +1716,10 @@ function removeOpt(job, k){
   if(k === Q.active || !Q.opts[k] || optCount(job) < 2) return false;
   delete Q.opts[k];
   // 2.84: openings set aside that no option has any more go with it
-  if(Q.parked){ Object.keys(Q.parked).forEach(id => { if(!Object.keys(Q.opts).some(x => x !== Q.active && Q.opts[x].data && Q.opts[x].data.ops[id])) delete Q.parked[id]; });
-    if(!Object.keys(Q.parked).length) delete Q.parked; }
+  // 2.85: never deleted, they go to the removed list
+  if(Q.parked){ Object.keys(Q.parked).forEach(id => { if(!otherOptsWith(job, id).length){
+      (job.removed = job.removed || {})[id] = Object.assign(Q.parked[id], {removedAt:new Date().toISOString(), removedOn:k}); delete Q.parked[id]; } });
+    prune(Q, 'parked'); }
   return true;
 }
 // a locked revision's estimate, made again from its own choices
@@ -6851,7 +6929,8 @@ async function navGo(n){
     } else if(sn.job && (!state.job || state.job.id !== sn.job)){
       await saveChain;
       const j = await loadJob(sn.job);
-      state.job = j; state.repOpen = false; state.custOpen = false;
+      state.job = j; state.repOpen = false; state.custOpen = false; state.origOpen = false;
+      if(idleLock(j)) persistBg();           // 2.85
       const first = j.openings[0]; state.openOpening = first && first.id;
       state.editOption = first && first.options[0] && first.options[0].id;
     }
@@ -7305,6 +7384,54 @@ function renderJobs(){
     '<button class="btn btn-primary" data-new="1">New job</button>';
 }
 
+/* 2.85: the original in home measurements, and openings off this option */
+const origWhen = iso => { const d = new Date(iso); return isNaN(d) ? '' : signDay(iso) + ' at ' +
+  d.toLocaleTimeString('en-CA', {hour:'numeric', minute:'2-digit'}); };
+function origSize(op){
+  const w = op.openW || op.width, h = op.openH || op.height;
+  return w || h ? (w || '?') + ' x ' + (h || '?') : 'not measured';
+}
+function origType(op){
+  const o = (op.options || []).find(x => x.include) || (op.options || [])[0], v = (o && o.v) || {};
+  return [v.doorType, v.doorStyle ? styleName(v.doorStyle) : ''].filter(Boolean).join(', ');
+}
+function origBox(job){
+  if(!job.orig){
+    if(!job.openings.length) return '';
+    return '<div class="card origbox"><div class="card-body" style="border-top:0">' +
+      '<div class="ob-t"><b>Original measurements not locked yet</b><span>They lock on their own after 45 minutes with no changes, ' +
+      'or when an estimate is made.</span></div><button class="btn btn-sm" data-origlock="1">Lock original measurements</button></div></div>';
+  }
+  const O = job.orig, here = new Set(job.openings.map(o => o.id)), off = new Map(offThisOption(job).map(x => [x.op.id, x]));
+  let h = '<div class="card origbox locked"><div class="card-body" style="border-top:0">' +
+    '<div class="ob-t"><b>\uD83D\uDD12 Original in home measurements locked</b><span>' + esc(origWhen(O.at)) + ', ' + esc(ORIG_WHY[O.why] || O.why) +
+    (O.by ? ', ' + esc(O.by) : '') + ' \u00b7 ' + O.ops.length + ' opening' + (O.ops.length === 1 ? '' : 's') + '</span></div>' +
+    '<button class="btn btn-sm" data-origview="1">' + (state.origOpen ? 'Hide original' : 'View original') + '</button></div>';
+  if(state.origOpen){
+    h += '<div class="card-body ob-list"><table class="ob-tab"><tr><th>#</th><th>Location</th><th>Qty</th><th>Opening</th><th>Door</th><th></th></tr>' +
+      O.ops.map(op => { const x = off.get(op.id);
+        return '<tr' + (here.has(op.id) ? '' : ' class="off"') + '><td>' + esc(op.number) + '</td><td>' + esc(op.location || '') + '</td><td>' + esc(op.qty || '') +
+          '</td><td>' + esc(origSize(op)) + '</td><td>' + esc(origType(op)) + '</td><td>' +
+          (here.has(op.id) ? 'On this option' : '<button class="btn btn-sm" data-addback="' + op.id + '">Add back</button>' +
+            (x && x.from === 'orig' ? '<small>as first measured</small>' : '')) + '</td></tr>'; }).join('') +
+      '</table><p class="hint" style="margin:8px 0 0">This is what was measured in the home, as it was when locked. It cannot be changed. ' +
+      'Sizes changed on the job since then show on the job, not here.</p></div>';
+  }
+  return h + '</div>';
+}
+function removedBox(job){
+  const off = offThisOption(job);
+  if(!off.length) return '';
+  return '<div class="card removedbox"><div class="card-body" style="border-top:0"><b>Removed openings</b>' +
+    '<p class="hint">Not on ' + (optCount(job) > 1 ? 'Option ' + esc(activeOpt(job)) : 'this job') + '. Nothing here is lost: Add back brings an opening back with its number and measurements.</p>' +
+    off.map(({op, from, opts}) => '<div class="rm-row"><div class="n">' + esc(op.number) + '</div><div class="t"><b>' + esc(op.location || 'No location set') + '</b><span>' +
+      esc([origSize(op), origType(op),
+           from === 'parked' && opts && opts.length ? 'still on Option ' + opts.join(', ') : '',
+           from === 'orig' ? 'from the original measurements' : '',
+           op.removedAt ? 'removed ' + signDay(op.removedAt) : ''].filter(Boolean).join(' \u00b7 ')) +
+      '</span></div><button class="btn btn-sm" data-addback="' + op.id + '">Add back</button></div>').join('') +
+    '</div></div>';
+}
 function renderJob(){
   const job = state.job;
   const mine = !job.owner || job.owner === state.me.name;
@@ -7421,6 +7548,7 @@ function renderJob(){
                                 : 'Nothing measured yet. Start with a door or a closet.') +
          '<div class="cl-start"><button class="btn btn-primary" data-addop="1">Add a door opening</button>' +
          '<button class="btn" data-cl="newcloset">Add a closet</button></div></div></div>';
+  h += origBox(job);              // 2.85
   job.openings.forEach((op, oi) => {
     applyQtyRule(op);              // older jobs, imports and a changed tick
     const isOpen = state.openOpening === op.id;
@@ -7434,7 +7562,8 @@ function renderJob(){
          ' · ' + (inc === 1 ? 'ready' : (inc === 0 ? 'none ticked' : inc + ' ticked, pick one')) +
          ' · ' + (op.qty ? 'qty ' + op.qty : 'qty not picked') +
          (bifoldTooWide(op) ? ' · too wide' : '') +
-         (narrowGlass(op) ? ' · narrow glass' : '') + '</span></div>' +
+         (narrowGlass(op) ? ' · narrow glass' : '') +
+         (afterOrig(job, op) ? ' · <i class="orig-new">added after original</i>' : '') + '</span></div>' +
          '<span class="crumb">' + (isOpen ? 'Hide' : 'Open') + '</span></div>';
     if(isOpen){
       h += '<div class="card-body">';
@@ -7580,6 +7709,7 @@ function renderJob(){
 
   h += '<button class="btn" style="width:100%;justify-content:center;margin-top:6px" ' +
        'data-addop="1">Add opening</button>';
+  h += removedBox(job);          // 2.85
   // added a door? put its fields at the top of the screen rather than leaving
   // the rep at the bottom of the page scrolling back up
   if(state.scrollTo){
@@ -7642,7 +7772,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['qrevise','qnew','qopt','qrm','qpdf','signrestore','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -7667,6 +7797,13 @@ const CLICK_SEL = CLICK_KEYS.map(k => '[data-' + k + ']').join(',');
  * and the next one carries everything. Flows that need the save finished
  * first (sending, signing) still await persist(). */
 let saveChain = Promise.resolve();
+/* 2.85: a job left open with no changes for 45 minutes locks its original */
+setInterval(() => {
+  if(!state.job || !idleLock(state.job)) return;
+  persistBg();
+  const a = document.activeElement;
+  if(state.view === 'job' && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) render();
+}, 60 * 1000);
 function persist(){
   const job = state.job;
   const p = saveChain.then(() => saveJob(job));
@@ -7969,7 +8106,8 @@ document.addEventListener('click', async e => {
     state.openOpening = null; state.editOption = null;
     render(); return persistBg(); }
   if(d.open){ const j = await loadJob(d.open);
-    state.job = j; state.view = 'job'; state.repOpen = false;
+    state.job = j; state.view = 'job'; state.repOpen = false; state.origOpen = false;
+    if(idleLock(j)) persistBg();             // 2.85: idle 45 minutes, so the original locks before anything changes
     state.custOpen = !(j.customer && ((j.openings || []).length || (j.closets || []).length));   // 2.20, 2.64.2 closets
     const first = state.job.openings[0];
     state.openOpening = first && first.id;
@@ -8143,14 +8281,25 @@ document.addEventListener('click', async e => {
       what: 'Opening ' + (gone.number || '') + (where ? ', ' + where : '') + ', with ' +
             ((gone.options || []).length) + ' option' +
             ((gone.options || []).length === 1 ? '' : 's') + ' on it.',
-      why: 'Every measurement taken on it goes too, and the openings after it move up a number.',
+      why: 'It moves to Removed openings at the bottom of this job, with its number and every measurement, and can be added back.',
+      final: 'Door numbers never change: the other openings keep theirs.',
       go: 'Remove the opening'
     });
-    if(!ok) return;
-    const kept = keepForSigned(job, gone);      // 2.84: still on the signed option, so its number stays
-    job.openings = job.openings.filter(x => x.id !== d.rmop);
-    if(!kept && !(job.qt && job.qt.parked)) job.openings.forEach((x,i) => x.number = i + 1);
+    if(!ok || !gone.id) return;
+    removeOpening(job, gone);                   // 2.85: kept, never deleted, never renumbered
     render(); return persistBg(); }
+  if(d.addback){ const op = addBack(job, d.addback);
+    if(!op) return toast('That opening is already on this option');
+    state.openOpening = op.id; state.editOption = op.options[0] && op.options[0].id; state.scrollTo = op.id;
+    if(calc && state.view === 'review') calcJob(job);
+    render(); toast('Opening ' + op.number + ' added back'); return persistBg(); }
+  if(d.origlock !== undefined){
+    if(!await sure({title:'Lock the original measurements?', what:'All ' + job.openings.length + ' opening' + (job.openings.length === 1 ? '' : 's') +
+        ' on this job are saved as the original in home measurements.',
+        why:'Nobody can change or delete the original. You can still remove, add back and add openings, and change sizes on the job.',
+        go:'Lock them', goClass:'btn-primary'})) return;
+    lockOriginal(job, 'button'); render(); toast('Original measurements locked'); return persistBg(); }
+  if(d.origview !== undefined){ state.origOpen = !state.origOpen; return render(); }
   if(d.xml !== undefined){
     const miss = missing(job);
     if(miss.length){ toast('Still needed: ' + miss.slice(0,2).join('; ') +
@@ -8404,6 +8553,6 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
   render();
 })();
 </script>
-<div class="gidc-build">Measurement app 2.84 · 3 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.85 · 3 Dec 2026</div>
 </body>
 </html>
