@@ -468,8 +468,14 @@ begin
       or s.access_order_id in (select (r->>'order_id')::int from jsonb_array_elements(p_rows) r);
   get diagnostics removed = row_count;
 
+  -- Andrew, 3 December: Matte Black hinges are supplied in place of Aged
+  -- Bronze, so a job asking for Aged Bronze hinges takes Black ones.
+  -- Hinges only: finger pulls and flush bolts keep their finish.
   with r as (
-    select (x->>'order_id')::int as o, x->>'uses' as u, coalesce(btrim(x->>'spec'), '') as sp, x
+    select (x->>'order_id')::int as o, x->>'uses' as u,
+           case when x->>'uses' = 'hinge'
+                then replace(coalesce(btrim(x->>'spec'), ''), 'finish=Aged Bronze', 'finish=Black')
+                else coalesce(btrim(x->>'spec'), '') end as sp, x
       from jsonb_array_elements(p_rows) x
   ), a as (
     select o, u, sp, max(x->>'order_no') as order_no, max(x->>'job') as job,
