@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.24 · 25 Nov 2026";
+const BUILD  = "Dealer portal 2.25 · 6 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -9338,7 +9338,10 @@ const UPLOAD_CUSTOMER = "AG";    // held the customer name, from Pricing Sheet P
  * is when the other is missing. */
 function formName(order){
   const id = String((order && order.customer_name) || "").trim();
-  const who = String((order && order.order_ref) || "").trim();
+  /* 2.25: a split part's Customer box ends in "Part 2", so the last word was
+     the part number and the file came out as "SFD - 2". The name is always
+     the Dealer ID and the customer's last name, on every part. */
+  const who = String((order && order.order_ref) || "").replace(/\s+Part\s+\d+\s*$/i, "").trim();
   let last = who.split(/\s+/).filter(Boolean).pop() || "";
   if(id && last && last.toLowerCase() === id.toLowerCase()) last = "";
   return id && last ? id + " - " + last : (id || last);
@@ -9669,11 +9672,21 @@ function fillUploadDb(xml, order, zip){
      the line number, a status of 1, and nought everywhere else, with the two
      text lookups left blank. Nothing of an earlier job survives below the
      order, and nothing about what Access sees for an empty line changes. */
+  /* 2.25: a split part keeps its door numbers (4, 12, 13, 18), so numbering
+     the empty lines 5, 6, 7 and on gave Access a second 12, 13 and 18, and the
+     upload failed. Empty lines now count on from the highest door number, so
+     they never take a number a door has on this part or on any other part. */
+  const used = new Set(rows.map((r, i) => {
+    const o = String(r.opening || "").trim();
+    return /^\d+$/.test(o) ? Number(o) : i + 1;
+  }));
+  let spare = Math.max(0, ...used);
   for(let i = rows.length; i < PAGE_ROWS.length; i++){
     const row = DBROW0 + i;
+    spare++;
     for(let c = 2; c <= UPLOAD_LAST; c++){
       const col = colLetter(c);
-      put(col + row, col === "B" ? i + 1
+      put(col + row, col === "B" ? spare
                    : col === "G" ? 1
                    : (col === "E" || col === "F" || col === "AG") ? ""
                    : 0);
