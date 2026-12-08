@@ -629,6 +629,10 @@ body.padding{overflow:hidden}
   padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));
 }
 .dock-in{max-width:760px;margin:0 auto;display:flex;gap:10px;align-items:center}
+/* 2.89, Andrew 8 Dec: on an iPhone the bar floated up over the door form. While
+   the keyboard is up it is put away (the keyboard covers the bottom anyway), and
+   otherwise it is held to the bottom of what is on screen (see dockHold). */
+body.kbd-open .dock, body.kbd-open .gidc-build{display:none!important}
 .dock .count{flex:1;font-size:13px;color:var(--muted)}
 /* 2.56: on a phone the review's five buttons did not fit; they wrap under the total */
 @media (max-width:600px){
@@ -8577,6 +8581,40 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 })();
 
 /* ==================================================================
+   2.89, Andrew 8 Dec: THE BOTTOM BAR STAYS AT THE BOTTOM
+   iPhone Safari places a fixed bar against the page's layout, not what is
+   on screen. After the keyboard closes, or after coming back from the
+   camera, the two can disagree and the bar sits in the middle of the door
+   form. So: while something is being typed (keyboard up) the bar is put
+   away, and otherwise it is moved by however far the two disagree, so its
+   bottom is the bottom of the screen.
+   ================================================================== */
+const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]';
+const touchPhone = () => window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+function dockHold(){
+  const typing = touchPhone() && document.activeElement && document.activeElement.matches &&
+                 document.activeElement.matches(TYPING);
+  document.body.classList.toggle('kbd-open', !!typing);
+  const vv = window.visualViewport, dock = document.querySelector('.dock'), b = document.querySelector('.gidc-build');
+  if(!vv || !dock) return;
+  const gap = Math.round(vv.offsetTop + vv.height - window.innerHeight);
+  const t = (!typing && Math.abs(gap) > 1) ? 'translateY(' + gap + 'px)' : '';
+  dock.style.transform = t; if(b) b.style.transform = t;
+}
+let dockRaf = 0;
+const dockSoon = () => { cancelAnimationFrame(dockRaf); dockRaf = requestAnimationFrame(dockHold); };
+if(window.visualViewport){ visualViewport.addEventListener('resize', dockSoon); visualViewport.addEventListener('scroll', dockSoon); }
+window.addEventListener('scroll', dockSoon, {passive:true});
+window.addEventListener('resize', dockSoon);
+document.addEventListener('focusin', dockSoon);
+document.addEventListener('focusout', () => setTimeout(dockHold, 60));
+/* back from the camera or another app: iPhone can leave the page shifted, a nudge puts it right */
+const dockNudge = () => { setTimeout(() => { window.scrollTo(window.scrollX, window.scrollY); dockHold(); }, 250); };
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') dockNudge(); });
+window.addEventListener('focus', dockNudge);
+window.addEventListener('pageshow', dockNudge);
+
+/* ==================================================================
    2.87, Andrew 8 Dec: COMPANYCAM, PHASE ONE
    Every job gets a CompanyCam project (made or found by the companycam
    edge function, which holds the CompanyCam token; this page never sees
@@ -8780,6 +8818,7 @@ function ccamInput(){
 }
 function ccamShoot(){ const i = ccamInput(); i.value = ''; i.click(); }
 async function ccamTaken(e){
+  dockNudge();                                   // 2.89
   const s = ccamState.sheet, f = e.target.files && e.target.files[0];
   if(s && s.one){
     /* 2.88: one photo, kept as it is, nothing to confirm */
@@ -8871,6 +8910,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.88 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.89 · 8 Dec 2026</div>
 </body>
 </html>
