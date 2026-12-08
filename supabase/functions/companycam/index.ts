@@ -1,0 +1,323 @@
+// Supabase Edge Function: companycam
+//
+// Measurement app 2.87, Andrew 8 December 2026, phase one of the CompanyCam
+// link. The app never holds the CompanyCam token: it lives here, as the
+// Supabase secret COMPANYCAM_TOKEN, and every call goes through this function.
+//
+// What it does, one "action" per call:
+//   project  find or make the CompanyCam project for a measurement job.
+//            Looks in companycam_projects first (one project per job, made
+//            once). If there is none, it searches CompanyCam for a project at
+//            the same street address with the customer's name in it and links
+//            that, so a job never makes a duplicate. Otherwise it creates one
+//            with the customer name, address, phone and email.
+//   photo    one photo from the app's camera. It is put in the private
+//            Storage bucket companycam-photos, CompanyCam is given a link to
+//            it that expires in a day, and the photo is added to the job's
+//            project with its description (for example "Opening 12 Master
+//            Bedroom") and tags. The photo is credited to the rep: their
+//            login email is sent as X-CompanyCam-User. If CompanyCam does not
+//            know that email the photo still goes in, under the token's
+//            owner, with "taken by <name>" added to the description.
+//   users    administrators only: which team logins have no CompanyCam user
+//            with the same email, so the photos cannot carry their name.
+//
+// It reads the job AS THE CALLER: a job they may not see is not there, and
+// the customer details come from the saved job, never from the request.
+// Roles are an allowlist: admin, user and sales.
+//
+// Deploy:  Supabase dashboard, Edge Functions, Deploy a new function, Via
+//          Editor, named exactly companycam. Paste this in and deploy.
+//          Leave "Verify JWT" on: only signed in people may call it.
+//
+// Secrets it reads (Edge Functions, Secrets):
+//   COMPANYCAM_TOKEN   required, the CompanyCam access token
+//   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY are Supabase's own
+//
+// Needs sql/companycam.sql run first (the table and the Storage bucket).
+//
+// No imports, on purpose, like the other functions: plain HTTP with a
+// deadline on every call.
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json" },
+  });
+
+const CC = "https://api.companycam.com/v2";
+const BUCKET = "companycam-photos";
+const DEADLINE_MS = 25000;
+const PHOTO_ROLES = ["admin", "user", "sales"];
+const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
+const KEEP_DAYS = 3;          // Storage copies are only there for CompanyCam to fetch
+const KINDS: Record<string, string> = {
+  exterior: "Exterior", notable: "Notable", door: "Door", closet: "Closet",
+};
+
+async function call(what: string, url: string, init: RequestInit, ms = DEADLINE_MS) {
+  const started = Date.now();
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  try {
+    const r = await fetch(url, { ...init, signal: stop.signal });
+    console.log(`${what}: ${r.status} in ${Date.now() - started}ms`);
+    return r;
+  } catch (e) {
+    const how = (e as Error)?.name === "AbortError"
+      ? `gave up after ${ms}ms`
+      : `failed: ${(e as Error)?.message ?? e}`;
+    console.log(`${what}: ${how} (${Date.now() - started}ms)`);
+    throw new Error(`${what} ${how}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const clean = (v: unknown, n = 200) => String(v ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+/* "123 Main Street" and "123 Main St." are the same house */
+const street = (v: unknown) => norm(String(v ?? "").toLowerCase()
+  .replace(/\b(street|st)\b\.?/g, "st").replace(/\b(avenue|ave)\b\.?/g, "ave")
+  .replace(/\b(road|rd)\b\.?/g, "rd").replace(/\b(drive|dr)\b\.?/g, "dr")
+  .replace(/\b(crescent|cres)\b\.?/g, "cres").replace(/\b(court|crt|ct)\b\.?/g, "ct")
+  .replace(/\b(boulevard|blvd)\b\.?/g, "blvd").replace(/\b(place|pl)\b\.?/g, "pl")
+  .replace(/\b(lane|ln)\b\.?/g, "ln").replace(/\b(circle|cir)\b\.?/g, "cir"));
+
+type Job = { customer?: string; address?: string; city?: string; phone?: string; email?: string };
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  try {
+    const url = Deno.env.get("SUPABASE_URL") ?? "";
+    const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
+    if (!url || !anon || !service)
+      return json({ error: "This function cannot see the Supabase keys. Deploy it again." }, 500);
+    if (!token)
+      return json({ error: "CompanyCam is not set up yet. Add COMPANYCAM_TOKEN in Supabase.", setup: true }, 400);
+
+    const auth = req.headers.get("Authorization") ?? "";
+    if (!auth) return json({ error: "Not signed in" }, 401);
+    const asCaller = { apikey: anon, Authorization: auth };
+    const asService = { apikey: service, Authorization: `Bearer ${service}` };
+    const ccHead = (who?: string) => ({
+      Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json",
+      ...(who ? { "X-CompanyCam-User": who } : {}),
+    });
+
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+    const action = String(body.action ?? "");
+
+    // who is calling, and may they (roles are an allowlist)
+    const me = await call("who is calling", `${url}/auth/v1/user`, { headers: asCaller });
+    const user = me.ok ? await me.json().catch(() => null) : null;
+    if (!user?.id) return json({ error: "Not signed in" }, 401);
+    const pr = await call("their role",
+      `${url}/rest/v1/profiles?select=name,role&id=eq.${encodeURIComponent(user.id)}`,
+      { headers: asCaller });
+    const prof = (pr.ok ? await pr.json().catch(() => []) : [])[0] ?? {};
+    const role = String(prof.role ?? "");
+    if (!PHOTO_ROLES.includes(role))
+      return json({ error: "Your login cannot send photos to CompanyCam" }, 403);
+    const myEmail = String(user.email ?? "").trim().toLowerCase();
+    const myName = clean(prof.name || myEmail, 80);
+
+    // ---- users: administrators only ----
+    if (action === "users") {
+      if (role !== "admin") return json({ error: "Administrators only" }, 403);
+      const cc: { email_address?: string; first_name?: string; last_name?: string }[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const r = await call(`companycam users ${page}`, `${CC}/users?per_page=100&page=${page}`, { headers: ccHead() });
+        if (!r.ok) return json({ error: `CompanyCam said ${r.status} when asked for its users. Check the token.` }, 502);
+        const rows = await r.json().catch(() => []);
+        if (!Array.isArray(rows) || !rows.length) break;
+        cc.push(...rows);
+        if (rows.length < 100) break;
+      }
+      const have = new Set(cc.map((u) => String(u.email_address ?? "").toLowerCase()).filter(Boolean));
+      const pf = await call("team profiles", `${url}/rest/v1/profiles?select=id,name,role&role=in.(admin,user,sales)`, { headers: asService });
+      const team: { id: string; name?: string; role?: string }[] = pf.ok ? await pf.json().catch(() => []) : [];
+      const emails = new Map<string, string>();
+      for (let page = 1; page <= 10; page++) {
+        const r = await call(`logins ${page}`, `${url}/auth/v1/admin/users?per_page=200&page=${page}`, { headers: asService });
+        if (!r.ok) break;
+        const got = await r.json().catch(() => ({}));
+        const list = Array.isArray(got?.users) ? got.users : [];
+        list.forEach((u: { id: string; email?: string }) => emails.set(u.id, String(u.email ?? "").toLowerCase()));
+        if (list.length < 200) break;
+      }
+      const rows = team.map((t) => {
+        const email = emails.get(t.id) ?? "";
+        return { name: t.name ?? "", role: t.role ?? "", email, inCompanyCam: !!email && have.has(email) };
+      }).sort((a, b) => Number(a.inCompanyCam) - Number(b.inCompanyCam) || a.name.localeCompare(b.name));
+      return json({ ok: true, companycamUsers: cc.length, team: rows });
+    }
+
+    if (action !== "project" && action !== "photo") return json({ error: "Unknown action" }, 400);
+
+    // ---- the job, read as the caller ----
+    const id = String(body.job ?? "").trim();
+    if (!id) return json({ error: "Which job?" }, 400);
+    const got = await call("read the job",
+      `${url}/rest/v1/jobs?select=id,customer,data&id=eq.${encodeURIComponent(id)}`, { headers: asCaller });
+    const rows = got.ok ? await got.json().catch(() => []) : [];
+    if (!got.ok || !rows.length)
+      return json({ error: "That job is not saved online yet", retry: true }, 404);
+    const job = (rows[0].data ?? {}) as Job;
+    const customer = clean(job.customer || rows[0].customer, 120);
+    if (!customer) return json({ error: "Put the customer name in first", retry: true }, 409);
+
+    // ---- find or make the project ----
+    const linkRow = await call("our link", `${url}/rest/v1/companycam_projects?select=project_id,project_url&job_id=eq.${encodeURIComponent(id)}`,
+      { headers: asService });
+    if (!linkRow.ok)
+      return json({ error: "The CompanyCam table is missing. Run companycam.sql in Supabase." }, 500);
+    let link = ((await linkRow.json().catch(() => [])) as { project_id: string; project_url?: string }[])[0];
+    let how = "already linked";
+
+    if (!link) {
+      const addr = clean(job.address, 120), city = clean(job.city, 60);
+      let found: { id: string; project_url?: string; name?: string } | undefined;
+      if (addr) {
+        const s = await call("search companycam", `${CC}/projects?per_page=50&query=${encodeURIComponent(addr)}`, { headers: ccHead() });
+        const list = s.ok ? await s.json().catch(() => []) : [];
+        const words = customer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+        found = (Array.isArray(list) ? list : []).find((p: { name?: string; address?: { street_address_1?: string; city?: string } }) =>
+          street(p.address?.street_address_1) === street(addr) &&
+          (!city || !p.address?.city || norm(p.address.city) === norm(city)) &&
+          words.some((w) => String(p.name ?? "").toLowerCase().includes(w)));
+      }
+      if (found) {
+        how = "linked to the project already in CompanyCam";
+      } else {
+        const project: Record<string, unknown> = { name: customer };
+        if (addr || city)
+          project.address = { street_address_1: addr, city, state: "ON", country: "CA" };
+        const contact: Record<string, string> = { name: customer };
+        if (EMAIL.test(String(job.email ?? "").trim())) contact.email = String(job.email).trim();
+        if (clean(job.phone, 40)) contact.phone_number = clean(job.phone, 40);
+        project.primary_contact = contact;
+        const send = (who?: string) => call("create project", `${CC}/projects`,
+          { method: "POST", headers: ccHead(who), body: JSON.stringify({ project }) });
+        let c = await send(EMAIL.test(myEmail) ? myEmail : undefined);
+        if (!c.ok && c.status >= 400 && c.status < 500 && c.status !== 401) c = await send();
+        if (!c.ok) {
+          const said = await c.text().catch(() => "");
+          console.log("companycam refused the project: " + said.slice(0, 400));
+          return json({ error: c.status === 401 ? "CompanyCam did not accept the token" : `CompanyCam would not make the project (${c.status})`, retry: c.status >= 500 }, 502);
+        }
+        found = await c.json().catch(() => undefined);
+        if (!found?.id) return json({ error: "CompanyCam made no project", retry: true }, 502);
+        how = "created";
+      }
+      const pid = String(found.id);
+      const purl = String(found.project_url ?? `https://app.companycam.com/projects/${pid}`);
+      // first one in wins, so two phones at once still give one project per job
+      await call("save our link", `${url}/rest/v1/companycam_projects?on_conflict=job_id`, {
+        method: "POST",
+        headers: { ...asService, "Content-Type": "application/json", Prefer: "resolution=ignore-duplicates" },
+        body: JSON.stringify({ job_id: id, project_id: pid, project_url: purl, how, made_by: user.id }),
+      });
+      const again = await call("read our link", `${url}/rest/v1/companycam_projects?select=project_id,project_url&job_id=eq.${encodeURIComponent(id)}`,
+        { headers: asService });
+      link = ((again.ok ? await again.json().catch(() => []) : []) as typeof link[])[0] ?? { project_id: pid, project_url: purl };
+    }
+
+    if (action === "project")
+      return json({ ok: true, project: link.project_id, url: link.project_url, how });
+
+    // ---- photo ----
+    const kind = String(body.kind ?? "");
+    if (!KINDS[kind]) return json({ error: "What kind of photo?" }, 400);
+    const label = clean(body.label, 120);
+    if ((kind === "door" || kind === "closet") && !/\d/.test(label))
+      return json({ error: "A door or closet photo needs its number" }, 400);
+    const note = clean(body.note, 300);
+    const img = String(body.image ?? "").replace(/^data:image\/\w+;base64,/, "").replace(/\s+/g, "");
+    if (!img || !/^[A-Za-z0-9+/]+=*$/.test(img)) return json({ error: "The photo did not come through" }, 400);
+    if (img.length * 0.75 > MAX_PHOTO_BYTES) return json({ error: "The photo is too large" }, 413);
+    const bytes = Uint8Array.from(atob(img), (c) => c.charCodeAt(0));
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "That is not a JPEG photo" }, 400);
+
+    const day = new Date().toISOString().slice(0, 10);
+    const path = `${day}/${id.replace(/[^\w-]/g, "")}-${crypto.randomUUID()}.jpg`;
+    const up = await call("store the photo", `${url}/storage/v1/object/${BUCKET}/${path}`, {
+      method: "POST", headers: { ...asService, "Content-Type": "image/jpeg", "x-upsert": "false" }, body: bytes,
+    });
+    if (!up.ok) {
+      console.log("storage said: " + (await up.text().catch(() => "")).slice(0, 300));
+      return json({ error: "The photo could not be stored. Run companycam.sql in Supabase.", retry: true }, 500);
+    }
+    const sg = await call("link for companycam", `${url}/storage/v1/object/sign/${BUCKET}/${path}`, {
+      method: "POST", headers: { ...asService, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 86400 }),
+    });
+    const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
+    if (!signed) return json({ error: "The photo link could not be made", retry: true }, 500);
+    const uri = `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}`;
+
+    const at = Number(body.taken) > 0 ? Math.floor(Number(body.taken) / 1000) : Math.floor(Date.now() / 1000);
+    const base = [label || KINDS[kind], note].filter(Boolean).join(", ");
+    const tags = [KINDS[kind], ...(kind === "door" || kind === "closet" ? [label.split(" ").slice(0, 2).join(" ")] : []), "Measurement app"];
+    const post = (who: string | undefined, description: string) => call("add the photo", `${CC}/projects/${encodeURIComponent(link.project_id)}/photos`, {
+      method: "POST", headers: ccHead(who),
+      body: JSON.stringify({ photo: { uri, captured_at: at, description, tags } }),
+    });
+    let p = await post(EMAIL.test(myEmail) ? myEmail : undefined, base);
+    let credited = true;
+    if (!p.ok && p.status >= 400 && p.status < 500 && p.status !== 401 && p.status !== 404) {
+      console.log("with the rep's email: " + (await p.text().catch(() => "")).slice(0, 300));
+      credited = false;
+      p = await post(undefined, `${base} (taken by ${myName})`);
+    }
+    if (!p.ok) {
+      const said = await p.text().catch(() => "");
+      console.log("companycam refused the photo: " + said.slice(0, 400));
+      if (p.status === 404) {   // the project was deleted in CompanyCam: forget it, the next try makes a new one
+        await call("forget the link", `${url}/rest/v1/companycam_projects?job_id=eq.${encodeURIComponent(id)}`,
+          { method: "DELETE", headers: asService });
+      }
+      return json({ error: `CompanyCam would not take the photo (${p.status})`, retry: p.status >= 500 || p.status === 404 || p.status === 429 }, 502);
+    }
+    const photo = await p.json().catch(() => ({}));
+
+    // tidy: Storage copies older than KEEP_DAYS, a day folder at a time. Never fails the photo.
+    try {
+      const ls = await call("old photo days", `${url}/storage/v1/object/list/${BUCKET}`, {
+        method: "POST", headers: { ...asService, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefix: "", limit: 100, sortBy: { column: "name", order: "asc" } }),
+      });
+      const days = ls.ok ? await ls.json().catch(() => []) : [];
+      const cut = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+      const old = (Array.isArray(days) ? days : []).map((d: { name?: string }) => String(d.name ?? ""))
+        .filter((n) => /^\d{4}-\d\d-\d\d$/.test(n) && n < cut).slice(0, 2);
+      for (const d of old) {
+        const inside = await call(`photos of ${d}`, `${url}/storage/v1/object/list/${BUCKET}`, {
+          method: "POST", headers: { ...asService, "Content-Type": "application/json" },
+          body: JSON.stringify({ prefix: d, limit: 1000 }),
+        });
+        const files = inside.ok ? await inside.json().catch(() => []) : [];
+        const prefixes = (Array.isArray(files) ? files : []).map((f: { name?: string }) => `${d}/${f.name}`);
+        if (prefixes.length)
+          await call(`remove ${d}`, `${url}/storage/v1/object/${BUCKET}`, {
+            method: "DELETE", headers: { ...asService, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes }),
+          });
+      }
+    } catch (_) { /* next photo tries again */ }
+
+    return json({ ok: true, project: link.project_id, url: link.project_url, photo: photo?.id ?? null, credited, how });
+  } catch (e) {
+    console.log("failed: " + ((e as Error)?.message ?? e));
+    return json({ error: "Could not reach CompanyCam just now", retry: true }, 502);
+  }
+});

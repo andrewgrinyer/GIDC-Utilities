@@ -1045,6 +1045,22 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
   .filterbar label.filtertick input{width:22px;height:22px;flex:none}
   .filterbar label.filtertick{grid-column:1 / -1}
 }
+/* 2.87 CompanyCam */
+#ccam-badge{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);z-index:250;
+  background:#2A2A2A;color:#fff;font-size:13px;padding:6px 12px;border-radius:16px;max-width:92vw;text-align:center;
+  box-shadow:0 4px 14px rgba(0,0,0,.2);pointer-events:none}
+@media print{#ccam-badge{display:none!important}}
+.ccam-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.ccam-head span{flex:1;font-size:13px;color:var(--muted)}
+.ccam-row{display:flex;gap:8px;flex-wrap:wrap}
+.ccam-row .btn small,.ccam-photos small{background:var(--rule);border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
+.ccam-photos{margin-top:8px}
+.ccam-shot{display:block;max-width:100%;max-height:46vh;margin:0 auto 10px;border-radius:8px}
+.ccam-list{max-height:50vh;overflow:auto;font-size:14px}
+.ccam-list div{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.ccam-list span{flex:1;color:var(--muted);font-size:12px}
+.ccam-list i{font-style:normal;font-size:12px}.ccam-list i.ok{color:#2E7D32}.ccam-list i.no{color:#A32020;font-weight:600}
+@media print{.ccam-card,.ccam-photos{display:none!important}}
 </style>
 </head>
 <body>
@@ -6772,6 +6788,7 @@ function renderClosets(){
       }
       h += '<div class="field cl-note"><label>Notes</label>' +
            noteBox('data-clnote="' + c.id + '"', c.note, 'e.g. baseboard 4", outlet on wall B, remove the old shelf') + '</div>' +
+           ccamPhotosBtn('closet', c.id, ccamLabel.closet(c)) +      // 2.87
            '<div style="display:flex;gap:8px;padding-top:8px"><button class="btn btn-sm btn-danger" data-cl="rm" data-cid="' + c.id +
            '">Remove closet</button></div></div>';
     }
@@ -7456,6 +7473,7 @@ function renderJob(){
          : 'Puts away everything except location, quantity, door type and size.') +
        '</span></label>';
   h += closetSwitch(job, 'doors');           // 2.64: closet organizers on their own screen
+  h += ccamJobBox(job);                      // 2.87: CompanyCam exterior and notable photos, near the top
   /* 2.20, Andrew 18 Nov: the customer box took a whole screen. It is now a
      tight grid, and a job opened with a customer and doors already on it
      shows the customer as one line until Edit is tapped. */
@@ -7612,6 +7630,7 @@ function renderJob(){
         ? '<div class="field op-note"><label>Note for this door (prints on the contract in red)</label>' +
           noteBox('data-opnote="' + op.id + '"', op.note, 'e.g. keep the existing stop, customer to paint') + '</div>'
         : '<button type="button" class="btn btn-sm op-noteadd" data-opnoteadd="' + op.id + '">+ Add note</button>';
+      h += ccamPhotosBtn('door', op.id, ccamLabel.door(op));      // 2.87
       h += '</div></div><div class="op-right">';
       if(sized(op)) h += '<div class="o-w">' + openingFields(op) + '</div>';
       else h += '<div class="o-w">' + sizeChips(op, 'width', widthsFor(op), 'Other width') + '</div>';
@@ -8556,7 +8575,288 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
   catch(err){ state.jobs = []; toast('Saved jobs could not be loaded'); }
   render();
 })();
+
+/* ==================================================================
+   2.87, Andrew 8 Dec: COMPANYCAM, PHASE ONE
+   Every job gets a CompanyCam project (made or found by the companycam
+   edge function, which holds the CompanyCam token; this page never sees
+   it). The job screen has Exterior photo and Notable photos buttons, and
+   every door and closet has a Photos button. Photos are taken with this
+   app's camera so each one goes in already named: "Opening 12 Master
+   Bedroom", "Closet 2 Walk In". The opening number always, the location
+   only when it was entered.
+   Photos wait on the phone (IndexedDB) until they are sent, so a basement
+   with no signal loses nothing: they go when the connection comes back.
+   ================================================================== */
+const CCAM_FN = '/functions/v1/companycam';
+const CCAM_ROLES = ['admin', 'user', 'sales'];
+const CCAM_MAX = 2048;                         // longest side sent, in pixels
+const ccamOn = () => SB && !!state.me && CCAM_ROLES.indexOf(String(state.me.role || '')) !== -1 && !state.remote;
+const ccamState = {busy:false, waiting:0, tried:{}, timer:null, sheet:null, lastErr:''};
+const ccamLabel = {
+  door: op => 'Opening ' + op.number + (op.location ? ' ' + op.location : ''),
+  closet: c => 'Closet ' + c.number + (c.location ? ' ' + c.location : ''),
+};
+/* the project each job is linked to, remembered on this phone */
+function ccamProj(id, v){
+  let all = {};
+  try{ all = JSON.parse(localStorage.getItem('gidc-ccam-proj') || '{}') || {}; }catch(e){}
+  if(v === undefined) return all[id] || null;
+  all[id] = v; try{ localStorage.setItem('gidc-ccam-proj', JSON.stringify(all)); }catch(e){}
+}
+/* how many photos this phone has taken for each label of each job */
+function ccamCount(id, label, add){
+  let all = {};
+  try{ all = JSON.parse(localStorage.getItem('gidc-ccam-n') || '{}') || {}; }catch(e){}
+  const j = all[id] || (all[id] = {});
+  if(add){ j[label] = (j[label] || 0) + add; try{ localStorage.setItem('gidc-ccam-n', JSON.stringify(all)); }catch(e){} }
+  return j[label] || 0;
+}
+
+/* ---- the waiting photos, in IndexedDB ---- */
+let ccamDbP = null;
+function ccamDb(){
+  if(ccamDbP) return ccamDbP;
+  ccamDbP = new Promise((ok, no) => {
+    const r = indexedDB.open('gidc-companycam', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('q', {keyPath:'key', autoIncrement:true});
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  return ccamDbP;
+}
+async function ccamQ(mode, fn){
+  const db = await ccamDb();
+  return new Promise((ok, no) => {
+    const tx = db.transaction('q', mode), st = tx.objectStore('q');
+    let out; const r = fn(st); if(r) r.onsuccess = () => { out = r.result; };
+    tx.oncomplete = () => ok(out); tx.onerror = () => no(tx.error);
+  });
+}
+const ccamAll = () => ccamQ('readonly', st => st.getAll()).then(x => x || []).catch(() => []);
+
+/* phone photo to a JPEG no larger than CCAM_MAX on its longest side */
+async function ccamShrink(file){
+  let src, w, h;
+  try{ src = await createImageBitmap(file, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){
+    src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+    w = src.naturalWidth; h = src.naturalHeight;
+  }
+  const k = Math.min(1, CCAM_MAX / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  if(src.close) src.close();
+  return new Promise(ok => c.toBlob(b => ok(b), 'image/jpeg', 0.85));
+}
+const ccamB64 = blob => new Promise((ok, no) => { const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(blob); });
+
+async function ccamCall(body){
+  const r = await sb(CCAM_FN, {method:'POST', headers:sbHeaders(true), body:JSON.stringify(body)});
+  const b = await r.json().catch(() => ({}));
+  return {ok:r.ok, status:r.status, body:b};
+}
+
+/* send what is waiting, one at a time, oldest first */
+async function ccamSend(){
+  if(ccamState.busy || !ccamOn()) return;
+  ccamState.busy = true; clearTimeout(ccamState.timer);
+  let again = false;
+  try{
+    for(;;){
+      const list = await ccamAll();
+      ccamState.waiting = list.length; ccamPaint();
+      if(!list.length) break;
+      if(navigator.onLine === false){ again = true; break; }
+      const p = list[0];
+      let res;
+      try{ res = await ccamCall({action:'photo', job:p.job, kind:p.kind, label:p.label, note:p.note || '',
+                                 taken:p.taken, image: await ccamB64(p.blob)}); }
+      catch(e){ again = true; break; }
+      if(res.ok){
+        await ccamQ('readwrite', st => st.delete(p.key));
+        if(res.body.project) ccamProj(p.job, {project:res.body.project, url:res.body.url});
+        ccamState.lastErr = '';
+        continue;
+      }
+      ccamState.lastErr = res.body.error || ('CompanyCam photo not sent (' + res.status + ')');
+      /* a photo that can never go (not a photo at all) is the only thing let go */
+      if(res.status === 400 && !res.body.retry && !res.body.setup){
+        await ccamQ('readwrite', st => st.delete(p.key)); toast(ccamState.lastErr); continue;
+      }
+      again = true; break;
+    }
+  }catch(e){ again = true; }
+  ccamState.busy = false;
+  ccamState.waiting = (await ccamAll()).length; ccamPaint();
+  if(again && ccamState.waiting) ccamState.timer = setTimeout(ccamSend, 30000);
+}
+window.addEventListener('online', () => ccamSend());
+window.addEventListener('offline', () => ccamPaint());
+window.addEventListener('online', () => { if(state.job) ccamEnsure(state.job); });
+/* back in the app after a while away (phone in a pocket, out of the basement) */
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') ccamSend(); });
+
+/* 2.87: the project is made without anybody asking, once the job has a
+   customer name and is saved online. Old jobs opened to look at are left
+   alone unless a photo is taken on them: only jobs dated in the last two
+   weeks or later (or with no date) get one on their own. */
+function ccamDue(job){
+  if(!ccamOn() || !job || !job.id || !String(job.customer || '').trim() || ccamProj(job.id)) return false;
+  const t = ccamState.tried[job.id]; if(t && Date.now() - t < 30000) return false;
+  if(navigator.onLine === false) return false;
+  if(!job.date) return true;
+  const d = new Date(job.date + 'T12:00:00'); if(isNaN(d)) return true;
+  return d.getTime() >= Date.now() - 14 * 86400000;
+}
+async function ccamEnsure(job){
+  if(!ccamDue(job)) return;
+  ccamState.tried[job.id] = Date.now();
+  try{
+    await saveChain;
+    const res = await ccamCall({action:'project', job:job.id});
+    if(res.ok && res.body.project){ ccamProj(job.id, {project:res.body.project, url:res.body.url}); ccamPaint(); }
+    else if(res.body && res.body.error && !res.body.retry) ccamState.lastErr = res.body.error;
+  }catch(e){ /* next time the job is opened */ }
+}
+
+/* ---- what is drawn ---- */
+function ccamJobBox(job){
+  if(!ccamOn()) return '';
+  setTimeout(() => ccamEnsure(job), 0);
+  const p = ccamProj(job.id), ne = ccamCount(job.id, 'Exterior'), nn = ccamCount(job.id, 'Notable');
+  return '<div class="card ccam-card"><div class="card-body" style="border-top:0;padding-top:10px">' +
+    '<div class="ccam-head"><b>CompanyCam</b><span id="ccam-line">' + esc(ccamLine(job)) + '</span>' +
+    (p ? '<button type="button" class="btn btn-ghost btn-sm" data-ccam="open">Open in CompanyCam</button>' : '') + '</div>' +
+    '<div class="ccam-row">' +
+      '<button type="button" class="btn" data-ccam="exterior">Exterior photo' + (ne ? ' <small>' + ne + '</small>' : '') + '</button>' +
+      '<button type="button" class="btn" data-ccam="notable">Notable photos' + (nn ? ' <small>' + nn + '</small>' : '') + '</button>' +
+      (isAdmin() ? '<button type="button" class="btn btn-ghost btn-sm" data-ccam="users">Check rep emails</button>' : '') +
+    '</div></div></div>';
+}
+function ccamLine(job){
+  const p = job && ccamProj(job.id);
+  const w = ccamState.waiting;
+  return [p ? 'Project linked' : 'Project is made when the job is saved',
+          w ? w + ' photo' + (w === 1 ? '' : 's') + ' waiting to send' + (navigator.onLine === false ? ', no signal' : '') : '',
+          w && ccamState.lastErr ? ccamState.lastErr : ''].filter(Boolean).join(' · ');
+}
+function ccamPaint(){
+  /* 2.87, Andrew 8 Dec: no signal on site must lose nothing, and the rep
+     must be able to see that. A count shows on every screen while any
+     photo is still on the phone. */
+  let bd = document.getElementById('ccam-badge');
+  const w = ccamOn() ? ccamState.waiting : 0;
+  if(w && !bd){ bd = document.createElement('div'); bd.id = 'ccam-badge'; document.body.appendChild(bd); }
+  if(bd){ if(!w) bd.remove();
+    else bd.textContent = w + ' CompanyCam photo' + (w === 1 ? '' : 's') + ' saved on this phone, ' +
+      (navigator.onLine === false ? 'sending when there is signal' : 'sending'); }
+  const el = document.getElementById('ccam-line');
+  if(el && state.job) el.textContent = ccamLine(state.job);
+  const head = el && el.parentNode;
+  if(head && state.job && ccamProj(state.job.id) && !head.querySelector('[data-ccam="open"]'))
+    head.insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-ghost btn-sm" data-ccam="open">Open in CompanyCam</button>');
+}
+function ccamPhotosBtn(kind, id, label){
+  if(!ccamOn()) return '';
+  const n = state.job ? ccamCount(state.job.id, label) : 0;
+  return '<button type="button" class="btn btn-sm ccam-photos" data-ccam="' + kind + '" data-ccid="' + id + '">' +
+         'Photos to CompanyCam' + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+}
+
+/* ---- the camera ---- */
+function ccamInput(){
+  let i = document.getElementById('ccam-in');
+  if(!i){
+    i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
+    i.setAttribute('capture', 'environment'); i.id = 'ccam-in'; i.hidden = true;
+    i.addEventListener('change', ccamTaken); document.body.appendChild(i);
+  }
+  return i;
+}
+function ccamShoot(){ const i = ccamInput(); i.value = ''; i.click(); }
+async function ccamTaken(e){
+  const s = ccamState.sheet, f = e.target.files && e.target.files[0];
+  if(!s || !f) return;
+  try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
+  catch(err){ return toast('That photo could not be read. Try again.'); }
+  ccamSheet();
+}
+async function ccamKeep(){
+  const s = ccamState.sheet; if(!s || !s.blob) return;
+  const note = s.kind === 'notable' ? String((document.getElementById('ccam-note') || {}).value || '').trim() : '';
+  await ccamQ('readwrite', st => st.add({job:s.job, kind:s.kind, label:s.label, note, taken:s.taken, blob:s.blob}));
+  ccamCount(s.job, s.label, 1); s.n++; s.blob = null;
+  /* ask the phone to keep what this app stores, so waiting photos are not cleared to free space */
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+  ccamState.waiting++; ccamPaint();
+  ccamSend();
+}
+function ccamSheet(){
+  const s = ccamState.sheet;
+  let el = document.getElementById('ccam-sheet');
+  if(!s){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ccam-sheet'; el.className = 'sure'; document.body.appendChild(el); }
+  const url = s.blob ? URL.createObjectURL(s.blob) : '';
+  el.innerHTML = '<div class="sure-card"><div class="sure-h">' + esc(s.label) + '</div><div class="sure-b">' +
+    (url ? '<img class="ccam-shot" src="' + url + '" alt="">' : '<p class="sure-what">' + s.n + ' photo' + (s.n === 1 ? '' : 's') + ' taken.</p>') +
+    (url && s.kind === 'notable' ? '<div class="field"><label>What is it? (optional)</label>' +
+       '<input type="text" id="ccam-note" placeholder="e.g. driveway stain, scratch on the floor"></div>' : '') +
+    '<p class="sure-why">Goes into CompanyCam as "' + esc(s.label) + '".</p>' +
+    '<div class="sure-row">' +
+      (url ? '<button class="btn" data-ccam="discard">Retake</button>' : '') +
+      '<button class="btn" data-ccam="another">' + (url ? 'Keep, take another' : 'Take a photo') + '</button>' +
+      '<button class="btn btn-primary" data-ccam="done">' + (url ? 'Keep, done' : 'Done') + '</button>' +
+    '</div></div></div>';
+}
+function ccamStart(kind, label){
+  const job = state.job; if(!job) return;
+  ccamState.sheet = {job:job.id, kind, label, n:0, blob:null};
+  ccamSheet(); ccamShoot();
+}
+async function ccamOpen(){
+  const p = state.job && ccamProj(state.job.id); if(!p) return;
+  /* the CompanyCam app if it is on the phone, the website if it is not */
+  const web = p.url || ('https://app.companycam.com/projects/' + p.project);
+  let left = false; const gone = () => { left = true; };
+  document.addEventListener('visibilitychange', gone, {once:true});
+  location.href = 'ccam://projects/' + encodeURIComponent(p.project);
+  setTimeout(() => { if(!left && document.visibilityState === 'visible') window.open(web, '_blank'); }, 1500);
+}
+async function ccamUsers(){
+  toast('Asking CompanyCam');
+  let res; try{ res = await ccamCall({action:'users'}); }catch(e){ return toast('Could not reach CompanyCam'); }
+  if(!res.ok) return toast(res.body.error || 'CompanyCam check failed');
+  const miss = res.body.team.filter(t => !t.inCompanyCam);
+  let el = document.createElement('div'); el.className = 'sure'; el.id = 'ccam-users';
+  el.innerHTML = '<div class="sure-card"><div class="sure-h">Rep emails and CompanyCam</div><div class="sure-b">' +
+    '<p class="sure-what">' + (miss.length ? miss.length + ' login' + (miss.length === 1 ? '' : 's') +
+      (miss.length === 1 ? ' has' : ' have') + ' no CompanyCam user with the same email. Their photos still go in, marked "taken by" their name.'
+      : 'Every login matches a CompanyCam user.') + '</p>' +
+    '<div class="ccam-list">' + res.body.team.map(t => '<div><b>' + esc(t.name || t.email) + '</b><span>' + esc(t.email || 'no email') +
+      '</span><i class="' + (t.inCompanyCam ? 'ok' : 'no') + '">' + (t.inCompanyCam ? 'matches' : 'no match') + '</i></div>').join('') + '</div>' +
+    '<div class="sure-row"><button class="btn btn-primary" data-ccam="close">Close</button></div></div></div>';
+  document.body.appendChild(el);
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-ccam]');
+  if(!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = t.dataset.ccam, job = state.job;
+  if(a === 'close'){ const u = document.getElementById('ccam-users'); if(u) u.remove(); return; }
+  if(a === 'users') return ccamUsers();
+  if(a === 'open') return ccamOpen();
+  if(a === 'exterior') return ccamStart('exterior', 'Exterior');
+  if(a === 'notable') return ccamStart('notable', 'Notable');
+  if(a === 'door' && job){ const op = job.openings.find(o => o.id === t.dataset.ccid); if(op) ccamStart('door', ccamLabel.door(op)); return; }
+  if(a === 'closet' && job){ const c = closetsOf(job).find(o => o.id === t.dataset.ccid); if(c) ccamStart('closet', ccamLabel.closet(c)); return; }
+  const s = ccamState.sheet; if(!s) return;
+  if(a === 'discard'){ s.blob = null; ccamSheet(); return ccamShoot(); }
+  if(a === 'another'){ await ccamKeep(); ccamSheet(); return ccamShoot(); }
+  if(a === 'done'){ await ccamKeep(); ccamState.sheet = null; ccamSheet(); render(); }
+}, true);
+setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.86 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.87 · 8 Dec 2026</div>
 </body>
 </html>

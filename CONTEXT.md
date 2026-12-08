@@ -78,6 +78,7 @@ edge functions for anything needing an admin key.
 | `send-contract` | measurement app 2.23: emails the signed contract PDF to the customer and the signed in sales associate (price roles only, job read as the caller) | `RESEND_API_KEY`, optional `CONTRACT_EMAIL_FROM`, `CONTRACT_EMAIL_BCC` |
 | `remote-sign` | measurement app 2.26: emails the customer a private signing link; customer opens, signs (server time and IP recorded), PDF stored in Storage signed-contracts and emailed. JWT verification OFF, checks the associate itself; customer by link secret (only its SHA-256 is stored in sign_requests) 2.28: actions pdf and supersede; a re-signed job becomes Rev 001, 002..., the replaced contract moves to job.contracts and a copy stamped SUPERSEDED is stored beside the original (`...-SUPERSEDED.pdf`), never overwriting it | service role, `RESEND_API_KEY`, optional `SIGN_PAGE_URL` |
 | `send-order-function` | emails a dealer order | `RESEND_API_KEY` |
+| `companycam` | CompanyCam projects and photos for the measurement app (2.87) | `COMPANYCAM_TOKEN` |
 
 `kpi-import` writes all rows or none. One bad row rejects the batch with
 a sentence naming which. That is deliberate: a half imported night is
@@ -228,6 +229,22 @@ swing), which Andrew did not want. The height column is still the door. Older
 jobs are untouched. Andrew 18 Nov: 4 lite and 3 Panel Shaker (T-Shape) are
 Trimlite; bifolds 24, 30, 36, 48, 60, 72 for every line; bypass panel at
 most 36, opening at most 144.
+
+**CompanyCam (measurement app 2.87, Andrew 8 Dec).** The `companycam` edge
+function holds `COMPANYCAM_TOKEN` (a CompanyCam personal access token) and is
+the only thing that talks to CompanyCam. One project per job, kept in
+`companycam_projects` (service role only); before creating, it links an
+existing CompanyCam project at the same street with the customer's name in
+it. Photos are taken in the app (Andrew chose this over the CompanyCam
+camera, because CompanyCam's camera cannot be given a name), kept in
+IndexedDB until sent (no signal loses nothing; a bar counts them), then put
+in the private `companycam-photos` bucket and handed to CompanyCam by a one
+day signed link; copies older than three days are cleared. Description is
+"Opening N Location" or "Closet N Location", location only when entered;
+the rep is credited by sending their login email as X-CompanyCam-User, and
+if CompanyCam does not know it the photo goes in marked "taken by" them.
+Projects are made on their own only for jobs dated in the last two weeks or
+later; any photo makes one.
 
 **PostgREST quirks.** A PATCH matching zero rows returns 200 with `[]`,
 not an error, which hid two silent failures. An RPC without
