@@ -211,7 +211,8 @@ print(json.dumps(out, default=str))`;
   // a size typed on an older version still goes to the workbook until reset
   await page.evaluate(() => { const op = state.job.openings[2]; setOpeningSize(op, 'doorW', '28'); setOpeningSize(op, 'doorH', '78'); calcJob(state.job); render(); });
   const sb = await book('size');
-  check('workbook: a door size from the measurement screen still goes on the line (28 x 78)', sb['Pricing Sheet!L11'] === 28 && sb['Pricing Sheet!J11'] === 78, [sb['Pricing Sheet!L11'], sb['Pricing Sheet!J11']]);
+  // 2.86: the width column is the measured opening (32), the typed door height still goes on
+  check('workbook: a door height typed on an older version still goes on the line (78); the width is the opening (32)', sb['Pricing Sheet!L11'] === 32 && sb['Pricing Sheet!J11'] === 78, [sb['Pricing Sheet!L11'], sb['Pricing Sheet!J11']]);
   await page.evaluate(() => { const op = state.job.openings[2]; delete op.doorW; delete op.doorH; calcJob(state.job); render(); });
   const ab = await book('auto');
   const d4 = Object.keys(before).filter(k => JSON.stringify(before[k]) !== JSON.stringify(ab[k]));

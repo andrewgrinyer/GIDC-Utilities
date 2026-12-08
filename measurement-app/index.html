@@ -4586,9 +4586,13 @@ function sheetInputs(job){
     { const tc = thirdTrackCost(op, o); out.push(['AJ' + row, tc ? tc : '']); }
     // height and width live on the opening now
     const ls = lineSize(op, o);              // 2.31: worked out from the door opening
+    /* 2.86, Andrew 8 Dec: the Opening Width column is the door opening as
+       measured, as it was before 2.31, never the door worked out from it
+       (2.31 to 2.85 wrote the stock door: each leaf on a double swing). */
+    const openWide = sized(op) && op.openW !== '' && op.openW != null && !isNaN(parseFloat(op.openW));
     ['height','width'].forEach(k => {
       // a range height is written as the next standard size up
-      const v = (k === 'height') ? exportHeight(ls[k]) : ls[k];
+      const v = (k === 'height') ? exportHeight(ls[k]) : openWide ? parseFloat(op.openW) : ls[k];
       if(v === '' || v == null) out.push([COLMAP[k] + row, '']);
       else out.push([COLMAP[k] + row, isNaN(v) ? String(v) : Number(v)]);
     });
@@ -8553,6 +8557,6 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
   render();
 })();
 </script>
-<div class="gidc-build">Measurement app 2.85 · 3 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.86 · 8 Dec 2026</div>
 </body>
 </html>
