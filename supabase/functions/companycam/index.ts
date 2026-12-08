@@ -8,8 +8,9 @@
 //   project  find or make the CompanyCam project for a measurement job.
 //            Looks in companycam_projects first (one project per job, made
 //            once). If there is none, it searches CompanyCam for a project at
-//            the same street address with the customer's name in it and links
-//            that, so a job never makes a duplicate. Otherwise it creates one
+//            the same street address, the same unit (2.89: condos share a
+//            street) and the customer's whole name, and links that, so a job
+//            never makes a duplicate. Anything less makes a new project. Otherwise it creates one
 //            with the customer name, address, phone and email.
 //   photo    one photo from the app's camera. It is put in the private
 //            Storage bucket companycam-photos, CompanyCam is given a link to
@@ -89,6 +90,25 @@ const street = (v: unknown) => norm(String(v ?? "").toLowerCase()
   .replace(/\b(crescent|cres)\b\.?/g, "cres").replace(/\b(court|crt|ct)\b\.?/g, "ct")
   .replace(/\b(boulevard|blvd)\b\.?/g, "blvd").replace(/\b(place|pl)\b\.?/g, "pl")
   .replace(/\b(lane|ln)\b\.?/g, "ln").replace(/\b(circle|cir)\b\.?/g, "cir"));
+
+/* 2.89, Andrew 8 Dec: condos share a street address. The unit is taken out
+   of the address (Unit 12, Suite 12, Apt 12, #12, 12-55 Main St, 12 55 Main St
+   is not guessed) so two units in one building never look like one home. */
+const UNIT = /\b(?:unit|suite|ste|apt|apartment|condo|ph|penthouse)\.?\s*#?\s*([a-z0-9]+)\b|#\s*([a-z0-9]+)\b/i;
+function splitAddr(v: unknown): { unit: string; street: string } {
+  let a = String(v ?? "").toLowerCase().trim(), unit = "";
+  const m = UNIT.exec(a);
+  if (m) { unit = m[1] || m[2] || ""; a = (a.slice(0, m.index) + " " + a.slice(m.index + m[0].length)); }
+  const lead = /^\s*([a-z]?\d+[a-z]?)\s*[-\u2013/]\s*(\d+\s+\S.*)$/i.exec(a);   // 1203-55 Main St
+  if (!unit && lead) { unit = lead[1]; a = lead[2]; }
+  return { unit: norm(unit).replace(/^0+(?=\d)/, ""), street: street(a.replace(/^[\s,]+|[\s,]+$/g, "")) };
+}
+/* every part of the customer's name must be in the project's name, as whole words */
+const nameWords = (v: unknown) => String(v ?? "").toLowerCase().split(/[^a-z0-9']+/).map((w) => w.replace(/'/g, "")).filter((w) => w.length >= 2);
+const sameName = (customer: string, project: unknown) => {
+  const want = nameWords(customer), have = new Set(nameWords(project));
+  return want.length > 0 && want.every((w) => have.has(w));
+};
 
 type Job = { customer?: string; address?: string; city?: string; phone?: string; email?: string };
 
@@ -190,13 +210,17 @@ Deno.serve(async (req) => {
       const addr = clean(job.address, 120), city = clean(job.city, 60);
       let found: { id: string; project_url?: string; name?: string } | undefined;
       if (addr) {
-        const s = await call("search companycam", `${CC}/projects?per_page=50&query=${encodeURIComponent(addr)}`, { headers: ccHead() });
+        // 2.89: link only when the street, the unit (none on both, or the same) and the whole name all match
+        const mine = splitAddr(addr);
+        const q = String(addr).replace(UNIT, " ").replace(/^\s*[a-z]?\d+[a-z]?\s*[-\u2013/]\s*(?=\d)/i, "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, "").trim();
+        const s = await call("search companycam", `${CC}/projects?per_page=50&query=${encodeURIComponent(q || addr)}`, { headers: ccHead() });
         const list = s.ok ? await s.json().catch(() => []) : [];
-        const words = customer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
-        found = (Array.isArray(list) ? list : []).find((p: { name?: string; address?: { street_address_1?: string; city?: string } }) =>
-          street(p.address?.street_address_1) === street(addr) &&
-          (!city || !p.address?.city || norm(p.address.city) === norm(city)) &&
-          words.some((w) => String(p.name ?? "").toLowerCase().includes(w)));
+        found = (Array.isArray(list) ? list : []).find((p: { name?: string; address?: { street_address_1?: string; street_address_2?: string; city?: string } }) => {
+          const theirs = splitAddr(`${p.address?.street_address_1 ?? ""} ${p.address?.street_address_2 ?? ""}`);
+          return !!mine.street && theirs.street === mine.street && theirs.unit === mine.unit &&
+            (!city || !p.address?.city || norm(p.address.city) === norm(city)) &&
+            sameName(customer, p.name);
+        });
       }
       if (found) {
         how = "linked to the project already in CompanyCam";
