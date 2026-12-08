@@ -629,10 +629,8 @@ body.padding{overflow:hidden}
   padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));
 }
 .dock-in{max-width:760px;margin:0 auto;display:flex;gap:10px;align-items:center}
-/* 2.89, Andrew 8 Dec: on an iPhone the bar floated up over the door form. While
-   the keyboard is up it is put away (the keyboard covers the bottom anyway), and
-   otherwise it is held to the bottom of what is on screen (see dockHold). */
-body.kbd-open .dock, body.kbd-open .gidc-build{display:none!important}
+/* 2.90, Andrew 8 Dec: the bar is never hidden; it is held to the bottom of the
+   screen (see dockHold). 2.89 hid it while typing and it could stay hidden. */
 .dock .count{flex:1;font-size:13px;color:var(--muted)}
 /* 2.56: on a phone the review's five buttons did not fit; they wrap under the total */
 @media (max-width:600px){
@@ -8581,25 +8579,30 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 })();
 
 /* ==================================================================
-   2.89, Andrew 8 Dec: THE BOTTOM BAR STAYS AT THE BOTTOM
+   2.89/2.90, Andrew 8 Dec: THE BOTTOM BAR STAYS AT THE BOTTOM, ALWAYS SHOWN
    iPhone Safari places a fixed bar against the page's layout, not what is
    on screen. After the keyboard closes, or after coming back from the
    camera, the two can disagree and the bar sits in the middle of the door
-   form. So: while something is being typed (keyboard up) the bar is put
-   away, and otherwise it is moved by however far the two disagree, so its
-   bottom is the bottom of the screen.
+   form. So the bar is moved by however far the two disagree, so its
+   bottom is the bottom of the screen. While a box has the keyboard it is
+   left where it is (at the bottom, behind the keyboard). 2.89 also hid it
+   while typing; a box that kept focus (the size pad) left it hidden, so
+   2.90 never hides it.
    ================================================================== */
 const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]';
-const touchPhone = () => window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
 function dockHold(){
-  const typing = touchPhone() && document.activeElement && document.activeElement.matches &&
-                 document.activeElement.matches(TYPING);
-  document.body.classList.toggle('kbd-open', !!typing);
   const vv = window.visualViewport, dock = document.querySelector('.dock'), b = document.querySelector('.gidc-build');
-  if(!vv || !dock) return;
-  const gap = Math.round(vv.offsetTop + vv.height - window.innerHeight);
-  const t = (!typing && Math.abs(gap) > 1) ? 'translateY(' + gap + 'px)' : '';
-  dock.style.transform = t; if(b) b.style.transform = t;
+  if(!dock) return;
+  const a = document.activeElement;
+  const typing = !!(a && a !== document.body && a.isConnected && a.matches && a.matches(TYPING) && !a.readOnly);
+  let gap = vv ? Math.round(vv.offsetTop + vv.height - window.innerHeight) : 0;
+  /* only ever a correction back to the screen's bottom edge, never off the screen */
+  /* and only ever downward: the bar floated UP over the form, and moving it up is never wanted */
+  if(typing || gap <= 1 || !vv || gap > vv.height * 0.75) gap = 0;
+  const t = gap ? 'translateY(' + gap + 'px)' : '';
+  if(dock.style.transform !== t) dock.style.transform = t;
+  if(b && b.style.transform !== t) b.style.transform = t;
+  document.body.classList.remove('kbd-open');
 }
 let dockRaf = 0;
 const dockSoon = () => { cancelAnimationFrame(dockRaf); dockRaf = requestAnimationFrame(dockHold); };
@@ -8607,12 +8610,14 @@ if(window.visualViewport){ visualViewport.addEventListener('resize', dockSoon); 
 window.addEventListener('scroll', dockSoon, {passive:true});
 window.addEventListener('resize', dockSoon);
 document.addEventListener('focusin', dockSoon);
-document.addEventListener('focusout', () => setTimeout(dockHold, 60));
-/* back from the camera or another app: iPhone can leave the page shifted, a nudge puts it right */
+document.addEventListener('touchend', () => setTimeout(dockHold, 60), {passive:true});
+/* keyboard closed, or back from the camera or another app: iPhone can leave the page shifted, a nudge puts it right */
 const dockNudge = () => { setTimeout(() => { window.scrollTo(window.scrollX, window.scrollY); dockHold(); }, 250); };
+document.addEventListener('focusout', dockNudge);
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') dockNudge(); });
 window.addEventListener('focus', dockNudge);
 window.addEventListener('pageshow', dockNudge);
+setInterval(dockHold, 1000);                     // belt and braces: never left out of place for long
 
 /* ==================================================================
    2.87, Andrew 8 Dec: COMPANYCAM, PHASE ONE
@@ -8910,6 +8915,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.89 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.90 · 8 Dec 2026</div>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Measurement app 2.89: the bottom bar stays at the bottom (Andrew, 8 Dec,
+// Measurement app 2.89/2.90: the bottom bar is always shown and stays at the bottom (Andrew, 8 Dec,
 // iPhone: it floated up over the door form).
 //
 //   node tests/dock-bottom.js
@@ -77,7 +77,22 @@ const dockAt = page => page.evaluate(() => { const d = document.querySelector('.
     const box = page.locator('#app input[type=text], #app input:not([type]), #app textarea').first();
     await box.focus(); await page.waitForTimeout(200);
     d = await dockAt(page);
-    check(dev + ': while typing (keyboard up) the bar is put away', !d.shown && await page.evaluate(() => document.body.classList.contains('kbd-open')), d);
+    check(dev + ': while typing the bar is still shown (2.90, never hidden)', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
+    // the screen redrawn under a box that had the keyboard (2.89 left the bar hidden)
+    await page.evaluate(() => render()); await page.waitForTimeout(1200);
+    d = await dockAt(page);
+    check(dev + ': after a redraw under the box it is shown at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    // a size box that keeps focus while the number pad is up
+    await page.evaluate(() => { const i = document.createElement('input'); i.readOnly = true; i.id = 'ro'; document.getElementById('app').appendChild(i); i.focus(); dockHold(); });
+    d = await dockAt(page);
+    check(dev + ': a read only size box keeping focus does not hide it', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    // keyboard up (screen shorter than the page): the bar stays at the page bottom, behind the keyboard, not over the form
+    await box.focus().catch(() => {});
+    await page.evaluate(() => { window.__vh = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(visualViewport), 'height'); const real = visualViewport.height; Object.defineProperty(visualViewport, 'height', {configurable: true, get: () => real - 300});
+      const f = document.querySelector('#app input[type=text], #app input:not([type]), #app textarea'); if(f) f.focus(); dockHold(); });
+    const kb = await page.evaluate(() => document.querySelector('.dock').style.transform);
+    check(dev + ': with the keyboard up the bar is not moved up over the form', kb === '', kb);
+    await page.evaluate(() => { delete visualViewport.height; });
     await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(300);
     d = await dockAt(page);
     check(dev + ': done typing, it is back at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
@@ -87,10 +102,14 @@ const dockAt = page => page.evaluate(() => { const d = document.querySelector('.
     d = await dockAt(page);
     check(dev + ': after a photo it is still at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
     // the page and the screen disagreeing (what iPhone does after the keyboard or camera)
-    await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => visualViewport.height - 300}); dockHold(); });
+    await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.__ih = Object.getOwnPropertyDescriptor(window, 'innerHeight'); const real = innerHeight;
+      Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => real - 300}); dockHold(); });
     const moved = await page.evaluate(() => document.querySelector('.dock').style.transform);
     check(dev + ': when the page and screen disagree the bar is moved back down to the screen bottom', moved === 'translateY(300px)', moved);
-    if(process.env.SHOTS){ await page.evaluate(() => { delete window.innerHeight; dockHold(); }); await page.screenshot({path: process.env.SHOTS + '/dock-' + dev.replace(/ /g, '') + '.png'}); }
+    await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.__ih); }); await page.waitForTimeout(1200);
+    d = await dockAt(page);
+    check(dev + ': once they agree again it is back at the bottom, shown', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    if(process.env.SHOTS){ await page.screenshot({path: process.env.SHOTS + '/dock-' + dev.replace(/ /g, '') + '.png'}); }
     check(dev + ': no script errors', errors.length === 0, errors);
   }
   await browser.close(); server.close();
