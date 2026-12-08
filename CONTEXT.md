@@ -221,8 +221,10 @@ openings get their door from `openPlan` (dealer portal deductions, reveal
 3/32 and floor gap 1/2 unless `job.reveal`/`job.floorGap`), the blank
 limited to the style's `SUPPLIER_LINES` sizes, and `syncPlans` writes the
 result into `op.width`/`op.height` and re-rail/re-stile (unless set by
-hand). Swing doors put the blank on the workbook (pair total on a double);
-other types put the measured opening width and the blank height. Older
+hand). Since 2.86 (Andrew 8 Dec) the workbook's Opening Width column (L,
+and UploadTemplate Y) is always the measured opening (`op.openW`), as before
+2.31; from 2.31 to 2.85 it carried the worked out door (each leaf on a double
+swing), which Andrew did not want. The height column is still the door. Older
 jobs are untouched. Andrew 18 Nov: 4 lite and 3 Panel Shaker (T-Shape) are
 Trimlite; bifolds 24, 30, 36, 48, 60, 72 for every line; bypass panel at
 most 36, opening at most 144.
