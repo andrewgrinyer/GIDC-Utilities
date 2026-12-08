@@ -1054,7 +1054,7 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .ccam-head span{flex:1;font-size:13px;color:var(--muted)}
 .ccam-row{display:flex;gap:8px;flex-wrap:wrap}
 .ccam-row .btn small,.ccam-photos small{background:var(--rule);border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
-.ccam-photos{margin-top:8px}
+.ccam-pair{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ccam-shot{display:block;max-width:100%;max-height:46vh;margin:0 auto 10px;border-radius:8px}
 .ccam-list{max-height:50vh;overflow:auto;font-size:14px}
 .ccam-list div{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--rule);align-items:baseline}
@@ -8729,7 +8729,9 @@ function ccamJobBox(job){
     '<div class="ccam-head"><b>CompanyCam</b><span id="ccam-line">' + esc(ccamLine(job)) + '</span>' +
     (p ? '<button type="button" class="btn btn-ghost btn-sm" data-ccam="open">Open in CompanyCam</button>' : '') + '</div>' +
     '<div class="ccam-row">' +
-      '<button type="button" class="btn" data-ccam="exterior">Exterior photo' + (ne ? ' <small>' + ne + '</small>' : '') + '</button>' +
+      /* 2.88, Andrew 8 Dec: one tap takes one photo, no questions; More photos is the 2.87 way */
+      '<button type="button" class="btn" data-ccam="exterior" data-ccone="1">Exterior photo' + (ne ? ' <small>' + ne + '</small>' : '') + '</button>' +
+      '<button type="button" class="btn" data-ccam="exterior">More exterior photos</button>' +
       '<button type="button" class="btn" data-ccam="notable">Notable photos' + (nn ? ' <small>' + nn + '</small>' : '') + '</button>' +
       (isAdmin() ? '<button type="button" class="btn btn-ghost btn-sm" data-ccam="users">Check rep emails</button>' : '') +
     '</div></div></div>';
@@ -8760,8 +8762,10 @@ function ccamPaint(){
 function ccamPhotosBtn(kind, id, label){
   if(!ccamOn()) return '';
   const n = state.job ? ccamCount(state.job.id, label) : 0;
-  return '<button type="button" class="btn btn-sm ccam-photos" data-ccam="' + kind + '" data-ccid="' + id + '">' +
-         'Photos to CompanyCam' + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+  /* 2.88, Andrew 8 Dec: Photo takes one and saves it straight away; More photos is the 2.87 way */
+  return '<div class="ccam-pair"><button type="button" class="btn btn-sm ccam-photos" data-ccam="' + kind + '" data-ccid="' + id + '" data-ccone="1">' +
+         'Photo to CompanyCam' + (n ? ' <small>' + n + '</small>' : '') + '</button>' +
+         '<button type="button" class="btn btn-sm ccam-photos" data-ccam="' + kind + '" data-ccid="' + id + '">More photos</button></div>';
 }
 
 /* ---- the camera ---- */
@@ -8777,6 +8781,14 @@ function ccamInput(){
 function ccamShoot(){ const i = ccamInput(); i.value = ''; i.click(); }
 async function ccamTaken(e){
   const s = ccamState.sheet, f = e.target.files && e.target.files[0];
+  if(s && s.one){
+    /* 2.88: one photo, kept as it is, nothing to confirm */
+    ccamState.sheet = null; if(!f) return;
+    try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
+    catch(err){ return toast('That photo could not be read. Try again.'); }
+    ccamState.sheet = s; await ccamKeep(); ccamState.sheet = null;
+    toast('Photo saved: ' + s.label); render(); return;
+  }
   if(!s || !f) return;
   try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
   catch(err){ return toast('That photo could not be read. Try again.'); }
@@ -8809,10 +8821,11 @@ function ccamSheet(){
       '<button class="btn btn-primary" data-ccam="done">' + (url ? 'Keep, done' : 'Done') + '</button>' +
     '</div></div></div>';
 }
-function ccamStart(kind, label){
+function ccamStart(kind, label, one){
   const job = state.job; if(!job) return;
-  ccamState.sheet = {job:job.id, kind, label, n:0, blob:null};
-  ccamSheet(); ccamShoot();
+  ccamState.sheet = {job:job.id, kind, label, n:0, blob:null, one:!!one};
+  if(!one) ccamSheet();
+  ccamShoot();
 }
 async function ccamOpen(){
   const p = state.job && ccamProj(state.job.id); if(!p) return;
@@ -8846,10 +8859,11 @@ document.addEventListener('click', async e => {
   if(a === 'close'){ const u = document.getElementById('ccam-users'); if(u) u.remove(); return; }
   if(a === 'users') return ccamUsers();
   if(a === 'open') return ccamOpen();
-  if(a === 'exterior') return ccamStart('exterior', 'Exterior');
+  const one = t.dataset.ccone === '1';
+  if(a === 'exterior') return ccamStart('exterior', 'Exterior', one);
   if(a === 'notable') return ccamStart('notable', 'Notable');
-  if(a === 'door' && job){ const op = job.openings.find(o => o.id === t.dataset.ccid); if(op) ccamStart('door', ccamLabel.door(op)); return; }
-  if(a === 'closet' && job){ const c = closetsOf(job).find(o => o.id === t.dataset.ccid); if(c) ccamStart('closet', ccamLabel.closet(c)); return; }
+  if(a === 'door' && job){ const op = job.openings.find(o => o.id === t.dataset.ccid); if(op) ccamStart('door', ccamLabel.door(op), one); return; }
+  if(a === 'closet' && job){ const c = closetsOf(job).find(o => o.id === t.dataset.ccid); if(c) ccamStart('closet', ccamLabel.closet(c), one); return; }
   const s = ccamState.sheet; if(!s) return;
   if(a === 'discard'){ s.blob = null; ccamSheet(); return ccamShoot(); }
   if(a === 'another'){ await ccamKeep(); ccamSheet(); return ccamShoot(); }
@@ -8857,6 +8871,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.87 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.88 · 8 Dec 2026</div>
 </body>
 </html>

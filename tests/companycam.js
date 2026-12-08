@@ -76,13 +76,13 @@ async function shoot(page, action){
   const made = calls.find(c => c.action === 'project');
   check('opening a job makes its CompanyCam project, by job id only', made && made.job === 'j1' && Object.keys(made).length === 2, made);
   if(process.env.SHOTS) await page.screenshot({path: process.env.SHOTS + '/job-screen.png'});
-  check('the job screen has Exterior photo and Notable photos', await page.locator('[data-ccam="exterior"]').count() === 1 && await page.locator('[data-ccam="notable"]').count() === 1);
+  check('the job screen has Exterior photo and Notable photos', await page.locator('[data-ccam="exterior"]:not([data-ccone])').count() === 1 && await page.locator('[data-ccam="notable"]').count() === 1);
   check('once linked it offers Open in CompanyCam', await page.locator('[data-ccam="open"]').count() === 1);
   check('a rep does not get Check rep emails', await page.locator('[data-ccam="users"]').count() === 0);
   check('no CompanyCam token or address anywhere in the page', !/companycam\.com\/v2|COMPANYCAM_TOKEN/.test(await page.content()));
 
   // exterior, two photos
-  await shoot(page, '[data-ccam="exterior"]');
+  await shoot(page, '[data-ccam="exterior"]:not([data-ccone])');
   check('after a photo the sheet shows it, named Exterior', /Exterior/.test(await page.textContent('#ccam-sheet .sure-h')));
   const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="another"]')]);
   await fc2.setFiles(PHOTO); await page.waitForSelector('#ccam-sheet .ccam-shot');
@@ -90,9 +90,17 @@ async function shoot(page, action){
   await page.waitForFunction(() => !document.getElementById('ccam-sheet'));
   await page.waitForTimeout(1200);
   const ext = photos().filter(c => c.kind === 'exterior');
-  check('Keep, take another then Keep, done sends both exterior photos', ext.length === 2, photos().map(c => c.kind));
+  check('More exterior photos: Keep, take another then Keep, done sends both', ext.length === 2, photos().map(c => c.kind));
   check('each is a JPEG with its job and label', ext.every(c => c.job === 'j1' && c.label === 'Exterior' && /^\/9j\//.test(c.image)), ext.map(c => [c.job, c.label, c.image.slice(0, 5)]));
-  check('the button counts them', /Exterior photo\s*2/.test(await page.textContent('[data-ccam="exterior"]')));
+  check('the button counts them', /Exterior photo\s*2/.test(await page.textContent('[data-ccam="exterior"][data-ccone]')));
+
+  // 2.88, Andrew 8 Dec: Exterior photo is one tap, one photo, nothing to confirm
+  let n1 = photos().length;
+  const [fx] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="exterior"][data-ccone]')]);
+  check('one tap Exterior photo shows no sheet before the camera', !(await page.$('#ccam-sheet')));
+  await fx.setFiles(PHOTO); await page.waitForTimeout(1200);
+  check('the photo is saved and sent with no confirm', !(await page.$('#ccam-sheet')) && photos().length === n1 + 1 && photos().pop().label === 'Exterior');
+  check('there is a More exterior photos button too', /More exterior photos/.test(await page.textContent('.ccam-card')));
 
   // notable, with what it is
   await shoot(page, '[data-ccam="notable"]');
@@ -105,17 +113,25 @@ async function shoot(page, action){
   await page.click('[data-addop="1"]'); await page.waitForTimeout(300);
   const opId = await page.evaluate(() => { const op = state.job.openings[0]; op.location = 'Master Bedroom'; render(); return op.id; });
   const num = await page.evaluate(() => state.job.openings[0].number);
-  if(!(await page.$('[data-ccam="door"]'))) await page.click('[data-toggle="' + opId + '"]');
-  await shoot(page, '[data-ccam="door"]');
+  if(!(await page.$('[data-ccam="door"]:not([data-ccone])'))) await page.click('[data-toggle="' + opId + '"]');
+  await shoot(page, '[data-ccam="door"]:not([data-ccone])');
   if(process.env.SHOTS) await page.screenshot({path: process.env.SHOTS + '/door-photo.png'});
   const [fc3] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="discard"]')]);
   await fc3.setFiles(PHOTO); await page.waitForSelector('#ccam-sheet .ccam-shot');
   await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
   const door = photos().filter(c => c.kind === 'door');
-  check('a door photo is named with the opening number and location', door.length === 1 && door[0].label === 'Opening ' + num + ' Master Bedroom', door.map(c => c.label));
+  check('a More photos door photo is named with the opening number and location', door.length === 1 && door[0].label === 'Opening ' + num + ' Master Bedroom', door.map(c => c.label));
+  // 2.88: the door's one tap Photo
+  n1 = photos().length;
+  const [fd] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="door"][data-ccone]')]);
+  await fd.setFiles(PHOTO); await page.waitForTimeout(1200);
+  check('one tap door Photo saves one photo named for the opening, no confirm', !(await page.$('#ccam-sheet')) &&
+    photos().length === n1 + 1 && photos().pop().label === 'Opening ' + num + ' Master Bedroom', photos().map(c => c.label));
+  check('the door has Photo to CompanyCam and More photos', /Photo to CompanyCam/.test(await page.textContent('#op-' + opId)) && /More photos/.test(await page.textContent('#op-' + opId)));
+
   // no location: number only
   await page.evaluate(() => { state.job.openings[0].location = ''; render(); });
-  await shoot(page, '[data-ccam="door"]');
+  await shoot(page, '[data-ccam="door"]:not([data-ccone])');
   await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
   check('with no location it is the opening number alone', photos().filter(c => c.kind === 'door').pop().label === 'Opening ' + num, photos().map(c => c.label));
   check('the door number did not change', await page.evaluate(() => state.job.openings[0].number) === num);
@@ -123,16 +139,16 @@ async function shoot(page, action){
   // a closet
   await page.evaluate(() => { const job = state.job; closetsOf(job).push({id: 'c1', number: 2, location: 'Walk In', shape: 'reach', pts: [], dims: {}});
     state.view = 'closets'; state.clOpen = 'c1'; render(); });
-  let cb = await page.$('[data-ccam="closet"]');
-  if(!cb){ await page.click('[data-cl="toggle"][data-cid="c1"]'); cb = await page.$('[data-ccam="closet"]'); }
+  let cb = await page.$('[data-ccam="closet"]:not([data-ccone])');
+  if(!cb){ await page.click('[data-cl="toggle"][data-cid="c1"]'); cb = await page.$('[data-ccam="closet"]:not([data-ccone])'); }
   check('an open closet has a Photos button', !!cb);
-  if(cb){ await shoot(page, '[data-ccam="closet"]'); await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
+  if(cb){ await shoot(page, '[data-ccam="closet"]:not([data-ccone])'); await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
     check('a closet photo is named Closet 2 Walk In', photos().filter(c => c.kind === 'closet').pop().label === 'Closet 2 Walk In', photos().map(c => c.label)); }
 
   // no signal: the photo waits on the phone and goes later
   await page.evaluate(() => { state.view = 'job'; render(); });
   down = true; const before = photos().length;
-  await shoot(page, '[data-ccam="exterior"]'); await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
+  await shoot(page, '[data-ccam="exterior"]:not([data-ccone])'); await page.click('[data-ccam="done"]'); await page.waitForTimeout(1200);
   check('a failed send keeps the photo waiting', await page.evaluate(async () => (await ccamAll()).length) === 1);
   check('and says so on the job screen', /1 photo waiting to send/.test(await page.textContent('#ccam-line')), await page.textContent('#ccam-line'));
   down = false; await page.evaluate(() => { clearTimeout(ccamState.timer); return ccamSend(); }); await page.waitForTimeout(600);
@@ -141,7 +157,7 @@ async function shoot(page, action){
   // Andrew 8 Dec: no cell or wifi at all. Photos are kept on the phone, counted on every screen, and go by themselves
   const ctx = page.context(); const n0 = photos().length;
   await ctx.setOffline(true);
-  await shoot(page, '[data-ccam="exterior"]');
+  await shoot(page, '[data-ccam="exterior"]:not([data-ccone])');
   await page.click('[data-ccam="done"]'); await page.waitForTimeout(800);
   check('with no signal the photo is kept on the phone', await page.evaluate(async () => (await ccamAll()).length) >= 1 && photos().length === n0);
   check('a count shows that it is waiting', /saved on this phone, sending when there is signal/.test(await page.textContent('#ccam-badge')), await page.textContent('#ccam-badge').catch(() => ''));
