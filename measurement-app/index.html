@@ -8786,8 +8786,8 @@ async function ccamSend(){
       if(navigator.onLine === false){ again = true; break; }
       const p = list[0];
       let res;
-      try{ res = await ccamCall({action:'photo', job:p.job, kind:p.kind, label:p.label, note:p.note || '',
-                                 taken:p.taken, image: await ccamB64(p.blob)}); }
+      try{ res = await ccamCall(Object.assign({action:'photo', job:p.job, kind:p.kind, label:p.label, note:p.note || '',
+                                 taken:p.taken, image: await ccamB64(p.blob)}, p.lat != null ? {lat:p.lat, lon:p.lon} : {})); }
       catch(e){ again = true; break; }
       if(res.ok){
         await ccamQ('readwrite', st => st.delete(p.key));
@@ -8903,19 +8903,24 @@ async function ccamTaken(e){
     ccamState.sheet = null; if(!f) return;
     try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
     catch(err){ return toast('That photo could not be read. Try again.'); }
+    s.where = await ccamWhere();                 // 2.96
     ccamState.sheet = s; await ccamKeep(); ccamState.sheet = null;
     toast('Photo saved: ' + s.label); render(); return;
   }
   if(!s || !f) return;
   try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
   catch(err){ return toast('That photo could not be read. Try again.'); }
+  s.where = await ccamWhere();                   // 2.96
   ccamSheet();
 }
 async function ccamKeep(){
   const s = ccamState.sheet; if(!s || !s.blob) return;
   const note = s.kind === 'notable' ? String((document.getElementById('ccam-note') || {}).value || '').trim() : '';
-  await ccamQ('readwrite', st => st.add({job:s.job, kind:s.kind, label:s.label, note, taken:s.taken, blob:s.blob}));
-  ccamCount(s.job, s.label, 1); s.n++; s.blob = null;
+  const w = s.where || ccamFresh();
+  await ccamQ('readwrite', st => st.add(Object.assign({job:s.job, kind:s.kind, label:s.label, note, taken:s.taken, blob:s.blob},
+    w ? {lat:w.lat, lon:w.lon} : {})));
+  ccamCount(s.job, s.label, 1); s.n++; s.blob = null; s.where = null;
+  ccamGpsOn();                                   // 2.96: keep watching while photos are being taken
   /* ask the phone to keep what this app stores, so waiting photos are not cleared to free space */
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   ccamState.waiting++; ccamPaint();
@@ -8938,8 +8943,37 @@ function ccamSheet(){
       '<button class="btn btn-primary" data-ccam="done">' + (url ? 'Keep, done' : 'Done') + '</button>' +
     '</div></div></div>';
 }
+/* 2.96, Andrew 9 Dec: each photo carries the phone's GPS position, taken
+   when the photo is, kept with it while it waits for signal (GPS needs no
+   signal). The phone asks once to allow location. Watching starts when the
+   camera is opened and stops 5 minutes after the last photo, for the battery.
+   No position (location not allowed, no fix) still sends the photo. */
+const ccamGps = {fix:null, watch:null, t:null};
+function ccamGpsOn(){
+  if(!navigator.geolocation) return;
+  clearTimeout(ccamGps.t); ccamGps.t = setTimeout(ccamGpsOff, 5 * 60000);
+  if(ccamGps.watch != null) return;
+  try{ ccamGps.watch = navigator.geolocation.watchPosition(
+    q => { ccamGps.fix = {lat:q.coords.latitude, lon:q.coords.longitude, acc:q.coords.accuracy, at:Date.now()}; },
+    () => {}, {enableHighAccuracy:true, maximumAge:60000, timeout:30000}); }catch(e){}
+}
+function ccamGpsOff(){
+  clearTimeout(ccamGps.t);
+  if(ccamGps.watch != null){ try{ navigator.geolocation.clearWatch(ccamGps.watch); }catch(e){} ccamGps.watch = null; }
+}
+const ccamFresh = () => ccamGps.fix && Date.now() - ccamGps.fix.at < 10 * 60000 ? {lat:ccamGps.fix.lat, lon:ccamGps.fix.lon} : null;
+// the position for a photo just taken: the one the phone has, or up to 4 seconds for one
+function ccamWhere(){
+  const have = ccamFresh(); if(have || !navigator.geolocation) return Promise.resolve(have);
+  return new Promise(ok => {
+    const done = v => { clearTimeout(t); ok(v); }, t = setTimeout(() => ok(ccamFresh()), 4000);
+    try{ navigator.geolocation.getCurrentPosition(q => { ccamGps.fix = {lat:q.coords.latitude, lon:q.coords.longitude, acc:q.coords.accuracy, at:Date.now()};
+      done(ccamFresh()); }, () => done(null), {enableHighAccuracy:true, maximumAge:60000, timeout:4000}); }catch(e){ done(null); }
+  });
+}
 function ccamStart(kind, label, one){
   const job = state.job; if(!job) return;
+  ccamGpsOn();                                   // 2.96
   ccamState.sheet = {job:job.id, kind, label, n:0, blob:null, one:!!one};
   if(!one) ccamSheet();
   ccamShoot();
@@ -8988,6 +9022,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.95 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.96 · 9 Dec 2026</div>
 </body>
 </html>

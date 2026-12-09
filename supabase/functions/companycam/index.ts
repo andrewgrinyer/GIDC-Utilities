@@ -293,11 +293,22 @@ Deno.serve(async (req) => {
     const at = Number(body.taken) > 0 ? Math.floor(Number(body.taken) / 1000) : Math.floor(Date.now() / 1000);
     const base = [label || KINDS[kind], note].filter(Boolean).join(", ");
     const tags = [KINDS[kind], ...(kind === "door" || kind === "closet" ? [label.split(" ").slice(0, 2).join(" ")] : []), "Measurement app"];
+    /* 2.96, Andrew 9 Dec: the phone's GPS position where the photo was taken,
+       so it sits on the CompanyCam map like a photo from its own camera */
+    const lat = Number(body.lat), lon = Number(body.lon);
+    let coordinates: { lat: number; lon: number } | undefined =
+      body.lat != null && body.lon != null && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)
+        ? { lat, lon } : undefined;
     const post = (who: string | undefined, description: string) => call("add the photo", `${CC}/projects/${encodeURIComponent(link.project_id)}/photos`, {
       method: "POST", headers: ccHead(who),
-      body: JSON.stringify({ photo: { uri, captured_at: at, description, tags } }),
+      body: JSON.stringify({ photo: { uri, captured_at: at, description, tags, ...(coordinates ? { coordinates } : {}) } }),
     });
     let p = await post(EMAIL.test(myEmail) ? myEmail : undefined, base);
+    if (!p.ok && coordinates && (p.status === 400 || p.status === 422)) {   // never lose a photo over its position
+      console.log("with the position: " + (await p.text().catch(() => "")).slice(0, 300));
+      coordinates = undefined;
+      p = await post(EMAIL.test(myEmail) ? myEmail : undefined, base);
+    }
     let credited = true;
     if (!p.ok && p.status >= 400 && p.status < 500 && p.status !== 401 && p.status !== 404) {
       console.log("with the rep's email: " + (await p.text().catch(() => "")).slice(0, 300));
@@ -339,7 +350,7 @@ Deno.serve(async (req) => {
       }
     } catch (_) { /* next photo tries again */ }
 
-    return json({ ok: true, project: link.project_id, url: link.project_url, photo: photo?.id ?? null, credited, how });
+    return json({ ok: true, project: link.project_id, url: link.project_url, located: !!coordinates, photo: photo?.id ?? null, credited, how });
   } catch (e) {
     console.log("failed: " + ((e as Error)?.message ?? e));
     return json({ error: "Could not reach CompanyCam just now", retry: true }, 502);
