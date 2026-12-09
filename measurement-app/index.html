@@ -8826,6 +8826,7 @@ function ccamDue(job){
   return d.getTime() >= Date.now() - 14 * 86400000;
 }
 async function ccamEnsure(job){
+  if(ccamGps.watch == null) ccamGpsWarm();       // 2.97
   if(!ccamDue(job)) return;
   ccamState.tried[job.id] = Date.now();
   try{
@@ -8905,7 +8906,7 @@ async function ccamTaken(e){
     catch(err){ return toast('That photo could not be read. Try again.'); }
     s.where = await ccamWhere();                 // 2.96
     ccamState.sheet = s; await ccamKeep(); ccamState.sheet = null;
-    toast('Photo saved: ' + s.label); render(); return;
+    toast('Photo saved: ' + s.label + (s.gps ? ', with GPS position' : ', no GPS position')); render(); return;
   }
   if(!s || !f) return;
   try{ s.blob = await ccamShrink(f); s.taken = f.lastModified || Date.now(); }
@@ -8916,7 +8917,7 @@ async function ccamTaken(e){
 async function ccamKeep(){
   const s = ccamState.sheet; if(!s || !s.blob) return;
   const note = s.kind === 'notable' ? String((document.getElementById('ccam-note') || {}).value || '').trim() : '';
-  const w = s.where || ccamFresh();
+  const w = s.where || ccamFresh(); s.gps = !!w;
   await ccamQ('readwrite', st => st.add(Object.assign({job:s.job, kind:s.kind, label:s.label, note, taken:s.taken, blob:s.blob},
     w ? {lat:w.lat, lon:w.lon} : {})));
   ccamCount(s.job, s.label, 1); s.n++; s.blob = null; s.where = null;
@@ -8936,7 +8937,7 @@ function ccamSheet(){
     (url ? '<img class="ccam-shot" src="' + url + '" alt="">' : '<p class="sure-what">' + s.n + ' photo' + (s.n === 1 ? '' : 's') + ' taken.</p>') +
     (url && s.kind === 'notable' ? '<div class="field"><label>What is it? (optional)</label>' +
        '<input type="text" id="ccam-note" placeholder="e.g. driveway stain, scratch on the floor"></div>' : '') +
-    '<p class="sure-why">Goes into CompanyCam as "' + esc(s.label) + '".</p>' +
+    '<p class="sure-why">Goes into CompanyCam as "' + esc(s.label) + '"' + (url ? (s.where || ccamFresh() ? ', with GPS position' : ', no GPS position') : '') + '.</p>' +
     '<div class="sure-row">' +
       (url ? '<button class="btn" data-ccam="discard">Retake</button>' : '') +
       '<button class="btn" data-ccam="another">' + (url ? 'Keep, take another' : 'Take a photo') + '</button>' +
@@ -8970,6 +8971,12 @@ function ccamWhere(){
     try{ navigator.geolocation.getCurrentPosition(q => { ccamGps.fix = {lat:q.coords.latitude, lon:q.coords.longitude, acc:q.coords.accuracy, at:Date.now()};
       done(ccamFresh()); }, () => done(null), {enableHighAccuracy:true, maximumAge:60000, timeout:4000}); }catch(e){ done(null); }
   });
+}
+/* 2.97: once location is allowed, the position is found as soon as a job is
+   open, so it is ready for the first photo (no waiting on the camera) */
+async function ccamGpsWarm(){
+  try{ if(!ccamOn() || !navigator.permissions || !navigator.geolocation) return;
+    const p = await navigator.permissions.query({name:'geolocation'}); if(p.state === 'granted') ccamGpsOn(); }catch(e){}
 }
 function ccamStart(kind, label, one){
   const job = state.job; if(!job) return;
@@ -9022,6 +9029,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.96 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.97 · 9 Dec 2026</div>
 </body>
 </html>

@@ -112,6 +112,39 @@ const sameName = (customer: string, project: unknown) => {
 
 type Job = { customer?: string; address?: string; city?: string; phone?: string; email?: string };
 
+/* 2.97: the GPS position written into the photo itself (EXIF), the way a
+   phone camera does, so CompanyCam reads it from the file as well as from
+   the coordinates sent beside it. A small EXIF block: IFD0 with only the GPS
+   pointer, then latitude and longitude as degrees, minutes, seconds. */
+export function withGps(jpg: Uint8Array, lat: number, lon: number): Uint8Array {
+  if (jpg[0] !== 0xff || jpg[1] !== 0xd8) return jpg;
+  const t = new Uint8Array(140), v = new DataView(t.buffer);
+  t.set([0x49, 0x49]); v.setUint16(2, 42, true); v.setUint32(4, 8, true);
+  v.setUint16(8, 1, true);                                         // IFD0: one entry
+  v.setUint16(10, 0x8825, true); v.setUint16(12, 4, true); v.setUint32(14, 1, true); v.setUint32(18, 26, true);
+  v.setUint32(22, 0, true);
+  v.setUint16(26, 5, true);                                        // GPS IFD: five entries
+  const entry = (i: number, tag: number, type: number, count: number, val: (o: number) => void) => {
+    const o = 28 + i * 12; v.setUint16(o, tag, true); v.setUint16(o + 2, type, true); v.setUint32(o + 4, count, true); val(o + 8);
+  };
+  entry(0, 0x0000, 1, 4, (o) => t.set([2, 3, 0, 0], o));
+  entry(1, 0x0001, 2, 2, (o) => t.set([lat < 0 ? 0x53 : 0x4e, 0], o));
+  entry(2, 0x0002, 5, 3, (o) => v.setUint32(o, 92, true));
+  entry(3, 0x0003, 2, 2, (o) => t.set([lon < 0 ? 0x57 : 0x45, 0], o));
+  entry(4, 0x0004, 5, 3, (o) => v.setUint32(o, 116, true));
+  v.setUint32(88, 0, true);
+  const dms = (at: number, x: number) => {
+    x = Math.abs(x); const d = Math.floor(x), m = Math.floor((x - d) * 60), s = Math.round(((x - d) * 60 - m) * 60 * 10000);
+    [[d, 1], [m, 1], [s, 10000]].forEach(([n, q], i) => { v.setUint32(at + i * 8, n, true); v.setUint32(at + i * 8 + 4, q, true); });
+  };
+  dms(92, lat); dms(116, lon);
+  const head = [0xff, 0xe1, 0, 0, 0x45, 0x78, 0x69, 0x66, 0, 0];   // APP1 "Exif\0\0"
+  const len = 2 + 6 + t.length; head[2] = len >> 8; head[3] = len & 255;
+  const out = new Uint8Array(2 + head.length + t.length + jpg.length - 2);
+  out.set([0xff, 0xd8]); out.set(head, 2); out.set(t, 2 + head.length); out.set(jpg.subarray(2), 2 + head.length + t.length);
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -271,8 +304,16 @@ Deno.serve(async (req) => {
     const img = String(body.image ?? "").replace(/^data:image\/\w+;base64,/, "").replace(/\s+/g, "");
     if (!img || !/^[A-Za-z0-9+/]+=*$/.test(img)) return json({ error: "The photo did not come through" }, 400);
     if (img.length * 0.75 > MAX_PHOTO_BYTES) return json({ error: "The photo is too large" }, 413);
-    const bytes = Uint8Array.from(atob(img), (c) => c.charCodeAt(0));
+    let bytes = Uint8Array.from(atob(img), (c) => c.charCodeAt(0));
     if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "That is not a JPEG photo" }, 400);
+    /* 2.96, Andrew 9 Dec: the phone's GPS position where the photo was taken,
+       so it sits on the CompanyCam map like a photo from its own camera.
+       2.97: also written into the photo file (EXIF), since CompanyCam showed no pin. */
+    const lat = Number(body.lat), lon = Number(body.lon);
+    let coordinates: { lat: number; lon: number } | undefined =
+      body.lat != null && body.lon != null && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)
+        ? { lat, lon } : undefined;
+    if (coordinates) bytes = withGps(bytes, lat, lon);
 
     const day = new Date().toISOString().slice(0, 10);
     const path = `${day}/${id.replace(/[^\w-]/g, "")}-${crypto.randomUUID()}.jpg`;
@@ -293,12 +334,6 @@ Deno.serve(async (req) => {
     const at = Number(body.taken) > 0 ? Math.floor(Number(body.taken) / 1000) : Math.floor(Date.now() / 1000);
     const base = [label || KINDS[kind], note].filter(Boolean).join(", ");
     const tags = [KINDS[kind], ...(kind === "door" || kind === "closet" ? [label.split(" ").slice(0, 2).join(" ")] : []), "Measurement app"];
-    /* 2.96, Andrew 9 Dec: the phone's GPS position where the photo was taken,
-       so it sits on the CompanyCam map like a photo from its own camera */
-    const lat = Number(body.lat), lon = Number(body.lon);
-    let coordinates: { lat: number; lon: number } | undefined =
-      body.lat != null && body.lon != null && isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)
-        ? { lat, lon } : undefined;
     const post = (who: string | undefined, description: string) => call("add the photo", `${CC}/projects/${encodeURIComponent(link.project_id)}/photos`, {
       method: "POST", headers: ccHead(who),
       body: JSON.stringify({ photo: { uri, captured_at: at, description, tags, ...(coordinates ? { coordinates } : {}) } }),
@@ -325,6 +360,7 @@ Deno.serve(async (req) => {
       return json({ error: `CompanyCam would not take the photo (${p.status})`, retry: p.status >= 500 || p.status === 404 || p.status === 429 }, 502);
     }
     const photo = await p.json().catch(() => ({}));
+    console.log("photo " + (photo?.id ?? "?") + " sent with position " + JSON.stringify(coordinates ?? null) + ", CompanyCam has " + JSON.stringify(photo?.coordinates ?? null));
 
     // tidy: Storage copies older than KEEP_DAYS, a day folder at a time. Never fails the photo.
     try {
@@ -350,7 +386,7 @@ Deno.serve(async (req) => {
       }
     } catch (_) { /* next photo tries again */ }
 
-    return json({ ok: true, project: link.project_id, url: link.project_url, located: !!coordinates, photo: photo?.id ?? null, credited, how });
+    return json({ ok: true, project: link.project_id, url: link.project_url, located: !!coordinates, ccCoords: photo?.coordinates ?? null, photo: photo?.id ?? null, credited, how });
   } catch (e) {
     console.log("failed: " + ((e as Error)?.message ?? e));
     return json({ error: "Could not reach CompanyCam just now", retry: true }, 502);

@@ -1,4 +1,4 @@
-// Measurement app 2.96: CompanyCam photos carry the phone's GPS position (Andrew, 9 Dec).
+// Measurement app 2.96/2.97: CompanyCam photos carry the phone's GPS position (Andrew, 9 Dec).
 //   node tests/companycam-gps.js
 //
 //   node tests/dock-bottom.js
@@ -73,22 +73,25 @@ const dockAt = page => page.evaluate(() => { const d = document.querySelector('.
     calls = []; if(offline) down = true;
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="door"][data-ccone]')]);
     await fc.setFiles(PHOTO); await page.waitForTimeout(1500);
+    const said = await page.evaluate(() => document.getElementById('toast').textContent);
     const queued = await page.evaluate(async () => (await ccamAll()).map(x => ({lat:x.lat, lon:x.lon})));
     if(offline){ down = false; await page.evaluate(() => ccamSend()); await page.waitForTimeout(1500); }
     const sent = calls.filter(c => c.action === 'photo').map(c => ({lat:c.lat, lon:c.lon, label:c.label}));
     const watching = await page.evaluate(() => ccamGps.watch != null);
     await ctx.close();
-    return {queued, sent, errors, watching};
+    return {queued, sent, errors, watching, said};
   };
   let r = await run(true, false);
   check('the photo goes with the GPS position', r.sent.length === 1 && Math.abs(r.sent[0].lat - 43.3601) < 1e-6 && Math.abs(r.sent[0].lon + 80.3123) < 1e-6, r);
   check('GPS is watched while photos are being taken', r.watching, r);
+  check('the rep is told the photo has its GPS position', /with GPS position/.test(r.said), r.said);
   check('no script errors (allowed)', r.errors.length === 0, r.errors);
   r = await run(true, true);
   check('with no signal the position waits with the photo', r.queued.length === 1 && Math.abs(r.queued[0].lat - 43.3601) < 1e-6, r);
   check('and goes with it when signal is back', r.sent.length >= 1 && Math.abs(r.sent[r.sent.length - 1].lat - 43.3601) < 1e-6, r);
   r = await run(false, false);
   check('location not allowed: the photo still goes, with no position', r.sent.length === 1 && r.sent[0].lat == null && r.sent[0].label === 'Opening 1', r);
+  check('and is told there is no GPS position', /no GPS position/.test(r.said), r.said);
   check('no script errors (not allowed)', r.errors.length === 0, r.errors);
   await browser.close(); server.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASS'); process.exit(fails ? 1 : 0);
