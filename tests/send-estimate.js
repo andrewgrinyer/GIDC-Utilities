@@ -71,11 +71,20 @@ const check = (name, ok, got) => {
        pages = (require('child_process').execFileSync('pdfinfo', [tmp]).toString().match(/Pages:\s+(\d+)/) || [])[1]; }catch(e){}
   if(txt === null) console.log('SKIP estimate text (no pdftotext here)');
   else {
-    check('one page', pages === '1', pages);
-    check('titled Estimate, for the customer', /Estimate/.test(txt) && /Jane Sample/.test(txt) && /Valid until/i.test(txt), txt.slice(0, 500));
-    check('category lines, no door lines', /Doors/.test(txt) && /Installation/.test(txt) && !/Columbia/.test(txt), txt);
-    check('total and deposit', txt.includes(Q.q.sums.find(r => r.grand).label) && /deposit/i.test(txt), txt);
+    // 2.98: a mini sales presentation, then the door and handle selections, the price last
+    const last = txt.split('\f').filter(t => t.trim()).pop();
+    check('five pages: about, two how we are different, selections, price', pages === '5', pages);
+    const flat = require('child_process').execFileSync('pdftotext', [tmp, '-']).toString().replace(/\s+/g, ' ');
+    check('the presentation first', /Thank You for Inviting Us/.test(flat) && /Family Owned and Made in Canada/.test(flat) &&
+      /Digital Measurement in Your Home/.test(flat) && /Robotic Cutting/.test(flat) && /Pre Painted and Oven Cured/.test(flat) &&
+      /95% of our orders/.test(flat), flat.slice(0, 800));
+    check('no pre hung, no names in the preface', !/pre ?-?hung/i.test(flat) && !/Ashley/.test(flat), flat);
+    check('the door and handle selections, as on the contract', /Your Door and Handle Selections|Your Door Selections/.test(txt) && /Columbia/.test(txt), txt);
+    check('titled Estimate, for the customer, on the last page', /Estimate/.test(last) && /Jane Sample/.test(last) && /Valid until/i.test(last), last.slice(0, 500));
+    check('category lines, no door lines on the price page', /Doors/.test(last) && /Installation/.test(last) && !/Columbia/.test(last), last);
+    check('total and deposit', last.includes(Q.q.sums.find(r => r.grand).label) && /deposit/i.test(txt), txt);
   }
+  if(process.env.KEEP) fs.copyFileSync(tmp, process.env.KEEP);
   if(process.env.SHOTS) fs.copyFileSync(tmp, path.join(process.env.SHOTS, 'estimate.pdf'));
   fs.unlinkSync(tmp);
 

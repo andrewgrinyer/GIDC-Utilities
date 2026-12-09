@@ -6,7 +6,7 @@
    file cached whatever came back, so a single 403 from the edge could be kept
    and handed out afterwards, which is exactly what happened on 23 Sep 2026.
    A response already in the cache from that version is ignored and refetched. */
-const CACHE = 'gidc-14.5';  // 2.97, GPS written into the photo, found as soon as a job opens
+const CACHE = 'gidc-14.6';  // 2.98, the estimate is a mini sales presentation
 const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.png', './icon-512.png',
                './apple-touch-icon.png', './manifest.webmanifest',
                './handle-hardware-selection.pdf', './bypass-door-overlap-guide.pdf',
@@ -18,6 +18,9 @@ const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.
                './oversized-valance-build-down.pdf', './oversized-valance-build-down.png',
                './bypass-door-overlap-guide.png', './bifold-door-fit-guide.png',
                './pdf-lib-1.17.1.min.js', './pdfjs-3.11.174.min.js', './pdfjs-worker-3.11.174.min.js',
+               './gidc-about-family.jpg', './gidc-about-factory.jpg', './gidc-about-template.jpg',
+               './gidc-about-cnc.jpg', './gidc-about-cut-doors.jpg', './gidc-about-paint.jpg',
+               './gidc-about-oven.jpg', './gidc-about-installed.jpg', './gidc-about-sanding.jpg',
                './1-lite-clear.jpg',
                './1-lite-double-sided-mirror.jpg',
                './1-lite-laundry.jpg',
