@@ -452,6 +452,8 @@ table.pw > tbody > tr > td, table.pw > tfoot > tr > td{padding:0;border:0;vertic
 .plan{margin:6px 0;padding:8px 10px;border-radius:9px;background:#EEF6EE;border:1px solid #9CC79C;font-size:13px}
 .plan.plan-so{background:#FDECEC;border-color:#E0A0A0;color:#8A1010}
 .padbox.set{border-style:solid;border-color:var(--brass);color:var(--ink);font-weight:600}
+/* 2.92, Andrew 9 Dec: an empty opening width or height stands out, red outline and red prompt, until it is entered */
+.padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
 
 /* the number pad: nearly the whole screen */
 body.padding{overflow:hidden}
@@ -6207,8 +6209,8 @@ const floorGapText = g => 'Estimated floor gap ' + sizeText(g) + '"';
 /* 2.31: the door opening, typed on the pad, and the door worked out from it */
 function openingFields(op){
   const box = (f, label) => '<div class="field"><label>' + label + (op[f] ? '' : ' <b class="req">needed</b>') + '</label>' +
-    '<button type="button" class="padbox' + (op[f] ? ' set' : '') + '" data-padof="' + f + '" data-op="' + op.id + '">' +
-    (op[f] ? esc(sizeText(op[f])) + '"' : 'Tap to type the opening') + '</button></div>';
+    '<button type="button" class="padbox' + (op[f] ? ' set' : ' need') + '" data-padof="' + f + '" data-op="' + op.id + '">' +
+    (op[f] ? esc(sizeText(op[f])) + '"' : (f === 'openW' ? 'Tap to enter the width' : 'Tap to enter the height')) + '</button></div>';
   let h = '<div class="open-sz">' + box('openW', 'Door opening width (in)') + box('openH', 'Door opening height (in)') + '</div>' +
     '<p class="hint">The actual opening: side jamb to side jamb, and floor to the underside of the head jamb. ' +
     'The door size, re-rail and re-stile are worked out from it.</p>';
@@ -8917,6 +8919,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.91 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.92 · 9 Dec 2026</div>
 </body>
 </html>
