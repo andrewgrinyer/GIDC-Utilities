@@ -2246,7 +2246,7 @@ async function contractPdf(job, opts){
             text(pg, c.label.toUpperCase(), num ? x0 + w - 3 : x0 + 3, yy - 6.5, {size:5, color:GREY, right:num}); });
           yy -= 9;
         }
-        b.rows.forEach(r => { const tot = b.price && r === 54;
+        b.rows.forEach(r => { const tot = b.price && isTotRow(r);
           if(tot) pg.drawLine({start:{x:bx, y:yy}, end:{x:bx + bw, y:yy}, thickness:0.8, color:CHAR});
           b.cols.forEach((c, k) => { const [x0, w] = colX[k], v = boxText(b, c, r, k), num = k > 0;
             text(pg, fitText(v, tot ? FB : F, 6.8, w - 5), num ? x0 + w - 3 : x0 + 3, yy - 7.5,
@@ -2718,7 +2718,7 @@ function renderRemote(){
       (noteOf(job) ? '<p style="color:#B5121B;font-size:13px;white-space:pre-wrap">Order notes: ' + esc(noteOf(job)) + '</p>' : '');
     h += '<div class="print-kick rs-kick">Pricing summary</div><div class="rv-boxes">' + sumBoxes(job).map(b =>
       '<div class="rv-box"><h3>' + esc(b.title) + '</h3><table class="rv rv-small"><tbody>' + b.rows.map(r =>
-        '<tr' + (b.price && r === 54 ? ' class="rv-total"' : '') + '>' + b.cols.map((c, j) =>
+        '<tr' + (b.price && isTotRow(r) ? ' class="rv-total"' : '') + '>' + b.cols.map((c, j) =>
           '<td' + (j ? ' class="num"' : '') + '>' + esc(boxText(b, c, r, j)) + '</td>').join('') + '</tr>').join('') +
       '</tbody></table></div>').join('') + '</div>' +
       (isSaveTax(job.docType) && totalNote(job) ? '<p class="hint">' + esc(totalNote(job)) + '</p>' : '');
@@ -2807,11 +2807,13 @@ function quoteFigures(job){
         dep = find(/deposit/i), bal = find(/balance/i);
   const at = new Date(), valid = new Date(at.getTime() + QUOTE_VALID_DAYS * 864e5);
   const day = d => d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'});
-  const sums = [{label:'Subtotal', amount:sub.v}]       // 2.94: Save the Tax discount, then HST on the lower price
-    .concat(isSaveTax(job.docType) ? [{label:'Save the Tax discount', amount:-sttDisc()}] : [])
-    .concat([{label:'HST (ON) 13%', amount:tax.v}])
+  const stt = isSaveTax(job.docType);                  // 2.95: Save the Tax, the original first, then the saving
+  const sums = [{label:'Subtotal', amount:stt ? sttSub() : sub.v}]
+    .concat(stt ? [{label:'HST (ON) 13%', amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
+                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New HST (ON) 13%', amount:tax.v}, {label:'You save', amount:sttTax0()}]
+                : [{label:'HST (ON) 13%', amount:tax.v}])
     .concat(fee.v ? [{label:'Credit card fee', amount:fee.v}] : [])
-    .concat([{label:'Total', amount:grand.v, grand:true},
+    .concat([{label:stt ? 'Final price' : 'Total', amount:grand.v, grand:true},
              {label:(dep.k.match(/\d+%/) || ['50%'])[0] + ' deposit', amount:dep.v, soft:true},
              {label:'Balance at installation', amount:bal.v, soft:true}]);
   const no = quoteRef(job);                 // 2.57: the quote number, option and revision
@@ -4695,39 +4697,48 @@ const JAMB_FORMULAS = {
 };
 /* 2.93, Andrew 9 Dec: only Sales Contract document types (the Estimate ones
    are gone), and a new Save the Tax promo, Cash and Credit. It prices doors
-   as Web Pricing does. The sales tax is shown crossed out and is not added to
-   the Grand Total; the Credit one still adds the card fee (on the subtotal,
-   which is what is paid). Financing is unchanged and has no Save the Tax.
+   as Web Pricing does. Financing is unchanged and has no Save the Tax.
+   2.95, Andrew 9 Dec: the workbook gets NO added cells, lines or notes. Its
+   Sub Total (U51) is the discounted price, its Sales Tax (U52, the sheet's
+   own 13%) the real HST on it, its Grand Total (U54) the final price. The
+   app shows the customer the whole story (STT_ROWS).
    The workbook's own formulas only know the old names, so the same patches go
    into the calculator and into the downloaded file (promoFormula). */
 const STT = ['Sales Contract - Cash Save the Tax', 'Sales Contract - Credit Save the Tax'];
 const isSaveTax = t => STT.indexOf(String(t || '')) !== -1;
 const STT_OR = 'OR($P$1="' + STT[0] + '",$P$1="' + STT[1] + '")';
-const PROMO_REFS = ['U52', 'U53', 'U54'];
+const PROMO_REFS = ['U51'];
 const promoWants = (raw, ref) => PROMO_REFS.indexOf(ref) !== -1 || /Web Pricing/.test(raw);
 function promoFormula(raw, ref){
   if(raw.indexOf('Save the Tax') !== -1) return raw;            // done already
-  /* 2.94, Andrew 9 Dec: the discount that gives the saving is shown. It is
-     the subtotal x 13/113, so the price after it plus 13% HST is the
-     subtotal: Sub Total 1,471.15, Save the Tax discount -169.25 (price
-     1,301.90), HST 169.25 (U52), Grand Total 1,471.15. The discount and the
-     HST are the same amount, so the Grand Total stays U51 (+ card fee). */
+  /* 2.94: the Save the Tax discount is the subtotal x 13/113, so the price
+     after it plus 13% HST is the subtotal: 1,471.15 less 169.25 is 1,301.90,
+     plus HST 169.25 is 1,471.15. 2.95: U51 is that discounted price; U52,
+     U53 (card fee on Credit) and U54 stay the sheet's own formulas. */
   let f = raw.replace(/\$P\$1\s*=\s*"Sales Contract - Cash Web Pricing"/g, m => m + ',$P$1="' + STT[0] + '"')
              .replace(/\$P\$1\s*=\s*"Sales Contract - Credit Web Pricing"/g, m => m + ',$P$1="' + STT[1] + '"');
-  if(ref === 'U52') f = 'IF(' + STT_OR + ',ROUND(U51*13/113,2),' + f + ')';   // 2.94: HST on the price after the discount
-  if(ref === 'U53') f = 'IF($P$1="' + STT[1] + '",U51*\'Pricing Data\'!$B$43,' + f + ')';
-  if(ref === 'U54') f = 'IF(' + STT_OR + ',U51+U53,' + f + ')';
+  if(ref === 'U51') f = 'IF(' + STT_OR + ',ROUND(' + f + ',2)-ROUND((' + f + ')*13/113,2),' + f + ')';
   return f;
 }
-// the HST inside a Save the Tax total, for the office and the customer
-const sttHst = () => typeof cv('U51') === 'number' ? Math.round(cv('U51') * 13 / 113 * 100) / 100 : null;
-const sttDisc = sttHst;                                   // 2.94: the discount equals the HST on the lower price
-const sttNote = () => 'Save the Tax: discount ' + money(sttDisc()) + ', price ' + money(Math.round((cv('U51') - sttDisc()) * 100) / 100) +
-  ' plus HST ' + money(sttHst()) + '. You save ' + money(Math.round(cv('U51') * 13) / 100) + ' in sales tax.';
-// 2.94: a Save the Tax discount line under the Sub Total, on every totals box
+// 2.95: the Save the Tax figures. U51 holds the discounted price, so the subtotal before it is the box added up again
+const r2 = v => Math.round(v * 100) / 100;
+const sttSub = () => r2([44, 45, 46, 47, 48, 49, 50].reduce((a, r) => a + ['U', 'V'].reduce((b, c) => b + (typeof cv(c + r) === 'number' ? cv(c + r) : 0), 0), 0));
+const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal
+const sttHst = () => typeof cv('U52') === 'number' ? r2(cv('U52')) : null;   // the real HST, on the discounted price
+const sttTax0 = () => r2(sttSub() * 0.13);                  // the sales tax without the promo
+const sttNote = () => 'Save the Tax: you save ' + money(sttTax0()) + '. Price after the discount ' + money(r2(cv('U51'))) +
+  ' plus HST ' + money(sttHst()) + '.';
+/* 2.95, Andrew 9 Dec: the original first, then the saving. On a Save the Tax
+   job the totals box reads: Sub Total, Sales Tax (the normal 13%), Original
+   Total, Save the Tax discount, New Sales Tax (13% of the lower price), You
+   Save, Credit Card Fee, Final Price. Rows that are not on the sheet have
+   names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
+const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
+  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttTax0()], fp:['Final Price', () => cv('U54')]};
 const boxRows = (rows, job, price) => price && isSaveTax(job && job.docType) && rows.indexOf(51) !== -1
-  ? rows.reduce((a, r) => a.concat(r === 51 ? [51, 'd'] : [r]), []) : rows;
-const boxVal = (col, r) => r === 'd' ? (col === 'Q' ? 'Save the Tax discount' : -sttDisc()) : cv(col + r);
+  ? rows.reduce((a, r) => a.concat(r === 51 ? ['st', 'ot', 'oT', 'd'] : r === 52 ? ['nt', 'sv'] : r === 54 ? ['fp'] : [r]), []) : rows;
+const boxVal = (col, r) => STT_ROWS[r] ? (col === 'Q' ? STT_ROWS[r][0] : STT_ROWS[r][1]()) : cv(col + r);
+const isTotRow = r => r === 54 || r === 'fp';
 const totalNote = job => isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59'));
 // 2.93: an Estimate type on an unsigned job becomes the matching Sales Contract type
 function contractType(job){
@@ -4775,9 +4786,6 @@ function fillSheet(xml, job){
   const fx = []; xml.replace(/<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)<\/f>/g, (m, ref, raw) => { fx.push([ref, raw]); return m; });
   fx.forEach(([ref, x]) => { const raw = x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
     if(promoWants(raw, ref)){ const f = promoFormula(raw, ref); if(f !== raw) xml = setFormula(xml, ref, f); } });
-  { const m = xml.match(/<c r="Q59"[^>]*><f>([^<]*)<\/f>/);
-    if(m && m[1].indexOf('Save the Tax') === -1){ const raw = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-      xml = setFormula(xml, 'Q59', 'IF(' + STT_OR + ',"Save the Tax: discount "&TEXT(ROUND(U51*13/113,2),"$#,##0.00")&", price "&TEXT(U51-ROUND(U51*13/113,2),"$#,##0.00")&" plus HST "&TEXT(U52,"$#,##0.00")&". You save "&TEXT(ROUND(U51*0.13,2),"$#,##0.00")&" in sales tax.",' + raw + ')'); } }
   return xml;
 }
 
@@ -5818,7 +5826,7 @@ function renderReview(){
     h += '<div class="rv-box"><h3>' + b.title + '</h3><table class="rv rv-small">' +
       (bc.some(c => c.label) ? '<thead><tr>' + bc.map(c => '<th' + (c.n || c.money ? ' class="num"' : '') +
         '>' + c.label + '</th>').join('') + '</tr></thead>' : '') + '<tbody>' +
-      rows.map(r => '<tr' + (b.price && (r === 54) ? ' class="rv-total"' : '') + '>' + bc.map((c, j) => {
+      rows.map(r => '<tr' + (b.price && isTotRow(r) ? ' class="rv-total"' : '') + '>' + bc.map((c, j) => {
         const v = boxVal(c.c, r), ed = BOX_EDITS[c.c + r];
         if(ed) return '<td' + (j ? ' class="num"' : '') + '>' + boxEditor(ed, job, v) + '</td>';
         // "Mag @ $40" is a price too
@@ -8980,6 +8988,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.94 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.95 · 9 Dec 2026</div>
 </body>
 </html>
