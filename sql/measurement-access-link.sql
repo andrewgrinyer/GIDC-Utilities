@@ -585,7 +585,7 @@ begin
       'address', coalesce(ac.address, ''), 'city', coalesce(ac.city, ''),
       'phone', coalesce(nullif(ac.phone, ''), ac.phone2, ''), 'email', coalesce((public.gidc_acc_emails(ac.email))[1], ac.email, ''),
       'date', to_char(coalesce(ac.measure_on, ac.created_on), 'YYYY-MM-DD'),
-      'salesRep', repname, 'leadTime', '', 'docType', 'Estimate - Financing',
+      'salesRep', repname, 'leadTime', '', 'docType', 'Sales Contract - Financing',   -- 2.93: no Estimate types
       'status', 'active', 'inHome', false, 'fromAccess', ac.estimate_id);
     -- THE LOGIN THAT OWNS IT
     -- The live jobs table has an owner column, the login of whoever made
