@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.25 · 6 Dec 2026";
+const BUILD  = "Dealer portal 2.26 · 9 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -5574,6 +5574,11 @@ async function openOrder(id){
   try{ state.order = await loadOrder(id); state.order.form = state.order.form || {rows:[]};
          /* an order saved by an earlier build can carry a blank that is not a
             door we stock, so it is put right on the way in and said out loud */
+         /* 2.26: an order the database made from a sold measurement job
+            (sql/sold-jobs-to-portal.sql) carries the lines of the signed
+            contract. They get every field a line made here has, their own
+            values kept, door numbers included. */
+         state.order.form.rows = state.order.form.rows.map(r => r && r.fromJob && !("stdW" in r) ? newRow(r) : r);
          state.order.form.rows.forEach(setOpening);
          /* and a non swing line still carrying a swing's measurement, from an
             order saved before the reading was put aside on a type change */
@@ -8429,6 +8434,19 @@ function renderOrder(){
       '<div>' + (state.notice.head ? "<b>" + esc(state.notice.head) + "</b> " : "") +
       esc(state.notice.text) + "</div>" +
       '<button class="note-x" data-noticeclose="1" title="Close">&times;</button></div>';
+
+  /* 2.26, Andrew 9 Dec: made by itself when Access marked the measurement
+     job Sold. Says where it came from so nobody wonders who typed it. */
+  const fj = (o.form || {}).fromJob;
+  if(fj && (isAdmin() || isHouse()))
+    h += '<div class="note info"><div><b>From the Measurement App.</b> ' +
+      esc([fj.sold_on ? "Sold " + fmtDate(fj.sold_on) : "",
+           fj.estimate_id ? "Access estimate " + fj.estimate_id : "",
+           fj.order_no ? "job " + fj.order_no : "",
+           fj.rep ? "sold by " + fj.rep : "",
+           fj.lines_from === "signed" ? "doors as signed on the contract"
+             : "doors from the job (not signed in the app)"].filter(Boolean).join(" · ")) +
+      ". The opening numbers are the contract\u2019s. Drop the Proliner XML and PRLD files from the final measure on this order.</div></div>";
 
   h += '<div class="cards">' +
     stat(doors, "Doors") + stat(panels, "Panels") +

@@ -4448,8 +4448,52 @@ async function profileSend(){
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden' && profileDue) profileSend(); });
 
+/* 2.99, Andrew 9 Dec: when Access marks a job Sold, the database makes the
+   Grinyer order in the dealer portal (sql/sold-jobs-to-portal.sql). What it
+   copies is this: the signed contract, line by line, worked out by the very
+   rules that fill the contract workbook (sheetInputs), kept on the job each
+   time a signed job is saved. It stays as it was signed: a save while the
+   signature no longer matches leaves the last signed lines alone. */
+function portalLines(job){
+  const keep = state.job; state.job = job;
+  try{
+    syncPlans(job);
+    const secOf = {};
+    SECTIONS.forEach(s => s.fields.forEach(f => secOf[f.k] = s.id));
+    const out = [];
+    job.openings.forEach(op => op.options.filter(o => o.include).forEach(o => {
+      const skipped = sec => { const s = SECTIONS.find(x => x.id === sec); return !!s && !s.always && !!o.skipped[sec]; };
+      const f = k => (secOf[k] && skipped(secOf[k])) ? '' : (o.v[k] == null ? '' : o.v[k]);
+      const ls = lineSize(op, o), P = ls.plan;
+      const openWide = sized(op) && op.openW !== '' && op.openW != null && !isNaN(parseFloat(op.openW));
+      const h = exportHeight(ls.height), w = openWide ? parseFloat(op.openW) : ls.width;
+      out.push({
+        opening: String(op.number), location: String(op.location || ''),
+        qty: isGdl(o) ? 1 : Number(op.qty || 1),
+        productType: f('productType'), doorType: f('doorType'),
+        doorStyle: isMix(op, o) ? MIX_STYLE : f('doorStyle'),
+        width: w === '' || w == null ? '' : (isNaN(w) ? String(w) : Number(w)),
+        height: h === '' || h == null ? '' : (isNaN(h) ? String(h) : Number(h)),
+        reRail: needsReRail(op) && !isGdl(o) ? 'YES' : f('reRail'), reStile: f('reStile'),
+        paintColour: f('paintColour'), install: f('install'), jamb: f('jamb'),
+        handleType: f('handleType'), handleStyle: f('handleStyle'), hwColour: f('hwColour'),
+        openW: op.openW == null ? '' : op.openW, openH: op.openH == null ? '' : op.openH,
+        slabW: P && P.blankW || '', slabH: P && P.blankH || '',
+        swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || ''
+      });
+    }));
+    return out;
+  } finally { state.job = keep; }
+}
+function keepPortalLines(job){
+  try{
+    if(!signedOk(job)) return;
+    job.portalLines = {at: Date.now(), opt: job.signed.opt || 'A', rev: job.signed.rev || 0, lines: portalLines(job)};
+  }catch(e){ /* never stops a save */ }
+}
 async function saveJob(job){
   job.updated = Date.now();
+  keepPortalLines(job);                              // 2.99: what the dealer portal order is made from
   job.closetCount = (job.closets || []).length;      // 2.64.2: for the job list
   if(SB){
     const row = {id:job.id, owner_name:job.owner, customer:job.customer,
@@ -7546,6 +7590,20 @@ async function accDone(msg){
   state.view = back === 'job' && state.job ? 'job' : 'jobs';
   render();
 }
+/* 2.99: an administrator sends a sold job to the dealer portal now. The
+   database makes the Grinyer order once; pressing again says where it is. */
+async function sendToPortal(id){
+  if(!isAdmin()) return toast('Only an administrator can send a job to the dealer portal');
+  try{
+    if(state.job && state.job.id === id) await saveJob(state.job);    // the latest signed lines go
+    const r = await accRpc('gidc_send_job_to_portal', {p_job: id});
+    toast(r && r.already ? 'Already in the dealer portal as ' + (r.order_ref || 'a Grinyer order')
+                         : 'Sent to the dealer portal under Grinyer orders' + (r && r.doors ? ', ' + r.doors + ' doors' : ''));
+  }catch(e){
+    toast(/gidc_send_job_to_portal|schema cache|404/.test(e.message || '')
+      ? 'The dealer portal link is not set up yet. Run sold-jobs-to-portal.sql in Supabase.' : (e.message || 'Not sent'));
+  }
+}
 async function accClick(d){
   if(!canLinkAccess()) return toast('Only office staff or an administrator can link jobs to Access');
   if(d.accshow !== undefined){ state.jf.status = '_unlinked'; state.jfOpen = true; return render(); }
@@ -7760,6 +7818,9 @@ function renderJob(){
          (canLinkAccess() ? '<button class="btn btn-ghost btn-sm" data-acclink="' + job.id + '">' +
                       (a.accEst ? 'Change link' : 'Link') + '</button>' : '') +
          (canLinkAccess() && needsLink(a) && a.accFlag ? '<small>' + esc(a.accFlag) + '</small>' : '') +
+         /* 2.99: a sold job goes to the dealer portal by itself within the hour;
+            an administrator can send one now, or one sold before 2.99 */
+         (isAdmin() && a.accNo ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '') +
          '</div></div>';
   }
   JOBFIELDS.forEach(f => {
@@ -8060,7 +8121,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8119,6 +8180,7 @@ document.addEventListener('click', async e => {
   const job = state.job;
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
+  if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
   if(d.review !== undefined) return openReview();
   if(d.padof){ const o = job && job.openings.find(x => x.id === d.op); if(o) openPad(o, d.padof); return; }
   if(d.doorauto){ const o = job && job.openings.find(x => x.id === d.doorauto);
@@ -9216,6 +9278,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.98 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.99 · 9 Dec 2026</div>
 </body>
 </html>

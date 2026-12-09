@@ -196,6 +196,16 @@ acts for that dealer instead.
 
 ---
 
+**A sold job becomes a Grinyer order by itself.** Decided 9 December
+(measurement app 2.99, portal 2.26). Sold means Access says so
+(`access_customers.sold_on`). A trigger on the hourly Access list makes
+one draft order per sold job from `jobs.data -> portalLines`, the signed
+contract lines the app keeps, else the ticked door types. A job is sent
+once (`measurement_portal_orders`). `jobs.dealer_id` (empty = Grinyer) is
+there for dealers selling through the measurement app later. The Access
+upload file for these orders comes from the portal. See
+`sql/sold-jobs-to-portal.sql`.
+
 ## 4. Facts about Grinyer's data that nothing explains
 
 These cost the most to find and are invisible in the code.
