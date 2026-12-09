@@ -2093,7 +2093,8 @@ async function contractPdf(job, opts){
     const picks = doorPicks(job);
     if(picks.length){
       const pg = pdf.addPage([LW, LH]), hp = handlePicks(job);
-      let y = head(pg, LW, LH, hp.length ? 'Your door and handle selections' : 'Your door selections', who);
+      const ttl = hp.length ? 'Your door and handle selections' : 'Your door selections';
+      let y = head(pg, LW, LH, sign ? ttl : tc(ttl), who);      // 2.98: capitals on the estimate
       const n = picks.length, many = n > 6, cap = hp.length ? (many ? 128 : 236) : (many ? 170 : 300),
             cw = many ? 62 : 112, ch = Math.min(cap, cw / 0.375);
       const per = Math.max(1, Math.floor((LW - 56 + 16) / (cw + 16)));
@@ -2173,20 +2174,24 @@ async function contractPdf(job, opts){
   const paraH = (s, w, o) => { o = o || {}; const sz = o.size || 9.5; return wrap(s, o.font || F, sz, w).length * (o.lh || sz * 1.38) + (o.after == null ? 4 : o.after); };
   const numDot = (pg, n, x, y, r) => { pg.drawCircle({x, y, size:r, color:RED});
     text(pg, String(n), x, y - r * 0.36, {size:r * 1.05, font:FB, color:WHITE, center:true}); };
+  // Andrew 9 Dec: capitals on every heading, label and point ("too many is better than not enough")
+  const TC_SMALL = /^(a|an|and|the|of|in|to|for|on|by|or|at|with)$/i;
+  const tc = s => String(s).split(' ').map((w, i) => !w ? w : i && TC_SMALL.test(w) ? w.toLowerCase()
+    : /^\d/.test(w) || /^mm[.,]?$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   // one selling point: photos down the left, the words and the points on the right
   const feature = async (pg, y, f) => {
     const X = 28, PWD = 206, TX = X + PWD + 18, TW = 584 - TX, B = 9;
     let th = 26 + paraH(f.lead, TW, {size:9.5}) + 4;
-    f.points.forEach(p => { th += paraH(p, TW - 14, {size:B, after:3}); });
+    f.points.forEach(p => { th += paraH(tc(p), TW - 14, {size:B, after:3}); });
     const h = Math.max(f.min || 0, th);
     const n = f.pics.length, gap = 6, ph = (h - gap * (n - 1)) / n;
     for(let i = 0; i < n; i++) await coverPic(pg, f.pics[i], X, y - (i + 1) * ph - i * gap, PWD, ph);
     numDot(pg, f.n, TX + 9, y - 10, 9);
-    text(pg, f.title, TX + 24, y - 14.5, {size:13.5, font:FB});
+    text(pg, tc(f.title), TX + 24, y - 14.5, {size:13.5, font:FB});
     let ty = para(pg, f.lead, TX, y - 26, TW, {size:9.5});
     ty -= 2;
     f.points.forEach(p => { pg.drawRectangle({x:TX + 1, y:ty - B + 1.6, width:4, height:4, color:RED});
-      ty = para(pg, p, TX + 12, ty, TW - 14, {size:B, after:3, color:CHAR}); });
+      ty = para(pg, tc(p), TX + 12, ty, TW - 14, {size:B, after:3, color:CHAR}); });
     return y - h - 22;
   };
 
@@ -2195,9 +2200,9 @@ async function contractPdf(job, opts){
 
     /* page 1: thank you, and who we are */
     let pg = pdf.addPage([PW, PH]);
-    let y = head(pg, PW, PH, 'Your new interior doors', sub);
+    let y = head(pg, PW, PH, 'Your New Interior Doors', sub);
     y -= 6; kicker(pg, 'Prepared for ' + (job.customer || 'you'), 28, y); y -= 8;
-    text(pg, 'Thank you for inviting us into your home.', 28, y - 20, {size:21, font:FB}); y -= 34;
+    text(pg, 'Thank You for Inviting Us Into Your Home.', 28, y - 20, {size:21, font:FB}); y -= 34;
     y = para(pg, 'This estimate is more than a price. On the next pages you will see how Grinyer replaces interior doors ' +
       'differently: measured digitally in your home, cut to match by computer controlled machines, painted and oven cured ' +
       'in our own factory, and installed by our own team in a single day for 95% of our customers. Your door and handle ' +
@@ -2206,19 +2211,19 @@ async function contractPdf(job, opts){
     const ph = 168, pw = 274;
     await coverPic(pg, 'family', 28, y - ph, pw, ph);
     await coverPic(pg, 'factory', PW - 28 - pw, y - ph, pw, ph);
-    [['Ashley and Andrew Grinyer (and Lucy)', 28], ['Our factory in Cambridge, Ontario', PW - 28 - pw]].forEach(([c, x]) => {
+    [['Family Owned and Operated', 28], ['Our Factory in Cambridge, Ontario', PW - 28 - pw]].forEach(([c, x]) => {
       pg.drawRectangle({x, y:y - ph - 18, width:pw, height:18, color:x === 28 ? CHAR : RED});
       text(pg, c, x + 8, y - ph - 12.5, {size:8, font:FB, color:WHITE}); });
     y -= ph + 34;
     kicker(pg, 'About Grinyer', 28, y); y -= 6;
-    text(pg, 'Family owned and made in Canada', 28, y - 15, {size:15, font:FB}); y -= 24;
-    y = para(pg, 'Grinyer Interior Doors & Closets is a family business run by Ashley and Andrew Grinyer. Every door we sell is ' +
+    text(pg, 'Family Owned and Made in Canada', 28, y - 15, {size:15, font:FB}); y -= 24;
+    y = para(pg, 'Grinyer Interior Doors & Closets is a family owned Canadian business. Every door we sell is ' +
       'digitally measured, factory cut to match and factory finished in our own Cambridge facility. Our in house employees ' +
       'handle every part of your project, from sales through manufacturing to installation. One company from start to finish.',
       28, y, 556, {size:9.5});
     y -= 6;
-    const badges = [['FULLY INSURED', 'For your peace of mind'], ['WSIB COVERED', 'Every worker in your home'],
-                    ['BACKGROUND CHECKS', 'On every team member'], ['NO SUBCONTRACTORS', 'Fully in house']];
+    const badges = [['FULLY INSURED', 'For Your Peace of Mind'], ['WSIB COVERED', 'Every Worker in Your Home'],
+                    ['BACKGROUND CHECKS', 'On Every Team Member'], ['NO SUBCONTRACTORS', 'Fully In House']];
     const bw = (556 - 3 * 8) / 4, bh = 46;
     badges.forEach(([k, v], i) => { const x = 28 + i * (bw + 8);
       pg.drawRectangle({x, y:y - bh, width:bw, height:bh, color:i === 3 ? RED : CHAR});
@@ -2240,15 +2245,15 @@ async function contractPdf(job, opts){
     const bxH = 104;
     pg.drawRectangle({x:28, y:y - bxH, width:556, height:bxH, color:CHAR});
     text(pg, 'YOUR BEST VALUE CHOICE', 44, y - 22, {size:7.5, font:FB, color:rgb(0.92, 0.45, 0.47)});
-    text(pg, 'Full service door replacement with Grinyer', 44, y - 40, {size:14, font:FB, color:WHITE});
+    text(pg, 'Full Service Door Replacement with Grinyer', 44, y - 40, {size:14, font:FB, color:WHITE});
     best.forEach((b, i) => { const col = i < 3 ? 0 : 1, row = i < 3 ? i : i - 3, x = 44 + col * 270, by = y - 62 - row * 18;
       numDot(pg, i + 1, x + 7, by + 3, 7);
-      text(pg, b, x + 20, by, {size:9.5, color:WHITE}); });
+      text(pg, tc(b), x + 20, by, {size:9.5, color:WHITE}); });
     foot(pg, PW);
 
     /* page 2: measured and cut */
     pg = pdf.addPage([PW, PH]);
-    y = head(pg, PW, PH, 'How we are different', 'Why your new doors will fit and work better');
+    y = head(pg, PW, PH, 'How We Are Different', 'Why Your New Doors Will Fit and Work Better');
     y -= 4;
     y = para(pg, 'Replacing an interior door is harder than it looks. The original installer may not have set the jambs square, ' +
       'houses settle over time, and hinge size, placement, backset and handle location vary on every door. That makes every ' +
@@ -2276,7 +2281,7 @@ async function contractPdf(job, opts){
 
     /* page 3: painted, cured and installed in a day */
     pg = pdf.addPage([PW, PH]);
-    y = head(pg, PW, PH, 'How we are different', 'Finished in our factory, installed in a day');
+    y = head(pg, PW, PH, 'How We Are Different', 'Finished in Our Factory, Installed in a Day');
     y -= 4;
     y = await feature(pg, y, {n:3, title:'Pre painted and oven cured', pics:['paint', 'oven'], min:286,
       lead:'Your doors arrive fully painted. No painting in your home or garage, no paint smell, and no waiting days or weeks ' +
@@ -2294,7 +2299,7 @@ async function contractPdf(job, opts){
         'You use your new doors the same day']});
     // the old way against ours
     y -= 2;
-    kicker(pg, 'The old way and the Grinyer way', 28, y); y -= 6;
+    kicker(pg, 'The Old Way and the Grinyer Way', 28, y); y -= 6;
     const rows = [['Cut and fitted by hand, in your home', 'Digitally measured, machine cut to 1.0 mm'],
       ['Painted in your home or garage', 'Factory finished and oven cured'],
       ['Bugs, dust and dirt in the paint finish', 'Sprayed in a dust and climate controlled booth'],
@@ -2308,8 +2313,8 @@ async function contractPdf(job, opts){
     y -= 16;
     rows.forEach(([a, b], i) => {
       if(i % 2) pg.drawRectangle({x:28, y:y - rh, width:556, height:rh, color:rgb(0.969, 0.969, 0.969)});
-      text(pg, 'x', 37, y - 12, {size:9, font:FB, color:GREY}); text(pg, a, 50, y - 12, {size:8.5, color:CHAR});
-      text(pg, '+', 37 + cw2, y - 12, {size:10, font:FB, color:RED}); text(pg, b, 50 + cw2, y - 12, {size:8.5, font:FB});
+      text(pg, 'x', 37, y - 12, {size:9, font:FB, color:GREY}); text(pg, tc(a), 50, y - 12, {size:8.5, color:CHAR});
+      text(pg, '+', 37 + cw2, y - 12, {size:10, font:FB, color:RED}); text(pg, tc(b), 50 + cw2, y - 12, {size:8.5, font:FB});
       pg.drawLine({start:{x:28, y:y - rh}, end:{x:584, y:y - rh}, thickness:0.4, color:RULE});
       y -= rh; });
     foot(pg, PW);
@@ -2339,8 +2344,8 @@ async function contractPdf(job, opts){
     Q.cats.forEach((c, k) => {
       const h = c.desc ? 30 : 20;
       if(k % 2) pg.drawRectangle({x:28, y:y - h, width:PW - 56, height:h, color:rgb(0.969, 0.969, 0.969)});
-      text(pg, c.label, 34, y - 13, {size:10, font:FB});
-      if(c.desc) text(pg, c.desc, 34, y - 24, {size:7.5, color:GREY});
+      text(pg, tc(c.label), 34, y - 13, {size:10, font:FB});
+      if(c.desc) text(pg, tc(c.desc), 34, y - 24, {size:7.5, color:GREY});
       text(pg, money(c.amount), PW - 34, y - 13, {size:10, right:true});
       pg.drawLine({start:{x:28, y:y - h}, end:{x:PW - 28, y:y - h}, thickness:0.4, color:RULE});
       y -= h;
@@ -2349,7 +2354,7 @@ async function contractPdf(job, opts){
     const sx = PW - 28 - 230;
     Q.sums.forEach(r => {
       if(r.grand){ y -= 4; pg.drawLine({start:{x:sx, y:y}, end:{x:PW - 28, y:y}, thickness:1.2, color:RED}); y -= 4; }
-      text(pg, r.label, sx + 6, y - 11, {size:r.grand ? 11 : 9, font:r.grand ? FB : F, color:r.grand ? RED : r.soft ? GREY : INK});
+      text(pg, tc(r.label), sx + 6, y - 11, {size:r.grand ? 11 : 9, font:r.grand ? FB : F, color:r.grand ? RED : r.soft ? GREY : INK});
       text(pg, money(r.amount), PW - 34, y - 11, {size:r.grand ? 11 : 9, font:r.grand ? FB : F, color:r.grand ? RED : r.soft ? GREY : INK, right:true});
       y -= r.grand ? 20 : 15;
     });
