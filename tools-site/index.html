@@ -282,6 +282,16 @@ const APPS = [
     who:  ['admin', 'user']
   },
   {
+    name: 'Sales Presentation',
+    group: 'Sales',
+    desc: 'The door sales presentation, slide by slide with its videos, to present full screen or download as a PDF.',
+    url:  './salesdeck/',
+    icon: 'present',
+    /* Andrew, 9 December: for the sales team. Sales and administrators only;
+       the page says the same. */
+    who:  ['admin', 'sales']
+  },
+  {
     name: 'In Home Measurement',
     group: 'Sales',
     desc: 'Measure a job on site, quote it, and download the sales contract workbook.',
@@ -334,6 +344,7 @@ const ICONS = {
   paint:  '<rect x="3" y="3" width="15" height="6" rx="1"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/>',
   map:    '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
   phone:  '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+  present:'<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/><path d="M10 8l4 2-4 2z"/>',
   cart:   '<path d="M3 4h2l2.4 11h11.2L21 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>'
 };
 
@@ -830,6 +841,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.13 · 1 Dec 2026</div>
+<div class="gidc-build">Tools 3.14 · 9 Dec 2026</div>
 </body>
 </html>

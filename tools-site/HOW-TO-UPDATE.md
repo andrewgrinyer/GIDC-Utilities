@@ -21,6 +21,7 @@ live together.
     tools.gidc.ca/supplies/order/?c=shop     Shop Supplies (also hardware, painting, sanding, install, packaging)
     tools.gidc.ca/salesmap/      Sales Map (administrators only)
     tools.gidc.ca/webleads/      Web Leads (administrators and office staff)
+    tools.gidc.ca/salesdeck/     Sales Presentation (sales and administrators)
     tools.gidc.ca/value/         Inventory Value (administrators only)
     tools.gidc.ca/env/           Grinyer Environmental (Andrew Grinyer, Ashley Grinyer, Kevin Good only)
     tools.gidc.ca/env/forms/     GE Field Forms: Daily Hazard Assessment and Confined Space Permit
