@@ -453,7 +453,6 @@ table.pw > tbody > tr > td, table.pw > tfoot > tr > td{padding:0;border:0;vertic
 .plan.plan-so{background:#FDECEC;border-color:#E0A0A0;color:#8A1010}
 .padbox.set{border-style:solid;border-color:var(--brass);color:var(--ink);font-weight:600}
 /* 2.92, Andrew 9 Dec: an empty opening width or height stands out, red outline and red prompt, until it is entered */
-s.stt-x{color:var(--muted);text-decoration-thickness:1.5px}
 .padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
 
 /* the number pad: nearly the whole screen */
@@ -2121,8 +2120,6 @@ async function contractPdf(job, opts){
       if(r.grand){ y -= 4; pg.drawLine({start:{x:sx, y:y}, end:{x:PW - 28, y:y}, thickness:1.2, color:RED}); y -= 4; }
       text(pg, r.label, sx + 6, y - 11, {size:r.grand ? 11 : 9, font:r.grand ? FB : F, color:r.grand ? RED : r.soft ? GREY : INK});
       text(pg, money(r.amount), PW - 34, y - 11, {size:r.grand ? 11 : 9, font:r.grand ? FB : F, color:r.grand ? RED : r.soft ? GREY : INK, right:true});
-      if(r.strike){ const tw = F.widthOfTextAtSize(safe(money(r.amount)), 9);
-        pg.drawLine({start:{x:PW - 34 - tw, y:y - 8}, end:{x:PW - 34, y:y - 8}, thickness:0.7, color:INK}); }
       y -= r.grand ? 20 : 15;
     });
     y -= 14;
@@ -2206,7 +2203,7 @@ async function contractPdf(job, opts){
     }
     if(li >= lines.length){
       // 2.23: the four boxes under the doors, as on the review and the sheet
-      const boxes = sumBoxes(), soH = soList.length ? 22 + soList.length * 9 : 0,
+      const boxes = sumBoxes(job), soH = soList.length ? 22 + soList.length * 9 : 0,
             onH = orderNote.length ? 10 + orderNote.length * 9 : 0,
             need = 30 + soH + onH + Math.max(...boxes.map(b => b.rows.length)) * 10.5;
       if(y - need < 92){ sigLines(pg, 'contract', 28, 64); foot(pg, LW); continue; }
@@ -2253,10 +2250,7 @@ async function contractPdf(job, opts){
           if(tot) pg.drawLine({start:{x:bx, y:yy}, end:{x:bx + bw, y:yy}, thickness:0.8, color:CHAR});
           b.cols.forEach((c, k) => { const [x0, w] = colX[k], v = boxText(b, c, r, k), num = k > 0;
             text(pg, fitText(v, tot ? FB : F, 6.8, w - 5), num ? x0 + w - 3 : x0 + 3, yy - 7.5,
-                 {size:6.8, font:tot ? FB : F, color:tot ? RED : INK, right:num});
-            // 2.93: Save the Tax, the sales tax crossed out
-            if(num && b.price && r === 52 && v && isSaveTax(job.docType)){ const tw = F.widthOfTextAtSize(safe(v), 6.8);
-              pg.drawLine({start:{x:x0 + w - 3 - tw, y:yy - 5.2}, end:{x:x0 + w - 3, y:yy - 5.2}, thickness:0.6, color:INK}); } });
+                 {size:6.8, font:tot ? FB : F, color:tot ? RED : INK, right:num}); });
           yy -= 10.5;
           pg.drawLine({start:{x:bx, y:yy}, end:{x:bx + bw, y:yy}, thickness:0.3, color:RULE});
         });
@@ -2722,11 +2716,10 @@ function renderRemote(){
           esc(money(cv('U' + row))) + '</td></tr>' +
           (lineNote(l.op) && (i === 0 || lines[i - 1].op !== l.op) ? '<tr><td></td><td colspan="10" style="color:#B5121B;font-size:12px">' + esc(lineNote(l.op)) + '</td></tr>' : ''); }).join('') + '</tbody></table></div>' +
       (noteOf(job) ? '<p style="color:#B5121B;font-size:13px;white-space:pre-wrap">Order notes: ' + esc(noteOf(job)) + '</p>' : '');
-    h += '<div class="print-kick rs-kick">Pricing summary</div><div class="rv-boxes">' + sumBoxes().map(b =>
+    h += '<div class="print-kick rs-kick">Pricing summary</div><div class="rv-boxes">' + sumBoxes(job).map(b =>
       '<div class="rv-box"><h3>' + esc(b.title) + '</h3><table class="rv rv-small"><tbody>' + b.rows.map(r =>
         '<tr' + (b.price && r === 54 ? ' class="rv-total"' : '') + '>' + b.cols.map((c, j) =>
-          '<td' + (j ? ' class="num"' : '') + '>' + (j && b.price && r === 52 && isSaveTax(job.docType) && boxText(b, c, r, j)
-            ? '<s class="stt-x">' + esc(boxText(b, c, r, j)) + '</s>' : esc(boxText(b, c, r, j))) + '</td>').join('') + '</tr>').join('') +
+          '<td' + (j ? ' class="num"' : '') + '>' + esc(boxText(b, c, r, j)) + '</td>').join('') + '</tr>').join('') +
       '</tbody></table></div>').join('') + '</div>' +
       (isSaveTax(job.docType) && totalNote(job) ? '<p class="hint">' + esc(totalNote(job)) + '</p>' : '');
     const picks = doorPicks(job), hp = handlePicks(job);
@@ -2814,8 +2807,9 @@ function quoteFigures(job){
         dep = find(/deposit/i), bal = find(/balance/i);
   const at = new Date(), valid = new Date(at.getTime() + QUOTE_VALID_DAYS * 864e5);
   const day = d => d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'});
-  const sums = [{label:'Subtotal', amount:sub.v}, isSaveTax(job.docType)     // 2.93: crossed out, not in the total
-      ? {label:'HST (ON) 13%, Save the Tax', amount:tax.v, strike:true} : {label:'HST (ON) 13%', amount:tax.v}]
+  const sums = [{label:'Subtotal', amount:sub.v}]       // 2.94: Save the Tax discount, then HST on the lower price
+    .concat(isSaveTax(job.docType) ? [{label:'Save the Tax discount', amount:-sttDisc()}] : [])
+    .concat([{label:'HST (ON) 13%', amount:tax.v}])
     .concat(fee.v ? [{label:'Credit card fee', amount:fee.v}] : [])
     .concat([{label:'Total', amount:grand.v, grand:true},
              {label:(dep.k.match(/\d+%/) || ['50%'])[0] + ' deposit', amount:dep.v, soft:true},
@@ -4709,19 +4703,31 @@ const JAMB_FORMULAS = {
 const STT = ['Sales Contract - Cash Save the Tax', 'Sales Contract - Credit Save the Tax'];
 const isSaveTax = t => STT.indexOf(String(t || '')) !== -1;
 const STT_OR = 'OR($P$1="' + STT[0] + '",$P$1="' + STT[1] + '")';
-const PROMO_REFS = ['U53', 'U54'];
+const PROMO_REFS = ['U52', 'U53', 'U54'];
 const promoWants = (raw, ref) => PROMO_REFS.indexOf(ref) !== -1 || /Web Pricing/.test(raw);
 function promoFormula(raw, ref){
   if(raw.indexOf('Save the Tax') !== -1) return raw;            // done already
+  /* 2.94, Andrew 9 Dec: the discount that gives the saving is shown. It is
+     the subtotal x 13/113, so the price after it plus 13% HST is the
+     subtotal: Sub Total 1,471.15, Save the Tax discount -169.25 (price
+     1,301.90), HST 169.25 (U52), Grand Total 1,471.15. The discount and the
+     HST are the same amount, so the Grand Total stays U51 (+ card fee). */
   let f = raw.replace(/\$P\$1\s*=\s*"Sales Contract - Cash Web Pricing"/g, m => m + ',$P$1="' + STT[0] + '"')
              .replace(/\$P\$1\s*=\s*"Sales Contract - Credit Web Pricing"/g, m => m + ',$P$1="' + STT[1] + '"');
+  if(ref === 'U52') f = 'IF(' + STT_OR + ',ROUND(U51*13/113,2),' + f + ')';   // 2.94: HST on the price after the discount
   if(ref === 'U53') f = 'IF($P$1="' + STT[1] + '",U51*\'Pricing Data\'!$B$43,' + f + ')';
   if(ref === 'U54') f = 'IF(' + STT_OR + ',U51+U53,' + f + ')';
   return f;
 }
 // the HST inside a Save the Tax total, for the office and the customer
 const sttHst = () => typeof cv('U51') === 'number' ? Math.round(cv('U51') * 13 / 113 * 100) / 100 : null;
-const sttNote = () => 'Save the Tax: the sales tax is not added. HST included in the total ' + money(sttHst()) + '.';
+const sttDisc = sttHst;                                   // 2.94: the discount equals the HST on the lower price
+const sttNote = () => 'Save the Tax: discount ' + money(sttDisc()) + ', price ' + money(Math.round((cv('U51') - sttDisc()) * 100) / 100) +
+  ' plus HST ' + money(sttHst()) + '. You save ' + money(Math.round(cv('U51') * 13) / 100) + ' in sales tax.';
+// 2.94: a Save the Tax discount line under the Sub Total, on every totals box
+const boxRows = (rows, job, price) => price && isSaveTax(job && job.docType) && rows.indexOf(51) !== -1
+  ? rows.reduce((a, r) => a.concat(r === 51 ? [51, 'd'] : [r]), []) : rows;
+const boxVal = (col, r) => r === 'd' ? (col === 'Q' ? 'Save the Tax discount' : -sttDisc()) : cv(col + r);
 const totalNote = job => isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59'));
 // 2.93: an Estimate type on an unsigned job becomes the matching Sales Contract type
 function contractType(job){
@@ -4729,23 +4735,6 @@ function contractType(job){
   if(!/^Estimate - /.test(t) || (job.signed && job.signed.at)) return false;
   job.docType = t.replace(/^Estimate - /, 'Sales Contract - ');
   return true;
-}
-/* 2.93: in the downloaded workbook the Sales Tax amount (U52) is crossed out
-   while the document type is Save the Tax: one more strike through style and
-   a conditional format on U52 */
-function sttStrike(zip, strToU8, strFromU8){
-  const sk = 'xl/styles.xml', wk = 'xl/worksheets/sheet3.xml';
-  let st = strFromU8(zip[sk]), ws = strFromU8(zip[wk]);
-  const dm = st.match(/<dxfs count="(\d+)">/);
-  let id;
-  if(dm){ id = +dm[1]; st = st.replace(dm[0], '<dxfs count="' + (id + 1) + '">').replace('</dxfs>', '<dxf><font><strike/></font></dxf></dxfs>'); }
-  else if(st.indexOf('<dxfs count="0"/>') !== -1){ id = 0; st = st.replace('<dxfs count="0"/>', '<dxfs count="1"><dxf><font><strike/></font></dxf></dxfs>'); }
-  else return;
-  const cf = '<conditionalFormatting sqref="U52"><cfRule type="expression" dxfId="' + id + '" priority="99"><formula>' + xesc(STT_OR) + '</formula></cfRule></conditionalFormatting>';
-  const at = ws.lastIndexOf('</conditionalFormatting>');
-  if(at === -1) return;
-  ws = ws.slice(0, at + 24) + cf + ws.slice(at + 24);
-  zip[sk] = strToU8(st); zip[wk] = strToU8(ws);
 }
 function setFormula(xml, ref, f){
   const pair = new RegExp('<c r="' + ref + '"([^>]*)><f>[^<]*</f>(<v>[^<]*</v>)?</c>');
@@ -4788,7 +4777,7 @@ function fillSheet(xml, job){
     if(promoWants(raw, ref)){ const f = promoFormula(raw, ref); if(f !== raw) xml = setFormula(xml, ref, f); } });
   { const m = xml.match(/<c r="Q59"[^>]*><f>([^<]*)<\/f>/);
     if(m && m[1].indexOf('Save the Tax') === -1){ const raw = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-      xml = setFormula(xml, 'Q59', 'IF(' + STT_OR + ',"Save the Tax: the sales tax is not added. HST included in the total "&TEXT(ROUND(U51*13/113,2),"$#,##0.00")&".",' + raw + ')'); } }
+      xml = setFormula(xml, 'Q59', 'IF(' + STT_OR + ',"Save the Tax: discount "&TEXT(ROUND(U51*13/113,2),"$#,##0.00")&", price "&TEXT(U51-ROUND(U51*13/113,2),"$#,##0.00")&" plus HST "&TEXT(U52,"$#,##0.00")&". You save "&TEXT(ROUND(U51*0.13,2),"$#,##0.00")&" in sales tax.",' + raw + ')'); } }
   return xml;
 }
 
@@ -4834,7 +4823,6 @@ async function download(job){
     const key = 'xl/worksheets/sheet3.xml';
     if(!zip[key]) throw new Error('the template does not look like the contract workbook');
     zip[key] = strToU8(fillSheet(strFromU8(zip[key]), job));
-    if(isSaveTax(job.docType)) sttStrike(zip, strToU8, strFromU8);   // 2.93: the sales tax crossed out
     const out = zipSync(zip, {level:6});
     const name = (job.customer || 'door-order')
       .replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-');
@@ -5546,15 +5534,15 @@ function cleanMoney(v){
 }
 /* 2.23: the boxes, rows and cell text the review shows, so the signed PDF
    carries exactly the same summary */
-function sumBoxes(){
+function sumBoxes(job){
   const prices = canSeePrices();
   return REVIEW_BOXES.filter(b => prices || !b.price).map(b => {
     const cols = b.cols.filter(c => prices || !c.money);
-    return {title:b.title, price:b.price, cols, rows:b.rows.filter(r => plain(cv(cols[0].c + r)) !== '')};
+    return {title:b.title, price:b.price, cols, rows:boxRows(b.rows.filter(r => plain(cv(cols[0].c + r)) !== ''), job, b.price)};
   });
 }
 function boxText(b, c, r, j){
-  const v = cv(c.c + r);
+  const v = boxVal(c.c, r);
   if(j === 0) return canSeePrices() ? plain(v) : plain(v).replace(/\s*@\s*\$[\d.,]+/, '');
   if(c.money) return v === 0 || v == null ? '' : money(v);
   return typeof v === 'number' ? plain(Math.round(v * 100) / 100) : plain(v);
@@ -5826,17 +5814,15 @@ function renderReview(){
   REVIEW_BOXES.forEach(b => {
     if(b.price && !prices) return;
     const bc = b.cols.filter(c => prices || !c.money);
-    const rows = b.rows.filter(r => plain(cv(bc[0].c + r)) !== '');
+    const rows = boxRows(b.rows.filter(r => plain(cv(bc[0].c + r)) !== ''), job, b.price);   // 2.94: Save the Tax discount line
     h += '<div class="rv-box"><h3>' + b.title + '</h3><table class="rv rv-small">' +
       (bc.some(c => c.label) ? '<thead><tr>' + bc.map(c => '<th' + (c.n || c.money ? ' class="num"' : '') +
         '>' + c.label + '</th>').join('') + '</tr></thead>' : '') + '<tbody>' +
       rows.map(r => '<tr' + (b.price && (r === 54) ? ' class="rv-total"' : '') + '>' + bc.map((c, j) => {
-        const v = cv(c.c + r), ed = BOX_EDITS[c.c + r];
+        const v = boxVal(c.c, r), ed = BOX_EDITS[c.c + r];
         if(ed) return '<td' + (j ? ' class="num"' : '') + '>' + boxEditor(ed, job, v) + '</td>';
         // "Mag @ $40" is a price too
         if(j === 0) return '<td>' + esc(prices ? plain(v) : plain(v).replace(/\s*@\s*\$[\d.,]+/, '')) + '</td>';
-        if(c.money && b.price && r === 52 && isSaveTax(job.docType) && typeof v === 'number')       // 2.93
-          return '<td class="num"><s class="stt-x">' + esc(money(v)) + '</s></td>';
         return '<td class="num">' + (c.money ? (v === 0 || v == null ? '' : esc(money(v)))
           : typeof v === 'number' ? esc(plain(Math.round(v * 100) / 100)) : esc(plain(v))) + '</td>';
       }).join('') + '</tr>').join('') + '</tbody></table></div>';
@@ -8994,6 +8980,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.93 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.94 · 9 Dec 2026</div>
 </body>
 </html>
