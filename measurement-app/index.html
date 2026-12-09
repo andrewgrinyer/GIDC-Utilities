@@ -38,8 +38,7 @@ h1,h2,h3{margin:0;font-weight:600;letter-spacing:-0.015em}
 
 /* ---- top bar ---- */
 header{
-  position:sticky;top:0;z-index:40;background:rgba(255,255,255,.92);
-  backdrop-filter:saturate(180%) blur(12px);
+  position:sticky;top:0;z-index:40;background:#fff;          /* 2.91: solid, see .dock */
   border-bottom:1px solid var(--rule);
   padding:calc(env(safe-area-inset-top) + 12px) var(--pad) 12px;
 }
@@ -623,14 +622,21 @@ body.padding{overflow:hidden}
 
 /* ---- sticky action bar ---- */
 .dock{
-  position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(255,255,255,.95);
-  backdrop-filter:saturate(180%) blur(12px);
+  /* 2.91: solid, no see-through blur. On iPhone (iOS 26) a blurred fixed bar
+     can be painted where it was, not where it is, and sits mid screen. */
+  position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;
   border-top:1px solid var(--rule);
   padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));
 }
 .dock-in{max-width:760px;margin:0 auto;display:flex;gap:10px;align-items:center}
-/* 2.90, Andrew 8 Dec: the bar is never hidden; it is held to the bottom of the
-   screen (see dockHold). 2.89 hid it while typing and it could stay hidden. */
+/* 2.91: on a phone the note goes on one line above the buttons, so the bar stays short */
+@media (max-width:600px){
+  body:not(.reviewing) .dock-in{flex-wrap:wrap;row-gap:6px}
+  body:not(.reviewing) .dock .count{flex-basis:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body:not(.reviewing) .dock-in .btn{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:8px;padding-right:8px}
+}
+@media (max-width:380px){ body:not(.reviewing) .dock-in .btn{font-size:14px;padding-left:6px;padding-right:6px} }
+#vp-heal{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;visibility:hidden;z-index:-1}
 .dock .count{flex:1;font-size:13px;color:var(--muted)}
 /* 2.56: on a phone the review's five buttons did not fit; they wrap under the total */
 @media (max-width:600px){
@@ -8579,45 +8585,41 @@ if('serviceWorker' in navigator && location.protocol === 'https:'){
 })();
 
 /* ==================================================================
-   2.89/2.90, Andrew 8 Dec: THE BOTTOM BAR STAYS AT THE BOTTOM, ALWAYS SHOWN
-   iPhone Safari places a fixed bar against the page's layout, not what is
-   on screen. After the keyboard closes, or after coming back from the
-   camera, the two can disagree and the bar sits in the middle of the door
-   form. So the bar is moved by however far the two disagree, so its
-   bottom is the bottom of the screen. While a box has the keyboard it is
-   left where it is (at the bottom, behind the keyboard). 2.89 also hid it
-   while typing; a box that kept focus (the size pad) left it hidden, so
-   2.90 never hides it.
+   2.91, Andrew 8 Dec: THE BOTTOM BAR STAYS AT THE BOTTOM OF THE SCREEN
+   The cause is the iPhone, not this page: on iOS 26 a web app added to
+   the home screen shrinks its screen when the keyboard opens and does not
+   always grow it back when the keyboard closes (Apple developer forums,
+   thread 800125). Everything fixed to the bottom then sits where the top
+   of the keyboard was. 2.89 and 2.90 tried to move the bar; that cannot
+   work when the phone itself reports the wrong height, so it is gone.
+   Instead, when a box loses the keyboard and the screen is shorter than it
+   was, a full screen element is taken out and put back, which makes the
+   phone measure the screen again. The bar is also drawn solid (no blur),
+   which iOS 26 can leave painted in the wrong place.
    ================================================================== */
-const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]';
-function dockHold(){
-  const vv = window.visualViewport, dock = document.querySelector('.dock'), b = document.querySelector('.gidc-build');
-  if(!dock) return;
+let vpMax = window.innerHeight;
+window.addEventListener('resize', () => { if(window.innerHeight > vpMax) vpMax = window.innerHeight; });
+window.addEventListener('orientationchange', () => { vpMax = 0; setTimeout(() => { vpMax = window.innerHeight; }, 400); });
+function vpHeal(){
+  if(window.innerHeight > vpMax) vpMax = window.innerHeight;
+  if(window.innerHeight >= vpMax - 4) return false;
   const a = document.activeElement;
-  const typing = !!(a && a !== document.body && a.isConnected && a.matches && a.matches(TYPING) && !a.readOnly);
-  let gap = vv ? Math.round(vv.offsetTop + vv.height - window.innerHeight) : 0;
-  /* only ever a correction back to the screen's bottom edge, never off the screen */
-  /* and only ever downward: the bar floated UP over the form, and moving it up is never wanted */
-  if(typing || gap <= 1 || !vv || gap > vv.height * 0.75) gap = 0;
-  const t = gap ? 'translateY(' + gap + 'px)' : '';
-  if(dock.style.transform !== t) dock.style.transform = t;
-  if(b && b.style.transform !== t) b.style.transform = t;
-  document.body.classList.remove('kbd-open');
+  if(a && a !== document.body && a.matches && a.matches('input,textarea,select,[contenteditable="true"]') && !a.readOnly) return false;  // keyboard really up
+  let el = document.getElementById('vp-heal');
+  if(!el){ el = document.createElement('div'); el.id = 'vp-heal'; document.body.appendChild(el); }
+  const y = window.scrollY;
+  const dock = document.querySelector('.dock');
+  el.style.display = 'none'; if(dock) dock.style.display = 'none'; void el.offsetHeight; void document.body.offsetHeight;
+  el.style.display = '';     if(dock) dock.style.display = '';     void el.offsetHeight;
+  window.scrollTo(window.scrollX, y);
+  vpHeal.count = (vpHeal.count || 0) + 1;
+  return true;
 }
-let dockRaf = 0;
-const dockSoon = () => { cancelAnimationFrame(dockRaf); dockRaf = requestAnimationFrame(dockHold); };
-if(window.visualViewport){ visualViewport.addEventListener('resize', dockSoon); visualViewport.addEventListener('scroll', dockSoon); }
-window.addEventListener('scroll', dockSoon, {passive:true});
-window.addEventListener('resize', dockSoon);
-document.addEventListener('focusin', dockSoon);
-document.addEventListener('touchend', () => setTimeout(dockHold, 60), {passive:true});
-/* keyboard closed, or back from the camera or another app: iPhone can leave the page shifted, a nudge puts it right */
-const dockNudge = () => { setTimeout(() => { window.scrollTo(window.scrollX, window.scrollY); dockHold(); }, 250); };
-document.addEventListener('focusout', dockNudge);
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') dockNudge(); });
-window.addEventListener('focus', dockNudge);
-window.addEventListener('pageshow', dockNudge);
-setInterval(dockHold, 1000);                     // belt and braces: never left out of place for long
+const vpSoon = () => { setTimeout(vpHeal, 140); setTimeout(vpHeal, 500); };
+document.addEventListener('focusout', vpSoon);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') vpSoon(); });
+window.addEventListener('pageshow', vpSoon);
+if(window.visualViewport) visualViewport.addEventListener('resize', () => { if(window.visualViewport.height >= vpMax - 4) return; vpSoon(); });
 
 /* ==================================================================
    2.87, Andrew 8 Dec: COMPANYCAM, PHASE ONE
@@ -8823,7 +8825,7 @@ function ccamInput(){
 }
 function ccamShoot(){ const i = ccamInput(); i.value = ''; i.click(); }
 async function ccamTaken(e){
-  dockNudge();                                   // 2.89
+  vpSoon();                                      // 2.91: back from the camera
   const s = ccamState.sheet, f = e.target.files && e.target.files[0];
   if(s && s.one){
     /* 2.88: one photo, kept as it is, nothing to confirm */
@@ -8915,6 +8917,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.90 · 8 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.91 · 8 Dec 2026</div>
 </body>
 </html>

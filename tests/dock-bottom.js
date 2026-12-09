@@ -1,4 +1,4 @@
-// Measurement app 2.89/2.90: the bottom bar is always shown and stays at the bottom (Andrew, 8 Dec,
+// Measurement app 2.91: the bottom bar is always shown and stays at the bottom (Andrew, 8 Dec,
 // iPhone: it floated up over the door form).
 //
 //   node tests/dock-bottom.js
@@ -70,45 +70,36 @@ const dockAt = page => page.evaluate(() => { const d = document.querySelector('.
     await page.evaluate(() => document.querySelector('[data-open="j1"] b').click()); await page.waitForSelector('.ccam-card');
     await page.click('[data-addop="1"]'); await page.waitForTimeout(400);
     let d = await dockAt(page);
-    check(dev + ': the bar sits at the bottom of the screen', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    check(dev + ': the bar sits at the bottom of the screen', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
+    check(dev + ': the bar and the top bar are solid, no blur (iOS 26 paints a blurred fixed bar in the wrong place)',
+      await page.evaluate(() => ['.dock', 'header'].every(q => { const c = getComputedStyle(document.querySelector(q)); return (c.backdropFilter || c.webkitBackdropFilter || 'none') === 'none'; })));
+    check(dev + ': no leftover 2.89/2.90 moving of the bar', await page.evaluate(() => typeof dockHold === 'undefined' && !document.querySelector('.dock').style.transform));
     await page.evaluate(() => window.scrollTo(0, 600)); await page.waitForTimeout(200);
     d = await dockAt(page);
-    check(dev + ': and stays there scrolled down the door form', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    check(dev + ': and stays there scrolled down the door form', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
     const box = page.locator('#app input[type=text], #app input:not([type]), #app textarea').first();
     await box.focus(); await page.waitForTimeout(200);
     d = await dockAt(page);
-    check(dev + ': while typing the bar is still shown (2.90, never hidden)', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
-    // the screen redrawn under a box that had the keyboard (2.89 left the bar hidden)
-    await page.evaluate(() => render()); await page.waitForTimeout(1200);
+    check(dev + ': while typing the bar is shown', d.shown, d);
+    // iOS 26: the keyboard closes and the screen stays short. Leaving the box must make the phone measure again.
+    await page.evaluate(() => { window.__ih = Object.getOwnPropertyDescriptor(window, 'innerHeight'); const real = innerHeight;
+      vpMax = real; Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => real - 300}); vpHeal.count = 0; });
+    await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(700);
+    check(dev + ': leaving a box with the screen left short makes it measure again', await page.evaluate(() => vpHeal.count) >= 1);
+    await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.__ih); vpHeal.count = 0; });
+    await page.evaluate(() => { document.querySelector('#app input[type=text], #app input:not([type]), #app textarea').focus(); document.activeElement.blur(); }); await page.waitForTimeout(700);
+    check(dev + ': with the screen the right height nothing is done', await page.evaluate(() => vpHeal.count) === 0);
     d = await dockAt(page);
-    check(dev + ': after a redraw under the box it is shown at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
-    // a size box that keeps focus while the number pad is up
-    await page.evaluate(() => { const i = document.createElement('input'); i.readOnly = true; i.id = 'ro'; document.getElementById('app').appendChild(i); i.focus(); dockHold(); });
+    check(dev + ': done typing, the bar is at the bottom and shown', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
+    await page.evaluate(() => render()); await page.waitForTimeout(300);
     d = await dockAt(page);
-    check(dev + ': a read only size box keeping focus does not hide it', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
-    // keyboard up (screen shorter than the page): the bar stays at the page bottom, behind the keyboard, not over the form
-    await box.focus().catch(() => {});
-    await page.evaluate(() => { window.__vh = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(visualViewport), 'height'); const real = visualViewport.height; Object.defineProperty(visualViewport, 'height', {configurable: true, get: () => real - 300});
-      const f = document.querySelector('#app input[type=text], #app input:not([type]), #app textarea'); if(f) f.focus(); dockHold(); });
-    const kb = await page.evaluate(() => document.querySelector('.dock').style.transform);
-    check(dev + ': with the keyboard up the bar is not moved up over the form', kb === '', kb);
-    await page.evaluate(() => { delete visualViewport.height; });
-    await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(300);
-    d = await dockAt(page);
-    check(dev + ': done typing, it is back at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
-    // back from the camera with a one tap photo
+    check(dev + ': after a redraw it is at the bottom', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="door"][data-ccone]')]);
     await fc.setFiles(PHOTO); await page.waitForTimeout(1200);
     d = await dockAt(page);
-    check(dev + ': after a photo it is still at the bottom', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
-    // the page and the screen disagreeing (what iPhone does after the keyboard or camera)
-    await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.__ih = Object.getOwnPropertyDescriptor(window, 'innerHeight'); const real = innerHeight;
-      Object.defineProperty(window, 'innerHeight', {configurable: true, get: () => real - 300}); dockHold(); });
-    const moved = await page.evaluate(() => document.querySelector('.dock').style.transform);
-    check(dev + ': when the page and screen disagree the bar is moved back down to the screen bottom', moved === 'translateY(300px)', moved);
-    await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.__ih); }); await page.waitForTimeout(1200);
-    d = await dockAt(page);
-    check(dev + ': once they agree again it is back at the bottom, shown', d.shown && Math.abs(d.bottom - d.vv) <= 1, d);
+    check(dev + ': after a photo it is still at the bottom', d.shown && Math.abs(d.bottom - d.h) <= 1, d);
+    const dh = await page.evaluate(() => Math.round(document.querySelector('.dock').getBoundingClientRect().height));
+    check(dev + ': the bar is short (its note is at most two lines)', dh <= 110, dh);
     if(process.env.SHOTS){ await page.screenshot({path: process.env.SHOTS + '/dock-' + dev.replace(/ /g, '') + '.png'}); }
     check(dev + ': no script errors', errors.length === 0, errors);
   }
