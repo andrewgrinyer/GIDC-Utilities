@@ -45,7 +45,10 @@ are in `powershell/`.
 
 **The Google Sheet**, which the website contact form writes to. An Apps
 Script in it counts submissions per day and posts them to the same edge
-function. In `apps-script/`.
+function. In `apps-script/`. Since 26 November 2026 it also marks each lead
+Sold or Unsold with a Sold Price, hourly, in two columns it adds at the end
+(matched by email, then phone, then name, against sold jobs the server sends
+through the `web-leads` edge function; `sql/web-leads-sold.sql`).
 
 ---
 
@@ -79,6 +82,7 @@ edge functions for anything needing an admin key.
 | `remote-sign` | measurement app 2.26: emails the customer a private signing link; customer opens, signs (server time and IP recorded), PDF stored in Storage signed-contracts and emailed. JWT verification OFF, checks the associate itself; customer by link secret (only its SHA-256 is stored in sign_requests) 2.28: actions pdf and supersede; a re-signed job becomes Rev 001, 002..., the replaced contract moves to job.contracts and a copy stamped SUPERSEDED is stored beside the original (`...-SUPERSEDED.pdf`), never overwriting it | service role, `RESEND_API_KEY`, optional `SIGN_PAGE_URL` |
 | `send-order-function` | emails a dealer order | `RESEND_API_KEY` |
 | `companycam` | CompanyCam projects and photos for the measurement app (2.87) | `COMPANYCAM_TOKEN` |
+| `web-leads` | sold jobs in from the server, Sold or Unsold out to the leads sheet | `KPI_IMPORT_KEY` |
 
 `kpi-import` writes all rows or none. One bad row rejects the batch with
 a sentence naming which. That is deliberate: a half imported night is
@@ -144,6 +148,19 @@ from zero. A missing day breaks the line rather than being interpolated.
 script sends an explicit zero for a quiet day, because a quiet day is a
 fact. `DailyLog_EstimateStatus` skips days the office machine did not
 run, and those are left absent, because nobody wrote them down.
+
+**On the dashboard, no sales is a nought.** Decided 3 November. The
+office import counts what happened, so a day with no sales sends no row,
+and the sales block used to go blank with the salespeople gone from it.
+For a flow fed by an import, a missing figure in a period that has
+started is drawn as a nought, and anybody with a figure in the last few
+periods stays listed at nought. Not for a reading, a figure typed in by
+hand, or a day still in progress (the Today column stays blank).
+
+**The dashboard's Custom range is added up in the page.** It reads the
+daily rows between the two dates, a thousand at a time, and adds flows
+while a reading takes its latest day, the same rules the month and week
+views use. Targets are scaled by the days in the range.
 
 **Explicit access beats a fallback.** A staff login with no dealer of its
 own acts for Grinyer's record. One that has been given real dealer access
