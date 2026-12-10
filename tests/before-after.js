@@ -1,0 +1,76 @@
+// Quotation Utility 2.99.5: Before And After. Makes the estimate for a made up job
+// with Before And After pictures ticked, checks the page is there (and not when
+// none are ticked), and checks the review screen card and the rep's sheet.
+//   node tests/before-after.js out.pdf [shot.png]
+// The edge function is not called: its answers are stood in for, with pictures
+// from tests/fixtures/before-after.
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const path = require('path'), fs = require('fs'), http = require('http');
+const DIR = path.join(__dirname, '..', 'measurement-app'), FIX = path.join(__dirname, 'fixtures', 'before-after');
+const server = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split('?')[0]); if(p === '/') p = '/index.html';
+  const f = p.startsWith('/fix/') ? path.join(FIX, p.slice(5)) : path.join(DIR, p);
+  if(!fs.existsSync(f)){ r.statusCode = 404; return r.end('nf'); }
+  let body = fs.readFileSync(f);
+  if(p === '/index.html') body = body.toString('utf8').replace("supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co'", "supabaseUrl: ''");
+  r.setHeader('Content-Type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.png') ? 'image/png' : p.endsWith('.jpg') ? 'image/jpeg' : 'text/html');
+  r.end(body);
+});
+(async () => {
+  await new Promise(ok => server.listen(0, ok));
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const browser = await chromium.launch();
+  const page = await browser.newPage({viewport:{width:1100, height:900}});
+  const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url); await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    state.me = {name:'admin', role:'admin'};
+    const j = newJob(); Object.assign(j, {customer:'Sample Customer', address:'12 Maple Ave', city:'Burlington', phone:'905 555 0100',
+      email:'sample@example.com', salesRep:'Andrew Grinyer', leadTime:'8-10 Weeks', docType:'Sales Contract - Cash Web Pricing'});
+    j.inHome = false; j.openings = [];
+    const op = newOpening(1, null, j);
+    Object.assign(op, {location:'Hall Closet', existingType:'Double Swing AST', openW:'60.5', openH:'81', cond:'Jamb'});
+    Object.assign(op.options[0].v, {doorType:'Double Swing AST', productType:'1.375 Hollow', doorStyle:'1 Panel True Shaker', install:'YES',
+      paintColour:'STD White', handleType:'Passage/Dummy', handleStyle:'R -Latitude Collins', hwColour:'Chrome'});
+    applyQtyRule(op); j.openings.push(op);
+    state.job = j; state.view = 'job';
+    const d = baDoor(op);
+    window.__door = d;
+    j.ba = {op:op.id, label:'Opening 1 Hall Closet', photo:'1', before:'x/b.jpg', straightened:true, note:'',
+      afters:[{path:'x/a1.jpg', on:true}, {path:'x/a2.jpg', on:true}, {path:'x/a3.jpg', on:true}], words:d.words,
+      styleFile:d.styleFile, handleFile:d.handleFile, at:new Date().toISOString()};
+    // stand in for the edge function
+    baLinks = async () => Object.assign(baState.links, {'x/b.jpg':'/fix/before.jpg', 'x/a1.jpg':'/fix/after1.jpg', 'x/a2.jpg':'/fix/after2.jpg', 'x/a3.jpg':'/fix/after3.jpg'});
+    window.SB = true;
+    render();
+  });
+  const door = await page.evaluate(() => window.__door && {door:window.__door.door, refs:window.__door.refs, words:window.__door.words});
+  console.log('door sent to the function:', JSON.stringify(door));
+  await page.click('[data-review]'); await page.waitForFunction(() => state.reviewReady, null, {timeout:30000});
+  const card = await page.evaluate(() => (document.querySelector('.ba-card') || {}).textContent || '');
+  console.log('card:', card);
+  const pages = async () => page.evaluate(async () => { const b = await contractPdf(state.job, {quote:true, blank:true});
+    const d = await PDFLib.PDFDocument.load(b); return {n:d.getPageCount(), bytes:Array.from(b)}; });
+  const two = await pages();
+  fs.writeFileSync(process.argv[2], Buffer.from(two.bytes));
+  await page.evaluate(() => { state.job.ba.afters.forEach(a => a.on = false); });
+  const none = await page.evaluate(async () => (await PDFLib.PDFDocument.load(await contractPdf(state.job, {quote:true, blank:true}))).getPageCount());
+  await page.evaluate(() => { state.job.ba.afters[0].on = true; });
+  const one = await pages();
+  fs.writeFileSync(process.argv[2].replace(/\.pdf$/, '-one.pdf'), Buffer.from(one.bytes));
+  // stale: the style changes after the pictures were made
+  await page.evaluate(() => { state.job.openings[0].options[0].v.doorStyle = 'Kingston'; });
+  const stale = await page.evaluate(async () => (await PDFLib.PDFDocument.load(await contractPdf(state.job, {quote:true, blank:true}))).getPageCount());
+  await page.evaluate(() => { state.job.openings[0].options[0].v.doorStyle = '1 Panel True Shaker'; });
+  console.log('pages: three ticked', two.n, ' one ticked', one.n, ' none ticked', none, ' door changed', stale);
+  if(!(two.n === none + 1 && one.n === none + 1 && stale === none)) { console.log('FAIL page count'); process.exitCode = 1; }
+  // the rep's review sheet
+  await page.evaluate(async () => { baState.step = 'review'; await baLinks(state.job, []); baSheet(); });
+  await page.waitForTimeout(500);
+  const warn = await page.evaluate(() => (document.querySelector('.ba-warn') || {}).textContent || '');
+  console.log('warning:', warn);
+  if(process.argv[3]) await page.screenshot({path:process.argv[3]});
+  console.log('errors', errors);
+  if(errors.length) process.exitCode = 1;
+  await browser.close(); server.close();
+})();

@@ -1083,6 +1083,14 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .ccam-list span{flex:1;color:var(--muted);font-size:12px}
 .ccam-list i{font-style:normal;font-size:12px}.ccam-list i.ok{color:#2E7D32}.ccam-list i.no{color:#A32020;font-weight:600}
 @media print{.ccam-card,.ccam-photos{display:none!important}}
+.ba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:56vh;overflow:auto}
+.ba-ph{display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid var(--rule);border-radius:8px;background:var(--card);text-align:left;font-size:12px}
+.ba-ph img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:6px}.ba-ph.off{opacity:.45}
+.ba-big{grid-template-columns:repeat(2,1fr)}.ba-big figure{margin:0}.ba-big img{width:100%;border-radius:6px;display:block}
+.ba-big figcaption{font-size:13px;margin-top:4px}.ba-tick{display:flex;gap:6px;align-items:center;font-size:14px}
+.ba-warn{margin:10px 0 0;font-size:13px;color:#A32020;font-weight:600;line-height:1.4}
+.ba-card-w{max-width:640px}
+@media print{.ba-card{display:none!important}}
 </style>
 </head>
 <body>
@@ -2373,11 +2381,62 @@ async function contractPdf(job, opts){
     foot(pg, PW);
   };
 
+
+  /* 2.99.5, Andrew 10 Dec: the Before And After page (the ticked pictures
+     only, none ticked = no page), before the price. */
+  const baPage = async () => {
+    let got = null;
+    try{ got = await baImages(job); }catch(e){ toast('Before And After left out: ' + (e.message || e)); }
+    if(!got || !got.afters.length) return;
+    const emb = async u => u[0] === 0x89 ? pdf.embedPng(u) : pdf.embedJpg(u);
+    let before, afters;
+    try{ before = await emb(got.before); afters = await Promise.all(got.afters.map(emb)); }
+    catch(e){ toast('Before And After left out: a picture could not be read'); return; }
+    const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]), n = afters.length;
+    let y = head(pg, PW, PH, 'Your Before And After', [job.customer, job.date].filter(Boolean).join('  -  '));
+    y -= 6; kicker(pg, got.label.replace(/^Opening\s+(\S+)\s*/i, 'Opening $1  |  '), 28, y); y -= 6;
+    y = para(pg, 'Here Is What Your New Doors Will Look Like In Your Own Doorway. The Before Photo Was Taken During Your In Home Measurement.' +
+      (n > 1 ? ' We Have Shown More Than One View.' : ''), 28, y, 556, {size:10, after:10});
+    const cells = [[before, 'Before', CHAR]].concat(afters.map((im, i) => [im, n > 1 ? 'After ' + (i + 1) : 'After  |  Your New Doors', RED]));
+    const cols = cells.length === 2 ? 2 : cells.length === 3 ? 3 : 2, rows = Math.ceil(cells.length / cols), gap = 10, bar = 20;
+    const cw = (556 - gap * (cols - 1)) / cols, ratio = before.height / before.width;
+    const room = y - 190 - (rows - 1) * gap;                 // leave room for the selections box and the note
+    const ih = Math.min(cw * ratio, room / rows - bar), iw = ih / ratio;
+    cells.forEach(([im, lab, col], k) => {
+      const r = Math.floor(k / cols), c = k % cols, gw = cols * iw + (cols - 1) * gap, x = 306 - gw / 2 + c * (iw + gap), top = y - r * (ih + bar + gap);
+      // each picture fills its box (cut to the before photo's shape, centred)
+      const s = Math.max(iw / im.width, ih / im.height), dw = im.width * s, dh = im.height * s;
+      pg.pushOperators(window.PDFLib.pushGraphicsState(), window.PDFLib.rectangle(x, top - ih, iw, ih), window.PDFLib.clip(), window.PDFLib.endPath());
+      pg.drawImage(im, {x:x + (iw - dw) / 2, y:top - ih + (ih - dh) / 2, width:dw, height:dh});
+      pg.pushOperators(window.PDFLib.popGraphicsState());
+      pg.drawRectangle({x, y:top - ih - bar, width:iw, height:bar, color:col});
+      text(pg, tc(lab), x + 8, top - ih - bar + 6.5, {size:9.5, font:FB, color:WHITE});
+    });
+    y -= rows * (ih + bar) + (rows - 1) * gap + 14;
+    // what they chose, with the door and handle pictures
+    const bh = 70;
+    pg.drawRectangle({x:28, y:y - bh, width:556, height:bh, color:PANEL, borderColor:RULE, borderWidth:0.6});
+    let x = 40;
+    for(const f of [got.styleFile, got.handleFile]){
+      if(!f) continue;
+      try{ const im = await pdf.embedJpg(await (await fetch(f)).arrayBuffer()), h = bh - 16, w = im.width * h / im.height;
+        pg.drawImage(im, {x, y:y - bh + 8, width:w, height:h}); x += w + 12; }catch(e){}
+    }
+    kicker(pg, 'Your selection', x, y - 20);
+    const parts = String(got.words || '').split('  |  ');
+    text(pg, fitText(tc(parts[0] || ''), FB, 11, 584 - x - 10), x, y - 35, {size:11, font:FB});
+    parts.slice(1).forEach((w, i) => text(pg, fitText(tc(w), F, 9, 584 - x - 10), x, y - 49 - i * 12, {size:9, color:CHAR}));
+    y -= bh + 14;
+    para(pg, "Artist's Rendering For Illustration Only. Your Doors Are Made To Your Exact Measurements In Our Factory. Final Colour, Sheen, Hardware And Proportions May Look Slightly Different From These Pictures.",
+      28, y, 556, {size:7.5, color:GREY});
+    foot(pg, PW);
+  };
   /* 2.35, Andrew 18 Nov: the Summary Estimate, one page in the same style:
      category totals from the workbook's Order Total box, no line prices. */
   if(opts.quote){
     await introPages();               // 2.98: who we are and how we are different first,
     await selectionsPage(false);      // then the door and handle selections, the price last
+    await baPage();                   // 2.99.5: then the Before And After pictures, if any are ticked
     const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]);
     const Q = quoteFigures(job);
     let y = head(pg, PW, PH, 'Estimate', [job.customer, job.date].filter(Boolean).join('  -  '));
@@ -5972,7 +6031,7 @@ function renderReview(){
   const lines = reviewLines(job);
   // 2.21: the order sits in a print table whose footer, the signature lines,
   // repeats at the bottom of every page the order runs over
-  let h = '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
+  let h = baCard(job) + '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
   // 2.23: the printed order opens like Andrew's forms: letterhead, then the document as a title
   h += '<div class="print-top">' + letterhead() + '<div class="pt-title"><h1>' + esc((job.docType || 'Order').replace(/ - .*/, '')) +
        (revOf(job) ? ' <b class="pt-rev">' + revLabel(revOf(job)) + '</b>' : '') + '</h1><span>' + esc([quoteRef(job), job.customer, docAddress(job), job.date].filter(Boolean).join('  \u00b7  ')) + '</span></div></div>';
@@ -9384,7 +9443,164 @@ document.addEventListener('click', async e => {
   if(a === 'done'){ await ccamKeep(); ccamState.sheet = null; ccamSheet(); render(); }
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
+/* ---- 2.99.5 Before And After, Andrew 10 Dec 2026 ----
+   The estimate can carry a Before And After page: an opening's own
+   CompanyCam photo and AI pictures of the same doorway with the door,
+   paint colour and handle on the contract. Three are made each time; the
+   rep ticks the ones to put in the estimate (none ticked = no page) and is
+   responsible for checking them. The pictures are made and kept by the
+   before-after edge function (bucket before-after); the job keeps only
+   which ones and the ticks (job.ba).
+   Andrew tests it first: admins only. To open it to the reps add 'user'
+   and 'sales' here AND set BEFORE_AFTER_ROLES in Supabase. */
+const BA_ROLES = ['admin'];
+const BA_FN = '/functions/v1/before-after';
+const baOn = () => SB && !!state.me && BA_ROLES.indexOf(String(state.me.role || '')) !== -1 && !state.remote;
+const baState = {step:null, photos:null, pick:null, err:'', straighten:true, res:null, ticks:[], links:{}};
+async function baCall(body){
+  const r = await sb(BA_FN, {method:'POST', headers:sbHeaders(true), body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ('Before And After did not work (' + r.status + ')'));
+  return j;
+}
+const baOpening = (job, label) => { const m = /^Opening\s+(\S+)/i.exec(label || '');
+  return m ? (job.openings || []).find(op => String(op.number) === m[1]) || null : null; };
+/* what the opening will get: the included option with a door style */
+function baDoor(op){
+  const o = op && op.options.find(x => x.include && x.v.doorStyle);
+  if(!o) return null;
+  const v = o.v, style = isMix(op, o) && v.mix[0] && v.mix[0].style ? v.mix[0].style : v.doorStyle;
+  const hp = HANDLE_PHOTOS[v.handleStyle], ph = hp && hp.f[v.hwColour], h = handleInfo(v.handleStyle);
+  const off = HANDLE_TYPES_OFF.includes(v.handleType || '') || isGdl(o);
+  const door = {style:styleName(style), family:styleFam(style), doorType:v.doorType || '', colour:v.paintColour || 'STD White',
+    frame:v.frameColour || '', insert:v.insertColour || '', handleType:v.handleType || '',
+    handle:!off && h ? h.name : '', handleKind:!off && hp ? hp.k + (h.rose && h.rose !== 'Standard' ? ' with the ' + h.rose + ' rose' : '') : '',
+    finish:!off ? v.hwColour || '' : ''};
+  const refs = {style:DOOR_PHOTOS[style] || '', handle:!off && ph ? ph[0] + '.jpg' : ''};
+  const words = [door.style, isGdl(o) ? [door.frame && 'Frame ' + door.frame, door.insert && 'Insert ' + door.insert].filter(Boolean).join(', ') : door.colour,
+    door.handle ? door.handle + ' ' + hp.k + (h.rose !== 'Standard' ? ', ' + h.rose + ' Rose' : '') + ', ' + door.finish : ''].filter(Boolean).join('  |  ');
+  return {o, door, refs, words, styleFile:refs.style, handleFile:refs.handle};
+}
+const baTicked = job => job && job.ba ? (job.ba.afters || []).filter(a => a.on) : [];
+/* the door, colour or handle on that opening changed after the pictures were made */
+const baStale = job => { if(!job || !job.ba) return false;
+  const op = (job.openings || []).find(o => o.id === job.ba.op), d = baDoor(op);
+  return !d || d.words !== job.ba.words; };
+function baCard(job){
+  if(!baOn() || !job) return '';
+  const b = job.ba, n = baTicked(job).length;
+  return '<div class="card ba-card"><div class="card-body" style="border-top:0;padding-top:10px">' +
+    '<div class="ccam-head"><b>Before And After</b><span>' + esc(b && baStale(job)
+      ? 'The door, colour or handle on ' + b.label + ' changed after the pictures were made, so they are left out. Make new pictures.'
+      : b
+      ? (n ? n + ' of ' + b.afters.length + ' pictures go in the estimate' : 'None ticked, so the estimate has no Before And After page') + ' (' + b.label + ')'
+      : 'Pick an opening photo from CompanyCam and make three after pictures for the estimate') + '</span></div>' +
+    '<div class="ccam-row"><button type="button" class="btn" data-ba="start">' + (b ? 'Make new pictures' : 'Make Before And After') + '</button>' +
+    (b ? '<button type="button" class="btn" data-ba="open">Check and tick pictures</button>' : '') + '</div></div></div>';
+}
+function baSheet(){
+  const s = baState, job = state.job;
+  let el = document.getElementById('ba-sheet');
+  if(!s.step || !job){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-sheet'; el.className = 'sure'; document.body.appendChild(el); }
+  let b = '';
+  if(s.step === 'loading') b = '<p class="sure-what">Getting the door photos from CompanyCam...</p>';
+  if(s.step === 'photos'){
+    const list = s.photos || [];
+    b = list.length ? '<p class="sure-why">Tap the photo of the opening to show. A straight on photo of the whole doorway works best.</p><div class="ba-grid">' +
+      list.map((p, i) => { const d = baDoor(baOpening(job, p.label));
+        return '<button type="button" class="ba-ph' + (d ? '' : ' off') + '" data-ba="pick" data-bai="' + i + '"' + (d ? '' : ' disabled') + '>' +
+          '<img src="' + esc(p.thumb) + '" alt="" loading="lazy"><span>' + esc(p.label) + (d ? '' : ' (no door chosen)') + '</span></button>'; }).join('') + '</div>'
+      : '<p class="sure-what">There are no opening photos in this job\'s CompanyCam project yet. Take them with Photo to CompanyCam on each opening.</p>';
+  }
+  if(s.step === 'confirm'){
+    const p = s.pick, d = baDoor(baOpening(job, p.label));
+    b = '<img class="ccam-shot" src="' + esc(p.web || p.thumb) + '" alt="">' +
+      '<p class="sure-what"><b>' + esc(p.label) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
+      '<label class="ba-tick"><input type="checkbox" data-bastraight="1"' + (s.straighten ? ' checked' : '') + '> Straighten the photo first</label>' +
+      '<p class="sure-why">Makes three after pictures. It takes about a minute and costs well under a dollar.</p>';
+  }
+  if(s.step === 'busy') b = '<p class="sure-what">Making the pictures. This takes about a minute, keep this screen open.</p>';
+  if(s.step === 'review'){
+    const r = job.ba, L = s.links;
+    b = '<div class="ba-grid ba-big"><figure><img src="' + esc(L[r.before] || '') + '" alt=""><figcaption>Before' + (r.straightened ? ' (straightened)' : '') + '</figcaption></figure>' +
+      r.afters.map((a, i) => '<figure><img src="' + esc(L[a.path] || '') + '" alt=""><figcaption><label class="ba-tick"><input type="checkbox" data-batick="' + i + '"' +
+        (a.on ? ' checked' : '') + '> After ' + (i + 1) + ': put in the estimate</label></figcaption></figure>').join('') + '</div>' +
+      /* Andrew 10 Dec: the rep is responsible for what goes out */
+      '<p class="ba-warn">You are responsible for checking these pictures before the estimate goes out. Only tick a picture that looks right and shows what the customer chose. Never send one that looks wrong, odd or fake. If none look good, tick none and the estimate goes without them.</p>' +
+      (r.note ? '<p class="sure-why">' + esc(r.note) + '</p>' : '');
+  }
+  el.innerHTML = '<div class="sure-card ba-card-w"><div class="sure-h">Before And After</div><div class="sure-b">' + b +
+    (s.err ? '<p class="sure-final">' + esc(s.err) + '</p>' : '') +
+    '<div class="sure-row">' +
+      (s.step === 'confirm' ? '<button class="btn" data-ba="back">Back</button><button class="btn btn-primary" data-ba="make">Make 3 pictures</button>' :
+       s.step === 'review' ? '<button class="btn" data-ba="start">Make new ones</button><button class="btn btn-primary" data-ba="done">Done</button>' :
+       s.step === 'busy' ? '' : '<button class="btn" data-ba="close">Close</button>') +
+    '</div></div></div>';
+}
+async function baLinks(job, paths){
+  const need = paths.filter(p => p && !baState.links[p]);
+  if(need.length){ const j = await baCall({action:'links', job:job.id, paths:need}); Object.assign(baState.links, j.links || {}); }
+  return baState.links;
+}
+async function baStart(job){
+  if(!job.id) return toast('Save the job first');
+  baState.err = ''; baState.step = 'loading'; baSheet();
+  try{ await persist(); baState.photos = (await baCall({action:'photos', job:job.id})).photos || []; baState.step = 'photos'; }
+  catch(err){ baState.step = 'photos'; baState.photos = []; baState.err = err.message; }
+  baSheet();
+}
+async function baMake(job){
+  const p = baState.pick, op = baOpening(job, p.label), d = baDoor(op);
+  if(!d) return;
+  baState.err = ''; baState.step = 'busy'; baSheet();
+  try{
+    // the door and handle pictures go with the request (the site may sit behind a sign in)
+    const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); return r.ok ? toB64(new Uint8Array(await r.arrayBuffer())) : ''; }catch(e){ return ''; } };
+    const [st, hd] = await Promise.all([pic(d.refs.style), pic(d.refs.handle)]);
+    const j = await baCall({action:'make', job:job.id, photo:p.id, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd}});
+    Object.assign(baState.links, j.links || {});
+    job.ba = {op:op.id, label:p.label, photo:p.id, before:j.before, straightened:!!j.straightened, note:j.note || '',
+      afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
+      at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
+    baState.step = 'review'; persistBg(); render();
+  }catch(err){ baState.step = 'confirm'; baState.err = err.message; }
+  baSheet();
+}
+/* for the estimate PDF: the before and the ticked afters, as bytes */
+async function baImages(job){
+  const on = baTicked(job);
+  if(!on.length) return null;
+  if(baStale(job)){ toast('Before And After left out: the door choice changed after the pictures were made'); return null; }
+  const L = await baLinks(job, [job.ba.before].concat(on.map(a => a.path)));
+  const get = async p => { const r = await fetch(L[p]); if(!r.ok) throw new Error('a picture could not be downloaded'); return new Uint8Array(await r.arrayBuffer()); };
+  return {label:job.ba.label, words:job.ba.words, styleFile:job.ba.styleFile, handleFile:job.ba.handleFile,
+          before:await get(job.ba.before), afters:await Promise.all(on.map(a => get(a.path)))};
+}
+document.addEventListener('change', e => {
+  const t = e.target, job = state.job;
+  if(t.dataset && t.dataset.bastraight){ baState.straighten = t.checked; return; }
+  if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
+    if(a){ a.on = t.checked; persistBg(); } }
+}, true);
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-ba]');
+  if(!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = t.dataset.ba, job = state.job;
+  if(!job) return;
+  if(a === 'close' || a === 'done'){ baState.step = null; baSheet(); return render(); }
+  if(a === 'start') return baStart(job);
+  if(a === 'back'){ baState.step = 'photos'; baState.err = ''; return baSheet(); }
+  if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
+  if(a === 'make') return baMake(job);
+  if(a === 'open' && job.ba){
+    baState.err = ''; baState.step = 'review'; baSheet();
+    try{ await baLinks(job, [job.ba.before].concat(job.ba.afters.map(x => x.path))); }catch(err){ baState.err = err.message; }
+    return baSheet();
+  }
+}, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.4 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.5 · 10 Dec 2026</div>
 </body>
 </html>
