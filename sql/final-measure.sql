@@ -246,6 +246,16 @@ begin
   update public.dealer_orders
      set form = jsonb_set(coalesce(form, '{}'::jsonb), '{rows}', rows_)
                 || case when p_fm is null then '{}'::jsonb else jsonb_build_object('finalMeasure', p_fm) end
+                -- 1.11: a door changed to Custom at the sign off brings the order its custom colour,
+                -- the one Sherwin Williams code and name the portal keeps per order
+                || case when jsonb_typeof(p_fm #> '{colourSignOff,custom}') = 'object'
+                         and exists (select 1 from jsonb_each(coalesce(p_rows, '{}'::jsonb)) e
+                                      where lower(e.value -> 'set' ->> 'paintColour') = 'custom')
+                        then jsonb_build_object('custom', coalesce(form -> 'custom', '{}'::jsonb)
+                               || jsonb_strip_nulls(jsonb_build_object(
+                                    'code', nullif(trim(p_fm #>> '{colourSignOff,custom,code}'), ''),
+                                    'name', nullif(trim(p_fm #>> '{colourSignOff,custom,name}'), ''))))
+                        else '{}'::jsonb end
    where id = p_id;
   return jsonb_build_object('saved', true, 'status', d.status::text);
 end $$;

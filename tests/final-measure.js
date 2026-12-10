@@ -192,7 +192,9 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('sign off refused until every colour is checked', /Door Colours/.test(await page.innerText('#app')), null);
   for(const g of groups.slice(1)) await page.click('[data-cset="' + g + '"][data-v="ok"]');
   await page.click('[data-cset="' + groups[0] + '"][data-v="change"]');
-  await page.fill('[data-cnew="' + groups[0] + '"]', 'Chantilly Lace OC-65');
+  const cols = await page.$$eval('[data-cto]', b => b.map(x => x.dataset.v));
+  check('new colours are the Quotation Utility paint colours (1.11)', cols.join() === 'Pure White,Alabaster,Pearly White,Chantilly Lace,Decorators White,Expresso,STD White,Custom', cols);
+  await page.click('[data-cto="' + groups[0] + '"][data-v="Chantilly Lace"]');
   await page.$eval('#sig', c => c.scrollIntoView({block:'center'})); await page.waitForTimeout(200);
   const box = await (await page.$('#sig')).boundingBox();
   await page.mouse.move(box.x + 20, box.y + 100); await page.mouse.down();
@@ -201,9 +203,20 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await shot('fm-6-colours.png');
   await page.click('#dock [data-csave]'); await page.waitForTimeout(600);
   const lp = patches[patches.length - 1].form, so = lp.finalMeasure.colourSignOff || {};
-  const changed = lp.rows.filter(r => (r.final || {}).paintColour === 'Chantilly Lace OC-65');
+  const changed = lp.rows.filter(r => (r.final || {}).paintColour === 'Chantilly Lace');
   check('sign off saved with name, signature and the colour change on the doors', so.name === 'Mary Smith' && /^data:image\/png/.test(so.sig || '') &&
-    so.colours.length === groups.length && changed.length > 0 && changed.every(r => r.paintColour === 'Chantilly Lace OC-65'), {so: Object.assign({}, so, {sig: (so.sig || '').slice(0, 30)}), rows: lp.rows.map(r => [r.opening, r.paintColour])});
+    so.colours.length === groups.length && changed.length > 0 && changed.every(r => r.paintColour === 'Chantilly Lace'), {so: Object.assign({}, so, {sig: (so.sig || '').slice(0, 30)}), rows: lp.rows.map(r => [r.opening, r.paintColour])});
+  // 1.11: Custom Colour, same as the dealer portal (code and name kept for the order)
+  await page.click('#dock [data-go="job"]').catch(() => {});
+  await page.evaluate(() => { state.view = 'colours'; render(); });
+  await page.click('[data-cto="' + groups[0] + '"][data-v="Custom"]');
+  await page.click('#dock [data-csave]');
+  check('custom colour refused until a code or name is typed', /Door Colours/.test(await page.innerText('#app')), null);
+  await page.fill('[data-ccode]', 'SW 7005'); await page.fill('[data-ccustom]', 'Pure White');
+  await page.click('#dock [data-csave]'); await page.waitForTimeout(600);
+  const lc = patches[patches.length - 1].form, sc = lc.finalMeasure.colourSignOff || {};
+  check('custom colour saved: line Custom, code and name on the sign off', (sc.custom || {}).code === 'SW 7005' && (sc.custom || {}).name === 'Pure White' &&
+    sc.colours.some(x => x.to === 'Custom: SW 7005 Pure White') && lc.rows.some(r => (r.final || {}).paintColour === 'Custom'), {custom: sc.custom, colours: sc.colours});
   // 1.7: the measured file comes back from the USB drive
   const measured = '<?xml version="1.0"?><ProlinerDoor Version="GIDC Options 5.0"><Project Name="SMITH 12"><Measurements>' +
     '<Measurement Name="3"><Interior><Style>Bed 1</Style></Interior><MeasurementData><BlankDoor Name="a" Type="Active" Width="30.2500" Height="80.0000"/></MeasurementData><BlankDoorWxH_WxH>30x79.75</BlankDoorWxH_WxH></Measurement>' +

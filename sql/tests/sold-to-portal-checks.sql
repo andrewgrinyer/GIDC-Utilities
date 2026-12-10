@@ -115,3 +115,37 @@ select case when (select count(*) from orders) = (select count(*) from orders o 
 select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
 select case when my_dealer() is null and public.is_admin() then 'PASS an administrator still sees every dealer' else 'FAIL admin' end;
 reset role;
+
+-- ---- 6a: a door style picked after the order was made fills only the blank ----
+reset role;
+update dealer_orders set form = jsonb_set(form, '{rows,0,doorStyle}', '""')
+ where id = (select order_id from measurement_portal_orders where job_id = 'j-signed');
+update dealer_orders set form = jsonb_set(form, '{rows,1,doorStyle}', '"Lopez"')
+ where id = (select order_id from measurement_portal_orders where job_id = 'j-signed');
+select case when gidc_fill_portal_styles((select order_id from measurement_portal_orders where job_id = 'j-signed')) = 1
+  then 'PASS one blank style filled' else 'FAIL fill count' end;
+select case when string_agg((r ->> 'opening') || ':' || (r ->> 'doorStyle'), ',' order by n) = '1:Kingston,3:Lopez'
+  then 'PASS blank filled from the job, a typed style kept, numbers kept' else 'FAIL ' || string_agg(r::text, ' | ') end
+  from dealer_orders o join measurement_portal_orders m on m.order_id = o.id, jsonb_array_elements(o.form -> 'rows') with ordinality t(r, n)
+ where m.job_id = 'j-signed';
+select case when gidc_fill_portal_styles((select order_id from measurement_portal_orders where job_id = 'j-signed')) = 0
+  then 'PASS second fill changes nothing' else 'FAIL refill' end;
+-- an unsigned job whose style was picked after the order was made
+update jobs set data = jsonb_set(data, '{openings,1,options,0,v,doorStyle}', '"Benton"') where id = 'j-plain';
+update dealer_orders set form = jsonb_set(form, '{rows,1,doorStyle}', '""')
+ where id = (select order_id from measurement_portal_orders where job_id = 'j-plain');
+select case when (gidc_sold_jobs_to_portal() ->> 'styles_filled')::int >= 1 then 'PASS the hourly run reports a style filled' else 'FAIL hourly count' end;
+select case when (select o.form -> 'rows' -> 1 ->> 'doorStyle' from dealer_orders o join measurement_portal_orders m on m.order_id = o.id where m.job_id = 'j-plain') = 'Benton'
+  then 'PASS the hourly run fills a style picked later' else 'FAIL hourly fill' end;
+
+-- ---- final-measure.sql 1.11: Custom Colour at the sign off sets the order's custom colour ----
+select set_config('request.jwt.claim.sub', (select id::text from profiles where role = 'admin' limit 1), false);
+set role authenticated;
+select gidc_fm_save((select order_id from measurement_portal_orders where job_id = 'j-signed'),
+  jsonb_build_object((select o.form -> 'rows' -> 0 ->> 'id' from dealer_orders o join measurement_portal_orders m on m.order_id = o.id where m.job_id = 'j-signed'),
+    '{"final":{"paintColour":"Custom"},"set":{"paintColour":"Custom"}}'::jsonb),
+  '{"colourSignOff":{"name":"Mary Smith","custom":{"code":"SW 7005","name":"Pure White"}}}'::jsonb) is not null as saved;
+reset role;
+select case when o.form -> 'rows' -> 0 ->> 'paintColour' = 'Custom' and o.form -> 'custom' ->> 'code' = 'SW 7005' and o.form -> 'custom' ->> 'name' = 'Pure White'
+  then 'PASS custom colour lands on the line and the order' else 'FAIL custom ' || coalesce(o.form -> 'custom', 'null')::text end
+  from dealer_orders o join measurement_portal_orders m on m.order_id = o.id where m.job_id = 'j-signed';

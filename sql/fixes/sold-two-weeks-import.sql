@@ -4,11 +4,15 @@
 -- 'sold'). Door numbers are kept as measured. Safe to run twice: a job that
 -- already has an order, or whose order was deleted in the portal, is skipped.
 -- Needs sold-jobs-to-portal.sql first.
+-- v2 (10 Dec): the answer is a table, one line per job, with the reason
+-- if a job could not be made (v1 only said it in the Messages area).
+drop table if exists pg_temp.gidc_import_result;
+create temp table gidc_import_result (n serial, job text, customer text, sold date, result text);
 do $$
-declare r record; made int := 0; bad text := '';
+declare r record; got jsonb;
 begin
   for r in
-    select j.id
+    select j.id, coalesce(j.customer, j.data ->> 'customer') as who, c.sold_on
       from public.jobs j
       join public.access_customers c on c.estimate_id = j.access_estimate_id
      where c.sold_on is not null
@@ -17,17 +21,16 @@ begin
      order by c.sold_on, j.id
   loop
     begin
-      perform public.gidc_make_portal_order(r.id, 'sold');
-      made := made + 1;
+      got := public.gidc_make_portal_order(r.id, 'sold');
+      insert into gidc_import_result(job, customer, sold, result)
+        values (r.id, r.who, r.sold_on, case when got ? 'made' then 'MADE, ' || coalesce(got ->> 'doors', '?') || ' doors'
+                                             else 'skipped: ' || got::text end);
     exception when others then
-      bad := bad || r.id || ': ' || sqlerrm || E'\n';
+      insert into gidc_import_result(job, customer, sold, result) values (r.id, r.who, r.sold_on, 'FAILED: ' || sqlerrm);
     end;
   end loop;
-  raise notice 'made % orders. %', made, coalesce(nullif(bad, ''), 'no failures');
 end $$;
-
-select m.job_id as job, d.order_ref, m.lines_from, m.doors, m.made_at
-  from public.measurement_portal_orders m
-  join public.dealer_orders d on d.id = m.order_id
- order by m.made_at desc
- limit 50;
+select customer, sold, result from gidc_import_result
+union all
+select '(nothing to import: every sold job already has an order)', null, '' where not exists (select 1 from gidc_import_result)
+order by sold nulls first, customer;

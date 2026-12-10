@@ -162,12 +162,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.10 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.11 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.10 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.11 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -212,7 +212,7 @@ const SWING_DIRS = [['LI', 'Left In'], ['LO', 'Left Out'], ['RI', 'Right In'], [
 const BYPASS_FRONT = [['L', 'Left Door in Front'], ['R', 'Right Door in Front']];
 const BIFOLD_OPEN = [['L', 'Folds to the Left'], ['R', 'Folds to the Right'], ['B', 'Pair, Folds Both Ways']];
 /* the measurement app's own lists (LISTS in index.html) */
-const LISTS = {"handleType": ["Bifold Knob", "Finger Pull Round", "Finger Pull Square", "Passage", "Privacy", "Dummy", "Keyed", "N\\A", "Passage/Dummy", "Privacy/Dummy", "Barn Door", "Pocket", "Customer Supplied"], "handleStyle": ["N/A", "R -Latitude Standard", "R -Latitude Camelot", "R -Latitude Century", "R -Latitude Collins", "R -Latitude Upland", "R - Bowery Standard", "R - Bowery Camelot", "R - Bowery Century", "R - Bowery Collins", "R - Bowery Upland", "R - Broadway Standard", "R - Broadway Camelot", "R - Broadway Century", "R - Broadway Collins", "R - Broadway Upland", "R - Accent Standard", "R - Accent Camelot", "R - Accent Century", "R - Accent Collins", "R - Accent Upland", "R - Bell Standard", "R - Bell Camelot", "R - Bell Century", "R - Bell Collins", "R - Bell Upland", "R - Georgian Standard", "R - Georgian Camelot", "R - Georgian Century", "R - Georgian Collins", "R - Georgian Upland", "R - Orbit Standard", "R - Orbit Camelot", "R - Orbit Century", "R - Orbit Collins", "R - Orbit Upland", "R - Plymouth Standard", "R - Plymouth Camelot", "R - Plymouth Century", "R - Plymouth Collins", "R - Plymouth Upland", "R - Siena Standard", "R - Siena Camelot", "R - Siena Century", "R - Siena Collins", "R - Siena Upland", "R - Manhattan Standard", "R - Manhattan Camelot", "R - Manhattan Century", "R - Manhattan Collins", "R - Manhattan Upland", "R - Andover Standard", "R - Andover Camelot", "R - Andover Century", "R - Andover Collins", "R - Andover Upland", "R - Merano Standard", "R - Merano Camelot", "R - Merano Century", "R - Merano Collins", "R - Merano Upland", "R - Northbrook Standard", "R - Northbrook Camelot", "R - Northbrook Century", "R - Northbrook Collins", "R - Northbrook Upland", "C - Alexandria Standard", "C - Alexandria Alden", "C - Alexandria Kinsler", "C - Alexandria Camelot", "C - Alexandria Century", "C - Alexandria Collins", "C - Alexandria Upland", "C - Alexandria Rosewood", "C - Andover Standard", "C - Andover Alden", "C - Andover Kinsler", "C - Andover Camelot", "C - Andover Century", "C - Andover Collins", "C - Andover Upland", "C - Andover Rosewood", "C- Bowery Standard", "C- Bowery Alden", "C- Bowery Kinsler", "C- Bowery Camelot", "C- Bowery Century", "C- Bowery Collins", "C- Bowery Upland", "C- Bowery Rosewood", "C - Dempsey Standard", "C - Dempsey Alden", "C - Dempsey Kinsler", "C - Dempsey Camelot", "C - Dempsey Century", "C - Dempsey Collins", "C - Dempsey Upland", "C - Dempsey Rosewood", "C - Eller Standard", "C - Eller Alden", "C - Eller Kinsler", "C - Eller Camelot", "C - Eller Century", "C - Eller Collins", "C - Eller Upland", "C - Eller Rosewood", "C - Georgian Standard", "C - Georgian Alden", "C - Georgian Kinsler", "C - Georgian Camelot", "C - Georgian Century", "C - Georgian Collins", "C - Georgian Upland", "C - Georgian Rosewood", "C - Hobson Standard", "C - Hobson Alden", "C - Hobson Kinsler", "C - Hobson Camelot", "C - Hobson Century", "C - Hobson Collins", "C - Hobson Upland", "C - Hobson Rosewood", "C - Lattitude Standard", "C - Lattitude Alden", "C - Lattitude Kinsler", "C - Lattitude Camelot", "C - Lattitude Century", "C - Lattitude Collins", "C - Lattitude Upland", "C - Lattitude Rosewood", "C - Northbrook Standard", "C - Northbrook Alden", "C - Northbrook Kinsler", "C - Northbrook Camelot", "C - Northbrook Century", "C - Northbrook Collins", "C - Northbrook Upland", "C - Northbrook Rosewood", "C - Plymouth Standard", "C - Plymouth Alden", "C - Plymouth Kinsler", "C - Plymouth Camelot", "C - Plymouth Century", "C - Plymouth Collins", "C - Plymouth Upland", "C - Plymouth Rosewood", "C - Whitney Standard", "C - Whitney Alden", "C - Whitney Kinsler", "C - Whitney Camelot", "C - Whitney Century", "C - Whitney Collins", "C - Whitney Upland", "C - Whitney Rosewood"], "hwColour": ["N/A", "Chrome", "Satin Brass", "Matte Black", "Satin Nickel", "Bright Brass", "Aged Bronze"]};
+const LISTS = {"handleType":["Bifold Knob","Finger Pull Round","Finger Pull Square","Passage","Privacy","Dummy","Keyed","N\\A","Passage/Dummy","Privacy/Dummy","Barn Door","Pocket","Customer Supplied"],"handleStyle":["N/A","R -Latitude Standard","R -Latitude Camelot","R -Latitude Century","R -Latitude Collins","R -Latitude Upland","R - Bowery Standard","R - Bowery Camelot","R - Bowery Century","R - Bowery Collins","R - Bowery Upland","R - Broadway Standard","R - Broadway Camelot","R - Broadway Century","R - Broadway Collins","R - Broadway Upland","R - Accent Standard","R - Accent Camelot","R - Accent Century","R - Accent Collins","R - Accent Upland","R - Bell Standard","R - Bell Camelot","R - Bell Century","R - Bell Collins","R - Bell Upland","R - Georgian Standard","R - Georgian Camelot","R - Georgian Century","R - Georgian Collins","R - Georgian Upland","R - Orbit Standard","R - Orbit Camelot","R - Orbit Century","R - Orbit Collins","R - Orbit Upland","R - Plymouth Standard","R - Plymouth Camelot","R - Plymouth Century","R - Plymouth Collins","R - Plymouth Upland","R - Siena Standard","R - Siena Camelot","R - Siena Century","R - Siena Collins","R - Siena Upland","R - Manhattan Standard","R - Manhattan Camelot","R - Manhattan Century","R - Manhattan Collins","R - Manhattan Upland","R - Andover Standard","R - Andover Camelot","R - Andover Century","R - Andover Collins","R - Andover Upland","R - Merano Standard","R - Merano Camelot","R - Merano Century","R - Merano Collins","R - Merano Upland","R - Northbrook Standard","R - Northbrook Camelot","R - Northbrook Century","R - Northbrook Collins","R - Northbrook Upland","C - Alexandria Standard","C - Alexandria Alden","C - Alexandria Kinsler","C - Alexandria Camelot","C - Alexandria Century","C - Alexandria Collins","C - Alexandria Upland","C - Alexandria Rosewood","C - Andover Standard","C - Andover Alden","C - Andover Kinsler","C - Andover Camelot","C - Andover Century","C - Andover Collins","C - Andover Upland","C - Andover Rosewood","C- Bowery Standard","C- Bowery Alden","C- Bowery Kinsler","C- Bowery Camelot","C- Bowery Century","C- Bowery Collins","C- Bowery Upland","C- Bowery Rosewood","C - Dempsey Standard","C - Dempsey Alden","C - Dempsey Kinsler","C - Dempsey Camelot","C - Dempsey Century","C - Dempsey Collins","C - Dempsey Upland","C - Dempsey Rosewood","C - Eller Standard","C - Eller Alden","C - Eller Kinsler","C - Eller Camelot","C - Eller Century","C - Eller Collins","C - Eller Upland","C - Eller Rosewood","C - Georgian Standard","C - Georgian Alden","C - Georgian Kinsler","C - Georgian Camelot","C - Georgian Century","C - Georgian Collins","C - Georgian Upland","C - Georgian Rosewood","C - Hobson Standard","C - Hobson Alden","C - Hobson Kinsler","C - Hobson Camelot","C - Hobson Century","C - Hobson Collins","C - Hobson Upland","C - Hobson Rosewood","C - Lattitude Standard","C - Lattitude Alden","C - Lattitude Kinsler","C - Lattitude Camelot","C - Lattitude Century","C - Lattitude Collins","C - Lattitude Upland","C - Lattitude Rosewood","C - Northbrook Standard","C - Northbrook Alden","C - Northbrook Kinsler","C - Northbrook Camelot","C - Northbrook Century","C - Northbrook Collins","C - Northbrook Upland","C - Northbrook Rosewood","C - Plymouth Standard","C - Plymouth Alden","C - Plymouth Kinsler","C - Plymouth Camelot","C - Plymouth Century","C - Plymouth Collins","C - Plymouth Upland","C - Plymouth Rosewood","C - Whitney Standard","C - Whitney Alden","C - Whitney Kinsler","C - Whitney Camelot","C - Whitney Century","C - Whitney Collins","C - Whitney Upland","C - Whitney Rosewood"],"hwColour":["N/A","Chrome","Satin Brass","Matte Black","Satin Nickel","Bright Brass","Aged Bronze"],"paintColour":["Extra White","Pure White","Alabaster","Pearly White","Chantilly Lace","Decorators White","Expresso","STD White"]};
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1040,6 +1040,11 @@ function viewDoor(){
    doors), then the customer types their name and signs with a finger. Kept on
    the order as finalMeasure.colourSignOff; a changed colour goes onto the
    doors and into the list of changes the portal shows. */
+/* 1.11, Andrew 10 Dec: a Custom Colour, same as the dealer portal: the line
+   says Custom and the order keeps one Sherwin Williams code and name
+   (form.custom), which the database writes when the colour is applied. */
+const CUSTOM_PAINT = 'Custom';
+const customText = cu => ('Custom: ' + [cu.code, cu.name].filter(Boolean).join(' ')).trim();
 function colGroups(){
   const g = [];
   state.order.form.rows.forEach(r => { const c = String(r.paintColour || '').trim() || 'No colour on the contract';
@@ -1050,12 +1055,16 @@ function colStart(){
   const fm = state.order.form.finalMeasure || {}, so = fm.colourSignOff, fj = state.order.form.fromJob || {};
   if(state.col && state.col.id === state.order.id) return;
   const dec = {};
-  if(so) (so.colours || []).forEach(c => dec[c.colour] = c.to ? {pick: 'change', to: c.to} : {pick: 'ok'});
-  state.col = {id: state.order.id, dec, name: so ? so.name : (fj.customer || state.order.order_ref || ''), sig: so ? so.sig : ''};
+  if(so) (so.colours || []).forEach(c => dec[c.colour] = c.to ? {pick: 'change', to: /^Custom\b/.test(c.to) ? CUSTOM_PAINT : c.to} : {pick: 'ok'});
+  const cu = (so && so.custom) || state.order.form.custom || {};
+  state.col = {id: state.order.id, dec, name: so ? so.name : (fj.customer || state.order.order_ref || ''), sig: so ? so.sig : '',
+               custom: {code: cu.code || '', name: cu.name || ''}};
 }
 function viewColours(){
   colStart();
-  const c = state.col, groups = colGroups(), all = Array.from(new Set(state.order.form.rows.map(r => r.paintColour).filter(Boolean)));
+  const c = state.col, groups = colGroups();
+  // 1.11, Andrew 10 Dec: the new colour is one of the Quotation Utility's own paint colours (scripts/port-lists.js)
+  const all = LISTS.paintColour || [];
   let h = '<div class="card"><h2>Door Colours</h2><p class="sub">Check each colour with the customer, then the customer signs below.</p></div>' +
     '<div class="card"><h3>Colours on the Contract</h3>';
   groups.forEach((g, i) => {
@@ -1067,10 +1076,13 @@ function viewColours(){
         '<button class="chip' + (d.pick === k ? ' on' : '') + '" data-cset="' + esc(g.colour) + '" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
     if(d.pick === 'change')
       h += '<label style="margin-top:10px">New Colour for Door' + (nos.length > 1 ? 's ' : ' ') + esc(nos.join(', ')) + '</label>' +
-        '<input type="text" list="col-list" data-cnew="' + esc(g.colour) + '" value="' + esc(d.to || '') + '" placeholder="Type the new colour">' +
+        '<div class="chips">' + all.filter(v => v !== g.colour).concat(g.colour === CUSTOM_PAINT ? [] : [CUSTOM_PAINT]).map(v => '<button class="chip' + (d.to === v ? ' on' : '') + '" data-cto="' + esc(g.colour) + '" data-v="' + esc(v) + '">' + esc(v === CUSTOM_PAINT ? 'Custom Colour' : v) + '</button>').join('') + '</div>' +
+        (d.to === CUSTOM_PAINT ? '<div class="row" style="gap:10px;margin-top:10px"><div style="flex:1"><label>Sherwin Williams Code</label>' +
+          '<input type="text" data-ccode="1" placeholder="SW 7005" value="' + esc(c.custom.code) + '"></div><div style="flex:2"><label>Colour Name</label>' +
+          '<input type="text" data-ccustom="1" placeholder="Pure White" value="' + esc(c.custom.name) + '"></div></div>' : '') +
         '<div class="flag warn" style="margin-top:8px">Changed from ' + esc(g.colour) + '. The office sees the change on the order.</div>';
   });
-  h += '<datalist id="col-list">' + all.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist></div>';
+  h += '</div>';
   h += '<div class="card"><h3>Customer Sign Off</h3><p style="font-size:17px;margin:0 0 10px">I Confirm the Door Colours Above Are Correct. My Doors Will Be Painted in These Colours, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
     '<label>Customer Name</label><input type="text" id="cname" value="' + esc(c.name || '') + '">' +
     '<div style="position:relative;margin-top:12px"><canvas id="sig" style="width:100%;height:180px;border:2px dashed var(--rule);border-radius:12px;background:#fff;touch-action:none;display:block"></canvas>' +
@@ -1095,14 +1107,19 @@ function sigInit(){
 async function colSave(){
   const c = state.col, groups = colGroups(), o = state.order;
   const open = groups.filter(g => { const d = c.dec[g.colour] || {}; return !d.pick || (d.pick === 'change' && !String(d.to || '').trim()); });
-  if(open.length) return toast('Mark each colour Correct, or type the new colour');
+  if(open.length) return toast('Mark each colour Correct, or pick the new colour');
+  const cu = {code: String(c.custom.code || '').trim(), name: String(c.custom.name || '').trim()};
+  const anyCustom = groups.some(g => { const d = c.dec[g.colour]; return d.pick === 'change' && d.to === CUSTOM_PAINT; });
+  if(anyCustom && !cu.code && !cu.name) return toast('Type the custom colour\'s Sherwin Williams code or name');
   if(!String(c.name || '').trim()) return toast('Type the customer\'s name');
   if(!c.sig) return toast('The customer signs in the box');
   groups.forEach(g => { const d = c.dec[g.colour];
     g.rows.forEach(r => { r.final = r.final || {}; if(d.pick === 'change') r.final.paintColour = d.to.trim(); else delete r.final.paintColour; touch(r); }); });
   o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {colourSignOff: {name: c.name.trim(), sig: c.sig, at: new Date().toISOString(),
     by: (state.me || {}).name || '', colours: groups.map(g => { const d = c.dec[g.colour];
-      return {colour: g.colour, doors: g.rows.map(r => r.opening), ok: d.pick === 'ok', to: d.pick === 'change' ? d.to.trim() : undefined}; })}});
+      return {colour: g.colour, doors: g.rows.map(r => r.opening), ok: d.pick === 'ok',
+        to: d.pick === 'change' ? (d.to === CUSTOM_PAINT ? customText(cu) : d.to.trim()) : undefined}; }),
+    custom: anyCustom ? cu : undefined}});
   state.dirty = true; draftPut(o); clearTimeout(saveT);
   await push(!!(o.form.finalMeasure || {}).confirmedAt);      // once confirmed, the colour goes onto the order too
   toast(state.dirty ? 'Signed on this phone. It goes to the portal when there is signal.' : 'Customer sign off saved to the portal');
@@ -1143,7 +1160,7 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-sigclear],[data-csave]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
@@ -1157,6 +1174,7 @@ document.addEventListener('click', async e => {
   if(d.go === 'list'){ state.view = 'list'; state.order = null; render(); try{ state.orders = await loadOrders(); render(); }catch(err){ toast(err.message); } return; }
   if(d.go === 'job'){ state.view = 'job'; window.scrollTo(0, 0); return render(); }
   if(d.go === 'colours'){ colStart(); state.view = 'colours'; window.scrollTo(0, 0); return render(); }
+  if(d.cto !== undefined){ const c = state.col; c.dec[d.cto] = Object.assign({}, c.dec[d.cto], {to: d.v}); return render(); }
   if(d.cset !== undefined){ const c = state.col; c.dec[d.cset] = Object.assign({}, c.dec[d.cset], {pick: d.v}); return render(); }
   if(d.sigclear){ state.col.sig = ''; return render(); }
   if(d.csave) return colSave();
@@ -1191,6 +1209,8 @@ document.addEventListener('input', e => {
   if(state.view === 'colours' && state.col){
     if(t.dataset.cnew !== undefined){ state.col.dec[t.dataset.cnew] = Object.assign({}, state.col.dec[t.dataset.cnew], {to: t.value}); return; }
     if(t.id === 'cname'){ state.col.name = t.value; return; }
+    if(t.dataset.ccode !== undefined){ state.col.custom.code = t.value; return; }
+    if(t.dataset.ccustom !== undefined){ state.col.custom.name = t.value; return; }
   }
   if(!state.order || state.view !== 'door') return;
   const r = state.order.form.rows[state.i]; r.final = r.final || {};

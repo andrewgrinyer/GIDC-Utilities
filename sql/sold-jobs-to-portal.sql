@@ -320,6 +320,60 @@ begin
 end $$;
 revoke all on function public.gidc_make_portal_order(text, text) from public, anon, authenticated;
 
+-- ---------- 6a. a door style filled in after the order was made ------
+-- Andrew 10 Dec: the door style from the sales contract did not come over.
+-- An order is made once, the hour Access says Sold, from whatever the job
+-- held then; a style picked or a contract signed after that never reached
+-- the order. This fills ONLY a blank door style on an order line, from
+-- the job's own line with the same door number (and door type, where the
+-- opening has more than one). It never overwrites a style, never adds or
+-- removes a line and never touches a door number. Shipped orders are left.
+create or replace function public.gidc_fill_portal_styles(p_order uuid)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  o      public.dealer_orders%rowtype;
+  jd     jsonb;
+  lines  jsonb;
+  rows_  jsonb;
+  filled integer := 0;
+begin
+  select d.* into o from public.dealer_orders d
+    join public.measurement_portal_orders m on m.order_id = d.id
+   where d.id = p_order for update of d;
+  if not found or o.status::text = 'shipped' then return 0; end if;
+  select j.data into jd from public.jobs j
+    join public.measurement_portal_orders m on m.job_id = j.id where m.order_id = p_order;
+  if jd is null then return 0; end if;
+  -- the signed lines first, then whatever the job holds today
+  lines := coalesce(jd -> 'portalLines' -> 'lines', '[]'::jsonb)
+        || coalesce(public.gidc_job_portal_lines(jd - 'portalLines') -> 'lines', '[]'::jsonb);
+
+  select coalesce(jsonb_agg(
+           case when coalesce(r ->> 'doorStyle', '') = '' and st.style is not null
+                then r || jsonb_build_object('doorStyle', st.style) else r end order by n), '[]'::jsonb),
+         count(st.style) filter (where coalesce(r ->> 'doorStyle', '') = '')
+    into rows_, filled
+    from jsonb_array_elements(coalesce(o.form -> 'rows', '[]'::jsonb)) with ordinality t(r, n)
+    left join lateral (
+      select l ->> 'doorStyle' as style
+        from jsonb_array_elements(lines) with ordinality x(l, k)
+       where coalesce(l ->> 'doorStyle', '') <> ''
+         and regexp_replace(coalesce(l ->> 'opening', ''), '^0+(?=\d)', '')
+           = regexp_replace(regexp_replace(coalesce(r ->> 'opening', ''), '[A-Za-z]+$', ''), '^0+(?=\d)', '')
+         and (lower(coalesce(l ->> 'doorType', '')) = lower(coalesce(r ->> 'doorType', ''))
+              or (select count(*) from jsonb_array_elements(lines) y(l2)
+                   where coalesce(l2 ->> 'opening', '') = coalesce(l ->> 'opening', '')
+                     and coalesce(l2 ->> 'doorStyle', '') <> '') = 1)
+       order by (lower(coalesce(l ->> 'doorType', '')) = lower(coalesce(r ->> 'doorType', ''))) desc, k
+       limit 1) st on true;
+
+  if filled > 0 then
+    update public.dealer_orders set form = jsonb_set(form, '{rows}', rows_) where id = p_order;
+  end if;
+  return filled;
+end $$;
+revoke all on function public.gidc_fill_portal_styles(uuid) from public, anon, authenticated;
+
 -- ---------- 6. every sold job not sent yet ----------------------------
 create or replace function public.gidc_sold_jobs_to_portal()
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -327,6 +381,7 @@ declare
   s     public.portal_link_settings%rowtype;
   r     record;
   made  integer := 0;
+  styled integer := 0;
   bad   jsonb := '[]'::jsonb;
 begin
   select * into s from public.portal_link_settings where id = 1;
@@ -346,7 +401,19 @@ begin
       bad := bad || jsonb_build_object('job', r.id, 'why', sqlerrm);
     end;
   end loop;
-  return jsonb_build_object('made', made, 'failed', bad);
+  -- 6a: a style picked after the order was made fills the blank (never overwrites)
+  for r in
+    select m.order_id as id from public.measurement_portal_orders m
+      join public.dealer_orders o on o.id = m.order_id
+     where o.status::text <> 'shipped'
+  loop
+    begin
+      styled := styled + public.gidc_fill_portal_styles(r.id);
+    exception when others then
+      bad := bad || jsonb_build_object('order', r.id, 'why', sqlerrm);
+    end;
+  end loop;
+  return jsonb_build_object('made', made, 'styles_filled', styled, 'failed', bad);
 end $$;
 revoke all on function public.gidc_sold_jobs_to_portal() from public, anon, authenticated;
 
