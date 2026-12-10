@@ -91,7 +91,8 @@ function stockMeasurement(r){
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
       I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2813</Backset>\n' +
       I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
-    I(5) + '<Locks>\n' + I(6) + '<Measure>Yes</Measure>\n' + I(6) + '<Quantity>1</Quantity>\n' +
+    // the Proliner refuses a lock Measure on a double ("Cannot have lock Measure element for double opening type", 10 Dec)
+    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
       I(6) + '<Backset></Backset>\n' + I(6) + '<Type>Standard_lock</Type>\n' +
       (dbl ? I(6) + '<PassiveType>None</PassiveType>\n' : '') + I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<SwingType></SwingType>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
@@ -103,11 +104,11 @@ function stockMeasurement(r){
     I(4) + '<BlankDoor>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoor>\n' +
     I(3) + '</Measurement>\n';
 }
-function stockPreset(o, only){
+function stockPreset(o, only, name){
   const rows = ((o.form && o.form.rows) || []).filter(isSwing).filter(r => !only || only(r));
   const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
   return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="1.0" Unit="inch">\n' +
-    '  <Project Name="' + x((last + (o.access_order_no || '')).replace(/\s+/g, '')) + '">\n' +
+    '  <Project Name="' + x(name || (last + (o.access_order_no || '')).replace(/\s+/g, '')) + '">\n' +
     '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
     '  </Project>\n</ProlinerDoor>\n';
 }
@@ -183,6 +184,6 @@ if(require.main === module){
   let lib = 'gidc'; if(a[0] === '--lib'){ lib = a[1]; a.splice(0, 2); }
   if(a[0] === '--strip') process.stdout.write(stripMeasured(fs.readFileSync(a[1], 'utf8')));
   else if(lib === 'stock'){ const o = JSON.parse(fs.readFileSync(a[0], 'utf8')), k = a[1];
-    process.stdout.write(stockPreset(o, k === 'singles' ? r => !isDouble(r) : k === 'doubles' ? isDouble : null)); }
+    process.stdout.write(stockPreset(o, k === 'singles' ? r => !isDouble(r) : k === 'doubles' ? isDouble : null, a[2])); }
   else process.stdout.write(prolinerPreset(JSON.parse(fs.readFileSync(a[0], 'utf8')), null, lib));
 }
