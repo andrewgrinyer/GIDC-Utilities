@@ -826,6 +826,18 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
   table.rv-two tr.rv-l3 td{padding:0 4px 3px!important}
 }
 /* 2.57: the quote bar on the review */
+.scard{background:#FFF;border:1px solid var(--rule);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
+.scard.on{border-left:4px solid #B5121B}
+.sc-tick{display:flex;gap:10px;align-items:center;cursor:pointer}
+.sc-tick input{width:22px;height:22px;flex:none}
+.sc-tick span b{margin-right:8px}
+.sc-f{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-top:8px}
+.sc-f label span{display:block;font-size:12px;color:var(--muted)}
+.sc-f input{font-size:16px;padding:6px 8px;min-width:12em}
+.sc-f input.sc-need, .btn.sc-need{border:2px solid #C62828}
+.sc-ph{display:flex;align-items:center;gap:10px}
+.sc-ph img{height:90px;width:auto;border-radius:6px;border:1px solid var(--rule)}
+@media print{.scard{display:none!important}}
 .qbar{background:#FFF;border:1px solid var(--rule);border-left:4px solid #B5121B;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13px}
 .qbar-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .qref{font-size:15px;color:#B5121B}
@@ -1487,7 +1499,8 @@ function signFp(job){
                             .concat(noteOf(job) || job.openings.some(noteOf) ? [[noteOf(job), job.openings.map(noteOf)]] : [])
                             .concat(closetsOf(job).length ? [clFp(job)] : [])
                             .concat(hasMix(job) ? [mixFp(job)] : [])
-                            .concat(hasMidPulls(job) ? [['midPulls', pullFp(job)]] : []));   // 2.76
+                            .concat(hasMidPulls(job) ? [['midPulls', pullFp(job)]] : [])   // 2.76
+                            .concat(scOn(job) ? [['statusCard', job.statusCard.reg || '', job.statusCard.band || '']] : []));   // 3.00
   let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36) + '.' + s.length.toString(36);
 }
@@ -1762,6 +1775,46 @@ async function revPdf(job, k, rev){
   finally{ applyChoices(job, live); Q.active = was; if(wasNext) O.next = wasNext; else delete O.next; calcJob(job); }
 }
 const EVENT_WORD = {estimate:'estimate sent', contract:'signed', revised:'locked', 'send-sign':'sent to sign'};
+/* 2.99.3, Andrew 10 Dec: the Status Card tick on the review screen (works on any
+   job, old or new). Ticked: HST 5% instead of 13%, and the card's photo and
+   Registration Number are needed before Sign, Send to Sign or Send Estimate.
+   The photo stays with the job (small JPEG in the job), never on the
+   customer's papers and never sent to CompanyCam. */
+function statusCardBox(job){
+  if(state.remote) return '';
+  const c = job.statusCard || {}, on = scOn(job);
+  let h = '<div class="scard' + (on ? ' on' : '') + '"><label class="sc-tick"><input type="checkbox" data-sctick="1"' + (on ? ' checked' : '') + '>' +
+    '<span><b>Status Card Holder</b> No Ontario 8% HST, Charge HST 5% Only</span></label>';
+  if(on){
+    h += '<div class="sc-f"><label><span>Registration Number</span><input data-scf="reg" inputmode="numeric" autocomplete="off" value="' + esc(c.reg || '') + '"' +
+           (String(c.reg || '').trim() ? '' : ' class="sc-need"') + ' placeholder="10 digits on the card"></label>' +
+         '<label><span>Band Name or Number</span><input data-scf="band" autocomplete="off" value="' + esc(c.band || '') + '"></label>' +
+         '<div class="sc-ph">' + (c.photo
+           ? '<img src="' + c.photo + '" alt="Status card"><label class="btn btn-sm">Retake Photo<input type="file" accept="image/*" capture="environment" data-scphoto="1" hidden></label>'
+           : '<label class="btn sc-need">Take Photo of Status Card<input type="file" accept="image/*" capture="environment" data-scphoto="1" hidden></label>') +
+         '</div></div><p class="hint">Check the card in person: the photo on it must be the customer. Band cards and Métis cards do not qualify.' +
+         ' If the doors are delivered to and installed on a reserve, ask the office: no HST at all may apply.</p>';
+  }
+  return h + '</div>';
+}
+async function scPhoto(job, file){
+  if(!file) return;
+  let src, w, h;
+  try{ src = await createImageBitmap(file, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){
+    try{ src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
+    catch(e2){ return toast('That photo could not be read. Take it again.'); }
+    w = src.naturalWidth; h = src.naturalHeight;
+  }
+  const k = Math.min(1, 1400 / Math.max(w, h));
+  const cv2 = document.createElement('canvas'); cv2.width = Math.round(w * k); cv2.height = Math.round(h * k);
+  cv2.getContext('2d').drawImage(src, 0, 0, cv2.width, cv2.height);
+  if(src.close) src.close();
+  job.statusCard = Object.assign(job.statusCard || {on:true}, {photo:cv2.toDataURL('image/jpeg', 0.72),
+    photoAt:new Date().toISOString(), photoBy:(state.me && state.me.name) || ''});
+  render(); persistBg();
+  toast('Status card photo kept with this job');
+}
 function quoteBar(job){
   if(!canSeePrices() || state.remote) return '';
   const Q = ensureQuotes(job), keys = Object.keys(Q.opts).sort(), signedK = job.signed && job.signed.at ? (job.signed.opt || 'A') : '';
@@ -2995,10 +3048,11 @@ function quoteFigures(job){
   const at = new Date(), valid = new Date(at.getTime() + QUOTE_VALID_DAYS * 864e5);
   const day = d => d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'});
   const stt = isSaveTax(job.docType);                  // 2.95: Save the Tax, the original first, then the saving
+  const hst = scOn(job) ? SC_LABEL : 'HST (ON) 13%';    // 2.99.3: Status Card
   const sums = [{label:'Subtotal', amount:stt ? sttSub() : sub.v}]
-    .concat(stt ? [{label:'HST (ON) 13%', amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
-                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New HST (ON) 13%', amount:tax.v}, {label:'You save', amount:sttTax0()}]
-                : [{label:'HST (ON) 13%', amount:tax.v}])
+    .concat(stt ? [{label:hst, amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
+                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New ' + hst, amount:tax.v}, {label:'You save', amount:sttSave()}]
+                : [{label:hst, amount:tax.v}])
     .concat(fee.v ? [{label:'Credit card fee', amount:fee.v}] : [])
     .concat([{label:stt ? 'Final price' : 'Total', amount:grand.v, grand:true},
              {label:(dep.k.match(/\d+%/) || ['50%'])[0] + ' deposit', amount:dep.v, soft:true},
@@ -4626,6 +4680,11 @@ function missing(job){
     if(!job.closetFile) out.push('Closets: upload the closet design PDF');
   }
   // 2.78: the Oversized Bulk Head line needs an empty special materials line
+  // 2.99.3: a status card job needs the card's photo and Registration Number (Ontario's record)
+  if(scOn(job)){
+    if(!job.statusCard.photo) out.push('Status Card: take a photo of the card');
+    if(!String(job.statusCard.reg || '').trim()) out.push('Status Card: Registration Number');
+  }
   if(valanceCount(job) && valanceLine(job) < 0) out.push('Oversized Valance Build Down: clear a Special Materials and Rework line for Oversized Bulk Head');
   job.openings.forEach(op => {
     const on = op.options.filter(o => o.include);
@@ -4946,7 +5005,7 @@ const isSaveTax = t => STT.indexOf(String(t || '')) !== -1;
 const STT_OR = 'OR($P$1="' + STT[0] + '",$P$1="' + STT[1] + '")';
 const PROMO_REFS = ['U51'];
 const promoWants = (raw, ref) => PROMO_REFS.indexOf(ref) !== -1 || /Web Pricing/.test(raw);
-function promoFormula(raw, ref){
+function promoFormula(raw, ref, T){
   if(raw.indexOf('Save the Tax') !== -1) return raw;            // done already
   /* 2.94: the Save the Tax discount is the subtotal x 13/113, so the price
      after it plus 13% HST is the subtotal: 1,471.15 less 169.25 is 1,301.90,
@@ -4957,26 +5016,48 @@ function promoFormula(raw, ref){
   if(ref === 'U51') f = 'IF(' + STT_OR + ',ROUND(' + f + ',2)-ROUND((' + f + ')*13/113,2),' + f + ')';
   return f;
 }
+/* 2.99.3, Andrew 10 Dec: Status Card. A status card holder in Ontario does not
+   pay the 8% Ontario part of the HST (point of sale relief), only the 5%
+   federal part. A tick on the review screen; it needs a photo of the card and
+   its Registration Number (Ontario wants the number, band, date, name and
+   what was sold kept). The workbook gets NO added cells: on a status card job
+   its Sales Tax (U52) formula is U51*0.05 instead of U51*0.13. 2.99.4, Andrew:
+   the Save the Tax discount stays 13/113 on status card jobs too.
+   Jobs without the tick export exactly as before. */
+const scOn = job => !!(job && job.statusCard && job.statusCard.on);
+const taxRate = job => scOn(job) ? 0.05 : 0.13;
+const taxJob = () => (calc && calc.job) || state.job;
+const T0 = () => taxRate(taxJob());
+const SC_LABEL = 'HST 5% (Status Card, Ontario 8% Removed)';
 // 2.95: the Save the Tax figures. U51 holds the discounted price, so the subtotal before it is the box added up again
 const r2 = v => Math.round(v * 100) / 100;
 const sttSub = () => r2([44, 45, 46, 47, 48, 49, 50].reduce((a, r) => a + ['U', 'V'].reduce((b, c) => b + (typeof cv(c + r) === 'number' ? cv(c + r) : 0), 0), 0));
-const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal
+const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal (2.99.4: 13/113 on status card jobs too, Andrew)
 const sttHst = () => typeof cv('U52') === 'number' ? r2(cv('U52')) : null;   // the real HST, on the discounted price
-const sttTax0 = () => r2(sttSub() * 0.13);                  // the sales tax without the promo
-const sttNote = () => 'Save the Tax: you save ' + money(sttTax0()) + '. Price after the discount ' + money(r2(cv('U51'))) +
-  ' plus HST ' + money(sttHst()) + '.';
+const sttTax0 = () => r2(sttSub() * T0());                  // the sales tax without the promo
+// what the customer saves: the original total less what is paid (the sales tax itself, unless a status card)
+const sttSave = () => scOn(taxJob()) ? r2(sttSub() + sttTax0() - r2(cv('U51')) - r2(cv('U52'))) : sttTax0();
+const sttNote = () => 'Save the Tax: you save ' + money(sttSave()) + '. Price after the discount ' + money(r2(cv('U51'))) +
+  ' plus HST' + (scOn(taxJob()) ? ' 5%' : '') + ' ' + money(sttHst()) + '.';
+// 2.99.3: the status card line under the totals, for the office's records
+const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST removed at point of sale, HST 5% charged. Registration No. ' +
+  (job.statusCard.reg || '') + (job.statusCard.band ? ', Band ' + job.statusCard.band : '') + '.';
 /* 2.95, Andrew 9 Dec: the original first, then the saving. On a Save the Tax
    job the totals box reads: Sub Total, Sales Tax (the normal 13%), Original
    Total, Save the Tax discount, New Sales Tax (13% of the lower price), You
    Save, Credit Card Fee, Final Price. Rows that are not on the sheet have
    names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
+const scLab = t => scOn(taxJob()) ? t + ' 5% (Status Card)' : t;
 const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
-  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttTax0()], fp:['Final Price', () => cv('U54')]};
+  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttSave()], fp:['Final Price', () => cv('U54')],
+  sc:['Sales Tax', () => cv('U52')]};
+const STT_TAX = {ot:1, nt:1, sc:1};      // 2.99.3: the tax rows say 5% (Status Card) on a status card job
 const boxRows = (rows, job, price) => price && isSaveTax(job && job.docType) && rows.indexOf(51) !== -1
-  ? rows.reduce((a, r) => a.concat(r === 51 ? ['st', 'ot', 'oT', 'd'] : r === 52 ? ['nt', 'sv'] : r === 54 ? ['fp'] : [r]), []) : rows;
-const boxVal = (col, r) => STT_ROWS[r] ? (col === 'Q' ? STT_ROWS[r][0] : STT_ROWS[r][1]()) : cv(col + r);
+  ? rows.reduce((a, r) => a.concat(r === 51 ? ['st', 'ot', 'oT', 'd'] : r === 52 ? ['nt', 'sv'] : r === 54 ? ['fp'] : [r]), [])
+  : price && scOn(job) ? rows.map(r => r === 52 ? 'sc' : r) : rows;
+const boxVal = (col, r) => STT_ROWS[r] ? (col === 'Q' ? (STT_TAX[r] ? scLab(STT_ROWS[r][0]) : STT_ROWS[r][0]) : STT_ROWS[r][1]()) : cv(col + r);
 const isTotRow = r => r === 54 || r === 'fp';
-const totalNote = job => isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59'));
+const totalNote = job => [isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59')), scNote(job)].filter(Boolean).join(' ');
 // 2.93: an Estimate type on an unsigned job becomes the matching Sales Contract type
 function contractType(job){
   const t = String((job && job.docType) || '');
@@ -5022,7 +5103,9 @@ function fillSheet(xml, job){
   // 2.93: Save the Tax known to the sheet's formulas, and its sales tax crossed out
   const fx = []; xml.replace(/<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)<\/f>/g, (m, ref, raw) => { fx.push([ref, raw]); return m; });
   fx.forEach(([ref, x]) => { const raw = x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-    if(promoWants(raw, ref)){ const f = promoFormula(raw, ref); if(f !== raw) xml = setFormula(xml, ref, f); } });
+    if(promoWants(raw, ref)){ const f = promoFormula(raw, ref, taxRate(job)); if(f !== raw) xml = setFormula(xml, ref, f); } });
+  // 2.99.3: Status Card, the sheet's own Sales Tax cell at 5% (no cell added)
+  if(scOn(job)) xml = setFormula(xml, 'U52', 'U51*0.05');
   return xml;
 }
 
@@ -5643,9 +5726,11 @@ async function getCalc(){
   const shx = files['xl/worksheets/sheet3.xml'] || '';
   shx.replace(/<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)<\/f>/g, (m, ref) => {
     const c = cellAt0(sid, ref), f = String(hf.getCellFormula(c) || '').replace(/^=/, '');
-    if(f && promoWants(f, ref)){ const nf = promoFormula(f, ref); if(nf !== f) hf.setCellContents(c, [['=' + nf]]); }
+    if(f && promoWants(f, ref) && ref !== 'U51'){ const nf = promoFormula(f, ref); if(nf !== f) hf.setCellContents(c, [['=' + nf]]); }
     return m; });
-  calc = {hf, sid, orig:{}};
+  // 2.99.3: U51 (Save the Tax) and U52 (Sales Tax) follow the job's tax rate, set in calcJob
+  const u51 = String(hf.getCellFormula(cellAt0(sid, 'U51')) || '').replace(/^=/, '');
+  calc = {hf, sid, orig:{}, u51, T:null};
   INPUT_REFS.forEach(ref => { calc.orig[ref] = hf.getCellSerialized(cellAt(ref)); });
   return calc;
 }
@@ -5654,6 +5739,11 @@ function calcJob(job){
   // 2.46: the door type rules first, so the price is for what the screen shows
   if(job && state.view !== 'remote'){ syncPlans(job); syncConditions(job); syncHandles(job); }
   const {hf, orig} = calc;
+  calc.job = job;
+  const T = taxRate(job);
+  if(calc.T !== T){ calc.T = T;
+    hf.setCellContents(cellAt('U51'), [['=' + promoFormula(calc.u51, 'U51', T)]]);
+    hf.setCellContents(cellAt('U52'), [['=U51*' + T]]); }
   hf.batch(() => {
     sheetInputs(job).forEach(([ref, v]) => {
       const c = v === null ? (orig[ref] === undefined ? null : orig[ref])
@@ -5914,6 +6004,7 @@ function renderReview(){
       reviewSelect('docType', job.docType, 'data-rvjob="docType"') + '</div>' +
     H.map(([k, v]) => '<div><span>' + k + '</span><b>' + esc(v || '') + '</b></div>').join('') +
     '</div>';
+  if(prices) h += statusCardBox(job);       // 3.00
   const warn = plain(cv('H1'));
   if(warn && prices) h += '<p class="warn">' + esc(warn) + '</p>';
   if(lines.length > PAGE_ROWS.length)
@@ -8728,6 +8819,15 @@ document.addEventListener('change', async e => {
     mixSet(job, op, o, d.mix, t.type === 'checkbox' ? t.checked : t.value);
     if(calc && state.view === 'review') calcJob(job);
     render(); return persistBg(); }
+  // 2.99.3: Status Card
+  if(d.sctick !== undefined){
+    job.statusCard = Object.assign(job.statusCard || {}, {on:t.checked, at:new Date().toISOString(), by:(state.me && state.me.name) || ''});
+    if(calc && state.view === 'review') calcJob(job);
+    render(); return persistBg(); }
+  if(d.scf){ job.statusCard = job.statusCard || {on:true}; job.statusCard[d.scf] = t.value.trim();
+    if(calc && state.view === 'review') calcJob(job);
+    render(); return persistBg(); }
+  if(d.scphoto !== undefined){ const f = t.files && t.files[0]; t.value = ''; return scPhoto(job, f); }
   if(d.rv || d.rvjob || d.rvfee || d.rvmat || d.rvprice) return reviewChange(t, d);
   if(d.inhome !== undefined){
     job.inHome = t.checked;
@@ -9285,6 +9385,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.2 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.4 · 10 Dec 2026</div>
 </body>
 </html>
