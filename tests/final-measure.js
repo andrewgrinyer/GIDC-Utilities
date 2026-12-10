@@ -116,7 +116,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
   const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));
   check('hinge sizes and backsets are the library\'s (3 to 4 1/2, 0.1563 to 0.3125)', hs.join() === '3 Inch,3 1/2 Inch,4 Inch,4 1/2 Inch' && bs.join() === '0.1563,0.1875,0.2188,0.2500,0.2813,0.3125', [hs, bs]);
-  await page.click('[data-set="swing"][data-v="LI"]');
+  check('a swing slab is NOT asked the swing direction, only pre hung (1.8)', !(await page.$('[data-set="swing"]')), null);
   await page.click('[data-set="hQty"][data-v="2"]');
   await page.click('[data-set="hinge"][data-part="size"][data-v="3.0"]');
   await page.click('[data-set="hBackset"][data-v="0.1875"]');
@@ -149,7 +149,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
   check('door 1 width is the narrowest of the three (48.5), sold size kept as read', r1 && r1.width === 48.5 && r1.final.wT === "49" && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
   const r5 = last.form.rows.find(r => r.opening === '5');
-  check('door 3 (slab) gets 30.375 x 79.5, 2 hinges 3 Inch 0.25 R, Left In', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '2' && r3.hSize === '3 Inch 0.25 R' && r3.final.swing === 'LI', r3);
+  check('door 3 (slab) gets 30.375 x 79.5, 2 hinges 3 Inch 0.25 R, no swing asked', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '2' && r3.hSize === '3 Inch 0.25 R' && !r3.final.swing, r3);
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
   const px = fs.readFileSync(await dl2.path(), 'utf8'), m3 = (px.match(/<Measurement Name="3">[\s\S]*?<\/Measurement>/) || [''])[0],
         m5 = (px.match(/<Measurement Name="5">[\s\S]*?<\/Measurement>/) || [''])[0];

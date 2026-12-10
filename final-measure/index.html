@@ -162,12 +162,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.7 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.8 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.7 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.8 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -689,6 +689,8 @@ const typeOf = r => String(r.doorType || '');
    Opening (the measurement app's pre hung, with its jamb width). */
 const isSwing = r => PROLINER.isSwing(r);   // 1.6, Andrew 10 Dec: every swing and pre hung door (1.2 asked only pre hung)
 const isThree = r => isBifold(r) || isBypass(r);
+// 1.8, Andrew 10 Dec: swing direction is asked only on pre hung doors (single and double swing get it on the Proliner)
+const askSwing = r => isSwing(r) && !PROLINER.inFile(r);
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
 const soldOf = r => r.sold || {};
@@ -713,7 +715,7 @@ function todo(r){
     if(num(f.openW) == null) out.push('final opening width');
     if(num(f.openH) == null) out.push('final opening height');
   }
-  if(isSwing(r)){ const g = hingeOf(r); if(!f.swing) out.push('swing direction'); if(!f.hQty) out.push('hinge quantity');
+  if(isSwing(r)){ const g = hingeOf(r); if(askSwing(r) && !f.swing) out.push('swing direction'); if(!f.hQty) out.push('hinge quantity');
     if(!g.size) out.push('hinge size and radius'); }
   if(isBypass(r) && !f.front) out.push('which door is in front');
   if(isBifold(r) && !f.open) out.push('which way it folds');
@@ -954,9 +956,10 @@ function viewDoor(){
   // type specific
   if(isSwing(r)){
     const hq = f.hQty || '', g = hingeOf(r), gap = '<div style="height:12px"></div>', L = libLists(r);
-    h += '<div class="card"><h3>Swing, Hinges and Handle</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
-      (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') +
-      gap + '<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
+    h += '<div class="card"><h3>' + (askSwing(r) ? 'Swing, Hinges and Handle' : 'Hinges and Handle') + '</h3>' +
+      (askSwing(r) ? '<label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+        (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') + gap : '') +
+      '<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
       gap + '<label>Hinge size</label>' + chips(L.sizes.map(n => [n, fracIn(n) + ' Inch']), L.sizes.find(n => sameNum(n, g.size)) || '', 'hinge', ' data-part="size"') +
       gap + '<label>Hinge radius</label>' + chips(L.radii.map(n => [n, fracIn(n) + ' R']), L.radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"') +
       gap + '<label>Hinge backset</label>' + chips(L.backsets.map(n => [n, n]), lockShown(L.backsets, f.hBackset, L.backset), 'hBackset') +
