@@ -70,12 +70,13 @@ let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'PASS ' : 'F
   ME = admin;
   await page.goto('http://localhost:8731/'); await page.waitForSelector('#grid .tile');
   const groups = await page.$$eval('#grid h2.grp', h => h.map(x => x.textContent));
-  check('sections are Sales, Measurement, Production, Installation, Accounting',
-    JSON.stringify(groups) === JSON.stringify(['Sales','Measurement','Production','Installation','Accounting']), groups);
+  check('sections are Sales, Project Management, Production, Installation, Accounting',
+    JSON.stringify(groups) === JSON.stringify(['Sales','Project Management','Production','Installation','Accounting']), groups);
   const where = await page.evaluate(() => { const out = {}; let g = '(top)';
     document.querySelectorAll('#grid > *').forEach(e => { if(e.matches('h2.grp')) g = e.textContent; else out[e.querySelector('b').textContent] = g; }); return out; });
   console.log(JSON.stringify(where));
-  check('both measurement apps under Measurement', where['Final Measure'] === 'Measurement' && where['GIDC Quotation Utility'] === 'Measurement', where);
+  check('Project Management holds Final Measure and the dealer portal; Quotation Utility under Sales',
+    where['Final Measure'] === 'Project Management' && where['GIDC Dealer Portal'] === 'Project Management' && where['GIDC Quotation Utility'] === 'Sales', where);
   await page.screenshot({path:'/tmp/tools-sections.png', fullPage:true});
   check('no page errors', !errs.length, errs);
   await b.close(); process.exit(fails ? 1 : 0);
