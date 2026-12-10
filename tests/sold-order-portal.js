@@ -52,6 +52,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   }));
   if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'sold-order.png')});
   check('banner says it came from the Measurement App', /From the Measurement App/.test(got.note) && /Access estimate 101/.test(got.note) && /as signed/.test(got.note), got.note);
+  check('Sold By shows the sales rep, Measured By waits for the tech (2.30)', /Sold By: Michael Sparaco/.test(got.note) && /Measured By: not measured yet/.test(got.note), got.note);
   check('placed by the Measurement app, 3 doors', /Measurement app/.test(got.cards) && /\b3\b/.test(got.cards), got.cards);
   check('door numbers stay 1 and 3', got.rows.map(r => r.opening).join() === '1,3', got.rows);
   check('lines have every portal field', got.rows.every(r => r.std), got.rows);

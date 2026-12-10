@@ -215,6 +215,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.fill('[data-ccode]', 'SW 7005'); await page.fill('[data-ccustom]', 'Pure White');
   await page.click('#dock [data-csave]'); await page.waitForTimeout(600);
   const lc = patches[patches.length - 1].form, sc = lc.finalMeasure.colourSignOff || {};
+  check('Measured By is the tech who saved (1.12)', !!(lc.finalMeasure || {}).measuredBy, lc.finalMeasure && lc.finalMeasure.measuredBy);
   check('custom colour saved: line Custom, code and name on the sign off', (sc.custom || {}).code === 'SW 7005' && (sc.custom || {}).name === 'Pure White' &&
     sc.colours.some(x => x.to === 'Custom: SW 7005 Pure White') && lc.rows.some(r => (r.final || {}).paintColour === 'Custom'), {custom: sc.custom, colours: sc.colours});
   // 1.7: the measured file comes back from the USB drive

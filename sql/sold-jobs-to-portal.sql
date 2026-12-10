@@ -295,7 +295,7 @@ begin
         'customer',    j.data ->> 'customer',
         'phone',       j.data ->> 'phone',
         'email',       j.data ->> 'email',
-        'rep',         j.data ->> 'salesRep',
+        'rep',         coalesce(nullif(trim(j.data ->> 'salesRep'), ''), nullif(trim(j.owner_name), '')),   -- Sold By
         'estimate_id', j.access_estimate_id,
         'order_no',    c.order_no,
         'sold_on',     c.sold_on,

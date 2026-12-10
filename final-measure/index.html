@@ -162,12 +162,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.11 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.12 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.11 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.12 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -690,6 +690,9 @@ async function push(apply){
     /* only this app's fields go, merged into the order by the database */
     const rows = {};
     o.form.rows.forEach(r => { if(r.final) rows[r.id] = {final: r.final, set: apply ? finalFields(r) : {}}; });
+    // 1.12: Measured By is the tech whose phone saved the measurements
+    if(Object.keys(rows).length && (state.me || {}).name)
+      o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {measuredBy: state.me.name, measuredAt: new Date().toISOString()});
     const back = await rpc('gidc_fm_save', {p_id: o.id, p_rows: rows, p_fm: o.form.finalMeasure || null});
     state.dirty = false; o.status = back && back.status;
   }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
@@ -844,7 +847,10 @@ function viewJob(){
   let h = '<div class="card"><h2>' + esc(o.order_ref) + '</h2><div class="sub">' + esc([o.customer_addr, o.customer_city].filter(Boolean).join(', ')) + '</div>' +
     '<div class="kv" style="margin-top:10px">' +
       (fj.phone ? '<span>Phone</span><span><a href="tel:' + esc(fj.phone) + '">' + esc(fj.phone) + '</a></span>' : '') +
-      (fj.sold_on ? '<span>Sold</span><span>' + esc(fmtDate(fj.sold_on)) + (fj.rep ? ' by ' + esc(fj.rep) : '') + '</span>' : '') +
+      (fj.sold_on ? '<span>Sold</span><span>' + esc(fmtDate(fj.sold_on)) + '</span>' : '') +
+      /* 1.12, Andrew 10 Dec: every order says who sold it and who measured it */
+      '<span>Sold By</span><span>' + esc(fj.rep || 'not on the job') + '</span>' +
+      '<span>Measured By</span><span>' + esc(((o.form.finalMeasure || {}).measuredBy) || 'not measured yet') + '</span>' +
       (fj.order_no ? '<span>Access job</span><span>' + esc(fj.order_no) + '</span>' : '') +
       '<span>Doors</span><span>' + rows.length + ' openings, ' + done + ' measured</span></div>' +
     '<div class="progress"><i style="width:' + (rows.length ? Math.round(100 * done / rows.length) : 0) + '%"></i></div>' +
