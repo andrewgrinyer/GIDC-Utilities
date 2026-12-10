@@ -4354,6 +4354,26 @@ const accLinked = j => !!(j && j.accEst);
 const accSold = a => !!(a && a.accEst && (a.accNo || (a.accSort != null && +a.accSort >= 1000)));
 const toPortalBtn = (job, a) => SB && isAdmin() && accSold(a)
   ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '';
+/* 2.99.3, Andrew 10 Dec: the Proliner file (stock ProlinerDoorLibrary, the
+   same writer as Final Measure 1.5) on jobs already sold, from the signed lines */
+const plFileBtn = (job, a) => accSold(a) || (job.portalLines && job.portalLines.lines)
+  ? '<button class="btn btn-ghost btn-sm" data-plfile="' + job.id + '">Proliner File</button>' : '';
+function plOrder(job){
+  const lines = (job.portalLines && job.portalLines.lines) || portalLines(job);
+  return {order_ref: job.customer || '', customer_addr: job.address || '', form: {rows: lines}};
+}
+function prolinerFile(id){
+  const job = state.job && state.job.id === id ? state.job : (state.jobs || []).find(j => j.id === id);
+  if(!job) return toast('Open the job first');
+  const o = plOrder(job);
+  if(!o.form.rows.some(PROLINER.isSwing)) return toast('No swing or pre hung doors on this job, so there is nothing for the Proliner');
+  const blob = new Blob([PROLINER.stockPreset(o)], {type: 'application/xml'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = PROLINER.stockName(o) + '.xml';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Proliner file ' + a.download + ' downloaded (ProlinerDoorLibrary)');
+}
 const needsLink = j => SB && j && !j.accEst && j.accLink !== 'none';
 const accLabel = j => j.accEst ? (j.accStatus || 'In Access') : j.accLink === 'none' ? 'Not in Access' : 'Not linked';
 const accKey = j => j.accEst ? 's:' + (j.accStatus || '') : j.accLink === 'none' ? '_none' : '_unlinked';
@@ -4460,6 +4480,100 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
    rules that fill the contract workbook (sheetInputs), kept on the job each
    time a signed job is saved. It stays as it was signed: a save while the
    signature no longer matches leaves the last signed lines alone. */
+/* PROLINER FILE START: copied by scripts/port-proliner.js. Do not edit here. */
+const PROLINER = (() => {
+/* PROLINER STOCK START: plain browser code, copied into the Final Measure app by
+   scripts/port-proliner.js. No Node in here. */
+const x = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
+const isDouble = r => /double/i.test(r.doorType || '');
+const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+// our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
+function swingOf(r){
+  const s = String((r.final && r.final.swing) || r.swing || (r.sold && r.sold.swing) || '').toUpperCase();
+  return {hand: s[0] === 'L' ? 'Left' : s[0] === 'R' ? 'Right' : '', way: s[1] === 'I' ? 'Inside' : s[1] === 'O' ? 'Outside' : ''};
+}
+
+// "3.5 Inch 0.625 R" in our lists is "3.5_R0.6250" in the stock library
+const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || '');
+  return m ? (+m[1]).toFixed(1) + '_R' + (+m[2]).toFixed(4) : (dflt || '3.0_R0.6250'); };
+/* Andrew's upload standards, 10 Dec: floor reveal 0.5, hinges 3.0_R0.2500 (unless a hinge was
+   picked for the door), hinge backset 0.2500, project named LASTNAME + the street number digits */
+const STOCK_HINGE = '3.0_R0.2500';
+const stockName = o => {
+  const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
+  const digits = (String(o.customer_addr || '').match(/\d+/) || [''])[0];
+  return (last.toUpperCase() + ' ' + digits).trim();
+};
+// the stock library's Style: HC hollow core, SC solid core (FD, PK, BF, BP not used for swing doors here)
+const stockStyle = r => /solid/i.test(r.productType || '') ? 'SC' : 'HC';
+
+/* The stock ProlinerDoorLibrary, written EXACTLY as the Proliner's own export
+   from that library (tests/fixtures/proliner-stock-export.xml, leboyeReo1492,
+   Andrew 10 Dec): two space indent, no DateTime on the project, no project
+   fields at the end, hinge and lock children in its order, an EMPTY lock
+   backset (2.375 and 0.2188 were both refused as "unknown backset"), the
+   blank door inside the door and again as a measurement field. The settings
+   the tech sets at the house (tolerances, floor) are the export's. */
+function stockSize(r){
+  const f = r.final || {}, so = r.sold || {};   // a slab width or door height changed at the final measure wins
+  const w = +(f.slabW || so.slabW || r.slabW || 0), h = +(f.doorH || so.slabH || r.slabH || 0);
+  return w > 0 && h > 0 ? {name: w + 'x' + h, w: w.toFixed(4), h: h.toFixed(4)} : null;
+}
+function stockMeasurement(r){
+  const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', I = n => '  '.repeat(n);
+  const hand = sw.hand || 'Right', side = hand === 'Right' ? 'Left' : 'Right';   // the export, Proliner Outside: hinges opposite the handing
+  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '', STOCK_HINGE);
+  const z = stockSize(r);
+  const blank = t => z ? I(5) + '<BlankDoor Name="' + z.name + '" Type="' + t + '" Width="' + z.w + '" Height="' + z.h + '"/>\n' : '';
+  return I(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
+    I(4) + '<CornerPoints>No</CornerPoints>\n' +
+    I(4) + '<' + tag + '>\n' +
+    I(5) + '<TemplateName></TemplateName>\n' +
+    I(5) + '<OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>\n' +
+    I(5) + '<OpeningBottomTolerance>1.0000</OpeningBottomTolerance>\n' +
+    I(5) + '<OpeningTopTolerance>0.5000</OpeningTopTolerance>\n' +
+    I(5) + (dbl ? '<DoorTolerance ActiveApproved="Yes" PassiveApproved="Yes">1.0000</DoorTolerance>\n' : '<DoorTolerance Approved="Yes">1.0000</DoorTolerance>\n') +
+    I(5) + '<DoorBottomTolerance>1.0000</DoorBottomTolerance>\n' +
+    I(5) + '<DoorTopTolerance>1.0000</DoorTopTolerance>\n' +
+    I(5) + '<ProlinerPosition>Outside</ProlinerPosition>\n' +
+    I(5) + '<SwingDirection>' + (sw.way || 'Inside') + '</SwingDirection>\n' +
+    I(5) + '<Handing>' + hand + '</Handing>\n' +
+    I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
+    I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
+    I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
+    I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    I(5) + '<FloorReference>Tile</FloorReference>\n' +
+    I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
+      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2500</Backset>\n' +
+      I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
+    // the Proliner refuses a lock Measure on a double ("Cannot have lock Measure element for double opening type", 10 Dec)
+    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
+      // its export writes an empty lock Backset, but its upload refuses it ("unknown element Backset", 10 Dec)
+      I(6) + '<Type>Standard_lock</Type>\n' +
+      // no PassiveType and (below) no SwingType: this library has no passive handle and the upload refused it (10 Dec)
+      I(5) + '</Locks>\n' +
+    (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
+           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+    blank('Active') + (dbl ? blank('Passive') : '') +
+    I(4) + '</' + tag + '>\n' +
+    I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
+    I(4) + '<ProductionProfile>Production1</ProductionProfile>\n' +
+    I(4) + '<BlankDoor>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoor>\n' +
+    I(3) + '</Measurement>\n';
+}
+function stockPreset(o, only, name){
+  const rows = ((o.form && o.form.rows) || []).filter(isSwing).filter(r => !only || only(r));
+  const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="1.0" Unit="inch">\n' +
+    '  <Project Name="' + x(name || stockName(o)) + '">\n' +
+    '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
+    '  </Project>\n</ProlinerDoor>\n';
+}
+
+return {stockPreset, stockName, isSwing};
+})();
+/* PROLINER FILE END */
 function portalLines(job){
   const keep = state.job; state.job = job;
   try{
@@ -7810,7 +7924,7 @@ function renderJob(){
     h += '<div class="card custline"><div class="cl-t"><b>' + esc(job.customer) + '</b>' +
          '<span>' + esc([docAddress(job), job.condo ? 'Condo' : '', job.phone, job.email, SB ? accText(accRow(job)) : '']
            .filter(Boolean).join('  \u00b7  ')) + '</span></div>' +
-         toPortalBtn(job, accRow(job)) +                    // 2.99.1: on the folded line too
+         toPortalBtn(job, accRow(job)) + plFileBtn(job, accRow(job)) +   // 2.99.1: on the folded line too; 2.99.3 Proliner
          '<button class="btn btn-ghost btn-sm" data-custopen="1">Edit customer</button></div>';
   } else {
   h += '<div class="card jobcard"><div class="card-body" style="border-top:0;padding-top:8px">';
@@ -7827,7 +7941,7 @@ function renderJob(){
          (canLinkAccess() && needsLink(a) && a.accFlag ? '<small>' + esc(a.accFlag) + '</small>' : '') +
          /* 2.99: a sold job goes to the dealer portal by itself within the hour;
             an administrator can send one now, or one sold before 2.99 */
-         toPortalBtn(job, a) +
+         toPortalBtn(job, a) + plFileBtn(job, a) +
          '</div></div>';
   }
   JOBFIELDS.forEach(f => {
@@ -8128,7 +8242,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['toportal','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','plfile','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8187,6 +8301,7 @@ document.addEventListener('click', async e => {
   const job = state.job;
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
+  if(d.plfile){ e.stopImmediatePropagation(); return prolinerFile(d.plfile); }   // 2.99.3
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
   if(d.review !== undefined) return openReview();
   if(d.padof){ const o = job && job.openings.find(x => x.id === d.op); if(o) openPad(o, d.padof); return; }
@@ -9285,6 +9400,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.2 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.3 · 10 Dec 2026</div>
 </body>
 </html>
