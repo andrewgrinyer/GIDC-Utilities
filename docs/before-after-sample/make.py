@@ -1,12 +1,12 @@
 import numpy as np
 from PIL import Image, ImageFilter, ImageDraw
-import os; SRC=os.path.join(os.path.dirname(os.path.abspath(__file__)),'before-photo.jpg')
+import os; SRC=os.path.join(os.path.dirname(os.path.abspath(__file__)),'before-straight.jpg')
 APP='/home/user/gidc-utilities/measurement-app/'
 photo=Image.open(SRC).convert('RGB')
 P=np.asarray(photo).astype(np.float32)/255
 H0,W0=P.shape[:2]
 # slab corners in the photo: TL, TR, BR, BL
-Q=np.array([(251,110),(873,102),(862,1497),(338,1502)],float)
+Q=np.array([(210,75),(810,75),(810,1470),(210,1470)],float)
 TW,TH=720,1925   # door texture size (style image ratio 178:476)
 
 def homog(src,dst):
@@ -80,7 +80,7 @@ hl=Image.fromarray(np.dstack([ha,alpha*255]).astype(np.uint8),'RGBA').transpose(
 hl=hl.crop(hl.getbbox())
 sc=0.47; hl=hl.resize((int(hl.width*sc),int(hl.height*sc)),Image.LANCZOS)
 # rosette centre sits where the old knob was (backset is the same)
-cx,cy=356,936
+cx,cy=262,850
 rx,ry=int(0.33*hl.width),int(0.42*hl.height)   # rosette centre inside the flipped picture
 # soft contact shadow
 sh=Image.new('RGBA',after.size,(0,0,0,0))
