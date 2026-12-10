@@ -39,7 +39,11 @@ def leaf(Q):
     oi=Image.fromarray((old*255).astype(np.uint8))
     light=oi.resize((TW//8,TH//8)).filter(ImageFilter.MedianFilter(9)).filter(ImageFilter.GaussianBlur(10)).resize((TW,TH),Image.BICUBIC)
     L=np.asarray(light).astype(np.float32)/255
-    L=(0.8*L+0.2*L.mean(axis=2,keepdims=True))*1.08
+    # paint colour rule: the new door is the CONTRACT colour (STD White), never the old door's off white.
+    # Only the room's light falloff (brightness) is kept from the photo, not its colour.
+    lum=L.mean(axis=2,keepdims=True); shade=np.clip(lum/np.percentile(lum,97),0,1)
+    WHITE=np.array([250,250,248],np.float32)/255
+    L=WHITE*(0.86+0.14*shade)
     rng=np.random.default_rng(3)
     g=Image.fromarray(rng.normal(128,7,(TH,TW)).clip(0,255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))
     door=np.clip(L*REL[...,None]+((np.asarray(g).astype(np.float32)-128)/255*0.35)[...,None],0,1)
