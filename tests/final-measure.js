@@ -56,7 +56,17 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('list shows the sold job, not started', /Mary Smith/.test(await page.innerText('#app')) && /Not started/.test(await page.innerText('#app')), await page.innerText('#app'));
   // the office changes the order while the tech works: a note typed on door 3
   ORDER.form = JSON.parse(JSON.stringify(ORDER.form)); ORDER.form.rows[1].pinStop = 'office typed this';
+  // 1.13: logo, a way out, and the search
+  check('Grinyer logo in the header, Sign Out on the list', await page.$eval('header .brand img', i => i.naturalWidth > 50) && /Sign Out/.test(await page.innerText('#hdbtn')), null);
+  await page.fill('#q', 'nobody here'); 
+  check('search with no match shows none', !(await page.$('[data-open="m1"]')) && /0 of/.test(await page.innerText('#app')), await page.innerText('#app'));
+  await page.click('[data-fclear]'); await page.fill('#q', 'smith barrie');
+  check('every word must match (smith barrie)', !!(await page.$('[data-open="m1"]')), null);
+  await page.selectOption('[data-fst]', 'done');
+  check('Confirmed filter hides a job not started', !(await page.$('[data-open="m1"]')), null);
+  await page.click('[data-fclear]');
   await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
+  check('All Jobs in the header inside a job', /All Jobs/.test(await page.innerText('#hdbtn')), await page.innerText('#hdbtn'));
   await shot('fm-2-job.png');
   // 1.5: the Proliner file, stock ProlinerDoorLibrary, as proven on the Proliner on 10 Dec
   // 1.7: GIDC Options 5.0 is the library unless the phone picked another; pre hung doors stay out
