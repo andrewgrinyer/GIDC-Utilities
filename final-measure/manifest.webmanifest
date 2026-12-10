@@ -2,7 +2,7 @@
   "name": "GIDC Final Measure",
   "short_name": "Final Measure",
   "description": "The final measure of a sold job, door by door, onto its order in the dealer portal.",
-  "start_url": "./final.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

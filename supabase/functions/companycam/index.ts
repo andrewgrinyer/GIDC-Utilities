@@ -54,7 +54,8 @@ const json = (body: unknown, status = 200) =>
 const CC = "https://api.companycam.com/v2";
 const BUCKET = "companycam-photos";
 const DEADLINE_MS = 25000;
-const PHOTO_ROLES = ["admin", "user", "sales"];
+// measure_tech: the Final Measure app (finalmeasure.gidc.ca, 10 Dec 2026)
+const PHOTO_ROLES = ["admin", "user", "sales", "measure_tech"];
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const KEEP_DAYS = 3;          // Storage copies are only there for CompanyCam to fetch
 const KINDS: Record<string, string> = {

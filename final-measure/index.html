@@ -6,11 +6,16 @@
 <meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Final Measure">
-<link rel="manifest" href="final.webmanifest">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>GIDC Final Measure</title>
 <!--
-  GIDC FINAL MEASURE (1.0, 9 December 2026)
+  GIDC FINAL MEASURE (finalmeasure.gidc.ca)
+  1.0, 9 December 2026. 1.1, 10 December: Andrew, a separate app altogether
+  on its own site, designed just for the measurement tech, and only
+  administrators and measurement techs (role measure_tech) can use it. It
+  reads and saves orders only through sql/final-measure.sql's functions,
+  which merge the tech's fields into the order inside the database.
 
   Andrew, 9 December: once a job is sold, a different team member goes
   back to the home and measures everything again with the Proliner. This
@@ -31,10 +36,8 @@
 
   Door numbers are the contract's and never change. Nothing here renumbers.
 
-  Same site and same sign in as the measurement app (measurement.gidc.ca),
-  so photos use the same companycam edge function, the same waiting queue
-  on the phone (IndexedDB gidc-companycam) and the same GPS rules, and
-  either app sends what the other left waiting.
+  Photos use the measurement app's companycam edge function and the same
+  naming and GPS rules, with the waiting queue kept on this phone.
 -->
 <style>
 :root{--ink:#1B1D21;--muted:#6B6F76;--rule:#E3E4E7;--soft:#F6F6F7;--brand:#B5121B;--ok:#1E7B45;--ok-soft:#E7F3EC;
@@ -92,18 +95,18 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.0 · 9 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.1 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.0 · 9 Dec 2026';
+const VERSION = 'Final Measure 1.1 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
 };
-/* who may use it: an allowlist, the portal's own (the people who order for Grinyer) */
-const FM_ROLES = ['admin', 'user'];
+/* who may use it: an allowlist (the database checks the same in can_final_measure) */
+const FM_ROLES = ['admin', 'measure_tech'];
 /* Andrew, 9 Dec: identify large differences between the first and the final
    measurement, to catch a typing slip. One inch either way is flagged. */
 const FLAG_IN = 1;
@@ -151,18 +154,14 @@ async function sbRefresh(){
 const state = {me:null, view:'boot', orders:[], order:null, i:0, q:'', saving:false, dirty:false};
 
 /* ---- the sold orders waiting for a final measure ---- */
-async function loadOrders(){
-  const r = await sb('/rest/v1/dealer_orders?select=id,order_ref,customer_addr,customer_city,status,door_count,created_at,form' +
-                     '&form->fromJob=not.is.null&order=created_at.desc&limit=200', {headers: sbHeaders()});
-  if(!r.ok) throw new Error('Could not read the sold jobs (' + r.status + ')');
-  return (await r.json()).filter(o => o.form && o.form.fromJob);
+async function rpc(fn, args){
+  const r = await sb('/rest/v1/rpc/' + fn, {method:'POST', headers: sbHeaders(true), body: JSON.stringify(args || {})});
+  const j = await r.json().catch(() => null);
+  if(!r.ok) throw new Error((j && (j.message || j.error)) || ('The portal answered ' + r.status));
+  return j;
 }
-async function loadOrder(id){
-  const r = await sb('/rest/v1/dealer_orders?select=*&id=eq.' + encodeURIComponent(id), {headers: sbHeaders()});
-  if(!r.ok) throw new Error('Could not open that job (' + r.status + ')');
-  const rows = await r.json(); if(!rows.length) throw new Error('That order is no longer in the portal');
-  return rows[0];
-}
+async function loadOrders(){ return ((await rpc('gidc_fm_orders')) || []).filter(o => o.form && o.form.fromJob); }
+async function loadOrder(id){ return rpc('gidc_fm_order', {p_id: id}); }
 
 /* ---- what this phone holds until the portal has it ----
    Every tap is kept on the phone first (a basement has no signal), then
@@ -189,23 +188,11 @@ async function push(apply){
   if(navigator.onLine === false){ paintSave(); return; }
   state.saving = true; paintSave();
   try{
-    const cur = await loadOrder(o.id);
-    const form = cur.form || {rows:[]};
-    const mine = {}; o.form.rows.forEach(r => { if(r.final) mine[r.id] = r; });
-    form.rows = (form.rows || []).map(r => {
-      const m = mine[r.id]; if(!m) return r;
-      const out = Object.assign({}, r, {final: m.final});
-      if(apply) Object.assign(out, finalFields(m));
-      return out;
-    });
-    form.finalMeasure = o.form.finalMeasure || null;
-    const res = await sb('/rest/v1/dealer_orders?id=eq.' + encodeURIComponent(o.id), {method:'PATCH',
-      headers: Object.assign(sbHeaders(true), {Prefer:'return=representation'}), body: JSON.stringify({form})});
-    const back = res.ok ? await res.json() : null;
-    if(!res.ok || !back || !back.length) throw new Error(res.ok
-      ? 'The portal would not take the change. The order may have been submitted already: ask the office to open it for you.'
-      : 'Not saved to the portal (' + res.status + ')');
-    state.dirty = false; o.status = back[0].status;
+    /* only this app's fields go, merged into the order by the database */
+    const rows = {};
+    o.form.rows.forEach(r => { if(r.final) rows[r.id] = {final: r.final, set: apply ? finalFields(r) : {}}; });
+    const back = await rpc('gidc_fm_save', {p_id: o.id, p_rows: rows, p_fm: o.form.finalMeasure || null});
+    state.dirty = false; o.status = back && back.status;
   }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
   state.saving = false; paintSave();
 }

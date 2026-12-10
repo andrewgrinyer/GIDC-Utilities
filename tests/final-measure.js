@@ -1,4 +1,4 @@
-// Final Measure 1.0 (measurement.gidc.ca/final.html): the tech walks a sold
+// Final Measure 1.1 (finalmeasure.gidc.ca, final-measure/): the tech walks a sold
 // order door by door on a phone, a size far from the first measurement is
 // flagged, the Confirm screen lists every change, and the order in the portal
 // gets the final sizes, hinges and directions without losing anything the
@@ -8,9 +8,9 @@
 //   node tests/final-measure.js      (SHOTS=dir saves pictures)
 const { chromium, devices } = require(process.env.PLAYWRIGHT || 'playwright');
 const path = require('path'), fs = require('fs'), http = require('http');
-const DIR = path.join(__dirname, '..', 'measurement-app');
+const DIR = path.join(__dirname, '..', 'final-measure');
 const srv = http.createServer((q, r) => {
-  let p = decodeURIComponent(q.url.split('?')[0]); if(p === '/') p = '/final.html';
+  let p = decodeURIComponent(q.url.split('?')[0]); if(p === '/') p = '/index.html';
   const f = path.join(DIR, p);
   if(!f.startsWith(DIR) || !fs.existsSync(f)){ r.statusCode = 404; return r.end('nf'); }
   r.setHeader('Content-Type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.png') ? 'image/png' : 'text/html'); r.end(fs.readFileSync(f));
@@ -18,7 +18,7 @@ const srv = http.createServer((q, r) => {
 const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
 const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
   customer_city:'Barrie', door_count:3, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
-let fails = 0; const patches = [], photos = [];
+let fails = 0; const patches = [], photos = [], jobTouched = [];
 const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  got: ' + JSON.stringify(got).slice(0, 700))); if(!ok) fails++; };
 (async () => {
   const b = await chromium.launch();
@@ -28,17 +28,25 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
     const req = route.request(), u = new URL(req.url()), m = req.method();
     const j = (x, s=200) => route.fulfill({status:s, contentType:'application/json', body:JSON.stringify(x)});
-    if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:'user'}]);
-    if(u.pathname === '/rest/v1/dealer_orders' && m === 'GET') return j([JSON.parse(JSON.stringify(ORDER))]);
-    if(u.pathname === '/rest/v1/dealer_orders' && m === 'PATCH'){ const body = JSON.parse(req.postData()); patches.push(body); Object.assign(ORDER, body); return j([ORDER]); }
+    if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:'measure_tech'}]);
+    if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([JSON.parse(JSON.stringify(ORDER))]);
+    if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(ORDER)));
+    if(u.pathname === '/rest/v1/rpc/gidc_fm_save'){   // what sql/final-measure.sql does: merge in, four fields only
+      const b = JSON.parse(req.postData()); const ok = ['width', 'height', 'hQty', 'hSize'];
+      ORDER.form.rows = ORDER.form.rows.map(r => { const x = b.p_rows[r.id]; if(!x) return r;
+        const set = {}; Object.keys(x.set || {}).filter(k => ok.includes(k)).forEach(k => set[k] = x.set[k]);
+        return Object.assign({}, r, {final: x.final}, set); });
+      if(b.p_fm) ORDER.form.finalMeasure = b.p_fm;
+      patches.push(JSON.parse(JSON.stringify({form: ORDER.form}))); return j({saved:true, status:'draft'}); }
+    if(u.pathname.startsWith('/rest/v1/jobs')) { jobTouched.push(m + ' ' + u.pathname); return j([]); }
     if(u.pathname === '/functions/v1/companycam'){ const body = JSON.parse(req.postData());
       if(body.action === 'photo') photos.push({label:body.label, note:body.note, kind:body.kind, job:body.job, lat:body.lat, img:(body.image || '').length});
       return j({project:'p9', url:'https://app.companycam.com/projects/p9'}); }
     return j([]);
   });
-  await page.goto('http://localhost:8741/final.html');
+  await page.goto('http://localhost:8741/');
   await page.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
-  await page.goto('http://localhost:8741/final.html');
+  await page.goto('http://localhost:8741/');
   await page.waitForSelector('[data-open="m1"]');
   const shot = async n => { if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, n), fullPage:true}); };
   await shot('fm-1-list.png');
@@ -87,6 +95,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3', last.form.rows.map(r => r.opening));
   check('confirmed by the tech, changes recorded', last.form.finalMeasure && last.form.finalMeasure.confirmedBy === 'Kevin Tech' && last.form.finalMeasure.changes.length === 2, last.form.finalMeasure);
   check('photo sent to CompanyCam as Opening 3 Bed 1, Final Measure, with GPS', photos.length === 1 && photos[0].label === 'Opening 3 Bed 1' && photos[0].note === 'Final Measure' && photos[0].kind === 'door' && photos[0].job === 'j-signed' && photos[0].lat > 44 && photos[0].img > 100, photos);
+  check('the measurement job is never written (original measurements untouched)', !jobTouched.some(x => !/^GET/.test(x)), jobTouched);
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

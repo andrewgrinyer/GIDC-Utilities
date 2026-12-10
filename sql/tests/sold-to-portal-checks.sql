@@ -56,3 +56,34 @@ select case when (gidc_send_job_to_portal('j-old') ->> 'already') = 'true' then 
 select case when (gidc_send_job_to_portal('j-plain') ->> 'made') = 'true' then 'PASS admin can remake a deleted one' else 'FAIL remake' end;
 reset role;
 select case when count(*) = 0 then 'PASS the unsold job never went' else 'FAIL unsold sent' end from measurement_portal_orders where job_id = 'j-open';
+
+-- ---- final-measure.sql: admins and Measure Tech logins only ----
+insert into auth.users(id, email) values (md5('tech')::uuid, 'tech@x.ca');
+select o.id as oid, o.form -> 'rows' -> 1 ->> 'id' as rid from dealer_orders o join measurement_portal_orders m on m.order_id = o.id where m.job_id = 'j-signed' \gset
+update profiles set name = 'Kevin Tech', role = 'measure_tech' where id = md5('tech')::uuid;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('tech')::text::uuid::text, false);
+select case when jsonb_array_length(gidc_fm_orders()) = 3 then 'PASS the tech lists the three measurement orders' else 'FAIL tech list ' || gidc_fm_orders()::text end;
+select case when (select count(*) from dealer_orders) = 0 then 'PASS the tech cannot read orders directly' else 'FAIL tech reads dealer_orders' end;
+select case when (select count(*) from jobs where id = 'j-signed') = 1 and (select count(*) from jobs where id = 'j-open') = 0
+  then 'PASS the tech reads only the jobs behind those orders' else 'FAIL tech job read' end;
+do $$ declare n int; begin update jobs set customer = 'changed' where id = 'j-signed'; get diagnostics n = row_count;
+  if n > 0 then raise exception 'FAIL the tech changed a measurement job'; end if; raise notice 'PASS the tech cannot change a measurement job';
+exception when insufficient_privilege then raise notice 'PASS the tech cannot change a measurement job'; end $$;
+select gidc_fm_save(:'oid'::uuid,
+  jsonb_build_object(:'rid',
+    jsonb_build_object('final', jsonb_build_object('openW', '30.375', 'swing', 'RI'), 'set', jsonb_build_object('width', 30.375, 'hQty', '3', 'opening', '99', 'doorType', 'Barn'))),
+  '{"confirmedBy":"Kevin Tech"}'::jsonb) is not null as saved;
+reset role;
+select case when r ->> 'opening' = '3' and r ->> 'doorType' = 'Single Swing' and (r ->> 'width') = '30.375' and r ->> 'hQty' = '3'
+            and r -> 'final' ->> 'swing' = 'RI' and (r -> 'sold' ->> 'swing') = 'LI' and o.form -> 'finalMeasure' ->> 'confirmedBy' = 'Kevin Tech'
+  then 'PASS save sets width and hinges, keeps door number, type and the sold record' else 'FAIL save ' || r::text end
+  from dealer_orders o join measurement_portal_orders m on m.order_id = o.id, jsonb_array_elements(o.form -> 'rows') r
+ where m.job_id = 'j-signed' and r ->> 'opening' = '3';
+select case when (select data -> 'portalLines' -> 'lines' -> 1 ->> 'width' from jobs where id = 'j-signed') = '30.25'
+  then 'PASS the measurement job still has its original 30.25' else 'FAIL job changed' end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', (select id::text from profiles where name = 'Nick Matsias'), false);
+do $$ begin perform gidc_fm_orders(); raise exception 'FAIL a sales login used final measure'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS a sales login is refused: %', sqlerrm; end $$;
+reset role;

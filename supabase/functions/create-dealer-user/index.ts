@@ -43,7 +43,8 @@ const json = (body: unknown, status = 200) =>
     headers: { ...CORS, "Content-Type": "application/json" },
   });
 
-const TEAM = ["admin", "user", "sales", "manufacturing", "installer"];
+// measure_tech: the measurement tech, Final Measure app only (10 Dec 2026)
+const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "measure_tech"];
 const DEALER = ["dealer", "dealer_admin"];
 
 const esc = (v: unknown) =>

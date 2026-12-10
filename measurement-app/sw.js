@@ -6,8 +6,8 @@
    file cached whatever came back, so a single 403 from the edge could be kept
    and handed out afterwards, which is exactly what happened on 23 Sep 2026.
    A response already in the cache from that version is ignored and refetched. */
-const CACHE = 'gidc-14.9';  // 2.99.1 and Final Measure 1.0
-const SHELL = ['./', './index.html', './final.html', './final.webmanifest', './hyperformula-3.0.1.min.js', './icon-192.png', './icon-512.png',
+const CACHE = 'gidc-15.0';  // 2.99.1, Final Measure moved to its own site
+const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.png', './icon-512.png',
                './apple-touch-icon.png', './manifest.webmanifest',
                './handle-hardware-selection.pdf', './bypass-door-overlap-guide.pdf',
                './bifold-door-fit-guide.pdf', './handle-hardware-selection.png',
@@ -145,7 +145,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(
       fetch(req).then(res => store(req, res))
         .catch(() => caches.match(req).then(r =>
-          (keepable(r) ? r : null) || caches.match(/final\.html$/.test(url.pathname) ? './final.html' : './index.html')))
+          (keepable(r) ? r : null) || caches.match('./index.html')))
     );
     return;
   }
