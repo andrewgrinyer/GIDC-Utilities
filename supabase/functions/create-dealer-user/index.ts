@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
   // to everybody with some access who has not proven theirs yet. Paced,
   // because the sending account accepts only a few a second.
   if (action === "verify") {
-    let q = admin.from("profiles").select("id, name, email, role, dealer_role, email_verified_at");
+    let q = admin.from("profiles").select("*");
     if (String(body.all ?? "") === "true") {
       q = q.is("email_verified_at", null);
     } else {
@@ -191,7 +191,7 @@ Deno.serve(async (req) => {
     if (error) return json({ error: /email_verified_at/.test(error.message)
       ? "Run email-verification.sql first" : error.message }, 400);
     const sent: string[] = [], failed: string[] = [];
-    for (const r of (rows ?? []).filter((r) => r.email && (r.role || r.dealer_role))) {
+    for (const r of (rows ?? []).filter((r) => r.email && (r.role || r.dealer_role || r.measure_tech))) {
       try { await mailLink("verify", r.email, r.name ?? ""); sent.push(r.email); }
       catch (e) { console.log(`verify ${r.id}: ${(e as Error).message}`); failed.push(r.email); }
       await new Promise((ok) => setTimeout(ok, 600));
@@ -300,12 +300,16 @@ Deno.serve(async (req) => {
   const role = String(body.role ?? "").trim() || null;
   const dealer_role = String(body.dealer_role ?? "").trim() || null;
   const dealer_id = String(body.dealer_id ?? "").trim() || null;
+  // Andrew, 10 Dec 2026: Measure Tech is a tick on top of any team access
+  // (some people sell AND final measure), or on its own for a login that
+  // only opens the Final Measure app (finalmeasure.gidc.ca).
+  const measure_tech = body.measure_tech === true || String(body.measure_tech ?? "") === "true";
 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "That is not an email address" }, 400);
   if (name.length < 2) return json({ error: "Give the person a name" }, 400);
   if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
   if (dealer_role && !DEALER.includes(dealer_role)) return json({ error: "Unknown dealer access" }, 400);
-  if (!role && !dealer_role) return json({ error: "Give them team access, dealer access, or both" }, 400);
+  if (!role && !dealer_role && !measure_tech) return json({ error: "Give them team access, dealer access, or both" }, 400);
   if (dealer_role && !dealer_id) return json({ error: "Choose which dealer this login is for" }, 400);
 
   // The invitation makes the login, with no password, and the trigger makes
@@ -323,7 +327,8 @@ Deno.serve(async (req) => {
 
   const { error: linkErr } = await admin
     .from("profiles")
-    .update({ name, email, role, dealer_role, dealer_id: dealer_role ? dealer_id : null })
+    .update({ name, email, role, dealer_role, dealer_id: dealer_role ? dealer_id : null,
+              ...(measure_tech ? { measure_tech: true } : {}) })
     .eq("id", newId);
 
   if (linkErr) {

@@ -39,6 +39,18 @@ prints the sync function's code so it can be put in the repo.
 **dealer-sync-unmatched.sql** is read only. It lists the portal orders
 the sync cannot match, with the Access jobs that carry the same surname.
 
+**door-inventory.sql** adds the door inventory, the one new table, team
+only. Styles and cores are not listed again: the tools page takes them
+from wholesale_prices and wholesale_style_alias, and the send-order edge
+function matches each new dealer order against the shelf the same way.
+Independent of the login files. `tests/inventory.sh` tests it locally.
+
+**door-inventory-count-2026-11-12.sql** loads Andrew's count of 12
+November (42 lines, 54 doors) after door-inventory.sql. Styles put under
+the price list's names where clear; a style the price list does not have
+is Other with its name in the notes. Lines the sheet marked unclear say
+"Check:" and show under Needs a check on the tools page.
+
 **security-audit.sql** is read only and can be run any time. It reports
 what is actually exposed rather than what anybody remembers writing.
 
@@ -46,3 +58,17 @@ Also do this in the Supabase dashboard, which no SQL file can do for
 you: Authentication, Sign In / Providers, Email, turn off **Allow new
 users to sign up**. Note that this stops the measurement app creating
 logins, which is deliberate: logins are made on the tools site.
+
+**paint.sql** adds the Paint tool's tables: the colours with their
+coverage and warning levels, the schedule the server sends from Access,
+counts, and order requests. Administrators and manufacturing only,
+through can_use_paint(). The schedule is written only by the paint-sync
+edge function. Independent of the login files. `tests/paint.sh` tests
+it locally.
+
+## sales-map.sql (26 Nov 2026)
+
+The Sales Map on the tools site: `sales_map_customers`, `sales_map_showrooms`,
+`sales_map_runs`, read by administrators only through `can_see_sales_map()`,
+written only by `sales_map_load()` from the `sales-map-sync` edge function.
+Test: `sql/tests/sales-map.sh` and `sql/tests/sales-map.sh after`.

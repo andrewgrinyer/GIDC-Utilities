@@ -47,8 +47,10 @@
      step at a time to what has always been there.
        dealer_role         two-sided-access.sql
        email_verified_at   email-verification.sql
-       active              the installer roles */
-  var ASK = ['id,name,role,dealer_role,active,email_verified_at',
+       active              the installer roles
+       measure_tech        final-measure.sql (the Measure Tech tick, 10 Dec) */
+  var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech',
+             'id,name,role,dealer_role,active,email_verified_at',
              'id,name,role,dealer_role,active', 'id,name,role,active', 'id,name,role'];
   function whoami(step){
     if(!session || !session.user) return Promise.resolve(null);
@@ -159,6 +161,9 @@
     installer: ['admin', 'installer']
   };
   function mayOpen(me, who){
+    /* A tile may also name its own rule, for access that is a tick rather
+       than a team role (Final Measure: admins and the Measure Tech tick). */
+    if(typeof who === 'function') return !!(me && me.active !== false && who(me));
     var allowed = typeof who === 'string' ? (GROUPS[who] || GROUPS.staff)
                 : (who && who.length)     ? who
                 : GROUPS.staff;
@@ -180,7 +185,19 @@
       if(r.status !== 401) return r;
       return refresh().then(function(ok){
         if(!ok) return r;
-        opts.headers = headers(!!opts.body);
+        /* Andrew, 19 November: "logged in as admin it says I do not have
+           permission". A sign in lasts an hour; after that the first save
+           is refused, the session is renewed, and the save is sent again.
+           The second try used to go with fresh headers only, which dropped
+           every header the page had added, among them Prefer:
+           return=representation. The save went in, but nothing came back,
+           and the page read nothing back as not allowed. Now only the
+           sign in headers are renewed and the page's own are kept. */
+        var fresh = headers(!!opts.body), keep = opts.headers || {};
+        Object.keys(keep).forEach(function(k){
+          if(k.toLowerCase() !== 'authorization' && k.toLowerCase() !== 'apikey') fresh[k] = keep[k];
+        });
+        opts.headers = fresh;
         return fetch(CONFIG.supabaseUrl + path, opts);
       });
     });

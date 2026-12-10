@@ -87,6 +87,8 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #people td.who input{display:block;margin:2px 0;width:240px}
 #people .dealer{display:flex;gap:6px;align-items:center}
+#people td.tick label,#people .add label.tick{display:flex;gap:6px;align-items:center;white-space:nowrap;font-weight:normal}
+#people .add label.tick{height:38px;margin:0;color:inherit;font-size:inherit}#people td.tick input,#people .add label.tick input{width:auto;min-width:0;margin:0}
 #people .dealer select[data-dealerof]{max-width:300px}
 #people td.acts{white-space:nowrap;width:1%}
 #people td.acts .mini{margin-left:4px}
@@ -104,6 +106,8 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
 .grid.gated{display:none}
 .grid.gated.show{display:grid}
 .grid{display:grid;gap:14px;grid-template-columns:1fr}
+.grid h2.grp{grid-column:1 / -1;margin:14px 0 -4px;font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.grid h2.grp:first-child{margin-top:0}
 @media(min-width:620px){.grid{grid-template-columns:1fr 1fr}}
 @media(min-width:900px){.grid{grid-template-columns:1fr 1fr 1fr}}
 
@@ -203,6 +207,7 @@ a.tile:active{transform:translateY(0)}
 const APPS = [
   {
     name: 'Go Back Required',
+    group: 'Installation',
     desc: 'Raise a go back from site: who was there, what went wrong, what is needed to finish.',
     url:  './goback/',
     icon: 'back',
@@ -210,6 +215,7 @@ const APPS = [
   },
   {
     name: 'Company Dashboard',
+    group: '',
     desc: 'Leads, sales, production and installation by GIDC month, against target.',
     url:  './dashboard/',
     icon: 'gauge',
@@ -222,6 +228,7 @@ const APPS = [
   },
   {
     name: 'Daily Production',
+    group: 'Production',
     desc: 'The shop\u2019s numbers for the day: doors cut, painted, packed, and remakes.',
     url:  './production/',
     icon: 'doors',
@@ -229,53 +236,115 @@ const APPS = [
   },
   {
     name: 'Go Backs',
+    group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
     url:  './gobacks/',
     icon: 'list',
     who:  'team'
   },
   {
-    name: 'In Home Measurement',
+    name: 'Door Inventory',
+    group: 'Production',
+    desc: 'Doors on the shelf. A dealer order with a matching door says so in the order email.',
+    url:  './inventory/',
+    icon: 'doors',
+    /* Andrew, 12 November. Everybody who works here can look; adding and
+       changing is staff, which the page and the database both hold. */
+    who:  'team'
+  },
+  {
+    name: 'Order Supplies',
+    group: 'Production',
+    desc: 'Paint, shop, hardware, sanding, install supplies and packaging materials: stock, what the schedule needs, and purchase orders.',
+    url:  './supplies/',
+    icon: 'cart',
+    /* Andrew, 20 November: Paint moves under Order Supplies, beside Shop,
+       Sanding and Install Supplies. Production and administrators, as
+       Paint was: can_use_paint() and can_use_supplies() in the database. */
+    who:  'shop'
+  },
+  {
+    name: 'Sales Map',
+    group: 'Sales',
+    desc: 'Every retail customer on a map by estimate date, coloured by how far they got, with the close rate by distance from the showrooms.',
+    url:  './salesmap/',
+    icon: 'map',
+    /* Andrew, 26 November: administrators only. can_see_sales_map() in
+       the database says the same. */
+    who:  'admin'
+  },
+  {
+    name: 'Web Leads',
+    group: 'Sales',
+    desc: 'Every lead from the website form as it comes in: follow up, set the status, write notes, link it to Access once booked.',
+    url:  './webleads/',
+    icon: 'phone',
+    /* Andrew, 26 November: for the receptionist. Administrators and office
+       staff (role user); can_use_web_leads() in the database says the same. */
+    who:  ['admin', 'user']
+  },
+  {
+    name: 'Sales Presentation',
+    group: 'Sales',
+    desc: 'The door sales presentation, slide by slide with its videos, to present full screen or download as a PDF.',
+    url:  './salesdeck/',
+    icon: 'present',
+    /* Andrew, 9 December: for the sales team. Sales and administrators only;
+       the page says the same. */
+    who:  ['admin', 'sales']
+  },
+  {
+    name: 'GIDC Quotation Utility',
+    group: 'Sales',
     desc: 'Measure a job on site, quote it, and download the sales contract workbook.',
     url:  'https://measurement.gidc.ca/?v=2',
     icon: 'ruler'
   },
   {
-    name: 'Summary Estimate',
-    desc: 'Turn a contract workbook into a customer facing estimate to print or send as a PDF.',
-    url:  './estimate/',
-    icon: 'papers'
+    name: 'Final Measure',
+    group: 'Project Management',
+    desc: 'The final measure at the house on a sold job: door by door on a phone or tablet, photos to CompanyCam, recorded on the dealer portal order.',
+    url:  'https://finalmeasure.gidc.ca/',
+    icon: 'ruler',
+    /* Andrew, 10 December: administrators and anybody with the Measure
+       Tech tick (People). can_final_measure() in the database says the same. */
+    who:  function(me){ return me.role === 'admin' || me.measure_tech === true; }
+  },
+  {
+    name: 'GIDC Dealer Portal',
+    group: 'Project Management',
+    desc: 'Every dealer order and every Grinyer order made from a sold job: Proliner files, final measurements, the Access upload file.',
+    url:  'https://dealers.gidc.ca/',
+    icon: 'globe'
+  },
+  {
+    name: 'Inventory Value',
+    group: 'Accounting',
+    desc: 'Everything on the shelf with a value: doors, paint and every supplies list, on hand times the price of one, with totals.',
+    url:  './value/',
+    icon: 'chart',
+    /* Andrew, 27 November. Administrators only: the page says the same. */
+    who:  'admin'
   },
   {
     name: 'Contract to QuickBooks',
+    group: 'Accounting',
     desc: 'Pull the line items off a signed contract and export the invoice and customer CSVs.',
     url:  './invoice/',
     icon: 'receipt'
   },
   {
-    name: 'Proliner Door Analysis',
-    desc: 'Check a Proliner measurement file against the sales order and flag anything that does not line up.',
-    url:  './proliner/',
-    icon: 'chart'
-  },
-  {
-    name: 'Door Packing Sequencer',
-    desc: 'Merge several orders into one bottom to top stacking order for loading the truck.',
-    url:  './packing/',
-    icon: 'boxes'
-  },
-  {
     name: 'Wholesale Order to QuickBooks',
+    group: 'Accounting',
     desc: 'Convert a wholesale dealer order into a QuickBooks Online import in US dollars, with discount and tariff applied.',
     url:  './wholesale/',
     icon: 'tag'
-  },
-  {
-    name: 'Export Documents',
-    desc: 'Build the proforma invoice, Lacey PPQ 505 and TSCA certification for a US shipment.',
-    url:  './exportdocs/',
-    icon: 'globe'
   }
+  /* Andrew, 27 November: Summary Estimate, Proliner Door Analysis, Door
+     Packing Sequencer and Export Documents are done inside the dealer
+     portal now, so their tiles are gone. Their folders stay on the site:
+     the portal's export documents are copied from exportdocs/ by
+     scripts/port-export-docs.js, and an old bookmark still opens. */
 ];
 
 const ICONS = {
@@ -290,7 +359,12 @@ const ICONS = {
   globe:  '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18z"/>',
   back:   '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v6"/>',
   list:   '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
-  gauge:  '<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l5-5"/><path d="M3 17h2M19 17h2"/>'
+  gauge:  '<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l5-5"/><path d="M3 17h2M19 17h2"/>',
+  paint:  '<rect x="3" y="3" width="15" height="6" rx="1"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/>',
+  map:    '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  phone:  '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+  present:'<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/><path d="M10 8l4 2-4 2z"/>',
+  cart:   '<path d="M3 4h2l2.4 11h11.2L21 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>'
 };
 
 function esc(s){
@@ -299,10 +373,24 @@ function esc(s){
 
 /* Drawn once the site knows who is looking, rather than at load, because
    what is on it depends on that. An installer sees one tile. */
+/* Andrew, 27 November: the tools in groups by what they are for. A
+   group shows only when it has a tool this login may open. The
+   dashboard sits on its own at the top. */
+/* Andrew, 10 December: Sales, Project Management, Production,
+   Installation, Accounting (Shop became Production). */
+const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting'];
 function drawGrid(me){
-  document.getElementById('grid').innerHTML = APPS.filter(function(a){
-    return GIDCAuth.mayOpen(me, a.who || 'staff');
-  }).map(a => {
+  const mine = APPS.filter(function(a){ return GIDCAuth.mayOpen(me, a.who || 'staff'); });
+  const order = GROUPS.concat(mine.map(a => a.group || '').filter(g => GROUPS.indexOf(g) < 0));
+  const many = order.filter(g => g && mine.some(a => (a.group || '') === g)).length > 1;
+  document.getElementById('grid').innerHTML = order.map(g => {
+    const list = mine.filter(a => (a.group || '') === g);
+    if(!list.length) return '';
+    return (g && many ? '<h2 class="grp">' + esc(g) + '</h2>' : '') + list.map(tileHtml).join('');
+  }).join('');
+}
+function tileHtml(a){
+  {
     const live = !!a.url;
     const tag  = live ? '<a class="tile" href="' + esc(a.url) + '">' : '<div class="tile soon">';
     const end  = live ? '</a>' : '</div>';
@@ -313,7 +401,7 @@ function drawGrid(me){
       '<span class="foot"><span class="chip">' + (live ? 'Open' : 'Not connected yet') + '</span>' +
       '<span class="go" aria-hidden="true">&rarr;</span></span>' +
       end;
-  }).join('');
+  }
 }
 
 /* ---- sign in ------------------------------------------------------------
@@ -366,6 +454,12 @@ var PEOPLE = {open:false, rows:[], dealers:[], editing:null, pending:{}, verify:
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
   manufacturing:'Manufacturing', installer:'Installer'};
 var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'admin'];
+/* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
+   (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
+   the row (profiles.measure_tech) on top of their team access, not a team
+   access of its own. Ticked with no team access, the login opens the Final
+   Measure app and nothing else. Administrators always can. */
+function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech' in u; }); }
 var DEALER_LABEL = {dealer:'Dealer', dealer_admin:'Dealer administrator'};
 var DEALER_PICK = ['dealer', 'dealer_admin'];
 /* Also on the screen for anybody who reads it later: a dealer
@@ -491,10 +585,14 @@ function drawPeople(loading, err){
   /* One line per person: name with the address under it, then the two
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
+  var tech = hasTechCol();
+  if(PEOPLE.rows.length && !tech)
+    h += '<p class="note bad">The Measure Tech column appears once final-measure.sql has run in Supabase.</p>';
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
+    (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
     '<th></th></tr></thead><tbody>';
-  if(!PEOPLE.rows.length) h += '<tr><td colspan="5">Nobody yet.</td></tr>';
+  if(!PEOPLE.rows.length) h += '<tr><td colspan="6">Nobody yet.</td></tr>';
   PEOPLE.rows.forEach(function(u){
     var self = ME && u.id === ME.id;
     var editing = PEOPLE.editing === u.id;
@@ -514,6 +612,9 @@ function drawPeople(loading, err){
       '<td>' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
         : '<select data-team="' + esc(u.id) + '">' +
           options(TEAM_PICK, TEAM_LABEL, u.role || '', 'None') + '</select>') + '</td>' +
+      (tech ? '<td class="tick"><label><input type="checkbox" data-mtech="' + esc(u.id) + '"' +
+        (u.measure_tech ? ' checked' : '') + (self && u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
+        '> Final Measure</label></td>' : '') +
       '<td><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
@@ -551,6 +652,8 @@ function drawPeople(loading, err){
     '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>' +
     '<div><label>Team access</label><select id="nu-team">' +
       options(TEAM_PICK, TEAM_LABEL, 'user', 'None') + '</select></div>' +
+    (hasTechCol() ? '<div><label>Measure Tech</label><label class="tick"><input id="nu-tech" type="checkbox"> ' +
+      'Final Measure</label></div>' : '') +
     '<div><label>Dealer access</label><select id="nu-dealerrole">' +
       options(DEALER_PICK, DEALER_LABEL, '', 'None') + '</select></div>' +
     '<div><label>For which dealer</label><select id="nu-dealer">' + dealerOptions('') +
@@ -561,7 +664,9 @@ function drawPeople(loading, err){
     '<p class="note">They get an email with a link to choose their own password, and ' +
     'following it confirms their address. The link works once and runs out after a while; ' +
     'Password link on their row sends a fresh one. Team access opens this site and the ' +
-    'measurement app. Dealer access opens the dealer portal for that one dealer: a Dealer ' +
+    'measurement app. Tick Measure Tech for anybody who does final measures, on top of ' +
+    'their team access (Sales and Measure Tech, say), or with Team access None for a login ' +
+    'that opens only the Final Measure app at finalmeasure.gidc.ca. Dealer access opens the dealer portal for that one dealer: a Dealer ' +
     'orders and sees prices, a Dealer administrator follows orders and sees no prices. ' +
     'Removing a login leaves that dealer’s orders alone.</p>' +
     '</div>';
@@ -688,13 +793,14 @@ document.addEventListener('click', function(e){
   if(d.add !== undefined){
     var name = $('nu-name').value.trim(), email = $('nu-email').value.trim();
     var team = $('nu-team').value, drole = $('nu-dealerrole').value, dealer = $('nu-dealer').value;
+    var ntech = !!($('nu-tech') && $('nu-tech').checked);
     if(name.length < 2) return peopleMsg('Give the person a name');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return peopleMsg('That is not an email address');
-    if(!team && !drole) return peopleMsg('Give them team access, dealer access, or both');
+    if(!team && !drole && !ntech) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
     if(drole && !dealer) return peopleMsg('Choose which dealer their dealer access is for');
     busy('Sending…');
     userAction({action:'create', name:name, email:email, role:team, dealer_role:drole,
-                dealer_id: drole ? dealer : ''}, 'create that login')
+                dealer_id: drole ? dealer : '', measure_tech: ntech}, 'create that login')
       .then(function(j){ loadPeople();
         peopleMsg(j.warning || ('An invitation has gone to ' + email +
           '. They choose their own password from it.'), !j.warning); })
@@ -707,9 +813,10 @@ document.addEventListener('click', function(e){
 document.addEventListener('change', function(e){
   var t = e.target, d = t.dataset || {};
   if(!PEOPLE.open) return;
-  var id = d.team || d.dealerrole || d.dealerof;
+  var id = d.team || d.dealerrole || d.dealerof || d.mtech;
   if(!id) return;
   var u = rowOf(id), change;
+  if(d.mtech !== undefined) change = {measure_tech: !!t.checked};
 
   if(d.team !== undefined) change = {role: t.value || null};
   if(d.dealerrole !== undefined){
@@ -774,6 +881,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.0 · 23 Oct 2026</div>
+<div class="gidc-build">Tools 3.16 · 10 Dec 2026</div>
 </body>
 </html>

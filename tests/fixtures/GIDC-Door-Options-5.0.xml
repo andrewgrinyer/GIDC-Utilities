@@ -1,0 +1,438 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProlinerDoorLibrary Version="Prodim Door Pro 1.0 (I)" Unit="inch">
+  <ProjectFields>
+    <Field Name="ProjectNumber" Type="TextOpt"/>
+    <Field Name="Customer" Type="TextOpt"/>
+    <Field Name="Street" Type="TextOpt"/>
+    <Field Name="City" Type="TextOpt"/>
+    <Field Name="Phone" Type="TextOpt"/>
+    <Field Name="SiteContact" Type="TextOpt"/>
+  </ProjectFields>
+  <MeasurementFields>
+  <Field Name="BlankDoorWxH_WxH" Type="TextOpt"/>
+  <Field Name="HingePos" Type="TextOpt"/>
+  <Field Name="LockPos" Type="TextOpt"/>
+  </MeasurementFields>
+  <Interior>
+    <Styles>
+      <Item>Foyer 1</Item>
+      <Item>Foyer 2</Item>
+      <Item>Powder</Item>
+      <Item>Powder 2</Item>
+      <Item>Basement</Item>
+      <Item>Kitchen</Item>
+      <Item>Den</Item>
+      <Item>Dining</Item>
+      <Item>Living</Item>
+      <Item>Laundry</Item>
+      <Item>Laundry Clst 1</Item>
+      <Item>Laundry Clst 2</Item>
+      <Item>Pantry</Item>
+      <Item>Garage</Item>
+      <Item>Office</Item>
+      <Item>Office Clst</Item>
+      <Item>Master Bed</Item>
+      <Item>Master Bath</Item>
+      <Item>Master Water Clst</Item>
+      <Item>Master Clst 1</Item>
+      <Item>Master Clst 2</Item>
+      <Item>Bed 1</Item>
+      <Item>Bed 1 Clst</Item>
+      <Item>Bed 1 Bath</Item>
+      <Item>Bed 2</Item>
+      <Item>Bed 2 Clst</Item>
+      <Item>Bed 2 Bath</Item>
+      <Item>Bed 3</Item>
+      <Item>Bed 3 Clst</Item>
+      <Item>Bed 3 Bath</Item>
+      <Item>Bed 4</Item>
+      <Item>Bed 4 Clst</Item>
+      <Item>Bed 4 Bath</Item>
+      <Item>Bed 5</Item>
+      <Item>Bed 5 Clst</Item>
+      <Item>Bed 5 Bath</Item>
+      <Item>Main Bath</Item>
+      <Item>Main Bath Clst</Item>
+      <Item>Linen 1</Item>
+      <Item>Linen 2</Item>
+      <Item>Furnace</Item>
+      <Item>Electrical</Item>
+      <Item>Utility</Item>
+      <Item>Basement Bed 1</Item>
+      <Item>Basement Bed 1 Clst</Item>
+      <Item>Basement Bed 1 Bath</Item>
+      <Item>Basement Bed 2</Item>
+      <Item>Basement Bed 2 Clst</Item>
+      <Item>Basement Bed 2 Bath</Item>
+      <Item>Basement Bath</Item>
+      <Item>Basement Bath Clst</Item>
+      <Item>Cold Room</Item>
+      <Item>Storage 1</Item>
+      <Item>Storage 2</Item>
+      <Item>Storage 3</Item>
+
+
+
+    </Styles>
+    <Thicknesses>
+      <Item>1.375</Item>
+      <Item>1.750</Item>
+    </Thicknesses>
+    <Reveals>
+      <Item>0.0938</Item>
+      <Item>0.125</Item>
+      <Item>0.1526</Item>
+    </Reveals>
+    <TopReveals>
+      <Item>0.0938</Item>
+      <Item>0.125</Item>
+    </TopReveals>
+    <FloorReveals>
+	  <Item>0.00</Item>	
+      <Item>0.1250</Item>
+      <Item>0.2500</Item>
+      <Item>0.3750</Item>
+      <Item>0.5000</Item>
+      <Item>0.5625</Item>
+      <Item>0.6250</Item>
+      <Item>0.7500</Item>
+      <Item>0.8175</Item>
+      <Item>1.0000</Item>
+      <Item>1.1250</Item>
+      <Item>1.2500</Item>
+      <Item>1.3750</Item>
+      <Item>1.5000</Item>
+      <Item>1.5625</Item>
+      <Item>1.6250</Item>
+      <Item>1.7500</Item>
+      <Item>1.8175</Item>
+    </FloorReveals>
+    <FloorRefs>
+      <Item>Existing</Item>
+    </FloorRefs>
+    <HingeBacksets>
+      <Item>0.1563</Item>
+      <Item>0.1875</Item>
+      <Item>0.2188</Item>
+      <Item>0.2500</Item>
+      <Item>0.2813</Item>
+      <Item>0.3125</Item>
+    </HingeBacksets>
+    <LockBacksets>
+      <Item>2.375</Item>
+      <Item>2.75</Item>
+    </LockBacksets>
+    <HingeTypes>
+      <Item>3 Inch 0.25 R</Item>
+      <Item>3 Inch 0.625 R</Item>
+      <Item>3.5 Inch 0.25 R</Item>
+      <Item>3.5 Inch 0.625 R</Item>
+      <Item>4.0 Inch 0.25 R</Item>
+      <Item>4.0 Inch 0.625 R</Item>
+    </HingeTypes>
+    <LockTypes>
+      <Item>NONE</Item>
+      <Item>Standard 2.375 BKST</Item>
+      <Item>Exterior 2.75 BKST</Item>
+      <Item>Dummy Sch STD 2.375 BKST</Item>
+      <Item>Dummy Sch Cust 2.375 BKST</Item>
+    </LockTypes>
+    <BlankDoors>
+      <Matrix FromWidth="10.00" UntilWidth="100.00" StepWidth="0.25" FromHeight="40.00" UntilHeight="155.00" StepHeight="0.25"/>
+    </BlankDoors>
+  </Interior>
+  <InteriorDouble>
+         <Styles>
+       <Item>Foyer 1</Item>
+      <Item>Foyer 2</Item>
+      <Item>Powder</Item>
+      <Item>Powder 2</Item>
+      <Item>Basement</Item>
+      <Item>Kitchen</Item>
+      <Item>Den</Item>
+      <Item>Dining</Item>
+      <Item>Living</Item>
+      <Item>Laundry</Item>
+      <Item>Laundry Clst 1</Item>
+      <Item>Laundry Clst 2</Item>
+      <Item>Pantry</Item>
+      <Item>Garage</Item>
+      <Item>Office</Item>
+      <Item>Office Clst</Item>
+      <Item>Master Bed</Item>
+      <Item>Master Bath</Item>
+      <Item>Master Water Clst</Item>
+      <Item>Master Clst 1</Item>
+      <Item>Master Clst 2</Item>
+      <Item>Bed 1</Item>
+      <Item>Bed 1 Clst</Item>
+      <Item>Bed 1 Bath</Item>
+      <Item>Bed 2</Item>
+      <Item>Bed 2 Clst</Item>
+      <Item>Bed 2 Bath</Item>
+      <Item>Bed 3</Item>
+      <Item>Bed 3 Clst</Item>
+      <Item>Bed 3 Bath</Item>
+      <Item>Bed 4</Item>
+      <Item>Bed 4 Clst</Item>
+      <Item>Bed 4 Bath</Item>
+      <Item>Bed 5</Item>
+      <Item>Bed 5 Clst</Item>
+      <Item>Bed 5 Bath</Item>
+      <Item>Main Bath</Item>
+      <Item>Main Bath Clst</Item>
+      <Item>Linen 1</Item>
+      <Item>Linen 2</Item>
+      <Item>Furnace</Item>
+      <Item>Electrical</Item>
+      <Item>Utility</Item>
+      <Item>Basement Bed 1</Item>
+      <Item>Basement Bed 1 Clst</Item>
+      <Item>Basement Bed 1 Bath</Item>
+      <Item>Basement Bed 2</Item>
+      <Item>Basement Bed 2 Clst</Item>
+      <Item>Basement Bed 2 Bath</Item>
+      <Item>Basement Bath</Item>
+      <Item>Basement Bath Clst</Item>
+      <Item>Cold Room</Item>
+      <Item>Storage 1</Item>
+      <Item>Storage 2</Item>
+      <Item>Storage 3</Item>
+
+    </Styles>
+    <Thicknesses>
+      <Item>1.375</Item>
+      <Item>1.750</Item>
+    </Thicknesses>
+    <Reveals>
+      <Item>0.0938</Item>
+      <Item>0.125</Item>
+      <Item>0.1526</Item>
+    </Reveals>
+    <TopReveals>
+      <Item>0.0938</Item>
+      <Item>0.125</Item>
+    </TopReveals>
+    <FloorReveals>
+      <Item>0.00</Item>	
+      <Item>0.1250</Item>
+      <Item>0.2500</Item>
+      <Item>0.3750</Item>
+      <Item>0.5000</Item>
+      <Item>0.5625</Item>
+      <Item>0.6250</Item>
+      <Item>0.7500</Item>
+      <Item>0.8175</Item>
+      <Item>1.0000</Item>
+      <Item>1.1250</Item>
+      <Item>1.2500</Item>
+      <Item>1.3750</Item>
+      <Item>1.5000</Item>
+      <Item>1.5625</Item>
+      <Item>1.6250</Item>
+      <Item>1.7500</Item>
+      <Item>1.8175</Item>
+    </FloorReveals>
+    <FloorRefs>
+      <Item>Existing</Item>
+    </FloorRefs>
+    <HingeBacksets>
+      <Item>0.1563</Item>
+      <Item>0.1875</Item>
+      <Item>0.2188</Item>
+      <Item>0.2500</Item>
+      <Item>0.2813</Item>
+      <Item>0.3125</Item>
+    </HingeBacksets>
+    <LockBacksets>
+      <Item>2.375</Item>
+      <Item>2.375</Item>
+    </LockBacksets>
+    <HingeTypes>
+      <Item>3 Inch 0.25 R</Item>
+      <Item>3 Inch 0.625 R</Item>
+      <Item>3.5 Inch 0.25 R</Item>
+      <Item>3.5 Inch 0.625 R</Item>
+      <Item>4.0 Inch 0.25 R</Item>
+      <Item>4.0 Inch 0.625 R</Item>
+    </HingeTypes>
+    <LockTypes>
+      <Item>NONE</Item>
+      <Item>Standard 2.375 BKST</Item>
+      <Item>Exterior 2.75 BKST</Item>
+      <Item>Dummy Sch STD 2.375 BKST</Item>
+      <Item>Dummy Sch Cust 2.375 BKST</Item>
+      <Item>Flush Bolt and Strike</Item>
+      <Item>FBS w STD Dummy</Item>
+      <Item>FBS w Cust Dummy</Item>
+     </LockTypes>
+    <BlankDoors>
+      <Matrix FromWidth="10.00" UntilWidth="100.00" StepWidth="0.25" FromHeight="40.00" UntilHeight="155.00" StepHeight="0.25"/>
+    </BlankDoors>
+    <Astragals>
+	<Item>0.000</Item>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+	<Item>0.3750</Item>
+	<Item>0.5000</Item>
+    </Astragals>
+  </InteriorDouble>
+  <Exterior>
+     <Styles>
+      <Item>Fire Door</Item>
+      <Item>Timber Door</Item>
+      <Item>Acoustic Door</Item>
+      <Item>Smoke Door</Item>
+      <Item>Aluminum Door</Item>
+      <Item>Custom Door</Item>
+      <Item>By Others</Item>
+    </Styles>
+    <Thicknesses>
+      <Item>1.375</Item>
+      <Item>1.750</Item>
+    </Thicknesses>
+    <Reveals>
+      <Item>0.00</Item>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+    </Reveals>
+    <TopReveals>
+      <Item>0.00</Item>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+      <Item>0.2500</Item>
+    </TopReveals>
+    <FloorReveals>
+	  <Item>0.00</Item>	
+      <Item>0.1250</Item>
+      <Item>0.2500</Item>
+      <Item>0.3750</Item>
+      <Item>0.5000</Item>
+      <Item>0.5625</Item>
+      <Item>0.6250</Item>
+      <Item>0.7500</Item>
+      <Item>0.8175</Item>
+      <Item>1.0000</Item>
+      <Item>1.1250</Item>
+      <Item>1.2500</Item>
+      <Item>1.3750</Item>
+      <Item>1.5000</Item>
+      <Item>1.5625</Item>
+      <Item>1.6250</Item>
+      <Item>1.7500</Item>
+      <Item>1.8175</Item>
+    </FloorReveals>
+    <FloorRefs>
+      <Item>Existing</Item>
+      <Item>Concrete</Item>
+      <Item>Wood</Item>
+      <Item>Tile</Item>
+      <Item>Threshold</Item>
+    </FloorRefs>
+    <HingeBacksets>
+      <Item>0.1563</Item>
+      <Item>0.1875</Item>
+      <Item>0.2188</Item>
+      <Item>0.2500</Item>
+      <Item>0.2813</Item>
+      <Item>0.3125</Item>
+    </HingeBacksets>
+    <LockBacksets>
+      <Item>0</Item>
+    </LockBacksets>
+    <HingeTypes>
+      <Item>Hinge TBD</Item>
+      <Item>Hinge Type 1</Item>
+      <Item>Hinge Type 2</Item>
+    </HingeTypes>
+    <LockTypes>
+      <Item>Lock TBD</Item>
+      <Item>Lock Type 1</Item>
+      <Item>Lock Type 2</Item>
+    </LockTypes>
+    <BlankDoors>
+      <Matrix FromWidth="10.00" UntilWidth="100.00" StepWidth="0.25" FromHeight="40.00" UntilHeight="155.00" StepHeight="0.25"/>
+    </BlankDoors>
+  </Exterior>
+  <ExteriorDouble>
+     <Styles>
+      <Item>Fire Door</Item>
+      <Item>Timber Door</Item>
+      <Item>Acoustic Door</Item>
+      <Item>Smoke Door</Item>
+      <Item>Aluminum Door</Item>
+      <Item>Custom Door</Item>
+      <Item>By Others</Item>
+    </Styles>
+    <Thicknesses>
+      <Item>1.375</Item>
+      <Item>1.750</Item>
+    </Thicknesses>
+    <Reveals>
+      <Item>0.00</Item>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+    </Reveals>
+    <TopReveals>
+      <Item>0.00</Item>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+	  <Item>0.2500</Item>
+    </TopReveals>
+    <FloorReveals>
+	  <Item>0.00</Item>	
+      <Item>0.1250</Item>
+      <Item>0.2500</Item>
+      <Item>0.3750</Item>
+      <Item>0.5000</Item>
+      <Item>0.5625</Item>
+      <Item>0.6250</Item>
+      <Item>0.7500</Item>
+      <Item>0.8175</Item>
+      <Item>1.0000</Item>
+      <Item>1.1250</Item>
+      <Item>1.2500</Item>
+      <Item>1.3750</Item>
+      <Item>1.5000</Item>
+      <Item>1.5625</Item>
+      <Item>1.6250</Item>
+      <Item>1.7500</Item>
+      <Item>1.8175</Item>
+    </FloorReveals>
+    <FloorRefs>
+      <Item>Existing</Item>
+      <Item>Concrete</Item>
+      <Item>Wood</Item>
+      <Item>Tile</Item>
+      <Item>Threshold</Item>
+    </FloorRefs>
+    <HingeBacksets>
+      <Item>0.1563</Item>
+      <Item>0.1875</Item>
+      <Item>0.2188</Item>
+      <Item>0.2500</Item>
+      <Item>0.2813</Item>
+      <Item>0.3125</Item>
+    </HingeBacksets>
+    <LockBacksets>
+      <Item>0</Item>
+    </LockBacksets>
+    <HingeTypes>
+      <Item>Hinge TBD</Item>
+      <Item>Hinge Type 1</Item>
+      <Item>Hinge Type 2</Item>
+    </HingeTypes>
+    <LockTypes>
+      <Item>Lock TBD</Item>
+      <Item>Lock Type 1</Item>
+      <Item>Lock Type 2</Item>
+    </LockTypes>
+    <BlankDoors>
+      <Matrix FromWidth="10.00" UntilWidth="100.00" StepWidth="0.25" FromHeight="40.00" UntilHeight="155.00" StepHeight="0.25"/>
+    </BlankDoors>
+    <Astragals>
+      <Item>0.0938</Item>
+      <Item>0.1250</Item>
+    </Astragals>
+  </ExteriorDouble>
+</ProlinerDoorLibrary>

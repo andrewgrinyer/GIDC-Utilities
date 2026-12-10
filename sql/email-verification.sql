@@ -244,7 +244,9 @@ begin
                when not public.email_ok() then null
                when p.dealer_role is not null and p.dealer_id is not null
                  then p.dealer_id
-               when p.role = 'user'
+               -- staff, and (10 Dec 2026) the Measure Tech tick: Grinyer's side only
+               when p.role = 'user' or (coalesce((to_jsonb(p) ->> 'measure_tech')::boolean, false)
+                                       and p.role is distinct from 'admin')
                  then (select d.id from public.dealers d
                         where lower(regexp_replace(d.slug, '[^a-zA-Z0-9]', '', 'g')) = 'grinyer'
                         order by d.active desc nulls last, d.slug

@@ -1,0 +1,19 @@
+/* GIDC Final Measure. The page is fetched network first, so a new build is
+   seen at once; the saved copy only answers when there is no signal, so the
+   app still opens in a basement. Nothing that is not a success is stored.
+   Supabase is never cached. */
+const CACHE = 'fm-1.13';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const keepable = r => !!r && r.ok && r.type !== 'opaque';
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys()
+  .then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
+function store(req, res){ if(!keepable(res)) return res; const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res; }
+self.addEventListener('fetch', e => {
+  const req = e.request; if(req.method !== 'GET') return;
+  const url = new URL(req.url); if(url.origin !== location.origin) return;
+  const isPage = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
+  if(isPage){ e.respondWith(fetch(req).then(res => store(req, res))
+    .catch(() => caches.match(req).then(r => (keepable(r) ? r : null) || caches.match('./index.html')))); return; }
+  e.respondWith(caches.match(req).then(r => (keepable(r) ? r : null) || fetch(req).then(res => store(req, res))));
+});

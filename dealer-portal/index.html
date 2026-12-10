@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.25 · 6 Dec 2026";
+const BUILD  = "Dealer portal 2.30 · 10 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -1686,7 +1686,9 @@ async function signIn(email, password){
    because a column that is not there yet is a 400 and would keep every
    dealer out over a column. dealer_role arrives with two-sided-access.sql,
    email_verified_at with email-verification.sql. */
-const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at",
+/* 2.28: measure_tech is the Measure Tech tick (final-measure.sql, 10 Dec) */
+const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at,measure_tech",
+                "id,name,role,dealer_role,dealer_id,email_verified_at",
                 "id,name,role,dealer_role,dealer_id", "id,name,role,dealer_id"];
 async function whoami(){
   if(!session || !session.user) return null;
@@ -4493,7 +4495,7 @@ function renderBar(){
     stamp +
     '<div class="who"><b>' + esc(state.me.name || "") + "</b>" +
     (isAdmin() ? "Grinyer administrator"
-               : (isHouse() ? "Grinyer staff" : esc(d ? d.name : "Dealer"))) +
+               : (isHouse() ? (state.me.role === "user" || !state.me.measure_tech ? "Grinyer staff" : "Grinyer Measure Tech") : esc(d ? d.name : "Dealer"))) +
     ' &nbsp;<a href="#" data-signout="1" style="color:var(--red)">Sign out</a></div>';
 }
 
@@ -5574,6 +5576,11 @@ async function openOrder(id){
   try{ state.order = await loadOrder(id); state.order.form = state.order.form || {rows:[]};
          /* an order saved by an earlier build can carry a blank that is not a
             door we stock, so it is put right on the way in and said out loud */
+         /* 2.26: an order the database made from a sold measurement job
+            (sql/sold-jobs-to-portal.sql) carries the lines of the signed
+            contract. They get every field a line made here has, their own
+            values kept, door numbers included. */
+         state.order.form.rows = state.order.form.rows.map(r => r && r.fromJob && !("stdW" in r) ? newRow(r) : r);
          state.order.form.rows.forEach(setOpening);
          /* and a non swing line still carrying a swing's measurement, from an
             order saved before the reading was put aside on a type change */
@@ -8429,6 +8436,49 @@ function renderOrder(){
       '<div>' + (state.notice.head ? "<b>" + esc(state.notice.head) + "</b> " : "") +
       esc(state.notice.text) + "</div>" +
       '<button class="note-x" data-noticeclose="1" title="Close">&times;</button></div>';
+
+  /* 2.26, Andrew 9 Dec: made by itself when Access marked the measurement
+     job Sold. Says where it came from so nobody wonders who typed it. */
+  const fj = (o.form || {}).fromJob;
+  if(fj && (isAdmin() || isHouse()))
+    h += '<div class="note info"><div><b>From the Measurement App.</b> ' +
+      esc([fj.sold_on ? "Sold " + fmtDate(fj.sold_on) : "",
+           fj.estimate_id ? "Access estimate " + fj.estimate_id : "",
+           fj.order_no ? "job " + fj.order_no : "",
+           fj.lines_from === "signed" ? "doors as signed on the contract"
+             : "doors from the job (not signed in the app)"].filter(Boolean).join(" · ")) +
+      ". The opening numbers are the contract\u2019s. Drop the Proliner XML and PRLD files from the final measure on this order." +
+      /* 2.30, Andrew 10 Dec: who sold it and who measured it (Final Measure) */
+      "<br><b>Sold By:</b> " + esc(fj.rep || "not on the job") +
+      " &nbsp; <b>Measured By:</b> " + esc(((o.form || {}).finalMeasure || {}).measuredBy || ((o.form || {}).finalMeasure || {}).confirmedBy || "not measured yet") + "</div></div>";
+
+  /* 2.27: the Final Measure app (measurement.gidc.ca/final.html) writes the
+     final sizes, hinges and directions onto the lines, and on Confirm a
+     list of every change from the sold contract. Shown here so the office
+     sees what changed at the house before confirming the order. */
+  const fm = (o.form || {}).finalMeasure;
+  if(fm && (isAdmin() || isHouse())){
+    const list = (fm.changes || []);
+    h += '<div class="note ' + (fm.confirmedAt ? "ok" : "warn") + '"><div><b>' +
+      (fm.confirmedAt ? "Final Measure confirmed by " + esc(fm.confirmedBy || "") + " on " + fmtDate(fm.confirmedAt) + "."
+                      : "Final Measure in progress, not confirmed yet.") + "</b>" +
+      (list.length ? list.map(c => "<br>Door " + esc(c.opening) + ": " + esc((c.changes || []).concat(
+           (c.flags || []).map(x => "CHECK " + x)).join("; "))).join("")
+                   : (fm.confirmedAt ? " No changes from the sold contract." : "")) + "</div></div>";
+    /* 2.29: Final Measure 1.7, the measured Proliner file read at the house,
+       and the customer's door colour sign off with the signature */
+    if(fm.proliner)
+      h += '<div class="note info"><div><b>Measured Proliner file ' + esc(fm.proliner.file || "") + "</b> read on " + fmtDate(fm.proliner.at) +
+        ": blank doors " + esc((fm.proliner.doors || []).map(d => "Door " + d).join(", ") || "none") +
+        ((fm.proliner.notOnOrder || []).length ? ". In the file but not on this order: " + esc(fm.proliner.notOnOrder.join(", ")) : "") + ".</div></div>";
+    const so = fm.colourSignOff;
+    if(so)
+      h += '<div class="note ok"><div><b>Door colours signed off by ' + esc(so.name || "") + " on " + fmtDate(so.at) + "</b>" +
+        (so.colours || []).map(c => "<br>" + esc(c.colour) + ", door" + ((c.doors || []).length > 1 ? "s " : " ") + esc((c.doors || []).join(", ")) + ": " +
+          (c.to ? "<b>changed to " + esc(c.to) + "</b>" : "correct")).join("") +
+        (/^data:image\/png;base64,/.test(so.sig || "") ? '<br><img alt="Customer signature" src="' + so.sig + '" style="max-width:320px;width:100%;background:#fff;border:1px solid #ddd;border-radius:8px;margin-top:6px">' : "") +
+        "</div></div>";
+  }
 
   h += '<div class="cards">' +
     stat(doors, "Doors") + stat(panels, "Panels") +
@@ -11360,7 +11410,10 @@ async function afterSignin(){
      login orders for Grinyer's own record, so the office reviews and submits
      an order the same way a dealer does. The database says the same thing in
      my_dealer(), so the rules and the screen agree. */
-  if(me.role === "user" && !me.dealer_id){
+  /* 2.28, Andrew 10 Dec: a Measure Tech is on Grinyer's side too, like
+     office staff: Grinyer orders only. An administrator sees everything. */
+  const houseSide = me.role === "user" || me.measure_tech === true;
+  if(houseSide && me.role !== "admin" && !me.dealer_id){
     const house = state.dealers.find(d => lc(d.slug) === GIDC_SLUG);
     if(house) me.dealer_id = house.id;
   }
@@ -11373,7 +11426,7 @@ async function afterSignin(){
   /* so the order form can put the right letterhead on itself */
   await decodeLogos();
   if(!isAdmin() && !me.dealer_id)
-    throw new Error(me.role === "user"
+    throw new Error(houseSide
       ? "Grinyer's own dealer record is missing. Run gidc-inhouse-setup.sql in Supabase."
       : "This account is not linked to a dealer yet. Speak to Grinyer.");
   /* Not asked for at all, rather than asked for and hidden. The policy
