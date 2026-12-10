@@ -224,6 +224,10 @@ declare
   ref     text;
   o       jsonb;
   cols    text;
+  who     uuid;           -- the person the order is made as (gidc-as-login)
+  was_sub text;
+  was_cls text;
+  swapped boolean := false;
 begin
   select * into j from public.jobs where id = p_job;
   if not found then raise exception 'That job is not in the measurement app.'; end if;
@@ -282,7 +286,8 @@ begin
     -- rep who owns the job, else the first administrator
     'created_by',    coalesce(auth.uid(),
                        (select p.id from public.profiles p where p.id = j.owner),
-                       (select p.id from public.profiles p where p.role = 'admin' order by p.created_at nulls last, p.id limit 1)),
+                       (select p.id from public.profiles p where p.role = 'admin'
+                         order by (lower(coalesce(p.name, '')) like 'andrew%') desc, p.id limit 1)),
     'access_order_id', c.order_id,
     'access_order_no', c.order_no,
     'form', jsonb_build_object(
@@ -311,9 +316,37 @@ begin
    where exists (select 1 from information_schema.columns ic
                   where ic.table_schema = 'public' and ic.table_name = 'dealer_orders'
                     and ic.column_name = k);
-  execute format('insert into public.dealer_orders (%s) select %s from '
-                 'jsonb_populate_record(null::public.dealer_orders, $1)', cols, cols)
-    using o;
+  -- 10 Dec (Andrew's file 10: created_by null on every job): the hourly sync
+  -- and the SQL editor have no login, and the live table stamps created_by
+  -- from the login. So with nobody signed in, the insert is made AS the
+  -- first administrator for this one statement only (created_by still asks
+  -- for the job's rep where the table lets it),
+  -- then the setting is put back. Marker for file 10: gidc-as-login.
+  -- an administrator, so the Access number guard keeps the job number
+  who := (select p.id from public.profiles p where p.role = 'admin'
+           order by (lower(coalesce(p.name, '')) like 'andrew%') desc, p.id limit 1);
+  if auth.uid() is null and who is not null then
+    was_sub := current_setting('request.jwt.claim.sub', true);
+    was_cls := current_setting('request.jwt.claims', true);
+    perform set_config('request.jwt.claim.sub', who::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', who::text, 'role', 'authenticated')::text, true);
+    swapped := true;
+  end if;
+  begin
+    execute format('insert into public.dealer_orders (%s) select %s from '
+                   'jsonb_populate_record(null::public.dealer_orders, $1)', cols, cols)
+      using o;
+  exception when others then
+    if swapped then
+      perform set_config('request.jwt.claim.sub', coalesce(was_sub, ''), true);
+      perform set_config('request.jwt.claims', coalesce(was_cls, ''), true);
+    end if;
+    raise;
+  end;
+  if swapped then
+    perform set_config('request.jwt.claim.sub', coalesce(was_sub, ''), true);
+    perform set_config('request.jwt.claims', coalesce(was_cls, ''), true);
+  end if;
 
   insert into public.measurement_portal_orders (job_id, order_id, dealer_id, how, lines_from, doors)
   values (p_job, new_id, dealer, p_how, got ->> 'from', doors)

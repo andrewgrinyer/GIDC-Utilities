@@ -6,11 +6,18 @@
 -- Needs sold-jobs-to-portal.sql first.
 -- v2 (10 Dec): the answer is a table, one line per job, with the reason
 -- if a job could not be made (v1 only said it in the Messages area).
+-- v3: stops at once if file 1 was not rerun with the 10 Dec copy.
 drop table if exists pg_temp.gidc_import_result;
 create temp table gidc_import_result (n serial, job text, customer text, sold date, result text);
 do $$
 declare r record; got jsonb;
 begin
+  -- file 1 must be the 10 Dec copy (makes the order as a login, marker gidc-as-login)
+  if not exists (select 1 from pg_proc where proname = 'gidc_make_portal_order' and prosrc like '%gidc-as-login%') then
+    insert into gidc_import_result(job, customer, sold, result)
+      values ('', 'STOP', null, 'File 1 is an older copy. Download file 1 again, run it, then run this file again.');
+    return;
+  end if;
   for r in
     select j.id, coalesce(j.customer, j.data ->> 'customer') as who, c.sold_on
       from public.jobs j
