@@ -51,6 +51,9 @@ const STOCK_HINGE = '3.0_R0.2500';
 const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
 const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
 const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
+// Final Measure 1.9, Andrew 10 Dec: the astragal on a double is picked from the library, 0 unless picked
+const STOCK_ASTRAGALS = ['0.0000', '0.2500', '0.3750', '0.5000'];
+const astragalOf = (r, list) => { const a = (r.final && r.final.astragal) || ''; return list.some(v => +v === +a) && a !== '' ? (+a).toFixed(4) : '0.0000'; };
 const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
 const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
 const stockName = o => {
@@ -109,7 +112,7 @@ function stockMeasurement(r){
       // no PassiveType and (below) no SwingType: this library has no passive handle and the upload refused it (10 Dec)
       I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
-           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>' + astragalOf(r, STOCK_ASTRAGALS) + '</Astragal>\n' : '') +
     blank('Active') + (dbl ? blank('Passive') : '') +
     I(4) + '</' + tag + '>\n' +
     I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
@@ -141,6 +144,7 @@ const GIDC = {
   locks: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST'],
   locksDouble: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST',
                 'Flush Bolt and Strike', 'FBS w STD Dummy', 'FBS w Cust Dummy'],
+  astragals: ['0.000', '0.0938', '0.1250', '0.3750', '0.5000'],
   lock: 'Standard 2.375 BKST', passive: 'Dummy Sch STD 2.375 BKST', hinge: '3 Inch 0.25 R',
   // the library's only FloorRefs item is Existing
   floorRef: 'Existing'
@@ -185,7 +189,7 @@ function gidcMeasurement(r){
       (dbl ? T(6) + '<PassiveType>' + x(gidcLock(r, true)) + '</PassiveType>\n' : T(6) + '<Measure>' + (none ? 'No' : 'Yes') + '</Measure>\n') +
       T(5) + '</Locks>\n' +
     (dbl ? T(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + T(5) + '<Type>Symmetrical</Type>\n' +
-           T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+           T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
     T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +

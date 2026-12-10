@@ -162,12 +162,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.8 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.9 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.8 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.9 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -407,6 +407,9 @@ const STOCK_HINGE = '3.0_R0.2500';
 const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
 const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
 const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
+// Final Measure 1.9, Andrew 10 Dec: the astragal on a double is picked from the library, 0 unless picked
+const STOCK_ASTRAGALS = ['0.0000', '0.2500', '0.3750', '0.5000'];
+const astragalOf = (r, list) => { const a = (r.final && r.final.astragal) || ''; return list.some(v => +v === +a) && a !== '' ? (+a).toFixed(4) : '0.0000'; };
 const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
 const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
 const stockName = o => {
@@ -465,7 +468,7 @@ function stockMeasurement(r){
       // no PassiveType and (below) no SwingType: this library has no passive handle and the upload refused it (10 Dec)
       I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
-           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>' + astragalOf(r, STOCK_ASTRAGALS) + '</Astragal>\n' : '') +
     blank('Active') + (dbl ? blank('Passive') : '') +
     I(4) + '</' + tag + '>\n' +
     I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
@@ -497,6 +500,7 @@ const GIDC = {
   locks: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST'],
   locksDouble: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST',
                 'Flush Bolt and Strike', 'FBS w STD Dummy', 'FBS w Cust Dummy'],
+  astragals: ['0.000', '0.0938', '0.1250', '0.3750', '0.5000'],
   lock: 'Standard 2.375 BKST', passive: 'Dummy Sch STD 2.375 BKST', hinge: '3 Inch 0.25 R',
   // the library's only FloorRefs item is Existing
   floorRef: 'Existing'
@@ -541,7 +545,7 @@ function gidcMeasurement(r){
       (dbl ? T(6) + '<PassiveType>' + x(gidcLock(r, true)) + '</PassiveType>\n' : T(6) + '<Measure>' + (none ? 'No' : 'Yes') + '</Measure>\n') +
       T(5) + '</Locks>\n' +
     (dbl ? T(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + T(5) + '<Type>Symmetrical</Type>\n' +
-           T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+           T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
     T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
@@ -558,7 +562,7 @@ function gidcPreset(o, when){
     '\t</Project>\n</ProlinerDoor>\n';
 }
 
-return {stockPreset, gidcPreset, GIDC, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, BACKSET: STOCK_BACKSET, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
+return {stockPreset, gidcPreset, GIDC, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, ASTRAGALS: STOCK_ASTRAGALS, BACKSET: STOCK_BACKSET, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
 })();
 /* PROLINER FILE END */
 /* SIZE PAD ADAPTER
@@ -691,6 +695,12 @@ const isSwing = r => PROLINER.isSwing(r);   // 1.6, Andrew 10 Dec: every swing a
 const isThree = r => isBifold(r) || isBypass(r);
 // 1.8, Andrew 10 Dec: swing direction is asked only on pre hung doors (single and double swing get it on the Proliner)
 const askSwing = r => isSwing(r) && !PROLINER.inFile(r);
+/* 1.9, Andrew 10 Dec: single and double swing doors are asked only the slab
+   width and height, whole inches; the Proliner measures the rest. Doubles
+   also pick the astragal (library list, 0 unless picked). Final Measure only. */
+const SLAB_W = Array.from({length: 13}, (_, i) => 12 + i * 2), SLAB_H = [80, 84, 90, 96];
+const isSlab = r => PROLINER.inFile(r);
+const astragals = () => plLib() === 'gidc' ? PROLINER.GIDC.astragals : PROLINER.ASTRAGALS;
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
 const soldOf = r => r.sold || {};
@@ -708,7 +718,10 @@ function finalFields(r){
 /* what is still to do on a door, in words */
 function todo(r){
   const f = r.final || {}, out = [];
-  if(isThree(r)){
+  if(isSlab(r)){
+    if(num(f.slabW) == null) out.push('slab width');
+    if(num(f.doorH) == null) out.push('slab height');
+  } else if(isThree(r)){
     const miss = THREE_W.concat(THREE_H).filter(([k]) => num(f[k]) == null);
     if(miss.length) out.push(miss.length + ' of the 6 sizes');
   } else {
@@ -936,7 +949,17 @@ function viewDoor(){
     '</div></div>';
 
   // sizes: entered exactly as in the GIDC Quotation Utility (1.4)
-  if(isThree(r)){
+  if(isSlab(r)){
+    const dbl = /double/i.test(typeOf(r)), A = astragals(), a = A.find(v => sameNum(v, f.astragal)) || A[0];
+    h += '<div class="card"><h3>Final measurement</h3>' +
+      '<label>' + (dbl ? 'Slab width, each door' : 'Slab width') + (num(f.slabW) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
+      chips(SLAB_W.map(n => [String(n), n + '"']), f.slabW || '', 'slabW') +
+      (s.slabW ? '<div class="was">Sold as ' + esc(inch(s.slabW)) + '</div>' : '') +
+      '<div style="height:12px"></div><label>Slab height' + (num(f.doorH) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
+      chips(SLAB_H.map(n => [String(n), n + '"']), f.doorH || '', 'doorH') +
+      '<div class="was">Sold as ' + esc(inch(s.height != null ? s.height : r.height)) + '. Whole inches only, the Proliner measures the rest.</div>' +
+      (dbl ? '<div style="height:12px"></div><label>Astragal width</label>' + chips(A.map(v => [v, v]), a, 'astragal') : '') + '</div>';
+  } else if(isThree(r)){
     h += '<div class="card"><h3>Final measurement</h3>' + threeDiagram(r) +
       '<div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
       (num(f.openW) != null || num(f.openH) != null ? esc((f.openW ? inch(f.openW) : '?') + ' x ' + (f.openH ? inch(f.openH) : '?')) : 'not yet') + '</span></div>' +
@@ -945,13 +968,15 @@ function viewDoor(){
   h += '<div class="card"><h3>Final measurement</h3><div class="grid2">' +
     padBox('openW', 'Door opening width (in)', f.openW, true, 'Tap to enter the width') +
     padBox('openH', 'Door opening height (in)', f.openH, true, 'Tap to enter the height') + '</div>';
-  const bd = bigDiffs(r);
-  h += '<div id="diffs">' + (bd.length ? bd.map(t => '<div class="flag bad">' + esc(t) + '. Check it, it may be a typing slip.</div>').join('') : '') + '</div>';
-  h += '<div class="grid2" style="margin-top:12px"><div>' +
-    padBox('doorH', 'Door height (in)', f.doorH, false, 'Tap to type a size') +
-    '<div class="was">Blank keeps ' + esc(inch(s.height != null ? s.height : r.height)) + '</div></div><div>' +
-    padBox('doorW', 'Slab width (in)', f.slabW, false, 'Tap to type a size') +
-    '<div class="was">' + (s.slabW ? 'Blank keeps ' + esc(inch(s.slabW)) : 'Only if it must change') + '</div></div></div></div>';
+  if(!isSlab(r)){
+    const bd = bigDiffs(r);
+    h += '<div id="diffs">' + (bd.length ? bd.map(t => '<div class="flag bad">' + esc(t) + '. Check it, it may be a typing slip.</div>').join('') : '') + '</div>';
+    h += '<div class="grid2" style="margin-top:12px"><div>' +
+      padBox('doorH', 'Door height (in)', f.doorH, false, 'Tap to type a size') +
+      '<div class="was">Blank keeps ' + esc(inch(s.height != null ? s.height : r.height)) + '</div></div><div>' +
+      padBox('doorW', 'Slab width (in)', f.slabW, false, 'Tap to type a size') +
+      '<div class="was">' + (s.slabW ? 'Blank keeps ' + esc(inch(s.slabW)) : 'Only if it must change') + '</div></div></div></div>';
+  }
 
   // type specific
   if(isSwing(r)){

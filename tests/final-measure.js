@@ -110,8 +110,11 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('door 1 done', /This door is done/.test(await page.innerText('#app')), await page.innerText('#app'));
   await page.click('#dock .primary');                            // Next door (3)
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
-  await size('openW', 30.375); await size('openH', 80.5);
-  await size('doorH', 79.5);
+  // 1.9: a single swing is asked only the slab width and height, whole inches
+  const sw = await page.$$eval('[data-set="slabW"]', b => b.map(x => x.dataset.v)), sh = await page.$$eval('[data-set="doorH"]', b => b.map(x => x.dataset.v));
+  check('single swing: slab widths 12 to 36 by 2, heights 80 84 90 96, no opening boxes', sw.join() === '12,14,16,18,20,22,24,26,28,30,32,34,36' && sh.join() === '80,84,90,96' &&
+    !(await page.$('[data-padof]')) && !(await page.$('[data-set="astragal"]')), [sw, sh]);
+  await page.click('[data-set="slabW"][data-v="32"]'); await page.click('[data-set="doorH"][data-v="84"]');
   check('a swing slab is now asked swing, hinges, backset and handle (1.6)', !!(await page.$('[data-set="hQty"]')) && !!(await page.$('[data-set="lock"]')), null);
   const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
   const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));
@@ -141,7 +144,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.click('#dock .primary');                            // Review and Confirm
   const conf = await page.innerText('#app');
   await shot('fm-5-confirm.png');
-  check('confirm lists the changes', /Opening width 47\.5" to 48\.5"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
+  check('confirm lists the changes', /Opening width 47\.5" to 48\.5"/.test(conf) && /Door height 80" to 84"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
   check('confirm shows door 1 in red', /has a size far from the first measurement: 1/.test(conf), conf);
   await page.click('#ck'); await page.click('[data-confirm]');
   await page.waitForTimeout(800);
@@ -149,7 +152,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
   check('door 1 width is the narrowest of the three (48.5), sold size kept as read', r1 && r1.width === 48.5 && r1.final.wT === "49" && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
   const r5 = last.form.rows.find(r => r.opening === '5');
-  check('door 3 (slab) gets 30.375 x 79.5, 2 hinges 3 Inch 0.25 R, no swing asked', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '2' && r3.hSize === '3 Inch 0.25 R' && !r3.final.swing, r3);
+  check('door 3 (slab) gets slab 32 x 84, 2 hinges 3 Inch 0.25 R, no swing asked', r3 && r3.final.slabW === '32' && r3.height === 84 && r3.hQty === '2' && r3.hSize === '3 Inch 0.25 R' && !r3.final.swing, r3);
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
   const px = fs.readFileSync(await dl2.path(), 'utf8'), m3 = (px.match(/<Measurement Name="3">[\s\S]*?<\/Measurement>/) || [''])[0],
         m5 = (px.match(/<Measurement Name="5">[\s\S]*?<\/Measurement>/) || [''])[0];
@@ -161,8 +164,8 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.evaluate(() => localStorage.setItem('fm:plLib', 'gidc'));
   const [dl3] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
   const g3 = fs.readFileSync(await dl3.path(), 'utf8');
-  check('GIDC file door 3 after the final measure: 2 hinges, backset 0.1875, 3 Inch 0.25 R, Side Right, blank 30x79.5',
-    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>30x79\.5</.test(g3), g3.slice(0, 2500));
+  check('GIDC file door 3 after the final measure: 2 hinges, backset 0.1875, 3 Inch 0.25 R, Side Right, blank 32x84',
+    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>32x84</.test(g3), g3.slice(0, 2500));
   check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));
