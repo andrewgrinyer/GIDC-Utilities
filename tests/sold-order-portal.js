@@ -66,6 +66,11 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     return {matched:res.matched, r3:{w:r3.width, h:r3.height, xml:r3.fromXml, hand:r3.handing, hq:r3.hQty}, r1w:r1.width};
   }, xml);
   check('Proliner measurement 3 lands on door 3 only', ap.matched === 1 && ap.r3.xml && ap.r1w == 47.5, ap);
+  // 2.27: the Final Measure app's confirmation shows on the order
+  const fmNote = await page.evaluate(() => { state.order.form.finalMeasure = {confirmedAt:'2026-12-10T15:00:00Z', confirmedBy:'Kevin Tech',
+    changes:[{opening:'1', changes:['Opening width 47.5" to 49"'], flags:['Opening width 49" against 47.5" first measured (+1.5")']}]}; render();
+    return [...document.querySelectorAll('#app .note')].map(n => n.innerText).join(' | '); });
+  check('Final Measure confirmation and changes show', /Final Measure confirmed by Kevin Tech/.test(fmNote) && /Door 1: Opening width 47.5" to 49"; CHECK/.test(fmNote), fmNote);
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

@@ -1,0 +1,92 @@
+// Final Measure 1.0 (measurement.gidc.ca/final.html): the tech walks a sold
+// order door by door on a phone, a size far from the first measurement is
+// flagged, the Confirm screen lists every change, and the order in the portal
+// gets the final sizes, hinges and directions without losing anything the
+// office typed meanwhile. Photos go to the companycam function named by door.
+// Fake Supabase, nothing leaves the machine.
+//
+//   node tests/final-measure.js      (SHOTS=dir saves pictures)
+const { chromium, devices } = require(process.env.PLAYWRIGHT || 'playwright');
+const path = require('path'), fs = require('fs'), http = require('http');
+const DIR = path.join(__dirname, '..', 'measurement-app');
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split('?')[0]); if(p === '/') p = '/final.html';
+  const f = path.join(DIR, p);
+  if(!f.startsWith(DIR) || !fs.existsSync(f)){ r.statusCode = 404; return r.end('nf'); }
+  r.setHeader('Content-Type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.png') ? 'image/png' : 'text/html'); r.end(fs.readFileSync(f));
+}).listen(8741);
+const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
+const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
+  customer_city:'Barrie', door_count:3, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
+let fails = 0; const patches = [], photos = [];
+const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  got: ' + JSON.stringify(got).slice(0, 700))); if(!ok) fails++; };
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext(Object.assign({}, devices['iPhone 13'], {geolocation:{latitude:44.39, longitude:-79.69}, permissions:['geolocation']}));
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
+    const req = route.request(), u = new URL(req.url()), m = req.method();
+    const j = (x, s=200) => route.fulfill({status:s, contentType:'application/json', body:JSON.stringify(x)});
+    if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:'user'}]);
+    if(u.pathname === '/rest/v1/dealer_orders' && m === 'GET') return j([JSON.parse(JSON.stringify(ORDER))]);
+    if(u.pathname === '/rest/v1/dealer_orders' && m === 'PATCH'){ const body = JSON.parse(req.postData()); patches.push(body); Object.assign(ORDER, body); return j([ORDER]); }
+    if(u.pathname === '/functions/v1/companycam'){ const body = JSON.parse(req.postData());
+      if(body.action === 'photo') photos.push({label:body.label, note:body.note, kind:body.kind, job:body.job, lat:body.lat, img:(body.image || '').length});
+      return j({project:'p9', url:'https://app.companycam.com/projects/p9'}); }
+    return j([]);
+  });
+  await page.goto('http://localhost:8741/final.html');
+  await page.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
+  await page.goto('http://localhost:8741/final.html');
+  await page.waitForSelector('[data-open="m1"]');
+  const shot = async n => { if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, n), fullPage:true}); };
+  await shot('fm-1-list.png');
+  check('list shows the sold job, not started', /Mary Smith/.test(await page.innerText('#app')) && /Not started/.test(await page.innerText('#app')), await page.innerText('#app'));
+  // the office changes the order while the tech works: a note typed on door 3
+  ORDER.form = JSON.parse(JSON.stringify(ORDER.form)); ORDER.form.rows[1].pinStop = 'office typed this';
+  await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
+  await shot('fm-2-job.png');
+  await page.click('#dock .primary');                            // Start at door 1
+  await page.fill('[data-f="openW"]', '49');                     // sold 47.5: off by 1.5
+  await page.fill('[data-f="openH"]', '80.25');
+  const flag = await page.innerText('#diffs');
+  check('a width 1.5" off the first measure is flagged', /Opening width 49" against 47.5"/.test(flag), flag);
+  await page.click('[data-set="open"][data-v="L"]');
+  await page.click('[data-set="handle"][data-v="ok"]');
+  await shot('fm-3-door1.png');
+  check('door 1 done', /This door is done/.test(await page.innerText('#app')), await page.innerText('#app'));
+  await page.click('#dock .primary');                            // Next door (3)
+  check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
+  await page.fill('[data-f="openW"]', '30.375'); await page.fill('[data-f="openH"]', '80.5');
+  await page.fill('[data-f="doorH"]', '79.5');
+  await page.click('[data-set="swing"][data-v="RI"]');
+  await page.click('[data-set="hQty"][data-v="3"]');
+  await page.click('[data-set="hSize"][data-v="3.5 Inch 0.625 R"]');
+  await page.click('[data-set="handle"][data-v="changed"]');
+  await page.selectOption('[data-h="handleType"]', 'Privacy');
+  await page.selectOption('[data-h="hwColour"]', 'Satin Nickel');
+  // a photo of door 3
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-ccam="door"]')]);
+  await chooser.setFiles(path.join(DIR, 'icon-192.png'));
+  await page.waitForFunction(() => !document.getElementById('ccam-badge'), null, {timeout:10000}).catch(() => {});
+  await page.waitForTimeout(500);
+  await shot('fm-4-door3.png');
+  await page.click('#dock .primary');                            // Review and Confirm
+  const conf = await page.innerText('#app');
+  await shot('fm-5-confirm.png');
+  check('confirm lists the changes', /Opening width 47\.5" to 49"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left In to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
+  check('confirm shows door 1 in red', /has a size far from the first measurement: 1/.test(conf), conf);
+  await page.click('#ck'); await page.click('[data-confirm]');
+  await page.waitForTimeout(800);
+  const last = patches[patches.length - 1] || {form:{rows:[]}};
+  const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
+  check('door 1 width is the final opening (49), sold size kept as read', r1 && r1.width === 49 && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
+  check('door 3 gets 30.375 x 79.5, 3 hinges 3.5 Inch 0.625 R, Right In', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '3' && r3.hSize === '3.5 Inch 0.625 R' && r3.final.swing === 'RI', r3);
+  check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
+  check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3', last.form.rows.map(r => r.opening));
+  check('confirmed by the tech, changes recorded', last.form.finalMeasure && last.form.finalMeasure.confirmedBy === 'Kevin Tech' && last.form.finalMeasure.changes.length === 2, last.form.finalMeasure);
+  check('photo sent to CompanyCam as Opening 3 Bed 1, Final Measure, with GPS', photos.length === 1 && photos[0].label === 'Opening 3 Bed 1' && photos[0].note === 'Final Measure' && photos[0].kind === 'door' && photos[0].job === 'j-signed' && photos[0].lat > 44 && photos[0].img > 100, photos);
+  check('no page errors', !errs.length, errs);
+  await b.close(); srv.close(); process.exit(fails ? 1 : 0);
+})();

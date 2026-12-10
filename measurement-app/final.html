@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Final Measure">
+<link rel="manifest" href="final.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>GIDC Final Measure</title>
+<!--
+  GIDC FINAL MEASURE (1.0, 9 December 2026)
+
+  Andrew, 9 December: once a job is sold, a different team member goes
+  back to the home and measures everything again with the Proliner. This
+  is that person's app, made for a phone or a tablet, and separate from
+  the measurement app on purpose. It walks the tech through the sold
+  order one door at a time and saves what is found onto the Grinyer order
+  in the dealer portal (the one sql/sold-jobs-to-portal.sql made when
+  Access marked the job Sold). The portal's order review screen does not
+  change: the office confirms the order there on a laptop.
+
+  At each door: the final opening, the door height, a flag when either is
+  far from the first measurement (a typing slip), handle confirmation,
+  quick picks for hinge size and quantity and the swing direction (swing
+  doors), the front door side (bypass), the open direction (bifold, so the
+  shop presets the pins and drills the knobs), a note and photos straight
+  to CompanyCam. Then a Confirm screen lists every change from the sold
+  contract so nothing goes through by accident.
+
+  Door numbers are the contract's and never change. Nothing here renumbers.
+
+  Same site and same sign in as the measurement app (measurement.gidc.ca),
+  so photos use the same companycam edge function, the same waiting queue
+  on the phone (IndexedDB gidc-companycam) and the same GPS rules, and
+  either app sends what the other left waiting.
+-->
+<style>
+:root{--ink:#1B1D21;--muted:#6B6F76;--rule:#E3E4E7;--soft:#F6F6F7;--brand:#B5121B;--ok:#1E7B45;--ok-soft:#E7F3EC;
+  --warn:#9A5B13;--warn-soft:#FBF1E3;--bad:#B5121B;--bad-soft:#FCE9EA;--chip:#EEF0F3}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--rule);padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header small{color:var(--muted);font-size:12px}
+main{max-width:760px;margin:0 auto;padding:12px 12px calc(110px + env(safe-area-inset-bottom))}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:19px;margin:0 0 4px}
+h3{font-size:15px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.sub{color:var(--muted);font-size:14px}
+.btn{appearance:none;border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:10px;padding:11px 14px;font:inherit;font-weight:600;cursor:pointer;min-height:44px}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.sm{padding:7px 10px;min-height:36px;font-size:14px}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 4px;font-weight:600}
+input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{width:100%;font:inherit;font-size:18px;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;background:#fff;color:var(--ink)}
+textarea{font-size:16px;min-height:70px}
+input.big{font-size:24px;font-weight:700;text-align:center}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{appearance:none;border:1px solid var(--rule);background:var(--chip);border-radius:999px;padding:10px 14px;font:inherit;font-weight:600;min-height:44px;cursor:pointer}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.flag{border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px}
+.flag.bad{background:var(--bad-soft);color:var(--bad);font-weight:600}
+.flag.warn{background:var(--warn-soft);color:var(--warn)}
+.flag.ok{background:var(--ok-soft);color:var(--ok)}
+.was{color:var(--muted);font-size:13px;margin-top:4px}
+.list .job{display:block;width:100%;text-align:left;margin-bottom:10px}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;background:var(--chip);color:var(--muted)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.dock{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--rule);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:6}
+.dock .btn{flex:1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px}
+.kv span:nth-child(odd){color:var(--muted)}
+.chg{border-top:1px solid var(--rule);padding:10px 0}
+.chg:first-child{border-top:0}
+.chg ul{margin:6px 0 0 18px;padding:0}
+.bad-t{color:var(--bad);font-weight:700}
+#toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;max-width:92vw;z-index:9;display:none}
+#ccam-badge{position:fixed;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:6px 12px;border-radius:999px;font-size:12px;z-index:8}
+.progress{height:6px;background:var(--rule);border-radius:3px;overflow:hidden;margin:8px 0 0}
+.progress i{display:block;height:100%;background:var(--ok)}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.steps button{min-width:44px}
+.steps .done{background:var(--ok-soft);border-color:#CFE4D5}
+.steps .cur{background:var(--ink);color:#fff;border-color:var(--ink)}
+.steps .flagged{background:var(--bad-soft);border-color:#F1C4C7;color:var(--bad)}
+@media (min-width:700px){main{padding-top:18px}}
+</style>
+</head>
+<body>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.0 · 9 Dec 2026</small></header>
+<main id="app"></main>
+<div id="toast"></div>
+<script>
+'use strict';
+const VERSION = 'Final Measure 1.0 · 9 Dec 2026';
+const CONFIG = {
+  supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
+  supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
+};
+/* who may use it: an allowlist, the portal's own (the people who order for Grinyer) */
+const FM_ROLES = ['admin', 'user'];
+/* Andrew, 9 Dec: identify large differences between the first and the final
+   measurement, to catch a typing slip. One inch either way is flagged. */
+const FLAG_IN = 1;
+/* hinge quick picks: Proliner's own names, so they read the same as its file */
+const HINGE_QTY = [2, 3, 4];
+const HINGE_SIZE = ['3 Inch 0.625 R', '3.5 Inch 0.625 R', '3.5 Inch 0.25 R', '3.5 Inch Square', '4 Inch 0.625 R', '4 Inch Square'];
+const SWING_DIRS = [['LI', 'Left In'], ['LO', 'Left Out'], ['RI', 'Right In'], ['RO', 'Right Out']];
+const BYPASS_FRONT = [['L', 'Left Door in Front'], ['R', 'Right Door in Front']];
+const BIFOLD_OPEN = [['L', 'Folds to the Left'], ['R', 'Folds to the Right'], ['B', 'Pair, Folds Both Ways']];
+/* the measurement app's own lists (LISTS in index.html) */
+const LISTS = {"handleType": ["Bifold Knob", "Finger Pull Round", "Finger Pull Square", "Passage", "Privacy", "Dummy", "Keyed", "N\\A", "Passage/Dummy", "Privacy/Dummy", "Barn Door", "Pocket", "Customer Supplied"], "handleStyle": ["N/A", "R -Latitude Standard", "R -Latitude Camelot", "R -Latitude Century", "R -Latitude Collins", "R -Latitude Upland", "R - Bowery Standard", "R - Bowery Camelot", "R - Bowery Century", "R - Bowery Collins", "R - Bowery Upland", "R - Broadway Standard", "R - Broadway Camelot", "R - Broadway Century", "R - Broadway Collins", "R - Broadway Upland", "R - Accent Standard", "R - Accent Camelot", "R - Accent Century", "R - Accent Collins", "R - Accent Upland", "R - Bell Standard", "R - Bell Camelot", "R - Bell Century", "R - Bell Collins", "R - Bell Upland", "R - Georgian Standard", "R - Georgian Camelot", "R - Georgian Century", "R - Georgian Collins", "R - Georgian Upland", "R - Orbit Standard", "R - Orbit Camelot", "R - Orbit Century", "R - Orbit Collins", "R - Orbit Upland", "R - Plymouth Standard", "R - Plymouth Camelot", "R - Plymouth Century", "R - Plymouth Collins", "R - Plymouth Upland", "R - Siena Standard", "R - Siena Camelot", "R - Siena Century", "R - Siena Collins", "R - Siena Upland", "R - Manhattan Standard", "R - Manhattan Camelot", "R - Manhattan Century", "R - Manhattan Collins", "R - Manhattan Upland", "R - Andover Standard", "R - Andover Camelot", "R - Andover Century", "R - Andover Collins", "R - Andover Upland", "R - Merano Standard", "R - Merano Camelot", "R - Merano Century", "R - Merano Collins", "R - Merano Upland", "R - Northbrook Standard", "R - Northbrook Camelot", "R - Northbrook Century", "R - Northbrook Collins", "R - Northbrook Upland", "C - Alexandria Standard", "C - Alexandria Alden", "C - Alexandria Kinsler", "C - Alexandria Camelot", "C - Alexandria Century", "C - Alexandria Collins", "C - Alexandria Upland", "C - Alexandria Rosewood", "C - Andover Standard", "C - Andover Alden", "C - Andover Kinsler", "C - Andover Camelot", "C - Andover Century", "C - Andover Collins", "C - Andover Upland", "C - Andover Rosewood", "C- Bowery Standard", "C- Bowery Alden", "C- Bowery Kinsler", "C- Bowery Camelot", "C- Bowery Century", "C- Bowery Collins", "C- Bowery Upland", "C- Bowery Rosewood", "C - Dempsey Standard", "C - Dempsey Alden", "C - Dempsey Kinsler", "C - Dempsey Camelot", "C - Dempsey Century", "C - Dempsey Collins", "C - Dempsey Upland", "C - Dempsey Rosewood", "C - Eller Standard", "C - Eller Alden", "C - Eller Kinsler", "C - Eller Camelot", "C - Eller Century", "C - Eller Collins", "C - Eller Upland", "C - Eller Rosewood", "C - Georgian Standard", "C - Georgian Alden", "C - Georgian Kinsler", "C - Georgian Camelot", "C - Georgian Century", "C - Georgian Collins", "C - Georgian Upland", "C - Georgian Rosewood", "C - Hobson Standard", "C - Hobson Alden", "C - Hobson Kinsler", "C - Hobson Camelot", "C - Hobson Century", "C - Hobson Collins", "C - Hobson Upland", "C - Hobson Rosewood", "C - Lattitude Standard", "C - Lattitude Alden", "C - Lattitude Kinsler", "C - Lattitude Camelot", "C - Lattitude Century", "C - Lattitude Collins", "C - Lattitude Upland", "C - Lattitude Rosewood", "C - Northbrook Standard", "C - Northbrook Alden", "C - Northbrook Kinsler", "C - Northbrook Camelot", "C - Northbrook Century", "C - Northbrook Collins", "C - Northbrook Upland", "C - Northbrook Rosewood", "C - Plymouth Standard", "C - Plymouth Alden", "C - Plymouth Kinsler", "C - Plymouth Camelot", "C - Plymouth Century", "C - Plymouth Collins", "C - Plymouth Upland", "C - Plymouth Rosewood", "C - Whitney Standard", "C - Whitney Alden", "C - Whitney Kinsler", "C - Whitney Camelot", "C - Whitney Century", "C - Whitney Collins", "C - Whitney Upland", "C - Whitney Rosewood"], "hwColour": ["N/A", "Chrome", "Satin Brass", "Matte Black", "Satin Nickel", "Bright Brass", "Aged Bronze"]};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
+const r3 = n => Math.round(n * 1000) / 1000;
+const inch = v => { const n = num(v); return n == null ? '' : r3(n) + '"'; };
+const fmtDate = d => { try{ return new Date(d).toLocaleDateString('en-CA', {month:'short', day:'numeric', year:'numeric'}); }catch(e){ return ''; } };
+function toast(t){ const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 3200); }
+
+/* ---- Supabase: the same sign in the measurement app keeps ---- */
+const SESSION = 'gidc:session';
+let session = null;
+function saveSession(s){ session = s; try{ s ? localStorage.setItem(SESSION, JSON.stringify(s)) : localStorage.removeItem(SESSION); }catch(e){} }
+function loadSession(){ try{ const v = localStorage.getItem(SESSION); session = v ? JSON.parse(v) : null; }catch(e){ session = null; } return session; }
+function sbHeaders(json){ const h = {apikey: CONFIG.supabaseAnonKey}; if(session && session.access_token) h.Authorization = 'Bearer ' + session.access_token; if(json) h['Content-Type'] = 'application/json'; return h; }
+async function sb(path, opts, retry){
+  opts = opts || {};
+  const res = await fetch(CONFIG.supabaseUrl + path, opts);
+  if(res.status === 401 && !retry && session && session.refresh_token && await sbRefresh()){
+    opts.headers = Object.assign({}, opts.headers, sbHeaders(opts.headers && opts.headers['Content-Type']));
+    return sb(path, opts, true);
+  }
+  return res;
+}
+async function sbRefresh(){
+  try{
+    const r = await fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=refresh_token', {method:'POST',
+      headers:{apikey:CONFIG.supabaseAnonKey, 'Content-Type':'application/json'}, body: JSON.stringify({refresh_token: session.refresh_token})});
+    if(!r.ok) return false;
+    const j = await r.json(); saveSession({access_token:j.access_token, refresh_token:j.refresh_token, user:j.user}); return true;
+  }catch(e){ return false; }
+}
+
+const state = {me:null, view:'boot', orders:[], order:null, i:0, q:'', saving:false, dirty:false};
+
+/* ---- the sold orders waiting for a final measure ---- */
+async function loadOrders(){
+  const r = await sb('/rest/v1/dealer_orders?select=id,order_ref,customer_addr,customer_city,status,door_count,created_at,form' +
+                     '&form->fromJob=not.is.null&order=created_at.desc&limit=200', {headers: sbHeaders()});
+  if(!r.ok) throw new Error('Could not read the sold jobs (' + r.status + ')');
+  return (await r.json()).filter(o => o.form && o.form.fromJob);
+}
+async function loadOrder(id){
+  const r = await sb('/rest/v1/dealer_orders?select=*&id=eq.' + encodeURIComponent(id), {headers: sbHeaders()});
+  if(!r.ok) throw new Error('Could not open that job (' + r.status + ')');
+  const rows = await r.json(); if(!rows.length) throw new Error('That order is no longer in the portal');
+  return rows[0];
+}
+
+/* ---- what this phone holds until the portal has it ----
+   Every tap is kept on the phone first (a basement has no signal), then
+   written onto the order. Only this app's own fields are written, merged
+   into the order as it is in the portal now, so the office typing on the
+   same order at the same time loses nothing. */
+const draftKey = id => 'gidc-final:' + id;
+function draftGet(id){ try{ return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); }catch(e){ return null; } }
+function draftPut(o){
+  const d = {rows:{}, fm:o.form.finalMeasure || null, at:Date.now()};
+  o.form.rows.forEach(r => { if(r.final) d.rows[r.id] = r.final; });
+  try{ localStorage.setItem(draftKey(o.id), JSON.stringify(d)); }catch(e){}
+}
+function draftApply(o){
+  const d = draftGet(o.id); if(!d) return;
+  o.form.rows.forEach(r => { const f = d.rows[r.id]; if(f && (!r.final || (f.at || 0) >= (r.final.at || 0))) r.final = f; });
+  if(d.fm && (!o.form.finalMeasure || (d.fm.at || 0) >= (o.form.finalMeasure.at || 0))) o.form.finalMeasure = d.fm;
+}
+let saveT = null;
+function touch(r){ if(r){ r.final = r.final || {}; r.final.at = Date.now(); r.final.by = (state.me || {}).name || ''; }
+  state.dirty = true; draftPut(state.order); clearTimeout(saveT); saveT = setTimeout(push, 1500); paintSave(); }
+async function push(apply){
+  const o = state.order; if(!o || state.saving) return;
+  if(navigator.onLine === false){ paintSave(); return; }
+  state.saving = true; paintSave();
+  try{
+    const cur = await loadOrder(o.id);
+    const form = cur.form || {rows:[]};
+    const mine = {}; o.form.rows.forEach(r => { if(r.final) mine[r.id] = r; });
+    form.rows = (form.rows || []).map(r => {
+      const m = mine[r.id]; if(!m) return r;
+      const out = Object.assign({}, r, {final: m.final});
+      if(apply) Object.assign(out, finalFields(m));
+      return out;
+    });
+    form.finalMeasure = o.form.finalMeasure || null;
+    const res = await sb('/rest/v1/dealer_orders?id=eq.' + encodeURIComponent(o.id), {method:'PATCH',
+      headers: Object.assign(sbHeaders(true), {Prefer:'return=representation'}), body: JSON.stringify({form})});
+    const back = res.ok ? await res.json() : null;
+    if(!res.ok || !back || !back.length) throw new Error(res.ok
+      ? 'The portal would not take the change. The order may have been submitted already: ask the office to open it for you.'
+      : 'Not saved to the portal (' + res.status + ')');
+    state.dirty = false; o.status = back[0].status;
+  }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
+  state.saving = false; paintSave();
+}
+window.addEventListener('online', () => { if(state.dirty) push(); ccamSend(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ if(state.dirty) push(); ccamSend(); } });
+function paintSave(){
+  const el = $('savestate'); if(!el) return;
+  el.textContent = state.saving ? 'Saving to the portal' : state.dirty
+    ? (navigator.onLine === false ? 'Kept on this phone, saves when there is signal' : 'Kept on this phone, saving') : 'Saved to the portal';
+}
+
+/* ---- door kinds ---- */
+const typeOf = r => String(r.doorType || '');
+const isSwing = r => /swing|pivot/i.test(typeOf(r));
+const isBypass = r => /bypass/i.test(typeOf(r));
+const isBifold = r => /bifold/i.test(typeOf(r));
+const soldOf = r => r.sold || {};
+/* the line's two portal cells, as the contract workbook fills them: the
+   width is the measured door opening, the height is the door (2.86) */
+function finalFields(r){
+  const f = r.final || {}, out = {};
+  if(num(f.openW) != null) out.width = num(f.openW);
+  if(num(f.doorH) != null) out.height = num(f.doorH);
+  if(isSwing(r) && f.hQty) out.hQty = String(f.hQty);
+  if(isSwing(r) && f.hSize) out.hSize = f.hSize;
+  return out;
+}
+/* what is still to do on a door, in words */
+function todo(r){
+  const f = r.final || {}, out = [];
+  if(num(f.openW) == null) out.push('final opening width');
+  if(num(f.openH) == null) out.push('final opening height');
+  if(isSwing(r)){ if(!f.swing) out.push('swing direction'); if(!f.hQty) out.push('hinge quantity'); if(!f.hSize) out.push('hinge size'); }
+  if(isBypass(r) && !f.front) out.push('which door is in front');
+  if(isBifold(r) && !f.open) out.push('which way it folds');
+  if(!f.handle) out.push('handle confirmed');
+  return out;
+}
+/* far from the first measurement: the likely typing slip */
+function bigDiffs(r){
+  const f = r.final || {}, s = soldOf(r), out = [];
+  [['openW', 'Opening width'], ['openH', 'Opening height']].forEach(([k, l]) => {
+    const a = num(s[k]), b = num(f[k]);
+    if(a != null && b != null && Math.abs(b - a) >= FLAG_IN) out.push(l + ' ' + inch(b) + ' against ' + inch(a) + ' first measured (' + (b > a ? '+' : '') + r3(b - a) + '")');
+  });
+  return out;
+}
+/* every change from the sold contract, in words, for the Confirm screen */
+function changes(r){
+  const f = r.final || {}, s = soldOf(r), out = [];
+  const sz = (k, l, was) => { const b = num(f[k]), a = num(was); if(b != null && (a == null || Math.abs(b - a) > 0.001)) out.push(l + ' ' + (a == null ? 'set to ' : inch(a) + ' to ') + inch(b)); };
+  sz('openW', 'Opening width', s.openW); sz('openH', 'Opening height', s.openH);
+  sz('doorH', 'Door height', s.height != null ? s.height : r.height);
+  sz('slabW', 'Slab width', s.slabW);
+  if(f.swing && f.swing !== s.swing) out.push('Swing ' + (s.swing ? dirName(SWING_DIRS, s.swing) + ' to ' : '') + dirName(SWING_DIRS, f.swing));
+  if(f.handle === 'changed'){
+    const h = f.newHandle || {};
+    out.push('Handle changed to ' + [h.handleType, h.handleStyle, h.hwColour].filter(Boolean).join(', '));
+  }
+  return out;
+}
+const dirName = (L, k) => (L.find(x => x[0] === k) || [k, k])[1];
+
+/* ================= screens ================= */
+function render(){
+  const a = $('app'); let h = '';
+  $('hd').textContent = state.order && state.view !== 'list' ? (state.order.order_ref || 'Final Measure') : 'Final Measure';
+  if(state.view === 'boot') h = '<div class="card">Loading</div>';
+  else if(state.view === 'signin') h = viewSignin();
+  else if(state.view === 'list') h = viewList();
+  else if(state.view === 'job') h = viewJob();
+  else if(state.view === 'door') h = viewDoor();
+  else if(state.view === 'confirm') h = viewConfirm();
+  a.innerHTML = h;
+  dock();
+  ccamPaint(); paintSave();
+}
+function dock(){
+  let d = $('dock'); if(d) d.remove();
+  let h = '';
+  const n = state.order ? state.order.form.rows.length : 0;
+  if(state.view === 'job') h = '<button class="btn" data-go="list">All jobs</button><button class="btn primary" data-door="' + firstTodo() + '">' + (anyFinal() ? 'Carry on' : 'Start at door 1') + '</button>';
+  if(state.view === 'door') h = '<button class="btn" data-door="' + (state.i - 1) + '"' + (state.i ? '' : ' disabled') + '>Back</button>' +
+    (state.i < n - 1 ? '<button class="btn primary" data-door="' + (state.i + 1) + '">Next door</button>' : '<button class="btn primary" data-go="confirm">Review and Confirm</button>');
+  if(state.view === 'confirm') h = '<button class="btn" data-door="' + (n - 1) + '">Back</button>';
+  if(!h) return;
+  d = document.createElement('div'); d.id = 'dock'; d.className = 'dock'; d.innerHTML = h; document.body.appendChild(d);
+}
+const anyFinal = () => state.order.form.rows.some(r => r.final);
+const firstTodo = () => { const i = state.order.form.rows.findIndex(r => todo(r).length); return i < 0 ? 0 : i; };
+
+function viewSignin(){
+  return '<div class="card"><h2>Sign in</h2><p class="sub">The same email and password as the measurement app.</p>' +
+    '<label>Email</label><input type="email" id="em" autocomplete="username">' +
+    '<div style="height:10px"></div><label>Password</label><input type="password" id="pw" autocomplete="current-password">' +
+    '<div style="height:14px"></div><button class="btn primary" data-signin="1" style="width:100%">Sign in</button></div>';
+}
+function statusOf(o){
+  const fm = o.form.finalMeasure, rows = o.form.rows || [];
+  if(fm && fm.confirmedAt) return '<span class="pill ok">Confirmed ' + esc(fmtDate(fm.confirmedAt)) + '</span>';
+  const done = rows.filter(r => r.final && !todo(r).length).length;
+  return done ? '<span class="pill warn">' + done + ' of ' + rows.length + ' doors done</span>' : '<span class="pill">Not started</span>';
+}
+function viewList(){
+  const q = state.q.trim().toLowerCase();
+  const list = state.orders.filter(o => !q || [o.order_ref, o.customer_addr, o.customer_city].join(' ').toLowerCase().includes(q));
+  let h = '<div class="card"><h2>Sold jobs</h2><p class="sub">Every job Access has marked Sold. Tap one to start its final measure.</p>' +
+    '<input type="text" id="q" placeholder="Search a name, street or city" value="' + esc(state.q) + '"></div><div class="list">';
+  if(!list.length) h += '<div class="card sub">' + (state.orders.length ? 'Nothing matches that search.' : 'No sold jobs yet. A job shows here within the hour of Access marking it Sold.') + '</div>';
+  list.forEach(o => {
+    const fj = o.form.fromJob || {};
+    h += '<button class="card btn job" data-open="' + o.id + '"><div class="row" style="justify-content:space-between"><b>' + esc(o.order_ref) + '</b>' + statusOf(o) + '</div>' +
+      '<div class="sub">' + esc([o.customer_addr, o.customer_city].filter(Boolean).join(', ')) + '</div>' +
+      '<div class="sub">' + esc([(o.form.rows || []).length + ' doors', fj.sold_on ? 'Sold ' + fmtDate(fj.sold_on) : '', fj.rep ? 'by ' + fj.rep : ''].filter(Boolean).join(' · ')) + '</div></button>';
+  });
+  h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + ' · <a href="#" data-signout="1">Sign out</a></p>';
+  return h;
+}
+function viewJob(){
+  const o = state.order, fj = o.form.fromJob || {}, rows = o.form.rows;
+  const done = rows.filter(r => r.final && !todo(r).length).length;
+  let h = '<div class="card"><h2>' + esc(o.order_ref) + '</h2><div class="sub">' + esc([o.customer_addr, o.customer_city].filter(Boolean).join(', ')) + '</div>' +
+    '<div class="kv" style="margin-top:10px">' +
+      (fj.phone ? '<span>Phone</span><span><a href="tel:' + esc(fj.phone) + '">' + esc(fj.phone) + '</a></span>' : '') +
+      (fj.sold_on ? '<span>Sold</span><span>' + esc(fmtDate(fj.sold_on)) + (fj.rep ? ' by ' + esc(fj.rep) : '') + '</span>' : '') +
+      (fj.order_no ? '<span>Access job</span><span>' + esc(fj.order_no) + '</span>' : '') +
+      '<span>Doors</span><span>' + rows.length + ' openings, ' + done + ' measured</span></div>' +
+    '<div class="progress"><i style="width:' + (rows.length ? Math.round(100 * done / rows.length) : 0) + '%"></i></div>' +
+    '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+  h += ccamCard();
+  h += '<div class="card"><h3>Doors</h3><div class="steps">' + rows.map((r, i) => {
+    const cls = bigDiffs(r).length ? 'flagged' : (r.final && !todo(r).length ? 'done' : '');
+    return '<button class="btn sm ' + cls + '" data-door="' + i + '">' + esc(r.opening || i + 1) + '</button>'; }).join('') + '</div>' +
+    '<p class="sub">Green is done, red has a size far from the first measurement.</p></div>';
+  return h;
+}
+function chips(list, cur, key, extra){
+  return '<div class="chips">' + list.map(([k, l]) => '<button class="chip' + (String(cur) === String(k) ? ' on' : '') + '" data-set="' + key + '" data-v="' + esc(k) + '"' + (extra || '') + '>' + esc(l) + '</button>').join('') + '</div>';
+}
+function viewDoor(){
+  const o = state.order, rows = o.form.rows, r = rows[state.i]; if(!r) return '';
+  const f = r.final || {}, s = soldOf(r);
+  let h = '<div class="card"><div class="row" style="justify-content:space-between"><h2>Door ' + esc(r.opening) + (r.location ? ', ' + esc(r.location) : '') + '</h2>' +
+    '<span class="sub">' + (state.i + 1) + ' of ' + rows.length + '</span></div>' +
+    '<div class="sub">' + esc([r.qty > 1 ? r.qty + ' x' : '', r.doorType, r.doorStyle, r.productType].filter(Boolean).join(' ')) + '</div>' +
+    '<div class="kv" style="margin-top:10px">' +
+      '<span>Sold opening</span><span>' + (s.openW || s.openH ? esc(inch(s.openW) + ' x ' + inch(s.openH)) : 'not recorded') + '</span>' +
+      ((s.slabW || s.slabH) ? '<span>Sold slab</span><span>' + esc(inch(s.slabW) + ' x ' + inch(s.slabH)) + '</span>' : '') +
+      '<span>Door height</span><span>' + esc(inch(s.height != null ? s.height : r.height)) + '</span>' +
+      (s.cond ? '<span>Opening has</span><span>' + esc(s.cond) + '</span>' : '') +
+    '</div></div>';
+
+  // sizes
+  h += '<div class="card"><h3>Final measurement</h3><div class="grid2">' +
+    '<div><label>Opening width</label><input class="big" type="text" inputmode="decimal" data-f="openW" value="' + esc(f.openW == null ? '' : f.openW) + '" placeholder="' + esc(s.openW || '') + '"></div>' +
+    '<div><label>Opening height</label><input class="big" type="text" inputmode="decimal" data-f="openH" value="' + esc(f.openH == null ? '' : f.openH) + '" placeholder="' + esc(s.openH || '') + '"></div></div>';
+  const bd = bigDiffs(r);
+  h += '<div id="diffs">' + (bd.length ? bd.map(t => '<div class="flag bad">' + esc(t) + '. Check it, it may be a typing slip.</div>').join('') : '') + '</div>';
+  h += '<div class="grid2" style="margin-top:12px">' +
+    '<div><label>Door height</label><input type="text" inputmode="decimal" data-f="doorH" value="' + esc(f.doorH == null ? '' : f.doorH) + '" placeholder="' + esc(s.height != null ? s.height : r.height) + '"><div class="was">Blank keeps ' + esc(inch(s.height != null ? s.height : r.height)) + '</div></div>' +
+    '<div><label>Slab width</label><input type="text" inputmode="decimal" data-f="slabW" value="' + esc(f.slabW == null ? '' : f.slabW) + '" placeholder="' + esc(s.slabW || '') + '"><div class="was">' + (s.slabW ? 'Blank keeps ' + esc(inch(s.slabW)) : 'Only if it must change') + '</div></div></div></div>';
+
+  // type specific
+  if(isSwing(r)){
+    const hq = f.hQty || '', hs = f.hSize || '';
+    h += '<div class="card"><h3>Swing and Hinges</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+      (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') +
+      '<div style="height:12px"></div><label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
+      '<div style="height:12px"></div><label>Hinge size</label>' + chips(HINGE_SIZE.map(n => [n, n]), hs, 'hSize') + '</div>';
+  }
+  if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + '</div>';
+  if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + '</div>';
+
+  // handle
+  const hd = [s.handleType, s.handleStyle, s.hwColour].filter(Boolean).join(', ') || 'No handle on the contract';
+  h += '<div class="card"><h3>Handle</h3><div><b>' + esc(hd) + '</b></div><div style="height:10px"></div>' +
+    chips([['ok', 'Correct'], ['changed', 'Change it']], f.handle || '', 'handle');
+  if(f.handle === 'changed'){
+    const nh = f.newHandle || {};
+    const sel = (k, l) => '<label style="margin-top:10px">' + l + '</label><select data-h="' + k + '"><option value=""></option>' +
+      (LISTS[k] || []).map(v => '<option' + (nh[k] === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>';
+    h += sel('handleType', 'Handle type') + sel('handleStyle', 'Handle style') + sel('hwColour', 'Finish');
+  }
+  h += '</div>';
+
+  // note and photos
+  h += '<div class="card"><h3>Note for the office</h3><textarea data-f="note" placeholder="Anything the office or the shop should know about this door">' + esc(f.note || '') + '</textarea></div>';
+  h += ccamDoorCard(r);
+  const left = todo(r);
+  h += '<div class="card">' + (left.length ? '<div class="flag warn">Still to do: ' + esc(left.join(', ')) + '</div>' : '<div class="flag ok">This door is done.</div>') +
+    '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+  return h;
+}
+function viewConfirm(){
+  const o = state.order, rows = o.form.rows, fm = o.form.finalMeasure || {};
+  const open = rows.filter(r => todo(r).length), flagged = rows.filter(r => bigDiffs(r).length);
+  let h = '<div class="card"><h2>Review and Confirm</h2><p class="sub">Every change from the sold contract, door by door. Check each one before you confirm.</p>' +
+    (open.length ? '<div class="flag warn">' + open.length + ' door' + (open.length === 1 ? ' is' : 's are') + ' not finished: ' + esc(open.map(r => r.opening).join(', ')) + '</div>' : '') +
+    (flagged.length ? '<div class="flag bad">' + flagged.length + ' door' + (flagged.length === 1 ? ' has' : 's have') + ' a size far from the first measurement: ' + esc(flagged.map(r => r.opening).join(', ')) + '</div>' : '') +
+    '</div><div class="card">';
+  rows.forEach((r, i) => {
+    const f = r.final || {}, c = changes(r), bd = bigDiffs(r), left = todo(r);
+    const picks = [];
+    if(isSwing(r)){ if(f.swing) picks.push(dirName(SWING_DIRS, f.swing)); if(f.hQty || f.hSize) picks.push((f.hQty || '?') + ' hinges, ' + (f.hSize || 'size not set')); }
+    if(isBypass(r) && f.front) picks.push(dirName(BYPASS_FRONT, f.front));
+    if(isBifold(r) && f.open) picks.push(dirName(BIFOLD_OPEN, f.open));
+    if(f.handle === 'ok') picks.push('Handle correct');
+    h += '<div class="chg"><div class="row" style="justify-content:space-between"><b>Door ' + esc(r.opening) + (r.location ? ', ' + esc(r.location) : '') + '</b>' +
+      '<button class="btn sm" data-door="' + i + '">Open</button></div>' +
+      '<div class="sub">' + esc(r.doorType) + (picks.length ? ' · ' + esc(picks.join(' · ')) : '') + '</div>' +
+      (c.length ? '<ul>' + c.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<div class="sub">No change to sizes or handle.</div>') +
+      bd.map(t => '<div class="bad-t">' + esc(t) + '</div>').join('') +
+      (f.note ? '<div class="sub">Note: ' + esc(f.note) + '</div>' : '') +
+      (left.length ? '<div class="sub" style="color:var(--warn)">Still to do: ' + esc(left.join(', ')) + '</div>' : '') + '</div>';
+  });
+  h += '</div><div class="card">';
+  if(fm.confirmedAt) h += '<div class="flag ok">Confirmed by ' + esc(fm.confirmedBy || '') + ' on ' + esc(fmtDate(fm.confirmedAt)) + '. Change a door and confirm again if needed.</div>';
+  h += '<label style="display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink);margin:6px 0 12px"><input type="checkbox" id="ck" style="width:24px;height:24px"' + (open.length ? ' disabled' : '') + '>' +
+    'I have checked every change above' + (flagged.length ? ', including the doors in red' : '') + '.</label>' +
+    '<button class="btn ok" data-confirm="1" style="width:100%"' + (open.length ? ' disabled' : '') + '>Confirm the Final Measure</button>' +
+    '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+  return h;
+}
+
+/* ================= taps and typing ================= */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam]');
+  if(!t) return;
+  const d = t.dataset;
+  if(d.signin) return signIn();
+  if(d.signout){ e.preventDefault(); saveSession(null); state.me = null; state.view = 'signin'; return render(); }
+  if(d.ccam) return ccamTap(d);
+  if(d.go === 'list'){ state.view = 'list'; state.order = null; render(); try{ state.orders = await loadOrders(); render(); }catch(err){ toast(err.message); } return; }
+  if(d.go === 'confirm'){ state.view = 'confirm'; window.scrollTo(0, 0); return render(); }
+  if(d.open) return openOrder(d.open);
+  if(d.door !== undefined){ const i = +d.door; if(i < 0 || i >= state.order.form.rows.length) return;
+    state.i = i; state.view = 'door'; window.scrollTo(0, 0); return render(); }
+  if(d.set){
+    const r = state.order.form.rows[state.i]; r.final = r.final || {};
+    const v = d.v;
+    r.final[d.set] = String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);
+    touch(r); return render();
+  }
+  if(d.confirm){
+    if(!$('ck') || !$('ck').checked) return toast('Tick the box once you have checked every change');
+    const fm = state.order.form.finalMeasure = Object.assign({}, state.order.form.finalMeasure,
+      {confirmedAt: new Date().toISOString(), confirmedBy: (state.me || {}).name || '', at: Date.now(),
+       changes: state.order.form.rows.map(r => ({opening: r.opening, changes: changes(r), flags: bigDiffs(r)})).filter(x => x.changes.length || x.flags.length)});
+    state.order.form.rows.forEach(r => { if(r.final) Object.assign(r, finalFields(r)); });
+    state.dirty = true; draftPut(state.order); clearTimeout(saveT);
+    await push(true);
+    toast(state.dirty ? 'Confirmed on this phone. It goes to the portal when there is signal.' : 'Final measure confirmed and saved to the portal');
+    return render();
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if(t.id === 'q'){ state.q = t.value; const p = t.selectionStart; render(); const q = $('q'); q.focus(); q.setSelectionRange(p, p); return; }
+  if(!state.order || state.view !== 'door') return;
+  const r = state.order.form.rows[state.i]; r.final = r.final || {};
+  if(t.dataset.f){
+    const k = t.dataset.f;
+    r.final[k] = k === 'note' ? t.value : t.value.trim();
+    touch(r);
+    if(k === 'openW' || k === 'openH'){ const bd = bigDiffs(r);
+      $('diffs').innerHTML = bd.map(x => '<div class="flag bad">' + esc(x) + '. Check it, it may be a typing slip.</div>').join(''); }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target; if(!t.dataset.h || !state.order) return;
+  const r = state.order.form.rows[state.i]; r.final = r.final || {};
+  r.final.newHandle = Object.assign({}, r.final.newHandle, {[t.dataset.h]: t.value}); touch(r);
+});
+document.addEventListener('keydown', e => { if(e.key === 'Enter' && state.view === 'signin') signIn(); });
+
+async function signIn(){
+  const em = ($('em') || {}).value, pw = ($('pw') || {}).value;
+  if(!em || !pw) return toast('Type your email and password');
+  try{
+    const r = await fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=password', {method:'POST',
+      headers:{apikey:CONFIG.supabaseAnonKey, 'Content-Type':'application/json'}, body: JSON.stringify({email: em.trim(), password: pw})});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(j.error_description || j.msg || 'Those details were not recognised');
+    saveSession({access_token:j.access_token, refresh_token:j.refresh_token, user:j.user});
+    await start();
+  }catch(err){ toast(err.message); }
+}
+async function openOrder(id){
+  try{
+    const o = await loadOrder(id);
+    o.form = o.form || {rows:[]}; o.form.rows = o.form.rows || [];
+    draftApply(o);
+    state.order = o; state.view = 'job'; render();
+    if(draftGet(o.id) && JSON.stringify(draftGet(o.id).rows) !== '{}') { state.dirty = true; push(); }
+    ccamEnsure();
+  }catch(err){ toast(err.message); }
+}
+async function start(){
+  loadSession();
+  if(!session){ state.view = 'signin'; return render(); }
+  try{
+    const r = await sb('/rest/v1/profiles?select=name,role&id=eq.' + session.user.id, {headers: sbHeaders()});
+    const p = r.ok ? (await r.json())[0] : null;
+    if(!p){ state.view = 'signin'; render(); return toast(r.ok ? 'This login is not set up' : 'Sign in again'); }
+    if(FM_ROLES.indexOf(String(p.role || '')) === -1){ state.view = 'signin'; render(); return toast('This app is for the Grinyer office and measure team'); }
+    state.me = p;
+    state.view = 'list'; render();
+    state.orders = await loadOrders(); render();
+    ccamSend();
+  }catch(err){ state.view = 'list'; render(); toast(navigator.onLine === false ? 'No signal. Open a job once there is signal.' : err.message); }
+}
+
+/* ==================================================================
+   COMPANYCAM (Andrew, 9 Dec: the final measure sends photos too)
+   The measurement app's way exactly: the companycam edge function finds
+   the job's project, photos are named by door number ("Opening 12 Master
+   Bedroom"), carry the GPS position, and wait on the phone in the same
+   IndexedDB queue (gidc-companycam) until there is signal.
+   ================================================================== */
+const CCAM_FN = '/functions/v1/companycam';
+const CCAM_MAX = 2048;
+const ccam = {busy:false, waiting:0, timer:null, sheet:null, lastErr:'', proj:null};
+const jobId = () => state.order && state.order.form.fromJob && state.order.form.fromJob.id;
+function ccamProj(id, v){
+  let all = {}; try{ all = JSON.parse(localStorage.getItem('gidc-ccam-proj') || '{}') || {}; }catch(e){}
+  if(v === undefined) return all[id] || null;
+  all[id] = v; try{ localStorage.setItem('gidc-ccam-proj', JSON.stringify(all)); }catch(e){}
+}
+function ccamCount(id, label, add){
+  let all = {}; try{ all = JSON.parse(localStorage.getItem('gidc-ccam-n') || '{}') || {}; }catch(e){}
+  const j = all[id] || (all[id] = {});
+  if(add){ j[label] = (j[label] || 0) + add; try{ localStorage.setItem('gidc-ccam-n', JSON.stringify(all)); }catch(e){} }
+  return j[label] || 0;
+}
+let ccamDbP = null;
+function ccamDb(){
+  if(ccamDbP) return ccamDbP;
+  ccamDbP = new Promise((ok, no) => { const r = indexedDB.open('gidc-companycam', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('q', {keyPath:'key', autoIncrement:true});
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  return ccamDbP;
+}
+async function ccamQ(mode, fn){
+  const db = await ccamDb();
+  return new Promise((ok, no) => { const tx = db.transaction('q', mode), st = tx.objectStore('q');
+    let out; const r = fn(st); if(r) r.onsuccess = () => { out = r.result; };
+    tx.oncomplete = () => ok(out); tx.onerror = () => no(tx.error); });
+}
+const ccamAll = () => ccamQ('readonly', st => st.getAll()).then(x => x || []).catch(() => []);
+async function ccamShrink(file){
+  let src, w, h;
+  try{ src = await createImageBitmap(file, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){ src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+    w = src.naturalWidth; h = src.naturalHeight; }
+  const k = Math.min(1, CCAM_MAX / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); if(src.close) src.close();
+  return new Promise(ok => c.toBlob(b => ok(b), 'image/jpeg', 0.85));
+}
+const ccamB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(blob); });
+async function ccamCall(body){
+  const r = await sb(CCAM_FN, {method:'POST', headers: sbHeaders(true), body: JSON.stringify(body)});
+  const b = await r.json().catch(() => ({})); return {ok:r.ok, status:r.status, body:b};
+}
+async function ccamSend(){
+  if(ccam.busy || !state.me) return;
+  ccam.busy = true; clearTimeout(ccam.timer); let again = false;
+  try{
+    for(;;){
+      const list = await ccamAll(); ccam.waiting = list.length; ccamPaint();
+      if(!list.length) break;
+      if(navigator.onLine === false){ again = true; break; }
+      const p = list[0]; let res;
+      try{ res = await ccamCall(Object.assign({action:'photo', job:p.job, kind:p.kind, label:p.label, note:p.note || '', taken:p.taken,
+             image: await ccamB64(p.blob)}, p.lat != null ? {lat:p.lat, lon:p.lon} : {})); }
+      catch(e){ again = true; break; }
+      if(res.ok){ await ccamQ('readwrite', st => st.delete(p.key)); if(res.body.project) ccamProj(p.job, {project:res.body.project, url:res.body.url}); ccam.lastErr = ''; continue; }
+      ccam.lastErr = res.body.error || ('CompanyCam photo not sent (' + res.status + ')');
+      if(res.status === 400 && !res.body.retry && !res.body.setup){ await ccamQ('readwrite', st => st.delete(p.key)); toast(ccam.lastErr); continue; }
+      again = true; break;
+    }
+  }catch(e){ again = true; }
+  ccam.busy = false; ccam.waiting = (await ccamAll()).length; ccamPaint();
+  if(again && ccam.waiting) ccam.timer = setTimeout(ccamSend, 30000);
+}
+async function ccamEnsure(){
+  const id = jobId(); if(!id || ccamProj(id) || navigator.onLine === false) return;
+  try{ const res = await ccamCall({action:'project', job:id});
+    if(res.ok && res.body.project){ ccamProj(id, {project:res.body.project, url:res.body.url}); render(); } }catch(e){}
+}
+function ccamPaint(){
+  let bd = $('ccam-badge'); const w = ccam.waiting;
+  if(w && !bd){ bd = document.createElement('div'); bd.id = 'ccam-badge'; document.body.appendChild(bd); }
+  if(bd){ if(!w) bd.remove(); else bd.textContent = w + ' CompanyCam photo' + (w === 1 ? '' : 's') + ' saved on this phone, ' + (navigator.onLine === false ? 'sending when there is signal' : 'sending'); }
+}
+function ccamCard(){
+  const id = jobId(); if(!id) return '';
+  const p = ccamProj(id), ne = ccamCount(id, 'Exterior'), nn = ccamCount(id, 'Notable');
+  return '<div class="card"><h3>CompanyCam</h3><div class="sub">' + esc(p ? 'Project linked' : 'Project is found when there is signal') + (ccam.lastErr ? ' · ' + esc(ccam.lastErr) : '') + '</div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn" data-ccam="exterior" data-label="Exterior">Exterior photo' + (ne ? ' <small>' + ne + '</small>' : '') + '</button>' +
+    '<button class="btn" data-ccam="notable" data-label="Notable">Notable photo' + (nn ? ' <small>' + nn + '</small>' : '') + '</button>' +
+    (p ? '<a class="btn" href="' + esc(p.url || ('https://app.companycam.com/projects/' + p.project)) + '" target="_blank" rel="noopener">Open in CompanyCam</a>' : '') + '</div></div>';
+}
+const doorLabel = r => 'Opening ' + r.opening + (r.location ? ' ' + r.location : '');
+function ccamDoorCard(r){
+  const id = jobId(); if(!id) return '';
+  const n = ccamCount(id, doorLabel(r));
+  return '<div class="card"><h3>Photos</h3><button class="btn" data-ccam="door" data-label="' + esc(doorLabel(r)) + '" style="width:100%">Photo to CompanyCam' +
+    (n ? ' <small>(' + n + ' taken)</small>' : '') + '</button><div class="was">Goes in as "' + esc(doorLabel(r)) + ' Final Measure"</div></div>';
+}
+function ccamTap(d){
+  const id = jobId(); if(!id) return toast('This job is not linked to a measurement job');
+  ccamGpsOn();
+  ccam.sheet = {job:id, kind:d.ccam, label:d.label, note:'Final Measure'};
+  let i = $('ccam-in');
+  if(!i){ i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); i.id = 'ccam-in'; i.hidden = true;
+    i.addEventListener('change', ccamTaken); document.body.appendChild(i); }
+  i.value = ''; i.click();
+}
+async function ccamTaken(e){
+  const s = ccam.sheet, f = e.target.files && e.target.files[0]; ccam.sheet = null;
+  if(!s || !f) return;
+  let blob; try{ blob = await ccamShrink(f); }catch(err){ return toast('That photo could not be read. Try again.'); }
+  const w = await ccamWhere();
+  await ccamQ('readwrite', st => st.add(Object.assign({job:s.job, kind:s.kind, label:s.label, note:s.note, taken:f.lastModified || Date.now(), blob},
+    w ? {lat:w.lat, lon:w.lon} : {})));
+  ccamCount(s.job, s.label, 1);
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(err){}
+  ccam.waiting++; toast('Photo saved: ' + s.label + (w ? ', with GPS position' : ', no GPS position')); render(); ccamSend();
+}
+const ccamGps = {fix:null, watch:null, t:null};
+function ccamGpsOn(){
+  if(!navigator.geolocation) return;
+  clearTimeout(ccamGps.t); ccamGps.t = setTimeout(ccamGpsOff, 5 * 60000);
+  if(ccamGps.watch != null) return;
+  try{ ccamGps.watch = navigator.geolocation.watchPosition(q => { ccamGps.fix = {lat:q.coords.latitude, lon:q.coords.longitude, at:Date.now()}; },
+    () => {}, {enableHighAccuracy:true, maximumAge:60000, timeout:30000}); }catch(e){}
+}
+function ccamGpsOff(){ clearTimeout(ccamGps.t); if(ccamGps.watch != null){ try{ navigator.geolocation.clearWatch(ccamGps.watch); }catch(e){} ccamGps.watch = null; } }
+const ccamFresh = () => ccamGps.fix && Date.now() - ccamGps.fix.at < 10 * 60000 ? {lat:ccamGps.fix.lat, lon:ccamGps.fix.lon} : null;
+function ccamWhere(){
+  const have = ccamFresh(); if(have || !navigator.geolocation) return Promise.resolve(have);
+  return new Promise(ok => { const t = setTimeout(() => ok(ccamFresh()), 4000), done = v => { clearTimeout(t); ok(v); };
+    try{ navigator.geolocation.getCurrentPosition(q => { ccamGps.fix = {lat:q.coords.latitude, lon:q.coords.longitude, at:Date.now()}; done(ccamFresh()); },
+      () => done(null), {enableHighAccuracy:true, maximumAge:60000, timeout:4000}); }catch(e){ done(null); } });
+}
+
+if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+start();
+</script>
+</body>
+</html>

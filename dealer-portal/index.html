@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.26 · 9 Dec 2026";
+const BUILD  = "Dealer portal 2.27 · 10 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8447,6 +8447,21 @@ function renderOrder(){
            fj.lines_from === "signed" ? "doors as signed on the contract"
              : "doors from the job (not signed in the app)"].filter(Boolean).join(" · ")) +
       ". The opening numbers are the contract\u2019s. Drop the Proliner XML and PRLD files from the final measure on this order.</div></div>";
+
+  /* 2.27: the Final Measure app (measurement.gidc.ca/final.html) writes the
+     final sizes, hinges and directions onto the lines, and on Confirm a
+     list of every change from the sold contract. Shown here so the office
+     sees what changed at the house before confirming the order. */
+  const fm = (o.form || {}).finalMeasure;
+  if(fm && (isAdmin() || isHouse())){
+    const list = (fm.changes || []);
+    h += '<div class="note ' + (fm.confirmedAt ? "ok" : "warn") + '"><div><b>' +
+      (fm.confirmedAt ? "Final Measure confirmed by " + esc(fm.confirmedBy || "") + " on " + fmtDate(fm.confirmedAt) + "."
+                      : "Final Measure in progress, not confirmed yet.") + "</b>" +
+      (list.length ? list.map(c => "<br>Door " + esc(c.opening) + ": " + esc((c.changes || []).concat(
+           (c.flags || []).map(x => "CHECK " + x)).join("; "))).join("")
+                   : (fm.confirmedAt ? " No changes from the sold contract." : "")) + "</div></div>";
+  }
 
   h += '<div class="cards">' +
     stat(doors, "Doors") + stat(panels, "Panels") +
