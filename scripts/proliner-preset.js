@@ -34,8 +34,16 @@ function swingOf(r){
 }
 
 // "3.5 Inch 0.625 R" in our lists is "3.5_R0.6250" in the stock library
-const stockHinge = t => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || '');
-  return m ? (+m[1]).toFixed(1) + '_R' + (+m[2]).toFixed(4) : '3.0_R0.6250'; };
+const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || '');
+  return m ? (+m[1]).toFixed(1) + '_R' + (+m[2]).toFixed(4) : (dflt || '3.0_R0.6250'); };
+/* Andrew's upload standards, 10 Dec: floor reveal 0.5, hinges 3.0_R0.2500 (unless a hinge was
+   picked for the door), hinge backset 0.2500, project named LASTNAME + the street number digits */
+const STOCK_HINGE = '3.0_R0.2500';
+const stockName = o => {
+  const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
+  const digits = (String(o.customer_addr || '').match(/\d+/) || [''])[0];
+  return (last.toUpperCase() + ' ' + digits).trim();
+};
 // the stock library's Style: HC hollow core, SC solid core (FD, PK, BF, BP not used for swing doors here)
 const stockStyle = r => /solid/i.test(r.productType || '') ? 'SC' : 'HC';
 const LIBS = {
@@ -67,7 +75,7 @@ function stockSize(r){
 function stockMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', I = n => '  '.repeat(n);
   const hand = sw.hand || 'Right', side = hand === 'Right' ? 'Left' : 'Right';   // the export, Proliner Outside: hinges opposite the handing
-  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '');
+  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '', STOCK_HINGE);
   const z = stockSize(r);
   const blank = t => z ? I(5) + '<BlankDoor Name="' + z.name + '" Type="' + t + '" Width="' + z.w + '" Height="' + z.h + '"/>\n' : '';
   return I(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
@@ -86,10 +94,10 @@ function stockMeasurement(r){
     I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
-    I(5) + '<FloorReveal>0.1250</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     I(5) + '<FloorReference>Tile</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
-      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2813</Backset>\n' +
+      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2500</Backset>\n' +
       I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
     // the Proliner refuses a lock Measure on a double ("Cannot have lock Measure element for double opening type", 10 Dec)
     I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
@@ -110,7 +118,7 @@ function stockPreset(o, only, name){
   const rows = ((o.form && o.form.rows) || []).filter(isSwing).filter(r => !only || only(r));
   const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
   return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="1.0" Unit="inch">\n' +
-    '  <Project Name="' + x(name || (last + (o.access_order_no || '')).replace(/\s+/g, '')) + '">\n' +
+    '  <Project Name="' + x(name || stockName(o)) + '">\n' +
     '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
     '  </Project>\n</ProlinerDoor>\n';
 }
