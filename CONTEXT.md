@@ -216,6 +216,10 @@ people sell AND measure (Andrew). It sits on top of any team access, is
 ticked on the tools People screen, and only an administrator can change
 it. A login with the tick and no team access opens Final Measure only, and
 the database refuses it any write to `jobs`.
+In the dealer portal the tick puts a login on Grinyer's side, like office
+staff (`my_dealer()` returns the Grinyer dealer): Grinyer orders only, no
+ordering, no prices. Administrators see every dealer (Andrew, 10 Dec,
+portal 2.28).
 
 ## 4. Facts about Grinyer's data that nothing explains
 

@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.27 · 10 Dec 2026";
+const BUILD  = "Dealer portal 2.28 · 10 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -1686,7 +1686,9 @@ async function signIn(email, password){
    because a column that is not there yet is a 400 and would keep every
    dealer out over a column. dealer_role arrives with two-sided-access.sql,
    email_verified_at with email-verification.sql. */
-const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at",
+/* 2.28: measure_tech is the Measure Tech tick (final-measure.sql, 10 Dec) */
+const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at,measure_tech",
+                "id,name,role,dealer_role,dealer_id,email_verified_at",
                 "id,name,role,dealer_role,dealer_id", "id,name,role,dealer_id"];
 async function whoami(){
   if(!session || !session.user) return null;
@@ -4493,7 +4495,7 @@ function renderBar(){
     stamp +
     '<div class="who"><b>' + esc(state.me.name || "") + "</b>" +
     (isAdmin() ? "Grinyer administrator"
-               : (isHouse() ? "Grinyer staff" : esc(d ? d.name : "Dealer"))) +
+               : (isHouse() ? (state.me.role === "user" || !state.me.measure_tech ? "Grinyer staff" : "Grinyer Measure Tech") : esc(d ? d.name : "Dealer"))) +
     ' &nbsp;<a href="#" data-signout="1" style="color:var(--red)">Sign out</a></div>';
 }
 
@@ -11393,7 +11395,10 @@ async function afterSignin(){
      login orders for Grinyer's own record, so the office reviews and submits
      an order the same way a dealer does. The database says the same thing in
      my_dealer(), so the rules and the screen agree. */
-  if(me.role === "user" && !me.dealer_id){
+  /* 2.28, Andrew 10 Dec: a Measure Tech is on Grinyer's side too, like
+     office staff: Grinyer orders only. An administrator sees everything. */
+  const houseSide = me.role === "user" || me.measure_tech === true;
+  if(houseSide && me.role !== "admin" && !me.dealer_id){
     const house = state.dealers.find(d => lc(d.slug) === GIDC_SLUG);
     if(house) me.dealer_id = house.id;
   }
@@ -11406,7 +11411,7 @@ async function afterSignin(){
   /* so the order form can put the right letterhead on itself */
   await decodeLogos();
   if(!isAdmin() && !me.dealer_id)
-    throw new Error(me.role === "user"
+    throw new Error(houseSide
       ? "Grinyer's own dealer record is missing. Run gidc-inhouse-setup.sql in Supabase."
       : "This account is not linked to a dealer yet. Speak to Grinyer.");
   /* Not asked for at all, rather than asked for and hidden. The policy

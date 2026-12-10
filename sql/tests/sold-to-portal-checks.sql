@@ -64,7 +64,7 @@ update profiles set name = 'Kevin Tech', role = null, measure_tech = true where 
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('tech')::text::uuid::text, false);
 select case when jsonb_array_length(gidc_fm_orders()) = 3 then 'PASS the tech lists the three measurement orders' else 'FAIL tech list ' || gidc_fm_orders()::text end;
-select case when (select count(*) from dealer_orders) = 0 then 'PASS the tech cannot read orders directly' else 'FAIL tech reads dealer_orders' end;
+select case when (select count(*) from dealer_orders) > 0 and (select count(*) from dealer_orders o join dealers d on d.id = o.dealer_id where lower(d.slug) <> 'grinyer') = 0 then 'PASS the tech reads Grinyer orders in the portal, no other dealer''s' else 'FAIL tech reads dealer_orders' end;
 select case when (select count(*) from jobs where id = 'j-signed') = 1 and (select count(*) from jobs where id = 'j-open') = 0
   then 'PASS the tech reads only the jobs behind those orders' else 'FAIL tech job read' end;
 do $$ declare n int; begin update jobs set customer = 'changed' where id = 'j-signed'; get diagnostics n = row_count;
@@ -104,3 +104,14 @@ do $$ declare n int; begin update jobs set customer = customer where id = 'j-ope
   raise notice 'PASS a rep with the tick still saves his measurement jobs'; end $$;
 reset role;
 drop policy profiles_self_test on profiles;
+-- Andrew 10 Dec: in the portal a Measure Tech sees Grinyer's side only, an admin everything
+insert into dealers(slug, name) select 'sfd', 'South Florida' where not exists (select 1 from dealers where slug = 'sfd');
+insert into orders(dealer_id) select id from dealers where lower(slug) in ('sfd', 'grinyer');
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('tech')::text::uuid::text, false);
+select case when my_dealer() = (select id from dealers where lower(slug) = 'grinyer') then 'PASS a Measure Tech is on Grinyer''s side of the portal' else 'FAIL tech dealer ' || coalesce(my_dealer()::text, 'none') end;
+select case when (select count(*) from orders) = (select count(*) from orders o join dealers d on d.id = o.dealer_id where lower(d.slug) = 'grinyer')
+  and (select count(*) from orders) >= 1 then 'PASS a Measure Tech reads only Grinyer orders' else 'FAIL tech reads other dealers' end;
+select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
+select case when my_dealer() is null and public.is_admin() then 'PASS an administrator still sees every dealer' else 'FAIL admin' end;
+reset role;

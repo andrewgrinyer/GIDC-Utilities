@@ -81,6 +81,51 @@ begin
   execute 'grant select on public.portal_users to authenticated';
 end $$;
 
+-- Andrew, 10 Dec: in the dealer portal an administrator sees everything,
+-- and a Measure Tech sees only Grinyer's side (Grinyer orders), the same as
+-- office staff. Every portal rule compares dealer_id with my_dealer(), so
+-- this one helper decides it. Rebuilt the way two-sided-access.sql and
+-- email-verification.sql build it, with the tick added (both files now
+-- carry the same clause, so running either again keeps it).
+do $$
+declare act text := ''; ev text := ''; dr text := ''; ord text := 'd.slug';
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+              and table_name = 'profiles' and column_name = 'dealer_role') then
+    dr := 'when p.dealer_role is not null and p.dealer_id is not null then p.dealer_id';
+  else   -- before two-sided-access.sql a dealer login had no team role
+    dr := 'when p.role in (''dealer'', ''dealer_admin'') then p.dealer_id';
+  end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+              and table_name = 'profiles' and column_name = 'active') then
+    act := 'and coalesce(p.active, true)';
+  end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public'
+              and table_name = 'dealers' and column_name = 'active') then
+    ord := 'd.active desc nulls last, d.slug';
+  end if;
+  if exists (select 1 from pg_proc f join pg_namespace n on n.oid = f.pronamespace
+              where n.nspname = 'public' and f.proname = 'email_ok') then
+    ev := 'when not public.email_ok() then null';
+  end if;
+  execute format($f$
+    create or replace function public.my_dealer()
+    returns uuid language sql stable security definer set search_path = public as $b$
+      select case
+               %s
+               %s
+               when p.role = 'user' or (coalesce(p.measure_tech, false) and p.role is distinct from 'admin')
+                 then (select d.id from public.dealers d
+                        where lower(regexp_replace(d.slug, '[^a-zA-Z0-9]', '', 'g')) = 'grinyer'
+                        order by %s
+                        limit 1)
+               else null
+             end
+        from public.profiles p
+       where p.id = auth.uid() %s;
+    $b$ $f$, ev, dr, ord, act);
+end $$;
+
 create or replace function public.can_final_measure()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.profiles p
