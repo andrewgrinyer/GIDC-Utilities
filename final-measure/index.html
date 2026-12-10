@@ -156,12 +156,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.5 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.6 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.5 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.6 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -175,7 +175,19 @@ const fmAllowed = p => !!p && (p.role === 'admin' || p.measure_tech === true);
 const FLAG_IN = 1;
 /* hinge quick picks: Proliner's own names, so they read the same as its file */
 const HINGE_QTY = [2, 3, 4];
-const HINGE_SIZE = ['3 Inch 0.625 R', '3.5 Inch 0.625 R', '3.5 Inch 0.25 R', '3.5 Inch Square', '4 Inch 0.625 R', '4 Inch Square'];
+/* 1.6, Andrew 10 Dec: hinge size, radius, backset and handle are quick picks
+   from the Proliner library's own lists (PROLINER.HINGE_SIZES and so on).
+   The hinge is kept as "3.5 Inch 0.625 R", the way the portal reads it. */
+const hingeOf = r => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(((r && r.final) || {}).hSize || '');
+  return m ? {size: (+m[1]).toFixed(1), rad: (+m[2]).toFixed(4)} : {size: '', rad: ''}; };
+const hingeText = (size, rad) => size && rad ? (+size) + ' Inch ' + (+rad) + ' R' : '';
+const fracIn = v => { const n = +v, w = Math.floor(n), e = Math.round((n - w) * 8); return e ? (w ? w + ' ' : '') + ({1:'1/8',2:'1/4',3:'3/8',4:'1/2',5:'5/8',6:'3/4',7:'7/8'})[e] : String(w); };
+const LOCK_NAMES = {Standard_lock: 'Standard Lock', None: 'None'};
+/* 1.6: bifold and bypass are measured at three places each way; the
+   opening used is the narrowest width (bifold) or the widest (bypass),
+   and the shortest height for both */
+const THREE_W = [['wT', 'Width at the Top'], ['wM', 'Width in the Middle'], ['wB', 'Width at the Bottom']];
+const THREE_H = [['hL', 'Height on the Left'], ['hM', 'Height in the Middle'], ['hR', 'Height on the Right']];
 const SWING_DIRS = [['LI', 'Left In'], ['LO', 'Left Out'], ['RI', 'Right In'], ['RO', 'Right Out']];
 const BYPASS_FRONT = [['L', 'Left Door in Front'], ['R', 'Right Door in Front']];
 const BIFOLD_OPEN = [['L', 'Folds to the Left'], ['R', 'Folds to the Right'], ['B', 'Pair, Folds Both Ways']];
@@ -365,6 +377,14 @@ const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.ex
 /* Andrew's upload standards, 10 Dec: floor reveal 0.5, hinges 3.0_R0.2500 (unless a hinge was
    picked for the door), hinge backset 0.2500, project named LASTNAME + the street number digits */
 const STOCK_HINGE = '3.0_R0.2500';
+/* Final Measure 1.6, Andrew 10 Dec: the tech picks hinge size and radius,
+   hinge backset and the handle (lock) at the house from the library's own
+   lists; reveal 0.094 all round, floor 0.5, measured from Carpet. */
+const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
+const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
+const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
+const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
+const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
 const stockName = o => {
   const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
   const digits = (String(o.customer_addr || '').match(/\d+/) || [''])[0];
@@ -389,7 +409,7 @@ function stockMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', I = n => '  '.repeat(n);
   const hand = sw.hand || 'Right', side = hand === 'Right' ? 'Left' : 'Right';   // the export, Proliner Outside: hinges opposite the handing
   const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '', STOCK_HINGE);
-  const z = stockSize(r);
+  const z = stockSize(r), lock = stockLock(r);
   const blank = t => z ? I(5) + '<BlankDoor Name="' + z.name + '" Type="' + t + '" Width="' + z.w + '" Height="' + z.h + '"/>\n' : '';
   return I(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
     I(4) + '<CornerPoints>No</CornerPoints>\n' +
@@ -408,14 +428,16 @@ function stockMeasurement(r){
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
     I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
-    I(5) + '<FloorReference>Tile</FloorReference>\n' +
+    I(5) + '<FloorReference>Carpet</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
-      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2500</Backset>\n' +
+      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>' + stockBackset(r) + '</Backset>\n' +
       I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
     // the Proliner refuses a lock Measure on a double ("Cannot have lock Measure element for double opening type", 10 Dec)
-    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
+    // None: no handle to place (Measure No, Quantity 0; not tried on the Proliner yet)
+    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>' + (lock === 'None' ? 'No' : 'Yes') + '</Measure>\n') +
+      I(6) + '<Quantity>' + (lock === 'None' ? 0 : 1) + '</Quantity>\n' +
       // its export writes an empty lock Backset, but its upload refuses it ("unknown element Backset", 10 Dec)
-      I(6) + '<Type>Standard_lock</Type>\n' +
+      I(6) + '<Type>' + lock + '</Type>\n' +
       // no PassiveType and (below) no SwingType: this library has no passive handle and the upload refused it (10 Dec)
       I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
@@ -424,7 +446,8 @@ function stockMeasurement(r){
     I(4) + '</' + tag + '>\n' +
     I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
     I(4) + '<ProductionProfile>Production1</ProductionProfile>\n' +
-    I(4) + '<BlankDoor>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoor>\n' +
+    // Andrew 10 Dec: the stock library takes one WxH, doubles too (GIDC Options 5.0 takes WxH WxH)
+    I(4) + '<BlankDoor>' + (z ? z.name : '') + '</BlankDoor>\n' +
     I(3) + '</Measurement>\n';
 }
 function stockPreset(o, only, name){
@@ -436,7 +459,7 @@ function stockPreset(o, only, name){
     '  </Project>\n</ProlinerDoor>\n';
 }
 
-return {stockPreset, stockName, isSwing};
+return {stockPreset, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, BACKSET: STOCK_BACKSET, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
 })();
 /* PROLINER FILE END */
 /* SIZE PAD ADAPTER
@@ -454,7 +477,8 @@ function padDoor(i){
   const r = state.order && state.order.form.rows[i]; if(!r) return null;
   const f = r.final || {};
   return {id:i, number:r.opening, location:r.location || '', openW:f.openW || '', openH:f.openH || '',
-          doorH:f.doorH || '', doorW:f.slabW || ''};
+          doorH:f.doorH || '', doorW:f.slabW || '',
+          wT:f.wT || '', wM:f.wM || '', wB:f.wB || '', hL:f.hL || '', hM:f.hM || '', hR:f.hR || ''};
 }
 const padOp = () => pad ? padDoor(pad.opId) : null;
 /* a door size not entered yet starts from the door already on the order,
@@ -465,7 +489,16 @@ function doorPlan(op){
 }
 function setOpeningSize(op, f, v){
   const r = state.order.form.rows[op.id]; if(!r) return false;
-  r.final = r.final || {}; r.final[PAD_KEYS[f] || f] = v; touch(r); return true;
+  r.final = r.final || {};
+  if(pad && pad.part){ r.final[pad.part] = v; threeToOpening(r); }   // 1.6: one of the three widths or heights
+  else r.final[PAD_KEYS[f] || f] = v;
+  touch(r); return true;
+}
+/* bifold: narrowest width, bypass: widest width, both: shortest height */
+function threeToOpening(r){
+  const f = r.final, ws = THREE_W.map(([k]) => num(f[k])).filter(n => n != null), hs = THREE_H.map(([k]) => num(f[k])).filter(n => n != null);
+  f.openW = ws.length ? String(isBypass(r) ? Math.max(...ws) : Math.min(...ws)) : '';
+  f.openH = hs.length ? String(Math.min(...hs)) : '';
 }
 /* the Quotation Utility's boxes (openingFields): red until entered, a tap opens its picker */
 const padBox = (f, label, val, need, empty) => '<div class="field"><label>' + label +
@@ -530,7 +563,8 @@ const typeOf = r => String(r.doorType || '');
    door. A single or double swing slab gets them from the Proliner XML. A pre
    hung is a Pre-Hung type in the portal, or a swing door sold on a Rough
    Opening (the measurement app's pre hung, with its jamb width). */
-const isSwing = r => /pre[\s-]*hung/i.test(typeOf(r)) || (/swing/i.test(typeOf(r)) && soldOf(r).cond === 'Rough Opening');
+const isSwing = r => PROLINER.isSwing(r);   // 1.6, Andrew 10 Dec: every swing and pre hung door (1.2 asked only pre hung)
+const isThree = r => isBifold(r) || isBypass(r);
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
 const soldOf = r => r.sold || {};
@@ -547,9 +581,15 @@ function finalFields(r){
 /* what is still to do on a door, in words */
 function todo(r){
   const f = r.final || {}, out = [];
-  if(num(f.openW) == null) out.push('final opening width');
-  if(num(f.openH) == null) out.push('final opening height');
-  if(isSwing(r)){ if(!f.swing) out.push('swing direction'); if(!f.hQty) out.push('hinge quantity'); if(!f.hSize) out.push('hinge size'); }
+  if(isThree(r)){
+    const miss = THREE_W.concat(THREE_H).filter(([k]) => num(f[k]) == null);
+    if(miss.length) out.push(miss.length + ' of the 6 sizes');
+  } else {
+    if(num(f.openW) == null) out.push('final opening width');
+    if(num(f.openH) == null) out.push('final opening height');
+  }
+  if(isSwing(r)){ const g = hingeOf(r); if(!f.swing) out.push('swing direction'); if(!f.hQty) out.push('hinge quantity');
+    if(!g.size) out.push('hinge size and radius'); }
   if(isBypass(r) && !f.front) out.push('which door is in front');
   if(isBifold(r) && !f.open) out.push('which way it folds');
   if(!f.handle) out.push('handle confirmed');
@@ -698,6 +738,15 @@ function viewDoor(){
     '</div></div>';
 
   // sizes: entered exactly as in the GIDC Quotation Utility (1.4)
+  if(isThree(r)){
+    const pb = (f0, k, l, empty) => padBox(f0 + ':' + k, l + ' (in)', f[k], true, empty);
+    h += '<div class="card"><h3>Final measurement</h3><div class="grid2"><div>' +
+      THREE_W.map(([k, l]) => pb('openW', k, l, 'Tap to enter the width')).join('') + '</div><div>' +
+      THREE_H.map(([k, l]) => pb('openH', k, l, 'Tap to enter the height')).join('') + '</div></div>' +
+      '<div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
+      (num(f.openW) != null || num(f.openH) != null ? esc((f.openW ? inch(f.openW) : '?') + ' x ' + (f.openH ? inch(f.openH) : '?')) : 'not yet') + '</span></div>' +
+      '<div class="was">' + (isBypass(r) ? 'Bypass uses the widest width and the shortest height.' : 'Bifold uses the narrowest width and the shortest height.') + '</div>';
+  } else
   h += '<div class="card"><h3>Final measurement</h3><div class="grid2">' +
     padBox('openW', 'Door opening width (in)', f.openW, true, 'Tap to enter the width') +
     padBox('openH', 'Door opening height (in)', f.openH, true, 'Tap to enter the height') + '</div>';
@@ -711,11 +760,15 @@ function viewDoor(){
 
   // type specific
   if(isSwing(r)){
-    const hq = f.hQty || '', hs = f.hSize || '';
-    h += '<div class="card"><h3>Pre Hung: Swing and Hinges</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+    const hq = f.hQty || '', g = hingeOf(r), gap = '<div style="height:12px"></div>';
+    h += '<div class="card"><h3>Swing, Hinges and Handle</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
       (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') +
-      '<div style="height:12px"></div><label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
-      '<div style="height:12px"></div><label>Hinge size</label>' + chips(HINGE_SIZE.map(n => [n, n]), hs, 'hSize') + '</div>';
+      gap + '<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
+      gap + '<label>Hinge size</label>' + chips(PROLINER.HINGE_SIZES.map(n => [n, fracIn(n) + ' Inch']), g.size, 'hinge', ' data-part="size"') +
+      gap + '<label>Hinge radius</label>' + chips(PROLINER.HINGE_RADII.map(n => [n, fracIn(n) + ' R']), g.rad, 'hinge', ' data-part="rad"') +
+      gap + '<label>Hinge backset</label>' + chips(PROLINER.BACKSETS.map(n => [n, n]), f.hBackset || PROLINER.BACKSET, 'hBackset') +
+      gap + '<label>' + (/double/i.test(typeOf(r)) ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
+        chips(PROLINER.LOCKS.map(n => [n, LOCK_NAMES[n] || n]), f.lock || PROLINER.LOCK, 'lock') + '</div>';
   }
   if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + '</div>';
   if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + '</div>';
@@ -750,7 +803,8 @@ function viewConfirm(){
   rows.forEach((r, i) => {
     const f = r.final || {}, c = changes(r), bd = bigDiffs(r), left = todo(r);
     const picks = [];
-    if(isSwing(r)){ if(f.swing) picks.push(dirName(SWING_DIRS, f.swing)); if(f.hQty || f.hSize) picks.push((f.hQty || '?') + ' hinges, ' + (f.hSize || 'size not set')); }
+    if(isSwing(r)){ if(f.swing) picks.push(dirName(SWING_DIRS, f.swing)); if(f.hQty || f.hSize) picks.push((f.hQty || '?') + ' hinges, ' + (f.hSize || 'size not set') + ', backset ' + (f.hBackset || PROLINER.BACKSET));
+      picks.push('Proliner handle ' + (LOCK_NAMES[f.lock || PROLINER.LOCK] || f.lock)); }
     if(isBypass(r) && f.front) picks.push(dirName(BYPASS_FRONT, f.front));
     if(isBifold(r) && f.open) picks.push(dirName(BIFOLD_OPEN, f.open));
     if(f.handle === 'ok') picks.push('Handle correct');
@@ -776,7 +830,10 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml]');
   if(!t) return;
   const d = t.dataset;
-  if(d.padof){ const op = padDoor(state.i); if(op) openPad(op, d.padof); return; }
+  if(d.padof){ const op = padDoor(state.i); if(!op) return;
+    const [f0, part] = d.padof.split(':');                       // 1.6: "openW:wT" is one of the three widths
+    if(part){ op[f0] = op[part]; openPad(op, f0); if(pad) pad.part = part; } else openPad(op, f0);
+    return; }
   if(d.plxml) return prolinerDownload();
   if(d.signin) return signIn();
   if(d.signout){ e.preventDefault(); saveSession(null); state.me = null; state.view = 'signin'; return render(); }
@@ -789,6 +846,9 @@ document.addEventListener('click', async e => {
   if(d.set){
     const r = state.order.form.rows[state.i]; r.final = r.final || {};
     const v = d.v;
+    if(d.set === 'hinge'){ const g = hingeOf(r);                 // 1.6: size and radius make the one hinge
+      g[d.part] = v; r.final.hSize = hingeText(g.size || (d.part === 'rad' ? PROLINER.HINGE_SIZES[0] : ''), g.rad || (d.part === 'size' ? PROLINER.HINGE_RADII[0] : ''));
+      touch(r); return render(); }
     r.final[d.set] = String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);
     touch(r); return render();
   }

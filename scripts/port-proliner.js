@@ -13,7 +13,7 @@ if(A < 0 || B < 0) throw new Error('markers not found in proliner-preset.js');
 const body = src.slice(A, B);
 const OPEN = '/* PROLINER FILE START: copied by scripts/port-proliner.js. Do not edit here. */';
 const CLOSE = '/* PROLINER FILE END */';
-const block = OPEN + '\nconst PROLINER = (() => {\n' + body + 'return {stockPreset, stockName, isSwing};\n})();\n' + CLOSE;
+const block = OPEN + '\nconst PROLINER = (() => {\n' + body + 'return {stockPreset, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, BACKSET: STOCK_BACKSET, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};\n})();\n' + CLOSE;
 const a = dst.indexOf(OPEN), b = dst.indexOf(CLOSE);
 if(a >= 0 && b > a) dst = dst.slice(0, a) + block + dst.slice(b + CLOSE.length);
 else { const at = dst.indexOf('/* SIZE PAD ADAPTER'); if(at < 0) throw new Error('place not found'); dst = dst.slice(0, at) + block + '\n' + dst.slice(at); }

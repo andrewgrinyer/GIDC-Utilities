@@ -64,7 +64,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('Proliner file: SMITH 12.xml, the swing doors 3 and 5 only, Andrew\'s standards, no lock backset',
     dl.suggestedFilename() === 'SMITH 12.xml' && /<Project Name="SMITH 12">/.test(plx) &&
     (plx.match(/<Measurement Name="(\d+)">/g) || []).join() === '<Measurement Name="3">,<Measurement Name="5">' &&
-    /<FloorReveal>0\.5000<\/FloorReveal>/.test(plx) && /<Backset>0\.2500<\/Backset>/.test(plx) &&
+    /<FloorReveal>0\.5000<\/FloorReveal>/.test(plx) && /<Backset>0\.2500<\/Backset>/.test(plx) && /<FloorReference>Carpet</.test(plx) &&
     !(plx.match(/<Locks>[\s\S]*?<\/Locks>/g) || ['x<Backset>']).some(l => /Backset/.test(l)), {name: dl.suggestedFilename(), head: plx.slice(0, 300)});
   await page.click('#dock .primary');                            // Start at door 1
   // 1.4: sizes go in exactly as in the GIDC Quotation Utility: tap the box, pick the
@@ -80,18 +80,19 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.waitForSelector('#pad', {state:'detached'});
   };
   const red = await page.$$eval('.padbox.need', b => b.map(x => x.textContent));
-  check('empty opening width and height are red, as in the Quotation Utility', red.join('|') === 'Tap to enter the width|Tap to enter the height', red);
-  await page.click('[data-padof="openW"]');
+  check('bifold: three widths and three heights, all red until entered (1.6)', red.join('|') === 'Tap to enter the width|Tap to enter the width|Tap to enter the width|Tap to enter the height|Tap to enter the height|Tap to enter the height', red);
+  await page.click('[data-padof="openW:wT"]');
   const picks = await page.$$eval('#pad .pk-whole button', b => b.map(x => x.textContent));
   check('the Quotation Utility picker opens: inches 12 to 72', picks[0] === '12' && picks[picks.length - 1] === '72', picks);
   if(process.env.SHOTS){ await page.screenshot({path:path.join(process.env.SHOTS, 'fm-pick-inches.png')});
     await page.click('#pad [data-pk="w48"]'); await page.screenshot({path:path.join(process.env.SHOTS, 'fm-pick-eighths.png')}); }
   await page.click('#pad [data-pk="cancel"]');
   await shot('fm-door-red.png');
-  await size('openW', 49);                                       // sold 47.5: off by 1.5 (Manual entry)
-  await size('openH', 80.25);                                    // picked: 80 then 1/4
+  await size('openW:wT', 49); await size('openW:wM', 48.5); await size('openW:wB', 49.25);   // sold 47.5
+  await size('openH:hL', 80.5); await size('openH:hM', 80.25); await size('openH:hR', 80.75);
   const flag = await page.innerText('#diffs');
-  check('a width 1.5" off the first measure is flagged', /Opening width 49" against 47.5"/.test(flag), flag);
+  check('bifold uses the narrowest width (48.5) and shortest height (80.25)', /48 1\/2" x 80 1\/4"|48\.5" x 80\.25"/.test(await page.innerText('#app')), await page.innerText('#app'));
+  check('a width 1" off the first measure is flagged', /Opening width 48\.5" against 47\.5"/.test(flag), flag);
   await page.click('[data-set="open"][data-v="L"]');
   await page.click('[data-set="handle"][data-v="ok"]');
   await shot('fm-3-door1.png');
@@ -100,7 +101,15 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
   await size('openW', 30.375); await size('openH', 80.5);
   await size('doorH', 79.5);
-  check('a swing slab is not asked swing or hinges (Proliner XML has them)', !(await page.$('[data-set="hQty"]')) && !(await page.$('[data-set="swing"]')), null);
+  check('a swing slab is now asked swing, hinges, backset and handle (1.6)', !!(await page.$('[data-set="hQty"]')) && !!(await page.$('[data-set="lock"]')), null);
+  const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
+  const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));
+  check('hinge sizes and backsets are the library\'s (3 to 4 1/2, 0.1563 to 0.3125)', hs.join() === '3 Inch,3 1/2 Inch,4 Inch,4 1/2 Inch' && bs.join() === '0.1563,0.1875,0.2188,0.2500,0.2813,0.3125', [hs, bs]);
+  await page.click('[data-set="swing"][data-v="LI"]');
+  await page.click('[data-set="hQty"][data-v="2"]');
+  await page.click('[data-set="hinge"][data-part="size"][data-v="3.0"]');
+  await page.click('[data-set="hBackset"][data-v="0.1875"]');
+  await page.click('[data-set="lock"][data-v="None"]');
   await page.click('[data-set="handle"][data-v="changed"]');
   await page.selectOption('[data-h="handleType"]', 'Privacy');
   await page.selectOption('[data-h="hwColour"]', 'Satin Nickel');
@@ -115,20 +124,29 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await size('openW', 32.25); await size('openH', 81);
   await page.click('[data-set="swing"][data-v="RI"]');
   await page.click('[data-set="hQty"][data-v="3"]');
-  await page.click('[data-set="hSize"][data-v="3.5 Inch 0.625 R"]');
+  await page.click('[data-set="hinge"][data-part="size"][data-v="3.5"]');
+  await page.click('[data-set="hinge"][data-part="rad"][data-v="0.6250"]');
   await page.click('[data-set="handle"][data-v="ok"]');
   await page.click('#dock .primary');                            // Review and Confirm
   const conf = await page.innerText('#app');
   await shot('fm-5-confirm.png');
-  check('confirm lists the changes', /Opening width 47\.5" to 49"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
+  check('confirm lists the changes', /Opening width 47\.5" to 48\.5"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
   check('confirm shows door 1 in red', /has a size far from the first measurement: 1/.test(conf), conf);
   await page.click('#ck'); await page.click('[data-confirm]');
   await page.waitForTimeout(800);
   const last = patches[patches.length - 1] || {form:{rows:[]}};
   const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
-  check('door 1 width is the final opening (49), sold size kept as read', r1 && r1.width === 49 && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
+  check('door 1 width is the narrowest of the three (48.5), sold size kept as read', r1 && r1.width === 48.5 && r1.final.wT === "49" && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
   const r5 = last.form.rows.find(r => r.opening === '5');
-  check('door 3 (slab) gets 30.375 x 79.5 and no hinges from the app', r3 && r3.width === 30.375 && r3.height === 79.5 && !r3.hQty && !r3.final.swing, r3);
+  check('door 3 (slab) gets 30.375 x 79.5, 2 hinges 3 Inch 0.25 R, Left In', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '2' && r3.hSize === '3 Inch 0.25 R' && r3.final.swing === 'LI', r3);
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
+  const px = fs.readFileSync(await dl2.path(), 'utf8'), m3 = (px.match(/<Measurement Name="3">[\s\S]*?<\/Measurement>/) || [''])[0],
+        m5 = (px.match(/<Measurement Name="5">[\s\S]*?<\/Measurement>/) || [''])[0];
+  if(process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'fm-after.xml'), px);
+  check('XML door 3: Carpet, reveal 0.094, floor 0.5, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
+    /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0940</.test(m3) && /<FloorReveal>0\.5000</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
+    /<Type>None<\/Type>/.test(m3) && /<Handing>Left</.test(m3) && /<SwingDirection>Inside</.test(m3) && /<Location>Bed 1</.test(m3), m3);
+  check('XML door 5: 3 hinges 3.5_R0.6250, backset 0.2500 by default, Standard_lock', /<Quantity>3<\/Quantity>\s*<Backset>0\.2500<\/Backset>\s*<Type>3\.5_R0\.6250</.test(m5) && /<Type>Standard_lock</.test(m5), m5);
   check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));

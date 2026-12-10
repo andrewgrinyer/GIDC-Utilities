@@ -41,6 +41,14 @@ const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.ex
 /* Andrew's upload standards, 10 Dec: floor reveal 0.5, hinges 3.0_R0.2500 (unless a hinge was
    picked for the door), hinge backset 0.2500, project named LASTNAME + the street number digits */
 const STOCK_HINGE = '3.0_R0.2500';
+/* Final Measure 1.6, Andrew 10 Dec: the tech picks hinge size and radius,
+   hinge backset and the handle (lock) at the house from the library's own
+   lists; reveal 0.094 all round, floor 0.5, measured from Carpet. */
+const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
+const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
+const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
+const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
+const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
 const stockName = o => {
   const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
   const digits = (String(o.customer_addr || '').match(/\d+/) || [''])[0];
@@ -65,7 +73,7 @@ function stockMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', I = n => '  '.repeat(n);
   const hand = sw.hand || 'Right', side = hand === 'Right' ? 'Left' : 'Right';   // the export, Proliner Outside: hinges opposite the handing
   const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '', STOCK_HINGE);
-  const z = stockSize(r);
+  const z = stockSize(r), lock = stockLock(r);
   const blank = t => z ? I(5) + '<BlankDoor Name="' + z.name + '" Type="' + t + '" Width="' + z.w + '" Height="' + z.h + '"/>\n' : '';
   return I(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
     I(4) + '<CornerPoints>No</CornerPoints>\n' +
@@ -84,14 +92,16 @@ function stockMeasurement(r){
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
     I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
-    I(5) + '<FloorReference>Tile</FloorReference>\n' +
+    I(5) + '<FloorReference>Carpet</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
-      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2500</Backset>\n' +
+      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>' + stockBackset(r) + '</Backset>\n' +
       I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
     // the Proliner refuses a lock Measure on a double ("Cannot have lock Measure element for double opening type", 10 Dec)
-    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
+    // None: no handle to place (Measure No, Quantity 0; not tried on the Proliner yet)
+    I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>' + (lock === 'None' ? 'No' : 'Yes') + '</Measure>\n') +
+      I(6) + '<Quantity>' + (lock === 'None' ? 0 : 1) + '</Quantity>\n' +
       // its export writes an empty lock Backset, but its upload refuses it ("unknown element Backset", 10 Dec)
-      I(6) + '<Type>Standard_lock</Type>\n' +
+      I(6) + '<Type>' + lock + '</Type>\n' +
       // no PassiveType and (below) no SwingType: this library has no passive handle and the upload refused it (10 Dec)
       I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
@@ -100,7 +110,8 @@ function stockMeasurement(r){
     I(4) + '</' + tag + '>\n' +
     I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
     I(4) + '<ProductionProfile>Production1</ProductionProfile>\n' +
-    I(4) + '<BlankDoor>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoor>\n' +
+    // Andrew 10 Dec: the stock library takes one WxH, doubles too (GIDC Options 5.0 takes WxH WxH)
+    I(4) + '<BlankDoor>' + (z ? z.name : '') + '</BlankDoor>\n' +
     I(3) + '</Measurement>\n';
 }
 function stockPreset(o, only, name){
