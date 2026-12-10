@@ -92,15 +92,76 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .steps .cur{background:var(--ink);color:#fff;border-color:var(--ink)}
 .steps .flagged{background:var(--bad-soft);border-color:#F1C4C7;color:var(--bad)}
 @media (min-width:700px){main{padding-top:18px}}
+/* 1.4: the GIDC Quotation Utility's size entry (below, copied) uses its colours and its primary button */
+:root{--card:#FFFFFF;--brass:#C80000;--brass-soft:#FCECEC;--brass-line:#C80000;--skip:#A6A6AE;--rule-soft:#EFEFF2}
+.field .req{color:#B5121B;font-weight:600;font-size:11px}
+.pad .btn{display:flex;align-items:center}
+.pad .btn-primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.pad .btn-primary:disabled{opacity:.45}
+/* SIZE PAD STYLE START: copied from the GIDC Quotation Utility by scripts/port-size-pad.js. Do not edit here. */
+.chip, .padbox{touch-action:manipulation}
+.padbox{width:100%;min-height:48px;border:1px dashed var(--rule);border-radius:9px;background:var(--card);
+  font:inherit;font-size:15px;color:var(--muted);text-align:left;padding:0 12px;cursor:pointer}
+.open-sz{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.plan{margin:6px 0;padding:8px 10px;border-radius:9px;background:#EEF6EE;border:1px solid #9CC79C;font-size:13px}
+.plan.plan-so{background:#FDECEC;border-color:#E0A0A0;color:#8A1010}
+.padbox.set{border-style:solid;border-color:var(--brass);color:var(--ink);font-weight:600}
+/* 2.92, Andrew 9 Dec: an empty opening width or height stands out, red outline and red prompt, until it is entered */
+.padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
+
+/* the number pad: nearly the whole screen */
+body.padding{overflow:hidden}
+.pad{position:fixed;inset:0;z-index:90;background:rgba(20,20,26,.55);display:flex;
+  align-items:center;justify-content:center;padding:max(10px,env(safe-area-inset-top)) 10px
+  max(10px,env(safe-area-inset-bottom))}
+.pad-card{background:var(--card);border-radius:18px;width:100%;max-width:560px;height:100%;
+  max-height:860px;display:flex;flex-direction:column;padding:14px;gap:10px;
+  box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.pad-head b{display:block;font-size:18px}
+.pad-head span{font-size:14px;color:var(--muted)}
+.pad-show{font-size:52px;font-weight:700;text-align:right;padding:6px 10px;border-radius:12px;
+  background:var(--paper);font-variant-numeric:tabular-nums;line-height:1.15}
+.pad-show i{font-style:normal;color:var(--skip)}
+.pad-show small{font-size:20px;color:var(--muted);margin-left:6px;font-weight:500}
+.pad-fr{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.pad-fr button{min-height:48px;border:1px solid var(--rule);border-radius:10px;background:var(--card);
+  font:inherit;font-size:16px;font-weight:600;touch-action:manipulation}
+.pad-fr button.on{background:var(--brass);border-color:var(--brass);color:#fff}
+.pad-keys{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:8px;min-height:0}
+.pad-keys button{border:1px solid var(--rule);border-radius:14px;background:#FAFAFC;font:inherit;
+  font-size:32px;font-weight:600;touch-action:manipulation;min-height:54px}
+.pad-keys button.soft{font-size:20px;color:var(--muted)}
+.pad-keys button:active, .pad-fr button:active{background:var(--brass-soft)}
+.pad-go{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.pad-go .btn{justify-content:center;min-height:56px;font-size:18px}
+/* 2.36: the size picker */
+.pick-card .pad-go{grid-template-columns:1fr 1fr}
+.pick-card.pk-wide .pad-go{grid-template-columns:1fr 1fr 1fr}
+.pk-lab{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.pk-show{font-size:40px;font-weight:700;text-align:right;padding:2px 10px;border-radius:12px;background:#FAFAFC}
+.pk-show i{font-style:normal;font-size:20px;color:var(--skip);font-weight:500}
+.pk-whole{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;overflow:auto;flex:1;min-height:0;align-content:start}
+.pk-wide .pk-whole{grid-template-columns:repeat(11,1fr);flex:none}
+.pk-whole button,.pk-fr button{min-height:46px;border:1px solid var(--rule);border-radius:10px;background:#FAFAFC;
+  font:inherit;font-size:19px;font-weight:600;color:var(--ink);cursor:pointer}
+.pk-fr{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;flex:1;grid-auto-rows:1fr;min-height:0}
+.pk-wide .pk-fr{grid-template-columns:repeat(8,1fr);flex:none;grid-auto-rows:auto}
+.pk-fr button{font-size:24px}.pk-wide .pk-fr button{font-size:20px;min-height:58px}
+.pk-fr small{font-size:13px;font-weight:500;color:var(--muted);margin-left:4px}
+.pk-whole button.on,.pk-fr button.on{background:var(--brass);border-color:var(--brass);color:#fff}
+.pk-fr button.on small{color:#fff}
+.pk-whole button:active,.pk-fr button:active{background:var(--brass-soft)}
+.pk-back{justify-content:center;min-height:50px}
+/* SIZE PAD STYLE END */
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.3 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.4 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.3 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.4 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -154,6 +215,169 @@ async function sbRefresh(){
 }
 
 const state = {me:null, view:'boot', orders:[], order:null, i:0, q:'', saving:false, dirty:false};
+
+/* SIZE PAD CODE START: copied from the GIDC Quotation Utility by scripts/port-size-pad.js. Do not edit here. */
+function sizeText(v){
+  const n = parseFloat(v);
+  if(isNaN(n)) return String(v);
+  const w = Math.floor(n), e = Math.round((n - w) * 8);
+  if(e === 0 || e === 8) return String(e === 8 ? w + 1 : w);
+  const g = e % 4 === 0 ? 4 : e % 2 === 0 ? 2 : 1;
+  return (w ? w + ' ' : '') + (e / g) + '/' + (8 / g);
+}
+
+let pad = null;                 // {op, f, whole, eighths}
+function openPad(op, f){
+  // 2.33: a door size not typed yet starts from the one worked out
+  let cur = op[f];
+  if(!cur && (f === 'doorW' || f === 'doorH')){ const P = doorPlan(op);
+    if(P) cur = String(f === 'doorW' ? P.blankW || '' : P.blankH || ''); }
+  const n = parseFloat(cur);
+  const ok = !isNaN(n) && !rangeFor(cur);
+  const w = ok ? Math.floor(n) : 0, e = ok ? Math.round((n - w) * 8) : 0;
+  pad = {opId: op.id, f, whole: ok && (w || e) ? String(w + (e === 8 ? 1 : 0)) : '',
+         eighths: e === 8 ? 0 : e, fresh: true, mode:f === 'jambW' ? 'num' : 'pick', step:'whole'};
+  drawPad();
+}
+function padValue(){
+  const w = parseInt(pad.whole || '0', 10), v = w + pad.eighths / 8;
+  return (pad.whole === '' && !pad.eighths) ? '' : String(v);
+}
+/* 2.36, Andrew 18 Nov: sizes are picked, not typed. A tablet shows the
+   whole inches and the eighths together; a phone shows the whole inches,
+   then the eighths (with Back). Manual entry at the bottom opens the number
+   pad. Widths list 12 to 72 by even inches, heights 78, 80, 84, 90, 96. */
+const PICK_FR = ['0','1/8','1/4','3/8','1/2','5/8','3/4','7/8'];
+// Andrew 18 Nov: widths by even inches from 12 to 72; heights 78, 80, 84, 90, 96
+const PICK_W = Array.from({length:31}, (_, i) => 12 + i * 2), PICK_H = [78, 80, 84, 90, 96];
+const pickNums = f => /^(height|openH|doorH)$/.test(f) ? PICK_H : PICK_W;
+const pickWide = () => Math.min(window.innerWidth, window.innerHeight) >= 600;
+function drawPick(el, op){
+  const wide = pickWide(), whole = pad.whole === '' ? null : +pad.whole;
+  const title = ({width:'Opening width', height:'Opening height', openW:'Door opening width', openH:'Door opening height',
+    doorW:'Each door width', doorH:'Each door height'}[pad.f] || 'Size');
+  const nums = pickNums(pad.f);
+  const wholeGrid = '<div class="pk-whole">' + nums.map(n => '<button type="button" data-pk="w' + n + '"' +
+    (n === whole ? ' class="on"' : '') + '>' + n + '</button>').join('') + '</div>';
+  const frGrid = '<div class="pk-fr">' + PICK_FR.map((x, i) => '<button type="button" data-pk="pf' + i + '"' +
+    (wide && whole !== null && i === pad.eighths ? ' class="on"' : '') + '>' +
+    (wide ? x + (i ? '' : '<small>exact</small>') : whole + (i ? ' ' + x : '') + '"') + '</button>').join('') + '</div>';
+  const show = whole === null ? '<i>pick the inches</i>' : esc(sizeText(whole + pad.eighths / 8)) + '"';
+  let body;
+  if(wide) body = '<div class="pk-show">' + show + '</div>' + '<div class="pk-lab">Inches</div>' + wholeGrid +
+    '<div class="pk-lab">Eighths</div>' + frGrid;
+  else if(pad.step === 'whole' || whole === null) body = '<div class="pk-lab">Inches</div>' + wholeGrid;
+  else body = '<div class="pk-show">' + show + '</div><div class="pk-lab">Eighths</div>' + frGrid +
+    '<button type="button" class="btn pk-back" data-pk="pback">\u2190 Back to inches</button>';
+  el.innerHTML = '<div class="pad-card pick-card' + (wide ? ' pk-wide' : '') + '" role="dialog" aria-label="Pick a size">' +
+    '<div class="pad-head"><b>' + title + '</b><span>Opening ' + (op ? op.number + (op.location ? ' \u00b7 ' + esc(op.location) : '') : '') +
+    '</span></div>' + body +
+    '<div class="pad-go"><button type="button" class="btn" data-pk="cancel">Cancel</button>' +
+    (wide ? '<button type="button" class="btn btn-primary" data-pk="done"' + (whole === null ? ' disabled' : '') + '>Done</button>' : '') +
+    '<button type="button" class="btn pk-manual" data-pk="manual">Manual entry</button></div></div>';
+}
+function drawPad(){
+  let el = document.getElementById('pad');
+  if(!pad){ if(el) el.remove(); document.body.classList.remove('padding'); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'pad'; el.className = 'pad';
+    el.addEventListener('click', padClick); document.body.appendChild(el); }
+  document.body.classList.add('padding');
+  const op = padOp();
+  if(pad.mode === 'pick') return drawPick(el, op);
+  const v = padValue();
+  const fr = ['1/8','1/4','3/8','1/2','5/8','3/4','7/8'];
+  el.innerHTML = '<div class="pad-card" role="dialog" aria-label="Type a size">' +
+    '<div class="pad-head' + (pad.closet ? ' pad-cl' : '') + '"><b>' + (pad.title ? esc(pad.title) : {width:'Opening width', height:'Opening height', openW:'Door opening width', openH:'Door opening height', doorW:'Each door width', doorH:'Each door height', jambW:'Jamb width'}[pad.f] || 'Size') + '</b>' +
+    '<span>' + (pad.sub ? esc(pad.sub) : 'Opening ' + (op ? op.number + (op.location ? ' · ' + esc(op.location) : '') : '')) + '</span></div>' +
+    '<div class="pad-show">' + (v === '' ? '<i>0</i>' : esc(sizeText(v))) + '<small>in</small></div>' +
+    '<div class="pad-fr">' + fr.map((x, i) =>
+      '<button type="button" data-pk="f' + (i + 1) + '"' + (pad.eighths === i + 1 ? ' class="on"' : '') +
+      '>' + x + '</button>').join('') + '</div>' +
+    '<div class="pad-keys">' + ['7','8','9','4','5','6','1','2','3','C','0','back'].map(k =>
+      '<button type="button" data-pk="' + k + '"' + (k === 'C' || k === 'back' ? ' class="soft"' : '') + '>' +
+      (k === 'back' ? '\u232B' : k === 'C' ? 'Clear' : k) + '</button>').join('') + '</div>' +
+    '<div class="pad-go"><button type="button" class="btn" data-pk="cancel">Cancel</button>' +
+    '<button type="button" class="btn btn-primary" data-pk="done">Done</button></div></div>';
+}
+async function padKey(k){
+  if(!pad) return;
+  if(k === 'cancel'){ pad = null; return drawPad(); }
+  if(pad.mode === 'pick' && k !== 'done'){
+    if(k === 'manual'){ pad.mode = 'num'; pad.fresh = true; return drawPad(); }
+    if(k === 'pback'){ pad.step = 'whole'; return drawPad(); }
+    if(k[0] === 'w'){ pad.whole = k.slice(1); pad.step = 'fr'; if(!pickWide()) pad.eighths = 0; return drawPad(); }
+    if(k.slice(0, 2) === 'pf'){ if(pad.whole === '') return; pad.eighths = +k.slice(2); return padKey('done'); }
+    return;
+  }
+  if(k === 'done'){
+    if(pad.closet) return closetPadDone();          // 2.64: a closet size
+    const job = null, op = padOp();
+    const f = pad.f, v = padValue();
+    if(op && !setOpeningSize(op, f, v)) return;      // refused: the pad stays up to fix it
+    pad = null; drawPad();
+    if(op){ if(calc && state.view === 'review') calcJob(job); render(); persistBg(); }   // 2.78: a door size changed on the review
+    return;
+  }
+  if(k === 'C'){ pad.whole = ''; pad.eighths = 0; }
+  else if(k === 'back'){ if(pad.eighths) pad.eighths = 0; else pad.whole = pad.whole.slice(0, -1); }
+  else if(k[0] === 'f'){ const e = +k.slice(1); pad.eighths = pad.eighths === e ? 0 : e; }
+  else {
+    if(pad.fresh){ pad.whole = ''; pad.eighths = 0; }   // first key replaces what was there
+    if(pad.whole.length < 3) pad.whole = (pad.whole === '0' ? '' : pad.whole) + k;
+  }
+  pad.fresh = false;
+  drawPad();
+}
+function padClick(e){
+  e.stopPropagation();
+  const b = e.target.closest('[data-pk]');
+  if(b) return padKey(b.dataset.pk);
+  if(e.target.id === 'pad') padKey('cancel');          // the dark around it
+}
+document.addEventListener('keydown', e => {
+  if(!pad) return;
+  if(pad.mode === 'pick'){ if(e.key === 'Escape'){ padKey('cancel'); e.preventDefault(); } return; }
+  if(/^[0-9]$/.test(e.key)) padKey(e.key);
+  else if(e.key === 'Backspace') padKey('back');
+  else if(e.key === 'Enter') padKey('done');
+  else if(e.key === 'Escape') padKey('cancel');
+  else return;
+  e.preventDefault();
+});
+/* SIZE PAD CODE END */
+/* SIZE PAD ADAPTER
+   1.4, Andrew 10 Dec: sizes are entered exactly as in the GIDC Quotation
+   Utility, with its own code (the SIZE PAD block, copied by
+   scripts/port-size-pad.js). That code works on "an opening"; here the
+   opening is one door of the order, by its place in the list. openW and
+   openH are the final opening, doorH the door height and doorW the slab
+   width (kept as final.slabW, as before). */
+const PAD_KEYS = {openW:'openW', openH:'openH', doorH:'doorH', doorW:'slabW'};
+let calc = null;
+const calcJob = () => {}, persistBg = () => {}, rangeFor = () => undefined;
+const closetPadDone = () => { pad = null; drawPad(); };
+function padDoor(i){
+  const r = state.order && state.order.form.rows[i]; if(!r) return null;
+  const f = r.final || {};
+  return {id:i, number:r.opening, location:r.location || '', openW:f.openW || '', openH:f.openH || '',
+          doorH:f.doorH || '', doorW:f.slabW || ''};
+}
+const padOp = () => pad ? padDoor(pad.opId) : null;
+/* a door size not entered yet starts from the door already on the order,
+   as the Quotation Utility's starts from the door it worked out */
+function doorPlan(op){
+  const r = state.order.form.rows[op.id], s = soldOf(r);
+  return {blankW: s.slabW || '', blankH: s.height != null ? s.height : r.height};
+}
+function setOpeningSize(op, f, v){
+  const r = state.order.form.rows[op.id]; if(!r) return false;
+  r.final = r.final || {}; r.final[PAD_KEYS[f] || f] = v; touch(r); return true;
+}
+/* the Quotation Utility's boxes (openingFields): red until entered, a tap opens its picker */
+const padBox = (f, label, val, need, empty) => '<div class="field"><label>' + label +
+  (need && !val ? ' <b class="req">needed</b>' : '') + '</label>' +
+  '<button type="button" class="padbox' + (val ? ' set' : need ? ' need' : '') + '" data-padof="' + f + '">' +
+  (val ? esc(sizeText(val)) + '"' : empty) + '</button></div>';
 
 /* ---- the sold orders waiting for a final measure ---- */
 async function rpc(fn, args){
@@ -351,15 +575,17 @@ function viewDoor(){
       (s.cond ? '<span>Opening has</span><span>' + esc(s.cond) + '</span>' : '') +
     '</div></div>';
 
-  // sizes
+  // sizes: entered exactly as in the GIDC Quotation Utility (1.4)
   h += '<div class="card"><h3>Final measurement</h3><div class="grid2">' +
-    '<div><label>Opening width</label><input class="big" type="text" inputmode="decimal" data-f="openW" value="' + esc(f.openW == null ? '' : f.openW) + '" placeholder="' + esc(s.openW || '') + '"></div>' +
-    '<div><label>Opening height</label><input class="big" type="text" inputmode="decimal" data-f="openH" value="' + esc(f.openH == null ? '' : f.openH) + '" placeholder="' + esc(s.openH || '') + '"></div></div>';
+    padBox('openW', 'Door opening width (in)', f.openW, true, 'Tap to enter the width') +
+    padBox('openH', 'Door opening height (in)', f.openH, true, 'Tap to enter the height') + '</div>';
   const bd = bigDiffs(r);
   h += '<div id="diffs">' + (bd.length ? bd.map(t => '<div class="flag bad">' + esc(t) + '. Check it, it may be a typing slip.</div>').join('') : '') + '</div>';
-  h += '<div class="grid2" style="margin-top:12px">' +
-    '<div><label>Door height</label><input type="text" inputmode="decimal" data-f="doorH" value="' + esc(f.doorH == null ? '' : f.doorH) + '" placeholder="' + esc(s.height != null ? s.height : r.height) + '"><div class="was">Blank keeps ' + esc(inch(s.height != null ? s.height : r.height)) + '</div></div>' +
-    '<div><label>Slab width</label><input type="text" inputmode="decimal" data-f="slabW" value="' + esc(f.slabW == null ? '' : f.slabW) + '" placeholder="' + esc(s.slabW || '') + '"><div class="was">' + (s.slabW ? 'Blank keeps ' + esc(inch(s.slabW)) : 'Only if it must change') + '</div></div></div></div>';
+  h += '<div class="grid2" style="margin-top:12px"><div>' +
+    padBox('doorH', 'Door height (in)', f.doorH, false, 'Tap to type a size') +
+    '<div class="was">Blank keeps ' + esc(inch(s.height != null ? s.height : r.height)) + '</div></div><div>' +
+    padBox('doorW', 'Slab width (in)', f.slabW, false, 'Tap to type a size') +
+    '<div class="was">' + (s.slabW ? 'Blank keeps ' + esc(inch(s.slabW)) : 'Only if it must change') + '</div></div></div></div>';
 
   // type specific
   if(isSwing(r)){
@@ -425,9 +651,10 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof]');
   if(!t) return;
   const d = t.dataset;
+  if(d.padof){ const op = padDoor(state.i); if(op) openPad(op, d.padof); return; }
   if(d.signin) return signIn();
   if(d.signout){ e.preventDefault(); saveSession(null); state.me = null; state.view = 'signin'; return render(); }
   if(d.ccam) return ccamTap(d);

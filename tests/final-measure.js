@@ -59,8 +59,29 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
   await shot('fm-2-job.png');
   await page.click('#dock .primary');                            // Start at door 1
-  await page.fill('[data-f="openW"]', '49');                     // sold 47.5: off by 1.5
-  await page.fill('[data-f="openH"]', '80.25');
+  // 1.4: sizes go in exactly as in the GIDC Quotation Utility: tap the box, pick the
+  // inches then the eighths, or Manual entry on its number pad for an inch not listed
+  const size = async (f, v) => {
+    await page.click('[data-padof="' + f + '"]'); await page.waitForSelector('#pad');
+    const w = Math.floor(v), e = Math.round((v - w) * 8);
+    if(await page.$('#pad [data-pk="w' + w + '"]')){ await page.click('#pad [data-pk="w' + w + '"]'); await page.click('#pad [data-pk="pf' + e + '"]'); }
+    else { await page.click('#pad [data-pk="manual"]');
+      for(const k of String(w)) await page.click('#pad [data-pk="' + k + '"]');
+      if(e) await page.click('#pad [data-pk="f' + e + '"]');
+      await page.click('#pad [data-pk="done"]'); }
+    await page.waitForSelector('#pad', {state:'detached'});
+  };
+  const red = await page.$$eval('.padbox.need', b => b.map(x => x.textContent));
+  check('empty opening width and height are red, as in the Quotation Utility', red.join('|') === 'Tap to enter the width|Tap to enter the height', red);
+  await page.click('[data-padof="openW"]');
+  const picks = await page.$$eval('#pad .pk-whole button', b => b.map(x => x.textContent));
+  check('the Quotation Utility picker opens: inches 12 to 72', picks[0] === '12' && picks[picks.length - 1] === '72', picks);
+  if(process.env.SHOTS){ await page.screenshot({path:path.join(process.env.SHOTS, 'fm-pick-inches.png')});
+    await page.click('#pad [data-pk="w48"]'); await page.screenshot({path:path.join(process.env.SHOTS, 'fm-pick-eighths.png')}); }
+  await page.click('#pad [data-pk="cancel"]');
+  await shot('fm-door-red.png');
+  await size('openW', 49);                                       // sold 47.5: off by 1.5 (Manual entry)
+  await size('openH', 80.25);                                    // picked: 80 then 1/4
   const flag = await page.innerText('#diffs');
   check('a width 1.5" off the first measure is flagged', /Opening width 49" against 47.5"/.test(flag), flag);
   await page.click('[data-set="open"][data-v="L"]');
@@ -69,8 +90,8 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('door 1 done', /This door is done/.test(await page.innerText('#app')), await page.innerText('#app'));
   await page.click('#dock .primary');                            // Next door (3)
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
-  await page.fill('[data-f="openW"]', '30.375'); await page.fill('[data-f="openH"]', '80.5');
-  await page.fill('[data-f="doorH"]', '79.5');
+  await size('openW', 30.375); await size('openH', 80.5);
+  await size('doorH', 79.5);
   check('a swing slab is not asked swing or hinges (Proliner XML has them)', !(await page.$('[data-set="hQty"]')) && !(await page.$('[data-set="swing"]')), null);
   await page.click('[data-set="handle"][data-v="changed"]');
   await page.selectOption('[data-h="handleType"]', 'Privacy');
@@ -83,7 +104,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await shot('fm-4-door3.png');
   await page.click('#dock .primary');                            // door 5, the pre hung
   check('the pre hung door asks swing and hinges', /Door 5, Den/.test(await page.innerText('#app')) && !!(await page.$('[data-set="hQty"]')), null);
-  await page.fill('[data-f="openW"]', '32.25'); await page.fill('[data-f="openH"]', '81');
+  await size('openW', 32.25); await size('openH', 81);
   await page.click('[data-set="swing"][data-v="RI"]');
   await page.click('[data-set="hQty"][data-v="3"]');
   await page.click('[data-set="hSize"][data-v="3.5 Inch 0.625 R"]');
