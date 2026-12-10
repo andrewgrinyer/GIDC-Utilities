@@ -59,11 +59,20 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
   await shot('fm-2-job.png');
   // 1.5: the Proliner file, stock ProlinerDoorLibrary, as proven on the Proliner on 10 Dec
+  // 1.7: GIDC Options 5.0 is the library unless the phone picked another; pre hung doors stay out
+  const [dg] = await Promise.all([page.waitForEvent('download'), page.click('[data-plxml]')]);
+  const gx = fs.readFileSync(await dg.path(), 'utf8');
+  if(process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'fm-gidc.xml'), gx);
+  check('GIDC Options 5.0 file by default: door 3 only (5 is pre hung), Style = location, Existing, WxH, lock backset 2.375',
+    /<ProlinerDoor Version="GIDC Options 5.0"/.test(gx) && (gx.match(/<Measurement Name="(\d+)">/g) || []).join() === '<Measurement Name="3">' &&
+    /<Style>Bed 1<\/Style>/.test(gx) && /<FloorReference>Existing</.test(gx) && /<BlankDoorWxH_WxH>30x80</.test(gx) &&
+    /<Backset>2\.375<\/Backset>\s*<Type>Standard 2\.375 BKST</.test(gx) && /<Type>3 Inch 0\.25 R</.test(gx), gx.slice(0, 2500));
+  await page.selectOption('#pl-lib', 'stock');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-plxml]')]);
   const plx = fs.readFileSync(await dl.path(), 'utf8');
-  check('Proliner file: SMITH 12.xml, the swing doors 3 and 5 only, Andrew\'s standards, no lock backset',
+  check('Proliner file: SMITH 12.xml, the swing door 3 only, Andrew\'s standards, no lock backset',
     dl.suggestedFilename() === 'SMITH 12.xml' && /<Project Name="SMITH 12">/.test(plx) &&
-    (plx.match(/<Measurement Name="(\d+)">/g) || []).join() === '<Measurement Name="3">,<Measurement Name="5">' &&
+    (plx.match(/<Measurement Name="(\d+)">/g) || []).join() === '<Measurement Name="3">' &&
     /<FloorReveal>0\.5000<\/FloorReveal>/.test(plx) && /<Backset>0\.2500<\/Backset>/.test(plx) && /<FloorReference>Carpet</.test(plx) &&
     !(plx.match(/<Locks>[\s\S]*?<\/Locks>/g) || ['x<Backset>']).some(l => /Backset/.test(l)), {name: dl.suggestedFilename(), head: plx.slice(0, 300)});
   await page.click('#dock .primary');                            // Start at door 1
@@ -80,7 +89,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.waitForSelector('#pad', {state:'detached'});
   };
   const red = await page.$$eval('.padbox.need', b => b.map(x => x.textContent));
-  check('bifold: three widths and three heights, all red until entered (1.6)', red.join('|') === 'Tap to enter the width|Tap to enter the width|Tap to enter the width|Tap to enter the height|Tap to enter the height|Tap to enter the height', red);
+  check('bifold: three widths and three heights on the drawing, all red until entered (1.7)', red.join('|') === 'Top W|Middle W|Bottom W|Left H|Middle H|Right H', red);
   await page.click('[data-padof="openW:wT"]');
   const picks = await page.$$eval('#pad .pk-whole button', b => b.map(x => x.textContent));
   check('the Quotation Utility picker opens: inches 12 to 72', picks[0] === '12' && picks[picks.length - 1] === '72', picks);
@@ -91,6 +100,8 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await size('openW:wT', 49); await size('openW:wM', 48.5); await size('openW:wB', 49.25);   // sold 47.5
   await size('openH:hL', 80.5); await size('openH:hM', 80.25); await size('openH:hR', 80.75);
   const flag = await page.innerText('#diffs');
+  const used = await page.$$eval('.three .padbox.used', b => b.map(x => x.textContent));
+  check('the sizes used are green on the drawing (48 1/2 and 80 1/4)', used.join('|') === '48 1/2"|80 1/4"', used);
   check('bifold uses the narrowest width (48.5) and shortest height (80.25)', /48 1\/2" x 80 1\/4"|48\.5" x 80\.25"/.test(await page.innerText('#app')), await page.innerText('#app'));
   check('a width 1" off the first measure is flagged', /Opening width 48\.5" against 47\.5"/.test(flag), flag);
   await page.click('[data-set="open"][data-v="L"]');
@@ -146,7 +157,12 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('XML door 3: Carpet, reveal 0.094, floor 0.5, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
     /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0940</.test(m3) && /<FloorReveal>0\.5000</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
     /<Type>None<\/Type>/.test(m3) && /<Handing>Left</.test(m3) && /<SwingDirection>Inside</.test(m3) && /<Location>Bed 1</.test(m3), m3);
-  check('XML door 5: 3 hinges 3.5_R0.6250, backset 0.2500 by default, Standard_lock', /<Quantity>3<\/Quantity>\s*<Backset>0\.2500<\/Backset>\s*<Type>3\.5_R0\.6250</.test(m5) && /<Type>Standard_lock</.test(m5), m5);
+  check('pre hung door 5 is not in the file', !m5, m5);
+  await page.evaluate(() => localStorage.setItem('fm:plLib', 'gidc'));
+  const [dl3] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
+  const g3 = fs.readFileSync(await dl3.path(), 'utf8');
+  check('GIDC file door 3 after the final measure: 2 hinges, backset 0.1875, 3 Inch 0.25 R, Side Right, blank 30x79.5',
+    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>30x79\.5</.test(g3), g3.slice(0, 2500));
   check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));

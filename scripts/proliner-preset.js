@@ -27,6 +27,10 @@ const fs = require('fs');
    scripts/port-proliner.js. No Node in here. */
 const x = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
+/* Andrew 10 Dec: only single and double swing doors go into the Proliner file.
+   Pre hung doors do not (a Pre-Hung type, or a swing sold on a Rough Opening). */
+const inFile = r => /swing/i.test(r.doorType || '') && !/pre[\s-]*hung/i.test(r.doorType || '') &&
+  !(((r.sold || {}).cond || r.cond) === 'Rough Opening');
 const isDouble = r => /double/i.test(r.doorType || '');
 const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
 // our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
@@ -115,12 +119,87 @@ function stockMeasurement(r){
     I(3) + '</Measurement>\n';
 }
 function stockPreset(o, only, name){
-  const rows = ((o.form && o.form.rows) || []).filter(isSwing).filter(r => !only || only(r));
-  const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
+  const rows = ((o.form && o.form.rows) || []).filter(inFile).filter(r => !only || only(r));
   return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="1.0" Unit="inch">\n' +
     '  <Project Name="' + x(name || stockName(o)) + '">\n' +
     '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
     '  </Project>\n</ProlinerDoor>\n';
+}
+
+/* GIDC Options 5.0 (tests/fixtures/GIDC-Door-Options-5.0.xml, "GIDC Door
+   Options 5.0 Revised April 20 2026", Andrew 10 Dec). Written as the
+   Proliner's own export from that library (Andrew's EYRE 2662 file): tabs,
+   the Style is the location, hinge and lock children in the export's order,
+   a lock backset (this library has LockBacksets), PassiveType on doubles,
+   BlankDoorWxH_WxH as "WxH" or "WxH WxH" for a double. Not tried on the
+   Proliner yet. What the stock upload refused is left out here too: the
+   empty SwingType and MeasurementData. */
+const GIDC = {
+  hingeSizes: ['3', '3.5', '4.0'], hingeRadii: ['0.25', '0.625'],
+  hinges: ['3 Inch 0.25 R', '3 Inch 0.625 R', '3.5 Inch 0.25 R', '3.5 Inch 0.625 R', '4.0 Inch 0.25 R', '4.0 Inch 0.625 R'],
+  backsets: ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'],
+  locks: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST'],
+  locksDouble: ['NONE', 'Standard 2.375 BKST', 'Exterior 2.75 BKST', 'Dummy Sch STD 2.375 BKST', 'Dummy Sch Cust 2.375 BKST',
+                'Flush Bolt and Strike', 'FBS w STD Dummy', 'FBS w Cust Dummy'],
+  lock: 'Standard 2.375 BKST', passive: 'Dummy Sch STD 2.375 BKST', hinge: '3 Inch 0.25 R',
+  // the library's only FloorRefs item is Existing
+  floorRef: 'Existing'
+};
+// "3.5 Inch 0.625 R" (how the app keeps it) to the library's own item ("4.0 Inch 0.25 R")
+function gidcHinge(t){
+  const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || ''); if(!m) return GIDC.hinge;
+  return GIDC.hinges.find(h => { const k = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/.exec(h); return +k[1] === +m[1] && +k[2] === +m[2]; }) || GIDC.hinge;
+}
+const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
+  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : GIDC.lock; };
+const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
+function gidcMeasurement(r){
+  const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
+  const hand = sw.hand || 'Right', f = r.final || {};
+  const hinges = f.hQty || r.hQty || 2, lock = gidcLock(r, false), none = lock === 'NONE';
+  const backset = GIDC.backsets.indexOf(f.hBackset) >= 0 ? f.hBackset : '0.2500';
+  const z = stockSize(r);
+  return T(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
+    T(4) + '<CornerPoints>No</CornerPoints>\n' +
+    T(4) + '<' + tag + '>\n' +
+    T(5) + '<TemplateName/>\n' +
+    T(5) + '<OpeningTolerance Approved="Yes">0.4000</OpeningTolerance>\n' +
+    T(5) + '<OpeningBottomTolerance>0.7500</OpeningBottomTolerance>\n' +
+    T(5) + '<OpeningTopTolerance>0.4000</OpeningTopTolerance>\n' +
+    T(5) + (dbl ? '<DoorTolerance ActiveApproved="Yes" PassiveApproved="Yes">0.4000</DoorTolerance>\n' : '<DoorTolerance Approved="Yes">0.4000</DoorTolerance>\n') +
+    T(5) + '<DoorBottomTolerance>0.7500</DoorBottomTolerance>\n' +
+    T(5) + '<DoorTopTolerance>0.4000</DoorTopTolerance>\n' +
+    T(5) + '<ProlinerPosition>Outside</ProlinerPosition>\n' +
+    T(5) + '<SwingDirection>' + (sw.way || 'Inside') + '</SwingDirection>\n' +
+    T(5) + '<Handing>' + hand + '</Handing>\n' +
+    T(5) + '<Style>' + x(r.location || '') + '</Style>\n' +
+    T(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
+    T(5) + '<Reveal>0.0940</Reveal>\n' + T(5) + '<TopReveal>0.0940</TopReveal>\n' +
+    T(5) + '<FloorReveal>0.5000</FloorReveal>\n' + T(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    T(5) + '<FloorReference>' + GIDC.floorRef + '</FloorReference>\n' +
+    T(5) + '<Hinges>\n' + T(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + T(6) + '<Backset>' + backset + '</Backset>\n' +
+      T(6) + '<Type>' + x(gidcHinge(f.hSize || r.hSize)) + '</Type>\n' + T(6) + '<Measure>Yes</Measure>\n' +
+      (dbl ? '' : T(6) + '<Side>' + (hand === 'Right' ? 'Left' : 'Right') + '</Side>\n') + T(5) + '</Hinges>\n' +
+    T(5) + '<Locks>\n' + T(6) + '<Quantity>' + (none && !dbl ? 0 : 1) + '</Quantity>\n' + T(6) + '<Backset>' + gidcLockBackset(lock) + '</Backset>\n' +
+      T(6) + '<Type>' + x(lock) + '</Type>\n' +
+      (dbl ? T(6) + '<PassiveType>' + x(gidcLock(r, true)) + '</PassiveType>\n' : T(6) + '<Measure>' + (none ? 'No' : 'Yes') + '</Measure>\n') +
+      T(5) + '</Locks>\n' +
+    (dbl ? T(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + T(5) + '<Type>Symmetrical</Type>\n' +
+           T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+    T(4) + '</' + tag + '>\n' +
+    T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
+    T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
+    T(3) + '</Measurement>\n';
+}
+function gidcPreset(o, when){
+  const d = when || new Date(), p = n => String(n).padStart(2, '0');
+  const stampNow = p(d.getDate()) + '-' + p(d.getMonth() + 1) + '-' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  const rows = ((o.form && o.form.rows) || []).filter(inFile);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="GIDC Options 5.0" Unit="inch">\n' +
+    '\t<Project Name="' + x(stockName(o)) + '" DateTime="' + stampNow + '">\n' +
+    '\t\t<Measurements>\n' + rows.map(gidcMeasurement).join('') + '\t\t</Measurements>\n' +
+    '\t\t<ProjectNumber/>\n\t\t<Customer/>\n\t\t<Street/>\n\t\t<City/>\n\t\t<Phone/>\n\t\t<SiteContact/>\n' +
+    '\t</Project>\n</ProlinerDoor>\n';
 }
 
 /* PROLINER STOCK END */
@@ -204,7 +283,7 @@ function stripMeasured(xml){
   return xml.replace(/\s*<MeasurementData[\s\S]*?<\/MeasurementData>/g, '')
             .replace(/\s*<BlankDoorWxH_WxH>[^<]*<\/BlankDoorWxH_WxH>/g, '');
 }
-module.exports = {prolinerPreset, stockPreset, stripMeasured};
+module.exports = {prolinerPreset, stockPreset, gidcPreset, stripMeasured};
 
 if(require.main === module){
   const a = process.argv.slice(2);
@@ -212,5 +291,5 @@ if(require.main === module){
   if(a[0] === '--strip') process.stdout.write(stripMeasured(fs.readFileSync(a[1], 'utf8')));
   else if(lib === 'stock'){ const o = JSON.parse(fs.readFileSync(a[0], 'utf8')), k = a[1];
     process.stdout.write(stockPreset(o, k === 'singles' ? r => !isDouble(r) : k === 'doubles' ? isDouble : null, a[2])); }
-  else process.stdout.write(prolinerPreset(JSON.parse(fs.readFileSync(a[0], 'utf8')), null, lib));
+  else process.stdout.write(gidcPreset(JSON.parse(fs.readFileSync(a[0], 'utf8'))));
 }
