@@ -39,13 +39,16 @@ const stockHinge = t => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || 
 // the stock library's Style: HC hollow core, SC solid core (FD, PK, BF, BP not used for swing doors here)
 const stockStyle = r => /solid/i.test(r.productType || '') ? 'SC' : 'HC';
 const LIBS = {
-  gidc: {version:'GIDC Options 5.0', reveal:'0.0940', floorRef:'Existing',
+  gidc: {version:'GIDC Options 5.0', reveal:'0.0940', floorRef:'Existing', lockBackset: '2.375',
     style: r => r.location || '', hinge: t => t || '3 Inch 0.625 R',
     lock: dbl => dbl ? 'Dummy Sch Cust 2.375 BKST' : 'Standard 2.375 BKST', passive: () => 'Dummy Sch Cust 2.375 BKST',
     fields: () => '\t\t\t\t<HingePos/>\n\t\t\t\t<LockPos>36</LockPos>\n'},
   stock: {version:'1.0', reveal:'0.0938', floorRef:'Carpet',
     style: stockStyle, hinge: stockHinge,
     lock: () => 'Standard_lock', passive: () => 'None',
+    // the stock library has one Backsets list (0.1563 to 0.3125) and the Proliner refused the
+    // lock's 2.375 as "unknown backset" (Andrew, 10 Dec), so the lock carries one from that list
+    lockBackset: '0.2188',
     fields: r => '\t\t\t\t<Location>' + x(r.location || '') + '</Location>\n\t\t\t\t<ProductionProfile>Production1</ProductionProfile>\n\t\t\t\t<BlankDoor/>\n'}
 };
 let LIB = LIBS.gidc;
@@ -77,7 +80,7 @@ function measurement(r){
     '\t\t\t\t\t\t<Type>' + x(hType) + '</Type>\n\t\t\t\t\t\t<Measure>Yes</Measure>\n' +
     (dbl ? '' : '\t\t\t\t\t\t<Side>' + (sw.hand === 'Right' ? 'Left' : 'Right') + '</Side>\n') +
     '\t\t\t\t\t</Hinges>\n' +
-    '\t\t\t\t\t<Locks>\n\t\t\t\t\t\t<Quantity>1</Quantity>\n\t\t\t\t\t\t<Backset>2.375</Backset>\n' +
+    '\t\t\t\t\t<Locks>\n\t\t\t\t\t\t<Quantity>1</Quantity>\n\t\t\t\t\t\t<Backset>' + LIB.lockBackset + '</Backset>\n' +
     '\t\t\t\t\t\t<Type>' + lock + '</Type>\n' +
     (dbl ? '\t\t\t\t\t\t<PassiveType>' + LIB.passive() + '</PassiveType>\n' : '\t\t\t\t\t\t<Measure>Yes</Measure>\n') +
     '\t\t\t\t\t</Locks>\n' +
