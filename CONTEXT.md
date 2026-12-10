@@ -76,6 +76,7 @@ edge functions for anything needing an admin key.
 | `kpi-import` | the only door numbers come in through | `KPI_IMPORT_KEY` |
 | `send-goback` | emails a go back to the office | `RESEND_API_KEY` |
 | `send-order-function` | emails a dealer order | `RESEND_API_KEY` |
+| `customs-void-alert` | emails Ashley and accounting when an order comes off a pallet whose commercial invoice covered it, and when an order's QuickBooks invoice is voided in the portal (2.21.4) | `RESEND_API_KEY` |
 
 `kpi-import` writes all rows or none. One bad row rejects the batch with
 a sentence naming which. That is deliberate: a half imported night is
@@ -141,6 +142,34 @@ from zero. A missing day breaks the line rather than being interpolated.
 script sends an explicit zero for a quiet day, because a quiet day is a
 fact. `DailyLog_EstimateStatus` skips days the office machine did not
 run, and those are left absent, because nobody wrote them down.
+
+**An invoice is its own record, not an order status.** Decided 23
+November with pallet invoicing (portal 2.09). Statuses come from Access
+every hour, so an invoiced mark on the status would be overwritten.
+`dealer_invoices` holds one live invoice per order and the QuickBooks file
+is drawn from it. Invoices use Grinyer's door names, never a dealer's.
+Details in `docs/dealer-invoicing.md`.
+
+**A split part follows its own Access job or nobody.** Decided 23
+November with split orders (portal 2.21). One Access job is linked to one
+portal order, so after a split Part 1 keeps the link and Part 2 is set by
+hand: a trigger puts back anything the hourly sync writes onto it, and
+admins see in red that its ship date is manual entry. Linking Part 2 to
+its own job hands it back to the sync. An order must be off its pallet
+to be split, and taking an order off a pallet voids the customs papers
+that covered it, after a big warning, and emails ashley@grinyer.ca and
+accounting@grinyer.ca through the `customs-void-alert` edge function from
+the `customs_void_alerts` record the database writes. See
+`sql/dealer-split-order.sql`.
+
+**Doors move between parts too, and an empty part is deleted.** Decided
+25 November (portal 2.24). Grinyer can move doors from any part to any
+other part of the same order that has not shipped, with the same pallet
+and invoice rules on both parts. Door numbers never change; a door split
+out of its opening goes back into the line it came from. A part left with
+no doors is deleted and its voided invoices move to the part the doors
+went to, so no invoice number is reused. Part 1 always keeps a door. See
+`sql/dealer-split-move.sql`.
 
 **Explicit access beats a fallback.** A staff login with no dealer of its
 own acts for Grinyer's record. One that has been given real dealer access
