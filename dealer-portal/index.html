@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.28 · 10 Dec 2026";
+const BUILD  = "Dealer portal 2.29 · 10 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8463,6 +8463,19 @@ function renderOrder(){
       (list.length ? list.map(c => "<br>Door " + esc(c.opening) + ": " + esc((c.changes || []).concat(
            (c.flags || []).map(x => "CHECK " + x)).join("; "))).join("")
                    : (fm.confirmedAt ? " No changes from the sold contract." : "")) + "</div></div>";
+    /* 2.29: Final Measure 1.7, the measured Proliner file read at the house,
+       and the customer's door colour sign off with the signature */
+    if(fm.proliner)
+      h += '<div class="note info"><div><b>Measured Proliner file ' + esc(fm.proliner.file || "") + "</b> read on " + fmtDate(fm.proliner.at) +
+        ": blank doors " + esc((fm.proliner.doors || []).map(d => "Door " + d).join(", ") || "none") +
+        ((fm.proliner.notOnOrder || []).length ? ". In the file but not on this order: " + esc(fm.proliner.notOnOrder.join(", ")) : "") + ".</div></div>";
+    const so = fm.colourSignOff;
+    if(so)
+      h += '<div class="note ok"><div><b>Door colours signed off by ' + esc(so.name || "") + " on " + fmtDate(so.at) + "</b>" +
+        (so.colours || []).map(c => "<br>" + esc(c.colour) + ", door" + ((c.doors || []).length > 1 ? "s " : " ") + esc((c.doors || []).join(", ")) + ": " +
+          (c.to ? "<b>changed to " + esc(c.to) + "</b>" : "correct")).join("") +
+        (/^data:image\/png;base64,/.test(so.sig || "") ? '<br><img alt="Customer signature" src="' + so.sig + '" style="max-width:320px;width:100%;background:#fff;border:1px solid #ddd;border-radius:8px;margin-top:6px">' : "") +
+        "</div></div>";
   }
 
   h += '<div class="cards">' +

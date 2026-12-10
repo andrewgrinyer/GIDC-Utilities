@@ -35,7 +35,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([JSON.parse(JSON.stringify(ORDER))]);
     if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(ORDER)));
     if(u.pathname === '/rest/v1/rpc/gidc_fm_save'){   // what sql/final-measure.sql does: merge in, four fields only
-      const b = JSON.parse(req.postData()); const ok = ['width', 'height', 'hQty', 'hSize'];
+      const b = JSON.parse(req.postData()); const ok = ['width', 'height', 'hQty', 'hSize', 'paintColour'];
       ORDER.form.rows = ORDER.form.rows.map(r => { const x = b.p_rows[r.id]; if(!x) return r;
         const set = {}; Object.keys(x.set || {}).filter(k => ok.includes(k)).forEach(k => set[k] = x.set[k]);
         return Object.assign({}, r, {final: x.final}, set); });
@@ -169,6 +169,36 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('confirmed by the tech, changes recorded', last.form.finalMeasure && last.form.finalMeasure.confirmedBy === 'Kevin Tech' && last.form.finalMeasure.changes.length === 3, last.form.finalMeasure);
   check('photo sent to CompanyCam as Opening 3 Bed 1, Final Measure, with GPS', photos.length === 1 && photos[0].label === 'Opening 3 Bed 1' && photos[0].note === 'Final Measure' && photos[0].kind === 'door' && photos[0].job === 'j-signed' && photos[0].lat > 44 && photos[0].img > 100, photos);
   check('the measurement job is never written (original measurements untouched)', !jobTouched.some(x => !/^GET/.test(x)), jobTouched);
+  // 1.7: door colours and the customer's sign off, from the Confirm screen
+  await page.evaluate(() => { state.view = 'confirm'; render(); });
+  await page.click('#dock [data-go="colours"]');
+  const groups = await page.$$eval('[data-cset][data-v="ok"]', b => b.map(x => x.dataset.cset));
+  await page.click('#dock [data-csave]');
+  check('sign off refused until every colour is checked', /Door Colours/.test(await page.innerText('#app')), null);
+  for(const g of groups.slice(1)) await page.click('[data-cset="' + g + '"][data-v="ok"]');
+  await page.click('[data-cset="' + groups[0] + '"][data-v="change"]');
+  await page.fill('[data-cnew="' + groups[0] + '"]', 'Chantilly Lace OC-65');
+  await page.$eval('#sig', c => c.scrollIntoView({block:'center'})); await page.waitForTimeout(200);
+  const box = await (await page.$('#sig')).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 100); await page.mouse.down();
+  for(let i = 1; i < 12; i++) await page.mouse.move(box.x + 20 + i * 20, box.y + 100 + (i % 2 ? -40 : 30));
+  await page.mouse.up();
+  await shot('fm-6-colours.png');
+  await page.click('#dock [data-csave]'); await page.waitForTimeout(600);
+  const lp = patches[patches.length - 1].form, so = lp.finalMeasure.colourSignOff || {};
+  const changed = lp.rows.filter(r => (r.final || {}).paintColour === 'Chantilly Lace OC-65');
+  check('sign off saved with name, signature and the colour change on the doors', so.name === 'Mary Smith' && /^data:image\/png/.test(so.sig || '') &&
+    so.colours.length === groups.length && changed.length > 0 && changed.every(r => r.paintColour === 'Chantilly Lace OC-65'), {so: Object.assign({}, so, {sig: (so.sig || '').slice(0, 30)}), rows: lp.rows.map(r => [r.opening, r.paintColour])});
+  // 1.7: the measured file comes back from the USB drive
+  const measured = '<?xml version="1.0"?><ProlinerDoor Version="GIDC Options 5.0"><Project Name="SMITH 12"><Measurements>' +
+    '<Measurement Name="3"><Interior><Style>Bed 1</Style></Interior><MeasurementData><BlankDoor Name="a" Type="Active" Width="30.2500" Height="80.0000"/></MeasurementData><BlankDoorWxH_WxH>30x79.75</BlankDoorWxH_WxH></Measurement>' +
+    '<Measurement Name="9"><Interior/><BlankDoorWxH_WxH>24x80</BlankDoorWxH_WxH></Measurement></Measurements></Project></ProlinerDoor>';
+  await page.setInputFiles('#pl-in', {name:'SMITH 12.xml', mimeType:'application/xml', buffer:Buffer.from(measured)});
+  await page.waitForTimeout(600);
+  const jt = await page.innerText('#app');
+  const d3 = (patches[patches.length - 1].form.rows.find(r => r.opening === '3') || {}).final || {};
+  check('measured file: door 3 blank 30 x 79.75 onto door 3, door 9 reported as not on the order',
+    d3.slabW === '30' && d3.doorH === '79.75' && /Loaded SMITH 12\.xml/.test(jt) && /not on this order: 9/.test(jt), {d3, jt: jt.slice(0, 900)});
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

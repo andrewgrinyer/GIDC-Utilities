@@ -71,6 +71,14 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     changes:[{opening:'1', changes:['Opening width 47.5" to 49"'], flags:['Opening width 49" against 47.5" first measured (+1.5")']}]}; render();
     return [...document.querySelectorAll('#app .note')].map(n => n.innerText).join(' | '); });
   check('Final Measure confirmation and changes show', /Final Measure confirmed by Kevin Tech/.test(fmNote) && /Door 1: Opening width 47.5" to 49"; CHECK/.test(fmNote), fmNote);
+  // 2.29: the measured Proliner file and the customer's colour sign off with the signature
+  const so = await page.evaluate(() => { Object.assign(state.order.form.finalMeasure, {
+      proliner:{file:'SMITH 12.xml', at:'2026-12-10T15:10:00Z', doors:['3 30x80'], notOnOrder:['9']},
+      colourSignOff:{name:'Mary Smith', at:'2026-12-10T15:20:00Z', sig:'data:image/png;base64,iVBORw0KGgo=',
+        colours:[{colour:'Extra White', doors:['1','3'], ok:true}, {colour:'White Dove OC-17', doors:['5'], ok:false, to:'Chantilly Lace OC-65'}]}}); render();
+    return {t:[...document.querySelectorAll('#app .note')].map(n => n.innerText).join(' | '), img:!!document.querySelector('#app img[alt="Customer signature"]')}; });
+  check('sign off and measured file show, signature drawn', /Door colours signed off by Mary Smith/.test(so.t) && /White Dove OC-17, door 5: changed to Chantilly Lace OC-65/.test(so.t) &&
+    /Measured Proliner file SMITH 12\.xml/.test(so.t) && /not on this order: 9/.test(so.t) && so.img, so);
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

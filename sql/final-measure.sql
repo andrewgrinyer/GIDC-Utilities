@@ -214,14 +214,14 @@ revoke all on function public.gidc_fm_order(uuid) from public, anon;
 grant execute on function public.gidc_fm_order(uuid) to authenticated;
 
 -- Save. p_rows: {"<line id>": {"final": {...}, "set": {"width":..,"height":..,"hQty":..,"hSize":..}}}
--- Only those four line fields can be set, and only on lines that exist.
+-- Only those five line fields can be set (paintColour from 1.7), and only on lines that exist.
 -- p_fm: the order's finalMeasure (progress and confirmation), or null.
 create or replace function public.gidc_fm_save(p_id uuid, p_rows jsonb, p_fm jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   d      public.dealer_orders%rowtype;
   rows_  jsonb;
-  allowed text[] := array['width', 'height', 'hQty', 'hSize'];
+  allowed text[] := array['width', 'height', 'hQty', 'hSize', 'paintColour'];   -- 1.7: a colour changed at the customer sign off
 begin
   if not public.can_final_measure() then
     raise exception 'This app is for administrators and measurement techs.';

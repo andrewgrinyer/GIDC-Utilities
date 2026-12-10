@@ -700,6 +700,7 @@ function finalFields(r){
   if(num(f.doorH) != null) out.height = num(f.doorH);
   if(isSwing(r) && f.hQty) out.hQty = String(f.hQty);
   if(isSwing(r) && f.hSize) out.hSize = f.hSize;
+  if(f.paintColour) out.paintColour = f.paintColour;     // 1.7: changed at the customer sign off
   return out;
 }
 /* what is still to do on a door, in words */
@@ -735,6 +736,7 @@ function changes(r){
   sz('openW', 'Opening width', s.openW); sz('openH', 'Opening height', s.openH);
   sz('doorH', 'Door height', s.height != null ? s.height : r.height);
   sz('slabW', 'Slab width', s.slabW);
+  if(f.paintColour && f.paintColour !== r.paintColour) out.push('Colour ' + (r.paintColour ? r.paintColour + ' to ' : '') + f.paintColour);
   if(f.swing && f.swing !== s.swing) out.push('Swing ' + (s.swing ? dirName(SWING_DIRS, s.swing) + ' to ' : '') + dirName(SWING_DIRS, f.swing));
   if(f.handle === 'changed'){
     const h = f.newHandle || {};
@@ -754,9 +756,11 @@ function render(){
   else if(state.view === 'job') h = viewJob();
   else if(state.view === 'door') h = viewDoor();
   else if(state.view === 'confirm') h = viewConfirm();
+  else if(state.view === 'colours') h = viewColours();
   a.innerHTML = h;
   dock();
   ccamPaint(); paintSave();
+  if(state.view === 'colours') sigInit();
 }
 function dock(){
   let d = $('dock'); if(d) d.remove();
@@ -765,7 +769,9 @@ function dock(){
   if(state.view === 'job') h = '<button class="btn" data-go="list">All jobs</button><button class="btn primary" data-door="' + firstTodo() + '">' + (anyFinal() ? 'Carry on' : 'Start at door 1') + '</button>';
   if(state.view === 'door') h = '<button class="btn" data-door="' + (state.i - 1) + '"' + (state.i ? '' : ' disabled') + '>Back</button>' +
     (state.i < n - 1 ? '<button class="btn primary" data-door="' + (state.i + 1) + '">Next door</button>' : '<button class="btn primary" data-go="confirm">Review and Confirm</button>');
-  if(state.view === 'confirm') h = '<button class="btn" data-door="' + (n - 1) + '">Back</button>';
+  if(state.view === 'confirm') h = '<button class="btn" data-door="' + (n - 1) + '">Back</button>' +
+    '<button class="btn primary" data-go="colours">Door Colours, Sign Off</button>';
+  if(state.view === 'colours') h = '<button class="btn" data-go="job">Back</button><button class="btn primary" data-csave="1">Customer Signed, Save</button>';
   if(!h) return;
   d = document.createElement('div'); d.id = 'dock'; d.className = 'dock'; d.innerHTML = h; document.body.appendChild(d);
 }
@@ -812,6 +818,10 @@ function viewJob(){
     '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
   h += ccamCard();
   h += prolinerCard();
+  const so = (o.form.finalMeasure || {}).colourSignOff;
+  h += '<div class="card"><h3>Door Colours and Customer Sign Off</h3>' +
+    (so ? '<div class="flag ok">Signed by ' + esc(so.name) + ' on ' + esc(fmtDate(so.at)) + '</div>' : '<p class="sub">Check each colour with the customer, then the customer signs.</p>') +
+    '<button class="btn" data-go="colours">' + (so ? 'Open Again' : 'Door Colours and Sign Off') + '</button></div>';
   h += '<div class="card"><h3>Doors</h3><div class="steps">' + rows.map((r, i) => {
     const cls = bigDiffs(r).length ? 'flagged' : (r.final && !todo(r).length ? 'done' : '');
     return '<button class="btn sm ' + cls + '" data-door="' + i + '">' + esc(r.opening || i + 1) + '</button>'; }).join('') + '</div>' +
@@ -831,8 +841,60 @@ function prolinerCard(){
       '<option value="' + k + '"' + (k === lib ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
     '<div class="row" style="margin-top:10px"><button class="btn primary" data-plxml="1"' + (n ? '' : ' disabled') + '>Save Proliner File</button></div>' +
     '<p class="sub">On the iPhone: tap Save Proliner File, then Save to Files, then pick the USB drive.</p>' +
+    '<div class="row" style="margin-top:10px"><label class="btn" style="margin:0">Load Measured Proliner File' +
+      '<input type="file" id="pl-in" accept=".xml,text/xml,application/xml" style="display:none"></label></div>' +
+    '<p class="sub">After measuring: tap Load Measured Proliner File, then Browse, the USB drive, and the file the Proliner saved. ' +
+      'Each door\'s blank door size goes onto its door by door number, for the review and the customer sign off.</p>' +
+    plLoaded() +
     '<p class="sub">' + (n ? n + ' swing door' + (n > 1 ? 's go' : ' goes') + ' in as ' + esc(PROLINER.stockName(state.order)) +
       '. Only single and double swing doors go in; pre hung, bifold, bypass, pocket and barn doors do not.' : 'No single or double swing doors on this order.') + '</p></div>';
+}
+/* 1.7, Andrew 10 Dec: the measured file comes back from the USB drive. Each
+   Measurement is a door by its number; its blank door (BlankDoorWxH_WxH in
+   GIDC Options 5.0, BlankDoor in the stock library, or the measured
+   BlankDoor in MeasurementData) becomes the door's slab width and height. */
+function plRead(xml){
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if(doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('Measurement').length) throw new Error('That is not a Proliner file with measurements');
+  const out = [];
+  Array.from(doc.getElementsByTagName('Measurement')).forEach(m => {
+    const no = (m.getAttribute('Name') || '').trim(), kid = t => Array.from(m.children).find(c => c.tagName === t);
+    let txt = ((kid('BlankDoorWxH_WxH') || kid('BlankDoor') || {}).textContent || '').trim(), w = null, h = null, leaves = 1;
+    const mm = /([\d.]+)\s*x\s*([\d.]+)/i.exec(txt);
+    if(mm){ w = +mm[1]; h = +mm[2]; leaves = (txt.match(/x/gi) || []).length || 1; }
+    else {
+      const bd = Array.from(m.getElementsByTagName('BlankDoor')).find(b => b.getAttribute('Type') === 'Active' && b.getAttribute('Name') !== 'Minimum' && b.getAttribute('Width'));
+      if(bd){ w = +bd.getAttribute('Width'); h = +bd.getAttribute('Height'); }
+    }
+    out.push({no, w, h, leaves, measured: !!m.getElementsByTagName('MeasurementData').length});
+  });
+  return out;
+}
+function plLoad(file){
+  const rd = new FileReader();
+  rd.onload = () => {
+    try{
+      const got = plRead(String(rd.result)), o = state.order, hit = [], miss = [];
+      got.forEach(g => {
+        const r = o.form.rows.find(x => String(x.opening) === g.no);
+        if(!r || g.w == null){ miss.push(g.no); return; }
+        r.final = r.final || {};
+        r.final.slabW = String(g.w); r.final.doorH = String(g.h);
+        r.final.proliner = {w: g.w, h: g.h, file: file.name, measured: g.measured, at: Date.now()};
+        touch(r); hit.push(g.no + ' ' + g.w + 'x' + g.h);
+      });
+      o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {proliner: {file: file.name, at: Date.now(), doors: hit, notOnOrder: miss}});
+      state.dirty = true; draftPut(o); clearTimeout(saveT); push();
+      toast(hit.length ? 'Read ' + hit.length + ' door' + (hit.length > 1 ? 's' : '') + ' from ' + file.name : 'No door in that file matches this order');
+      render();
+    }catch(e){ toast(e.message || 'Could not read that file'); }
+  };
+  rd.readAsText(file);
+}
+function plLoaded(){
+  const p = (state.order.form.finalMeasure || {}).proliner; if(!p) return '';
+  return '<div class="flag ok" style="margin-top:8px">Loaded ' + esc(p.file) + ' on ' + esc(fmtDate(p.at)) + ': ' + esc((p.doors || []).map(d => 'Door ' + d).join(', ') || 'no doors') + '</div>' +
+    ((p.notOnOrder || []).length ? '<div class="flag warn">In the file but not on this order: ' + esc(p.notOnOrder.join(', ')) + '</div>' : '');
 }
 function prolinerDownload(){
   const o = state.order, lib = plLib();
@@ -927,6 +989,79 @@ function viewDoor(){
     '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
   return h;
 }
+/* 1.7, Andrew 10 Dec (the sample screen): the door colours, grouped with
+   their door numbers. Each is Correct or Change It (a new colour for those
+   doors), then the customer types their name and signs with a finger. Kept on
+   the order as finalMeasure.colourSignOff; a changed colour goes onto the
+   doors and into the list of changes the portal shows. */
+function colGroups(){
+  const g = [];
+  state.order.form.rows.forEach(r => { const c = String(r.paintColour || '').trim() || 'No colour on the contract';
+    let x = g.find(y => y.colour === c); if(!x) g.push(x = {colour: c, rows: []}); x.rows.push(r); });
+  return g;
+}
+function colStart(){
+  const fm = state.order.form.finalMeasure || {}, so = fm.colourSignOff, fj = state.order.form.fromJob || {};
+  if(state.col && state.col.id === state.order.id) return;
+  const dec = {};
+  if(so) (so.colours || []).forEach(c => dec[c.colour] = c.to ? {pick: 'change', to: c.to} : {pick: 'ok'});
+  state.col = {id: state.order.id, dec, name: so ? so.name : (fj.customer || state.order.order_ref || ''), sig: so ? so.sig : ''};
+}
+function viewColours(){
+  colStart();
+  const c = state.col, groups = colGroups(), all = Array.from(new Set(state.order.form.rows.map(r => r.paintColour).filter(Boolean)));
+  let h = '<div class="card"><h2>Door Colours</h2><p class="sub">Check each colour with the customer, then the customer signs below.</p></div>' +
+    '<div class="card"><h3>Colours on the Contract</h3>';
+  groups.forEach((g, i) => {
+    const d = c.dec[g.colour] || {}, nos = g.rows.map(r => r.opening), locs = g.rows.map(r => r.location).filter(Boolean);
+    h += (i ? '<hr style="border:0;border-top:1px solid var(--rule);margin:14px 0">' : '') +
+      '<div><b style="font-size:18px">' + esc(g.colour) + '</b><div class="sub">Door' + (nos.length > 1 ? 's ' : ' ') + esc(nos.join(', ')) +
+      (locs.length ? ' (' + esc(locs.join(', ')) + ')' : '') + '</div></div>' +
+      '<div class="chips" style="margin-top:8px">' + [['ok', 'Correct'], ['change', 'Change It']].map(([k, l]) =>
+        '<button class="chip' + (d.pick === k ? ' on' : '') + '" data-cset="' + esc(g.colour) + '" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+    if(d.pick === 'change')
+      h += '<label style="margin-top:10px">New Colour for Door' + (nos.length > 1 ? 's ' : ' ') + esc(nos.join(', ')) + '</label>' +
+        '<input type="text" list="col-list" data-cnew="' + esc(g.colour) + '" value="' + esc(d.to || '') + '" placeholder="Type the new colour">' +
+        '<div class="flag warn" style="margin-top:8px">Changed from ' + esc(g.colour) + '. The office sees the change on the order.</div>';
+  });
+  h += '<datalist id="col-list">' + all.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist></div>';
+  h += '<div class="card"><h3>Customer Sign Off</h3><p style="font-size:17px;margin:0 0 10px">I Confirm the Door Colours Above Are Correct. My Doors Will Be Painted in These Colours, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
+    '<label>Customer Name</label><input type="text" id="cname" value="' + esc(c.name || '') + '">' +
+    '<div style="position:relative;margin-top:12px"><canvas id="sig" style="width:100%;height:180px;border:2px dashed var(--rule);border-radius:12px;background:#fff;touch-action:none;display:block"></canvas>' +
+    (c.sig ? '' : '<span id="sighint" style="position:absolute;left:14px;bottom:10px;color:#9AA0A6;pointer-events:none">Customer signs here with a finger</span>') + '</div>' +
+    '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="sub">' + esc(new Date().toLocaleString('en-CA', {dateStyle:'medium', timeStyle:'short'})) + '</span>' +
+    '<button class="btn sm" data-sigclear="1">Clear</button></div>' +
+    '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+  return h;
+}
+function sigInit(){
+  const cv = $('sig'); if(!cv) return;
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr); ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1B1D21';
+  if(state.col.sig){ const im = new Image(); im.onload = () => ctx.drawImage(im, 0, 0, r.width, r.height); im.src = state.col.sig; }
+  let down = false;
+  const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { down = true; const hint = $('sighint'); if(hint) hint.remove(); cv.setPointerCapture(e.pointerId); const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 0.1, y + 0.1); ctx.stroke(); };
+  cv.onpointermove = e => { if(!down) return; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => { if(!down) return; down = false; state.col.sig = cv.toDataURL('image/png'); };
+}
+async function colSave(){
+  const c = state.col, groups = colGroups(), o = state.order;
+  const open = groups.filter(g => { const d = c.dec[g.colour] || {}; return !d.pick || (d.pick === 'change' && !String(d.to || '').trim()); });
+  if(open.length) return toast('Mark each colour Correct, or type the new colour');
+  if(!String(c.name || '').trim()) return toast('Type the customer\'s name');
+  if(!c.sig) return toast('The customer signs in the box');
+  groups.forEach(g => { const d = c.dec[g.colour];
+    g.rows.forEach(r => { r.final = r.final || {}; if(d.pick === 'change') r.final.paintColour = d.to.trim(); else delete r.final.paintColour; touch(r); }); });
+  o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {colourSignOff: {name: c.name.trim(), sig: c.sig, at: new Date().toISOString(),
+    by: (state.me || {}).name || '', colours: groups.map(g => { const d = c.dec[g.colour];
+      return {colour: g.colour, doors: g.rows.map(r => r.opening), ok: d.pick === 'ok', to: d.pick === 'change' ? d.to.trim() : undefined}; })}});
+  state.dirty = true; draftPut(o); clearTimeout(saveT);
+  await push(!!(o.form.finalMeasure || {}).confirmedAt);      // once confirmed, the colour goes onto the order too
+  toast(state.dirty ? 'Signed on this phone. It goes to the portal when there is signal.' : 'Customer sign off saved to the portal');
+  state.view = 'job'; render();
+}
 function viewConfirm(){
   const o = state.order, rows = o.form.rows, fm = o.form.finalMeasure || {};
   const open = rows.filter(r => todo(r).length), flagged = rows.filter(r => bigDiffs(r).length);
@@ -962,7 +1097,7 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-sigclear],[data-csave]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
@@ -974,6 +1109,11 @@ document.addEventListener('click', async e => {
   if(d.signout){ e.preventDefault(); saveSession(null); state.me = null; state.view = 'signin'; return render(); }
   if(d.ccam) return ccamTap(d);
   if(d.go === 'list'){ state.view = 'list'; state.order = null; render(); try{ state.orders = await loadOrders(); render(); }catch(err){ toast(err.message); } return; }
+  if(d.go === 'job'){ state.view = 'job'; window.scrollTo(0, 0); return render(); }
+  if(d.go === 'colours'){ colStart(); state.view = 'colours'; window.scrollTo(0, 0); return render(); }
+  if(d.cset !== undefined){ const c = state.col; c.dec[d.cset] = Object.assign({}, c.dec[d.cset], {pick: d.v}); return render(); }
+  if(d.sigclear){ state.col.sig = ''; return render(); }
+  if(d.csave) return colSave();
   if(d.go === 'confirm'){ state.view = 'confirm'; window.scrollTo(0, 0); return render(); }
   if(d.open) return openOrder(d.open);
   if(d.door !== undefined){ const i = +d.door; if(i < 0 || i >= state.order.form.rows.length) return;
@@ -1002,6 +1142,10 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if(t.id === 'q'){ state.q = t.value; const p = t.selectionStart; render(); const q = $('q'); q.focus(); q.setSelectionRange(p, p); return; }
+  if(state.view === 'colours' && state.col){
+    if(t.dataset.cnew !== undefined){ state.col.dec[t.dataset.cnew] = Object.assign({}, state.col.dec[t.dataset.cnew], {to: t.value}); return; }
+    if(t.id === 'cname'){ state.col.name = t.value; return; }
+  }
   if(!state.order || state.view !== 'door') return;
   const r = state.order.form.rows[state.i]; r.final = r.final || {};
   if(t.dataset.f){
@@ -1014,6 +1158,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if(t.id === 'pl-in'){ if(t.files && t.files[0]) plLoad(t.files[0]); t.value = ''; return; }
   if(t.id === 'pl-lib'){ try{ localStorage.setItem(LIB_KEY, t.value); }catch(err){} return render(); }   // 1.7
   if(!t.dataset.h || !state.order) return;
   const r = state.order.form.rows[state.i]; r.final = r.final || {};
