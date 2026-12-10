@@ -228,7 +228,7 @@ const APPS = [
   },
   {
     name: 'Daily Production',
-    group: 'Shop',
+    group: 'Production',
     desc: 'The shop\u2019s numbers for the day: doors cut, painted, packed, and remakes.',
     url:  './production/',
     icon: 'doors',
@@ -244,7 +244,7 @@ const APPS = [
   },
   {
     name: 'Door Inventory',
-    group: 'Shop',
+    group: 'Production',
     desc: 'Doors on the shelf. A dealer order with a matching door says so in the order email.',
     url:  './inventory/',
     icon: 'doors',
@@ -254,7 +254,7 @@ const APPS = [
   },
   {
     name: 'Order Supplies',
-    group: 'Shop',
+    group: 'Production',
     desc: 'Paint, shop, hardware, sanding, install supplies and packaging materials: stock, what the schedule needs, and purchase orders.',
     url:  './supplies/',
     icon: 'cart',
@@ -294,21 +294,21 @@ const APPS = [
     who:  ['admin', 'sales']
   },
   {
+    name: 'GIDC Quotation Utility',
+    group: 'Measurement',
+    desc: 'Measure a job on site, quote it, and download the sales contract workbook.',
+    url:  'https://measurement.gidc.ca/?v=2',
+    icon: 'ruler'
+  },
+  {
     name: 'Final Measure',
-    group: 'Sales',
+    group: 'Measurement',
     desc: 'The final measure at the house on a sold job: door by door on a phone or tablet, photos to CompanyCam, recorded on the dealer portal order.',
     url:  'https://finalmeasure.gidc.ca/',
     icon: 'ruler',
     /* Andrew, 10 December: administrators and anybody with the Measure
        Tech tick (People). can_final_measure() in the database says the same. */
     who:  function(me){ return me.role === 'admin' || me.measure_tech === true; }
-  },
-  {
-    name: 'In Home Measurement',
-    group: 'Sales',
-    desc: 'Measure a job on site, quote it, and download the sales contract workbook.',
-    url:  'https://measurement.gidc.ca/?v=2',
-    icon: 'ruler'
   },
   {
     name: 'Inventory Value',
@@ -369,7 +369,9 @@ function esc(s){
 /* Andrew, 27 November: the tools in groups by what they are for. A
    group shows only when it has a tool this login may open. The
    dashboard sits on its own at the top. */
-const GROUPS = ['', 'Sales', 'Shop', 'Installation', 'Accounting'];
+/* Andrew, 10 December: Sales, Measurement, Production, Installation,
+   Accounting (Shop became Production; the measurement apps got their own). */
+const GROUPS = ['', 'Sales', 'Measurement', 'Production', 'Installation', 'Accounting'];
 function drawGrid(me){
   const mine = APPS.filter(function(a){ return GIDCAuth.mayOpen(me, a.who || 'staff'); });
   const order = GROUPS.concat(mine.map(a => a.group || '').filter(g => GROUPS.indexOf(g) < 0));

@@ -66,8 +66,17 @@ let fails = 0; const check = (name, ok, got) => { console.log((ok ? 'PASS ' : 'F
   check('no tile for Sales without the tick', !(await tiles()).includes('Final Measure'), await tiles());
   ME = Object.assign({}, ME, {measure_tech:true});
   await page.goto('http://localhost:8731/'); await page.waitForSelector('#grid .tile');
-  check('tile for Sales with the tick, and his sales tools stay', (await tiles()).includes('Final Measure') && (await tiles()).includes('In Home Measurement'), await tiles());
+  check('tile for Sales with the tick, and his sales tools stay', (await tiles()).includes('Final Measure') && (await tiles()).includes('GIDC Quotation Utility'), await tiles());
   ME = admin;
+  await page.goto('http://localhost:8731/'); await page.waitForSelector('#grid .tile');
+  const groups = await page.$$eval('#grid h2.grp', h => h.map(x => x.textContent));
+  check('sections are Sales, Measurement, Production, Installation, Accounting',
+    JSON.stringify(groups) === JSON.stringify(['Sales','Measurement','Production','Installation','Accounting']), groups);
+  const where = await page.evaluate(() => { const out = {}; let g = '(top)';
+    document.querySelectorAll('#grid > *').forEach(e => { if(e.matches('h2.grp')) g = e.textContent; else out[e.querySelector('b').textContent] = g; }); return out; });
+  console.log(JSON.stringify(where));
+  check('both measurement apps under Measurement', where['Final Measure'] === 'Measurement' && where['GIDC Quotation Utility'] === 'Measurement', where);
+  await page.screenshot({path:'/tmp/tools-sections.png', fullPage:true});
   check('no page errors', !errs.length, errs);
   await b.close(); process.exit(fails ? 1 : 0);
 })();
