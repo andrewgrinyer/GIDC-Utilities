@@ -60,7 +60,7 @@ select case when count(*) = 0 then 'PASS the unsold job never went' else 'FAIL u
 -- ---- final-measure.sql: admins and Measure Tech logins only ----
 insert into auth.users(id, email) values (md5('tech')::uuid, 'tech@x.ca');
 select o.id as oid, o.form -> 'rows' -> 1 ->> 'id' as rid from dealer_orders o join measurement_portal_orders m on m.order_id = o.id where m.job_id = 'j-signed' \gset
-update profiles set name = 'Kevin Tech', role = 'measure_tech' where id = md5('tech')::uuid;
+update profiles set name = 'Kevin Tech', role = null, measure_tech = true where id = md5('tech')::uuid;
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('tech')::text::uuid::text, false);
 select case when jsonb_array_length(gidc_fm_orders()) = 3 then 'PASS the tech lists the three measurement orders' else 'FAIL tech list ' || gidc_fm_orders()::text end;
@@ -87,3 +87,20 @@ select set_config('request.jwt.claim.sub', (select id::text from profiles where 
 do $$ begin perform gidc_fm_orders(); raise exception 'FAIL a sales login used final measure'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS a sales login is refused: %', sqlerrm; end $$;
 reset role;
+-- Andrew 10 Dec: Measure Tech is a tick on top of any role (some sell AND measure)
+create policy profiles_self_test on profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+set role authenticated;
+select set_config('request.jwt.claim.sub', (select id::text from profiles where name = 'Nick Matsias'), false);
+do $$ begin update profiles set measure_tech = true where id = auth.uid(); raise exception 'FAIL a rep ticked himself'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS a rep cannot tick Measure Tech on himself: %', sqlerrm; end $$;
+select set_config('request.jwt.claim.sub', (select id::text from profiles where role = 'admin' limit 1), false);
+update profiles set measure_tech = true where name = 'Nick Matsias';
+select case when (select measure_tech from portal_users where name = 'Nick Matsias') then 'PASS an admin ticks Measure Tech and People sees it' else 'FAIL tick' end;
+select set_config('request.jwt.claim.sub', (select id::text from profiles where name = 'Nick Matsias'), false);
+select case when (select role from profiles where name = 'Nick Matsias') = 'sales' and jsonb_array_length(gidc_fm_orders()) = 3
+  then 'PASS Sales plus the tick opens Final Measure and stays Sales' else 'FAIL sales tech' end;
+do $$ declare n int; begin update jobs set customer = customer where id = 'j-open'; get diagnostics n = row_count;
+  if n = 0 then raise exception 'FAIL the tick took a rep''s measurement app saves away'; end if;
+  raise notice 'PASS a rep with the tick still saves his measurement jobs'; end $$;
+reset role;
+drop policy profiles_self_test on profiles;

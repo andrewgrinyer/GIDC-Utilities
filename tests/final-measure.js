@@ -31,7 +31,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
     const req = route.request(), u = new URL(req.url()), m = req.method();
     const j = (x, s=200) => route.fulfill({status:s, contentType:'application/json', body:JSON.stringify(x)});
-    if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:'measure_tech'}]);
+    if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:null, measure_tech:true}]);
     if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([JSON.parse(JSON.stringify(ORDER))]);
     if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(ORDER)));
     if(u.pathname === '/rest/v1/rpc/gidc_fm_save'){   // what sql/final-measure.sql does: merge in, four fields only

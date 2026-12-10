@@ -1,5 +1,5 @@
 -- ====================================================================
---  FINAL MEASURE APP (finalmeasure.gidc.ca, Final Measure 1.1)
+--  FINAL MEASURE APP (finalmeasure.gidc.ca, Final Measure 1.3)
 --  Run this in the Supabase SQL editor AFTER sold-jobs-to-portal.sql.
 --  SAFE TO RUN TWICE: it only replaces its own functions and policies.
 --  No order, job or login is changed by running it.
@@ -9,10 +9,13 @@
 --  altogether, designed only for the measurement tech, and only
 --  administrators and measurement techs can use it.
 --
---  A measurement tech is a login whose role is 'measure_tech' (picked as
---  "Measure Tech" on the People screen of the tools site). That role gets
---  nothing anywhere else: not the measurement app, not the dealer portal,
---  not the tools. Here it may:
+--  Andrew, 10 Dec: some people sell AND measure, so Measure Tech is a
+--  TICK (profiles.measure_tech), not a team role. It sits on top of
+--  whatever team access the person has (Sales, Staff, ...) and is ticked
+--  on the People screen of the tools site, column "Measure Tech". A login
+--  with the tick and no team access opens the Final Measure app and
+--  nothing else: not the measurement app, not the dealer portal, not the
+--  tools. Only an administrator can tick or untick it. The tick may:
 --    * list and open the Grinyer orders made from sold measurement jobs
 --      (measurement_portal_orders), and no other order,
 --    * save its own final measure fields onto those orders, merged in by
@@ -30,10 +33,58 @@ begin
   end if;
 end $$;
 
+-- the tick
+alter table public.profiles add column if not exists measure_tech boolean not null default false;
+-- 1.1 offered a team role 'measure_tech'; the live database refused it
+-- (profiles_guard allows only the five team roles), but in case any login
+-- carries it, it becomes the tick with no team access.
+update public.profiles set measure_tech = true, role = null where role = 'measure_tech';
+
+-- only an administrator ticks or unticks it (the SQL editor and the
+-- create-dealer-user function have no auth.uid() and may)
+create or replace function public.profiles_measure_tech_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if ((tg_op = 'INSERT' and new.measure_tech)
+      or (tg_op = 'UPDATE' and new.measure_tech is distinct from old.measure_tech))
+     and auth.uid() is not null and not public.is_admin() then
+    raise exception 'Only an administrator can change Measure Tech';
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_measure_tech_guard_trg on public.profiles;
+create trigger profiles_measure_tech_guard_trg
+  before insert or update on public.profiles
+  for each row execute function public.profiles_measure_tech_guard();
+
+-- the People screen reads portal_users, so the tick goes into it. Rebuilt
+-- with whatever columns the earlier files gave profiles (two-sided-access
+-- and email-verification add some), so the order these files run in, and
+-- how often, does not matter.
+do $$
+declare cols text := 'p.id, p.name, p.email, p.role';
+        has text[];
+begin
+  select array_agg(column_name::text) into has from information_schema.columns
+   where table_schema = 'public' and table_name = 'profiles';
+  if 'dealer_role' = any(has) then cols := cols || ', p.dealer_role'; end if;
+  cols := cols || ', p.dealer_id';
+  if 'created_at' = any(has) then cols := cols || ', p.created_at'; end if;
+  if 'active' = any(has) then cols := cols || ', coalesce(p.active, true) as active'; end if;
+  if 'email_verified_at' = any(has) then
+    cols := cols || ', p.email_verified_at, (p.email_verified_at is not null) as email_verified';
+  end if;
+  cols := cols || ', p.measure_tech, d.name as dealer_name';
+  execute 'drop view if exists public.portal_users';
+  execute format('create view public.portal_users as select %s from public.profiles p '
+              || 'left join public.dealers d on d.id = p.dealer_id', cols);
+  execute 'grant select on public.portal_users to authenticated';
+end $$;
+
 create or replace function public.can_final_measure()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.profiles p
-                  where p.id = auth.uid() and p.role in ('admin', 'measure_tech'))
+                  where p.id = auth.uid() and (p.role = 'admin' or p.measure_tech))
 $$;
 revoke all on function public.can_final_measure() from public, anon;
 grant execute on function public.can_final_measure() to authenticated;
@@ -53,9 +104,13 @@ grant execute on function public.can_final_measure_job(text) to authenticated;
 -- these orders (CompanyCam needs it) and nothing else, and may never write
 -- a job at all, whatever any other policy on jobs allows. Restrictive
 -- policies are ANDed with every other one, so this holds on their own.
+-- Only a login that is a Measure Tech and NOTHING else on the team side.
+-- Somebody who sells as well keeps their normal measurement app access to
+-- their own jobs; the Final Measure app itself still never writes a job.
 create or replace function public.is_measure_tech()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'measure_tech')
+  select exists (select 1 from public.profiles p
+                  where p.id = auth.uid() and p.measure_tech and p.role is null)
 $$;
 revoke all on function public.is_measure_tech() from public, anon;
 grant execute on function public.is_measure_tech() to authenticated;

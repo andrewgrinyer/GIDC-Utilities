@@ -13,7 +13,7 @@
   GIDC FINAL MEASURE (finalmeasure.gidc.ca)
   1.0, 9 December 2026. 1.1, 10 December: Andrew, a separate app altogether
   on its own site, designed just for the measurement tech, and only
-  administrators and measurement techs (role measure_tech) can use it. It
+  administrators and measurement techs (the Measure Tech tick on People) can use it. It
   reads and saves orders only through sql/final-measure.sql's functions,
   which merge the tech's fields into the order inside the database.
 
@@ -95,18 +95,20 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.2 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.3 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.2 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.3 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
 };
 /* who may use it: an allowlist (the database checks the same in can_final_measure) */
-const FM_ROLES = ['admin', 'measure_tech'];
+/* 1.3, Andrew 10 Dec: Measure Tech is a tick on any login (some people sell
+   AND measure), ticked on the tools site People screen. Admins always may. */
+const fmAllowed = p => !!p && (p.role === 'admin' || p.measure_tech === true);
 /* Andrew, 9 Dec: identify large differences between the first and the final
    measurement, to catch a typing slip. One inch either way is flagged. */
 const FLAG_IN = 1;
@@ -498,10 +500,11 @@ async function start(){
   loadSession();
   if(!session){ state.view = 'signin'; return render(); }
   try{
-    const r = await sb('/rest/v1/profiles?select=name,role&id=eq.' + session.user.id, {headers: sbHeaders()});
+    let r = await sb('/rest/v1/profiles?select=name,role,measure_tech&id=eq.' + session.user.id, {headers: sbHeaders()});
+    if(r.status === 400) r = await sb('/rest/v1/profiles?select=name,role&id=eq.' + session.user.id, {headers: sbHeaders()});
     const p = r.ok ? (await r.json())[0] : null;
     if(!p){ state.view = 'signin'; render(); return toast(r.ok ? 'This login is not set up' : 'Sign in again'); }
-    if(FM_ROLES.indexOf(String(p.role || '')) === -1){ state.view = 'signin'; render(); return toast('This app is for the Grinyer office and measure team'); }
+    if(!fmAllowed(p)){ state.view = 'signin'; render(); return toast('This app is for the Grinyer office and measure team'); }
     state.me = p;
     state.view = 'list'; render();
     state.orders = await loadOrders(); render();

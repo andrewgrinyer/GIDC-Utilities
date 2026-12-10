@@ -54,8 +54,10 @@ const json = (body: unknown, status = 200) =>
 const CC = "https://api.companycam.com/v2";
 const BUCKET = "companycam-photos";
 const DEADLINE_MS = 25000;
-// measure_tech: the Final Measure app (finalmeasure.gidc.ca, 10 Dec 2026)
-const PHOTO_ROLES = ["admin", "user", "sales", "measure_tech"];
+const PHOTO_ROLES = ["admin", "user", "sales"];
+// 10 Dec 2026: a Measure Tech tick (profiles.measure_tech) also sends
+// photos, from the Final Measure app (finalmeasure.gidc.ca), whatever the
+// team role. It is a tick because some people sell AND measure.
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const KEEP_DAYS = 3;          // Storage copies are only there for CompanyCam to fetch
 const KINDS: Record<string, string> = {
@@ -177,12 +179,16 @@ Deno.serve(async (req) => {
     const me = await call("who is calling", `${url}/auth/v1/user`, { headers: asCaller });
     const user = me.ok ? await me.json().catch(() => null) : null;
     if (!user?.id) return json({ error: "Not signed in" }, 401);
-    const pr = await call("their role",
-      `${url}/rest/v1/profiles?select=name,role&id=eq.${encodeURIComponent(user.id)}`,
+    let pr = await call("their role",
+      `${url}/rest/v1/profiles?select=name,role,measure_tech&id=eq.${encodeURIComponent(user.id)}`,
       { headers: asCaller });
+    if (pr.status === 400)   // final-measure.sql not run yet: no tick column
+      pr = await call("their role",
+        `${url}/rest/v1/profiles?select=name,role&id=eq.${encodeURIComponent(user.id)}`,
+        { headers: asCaller });
     const prof = (pr.ok ? await pr.json().catch(() => []) : [])[0] ?? {};
     const role = String(prof.role ?? "");
-    if (!PHOTO_ROLES.includes(role))
+    if (!PHOTO_ROLES.includes(role) && prof.measure_tech !== true)
       return json({ error: "Your login cannot send photos to CompanyCam" }, 403);
     const myEmail = String(user.email ?? "").trim().toLowerCase();
     const myName = clean(prof.name || myEmail, 80);

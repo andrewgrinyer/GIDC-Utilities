@@ -87,6 +87,8 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #people td.who input{display:block;margin:2px 0;width:240px}
 #people .dealer{display:flex;gap:6px;align-items:center}
+#people td.tick label,#people .add label.tick{display:flex;gap:6px;align-items:center;white-space:nowrap;font-weight:normal}
+#people .add label.tick{height:38px;margin:0;color:inherit;font-size:inherit}#people td.tick input,#people .add label.tick input{width:auto;min-width:0;margin:0}
 #people .dealer select[data-dealerof]{max-width:300px}
 #people td.acts{white-space:nowrap;width:1%}
 #people td.acts .mini{margin-left:4px}
@@ -292,6 +294,16 @@ const APPS = [
     who:  ['admin', 'sales']
   },
   {
+    name: 'Final Measure',
+    group: 'Sales',
+    desc: 'The final measure at the house on a sold job: door by door on a phone or tablet, photos to CompanyCam, recorded on the dealer portal order.',
+    url:  'https://finalmeasure.gidc.ca/',
+    icon: 'ruler',
+    /* Andrew, 10 December: administrators and anybody with the Measure
+       Tech tick (People). can_final_measure() in the database says the same. */
+    who:  function(me){ return me.role === 'admin' || me.measure_tech === true; }
+  },
+  {
     name: 'In Home Measurement',
     group: 'Sales',
     desc: 'Measure a job on site, quote it, and download the sales contract workbook.',
@@ -431,10 +443,14 @@ var PEOPLE = {open:false, rows:[], dealers:[], editing:null, pending:{}, verify:
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer', measure_tech:'Measure Tech'};
-/* 3.15, Andrew 10 Dec: Measure Tech signs in to the Final Measure app
-   (finalmeasure.gidc.ca) and nothing else */
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'measure_tech', 'admin'];
+  manufacturing:'Manufacturing', installer:'Installer'};
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'admin'];
+/* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
+   (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
+   the row (profiles.measure_tech) on top of their team access, not a team
+   access of its own. Ticked with no team access, the login opens the Final
+   Measure app and nothing else. Administrators always can. */
+function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech' in u; }); }
 var DEALER_LABEL = {dealer:'Dealer', dealer_admin:'Dealer administrator'};
 var DEALER_PICK = ['dealer', 'dealer_admin'];
 /* Also on the screen for anybody who reads it later: a dealer
@@ -560,10 +576,14 @@ function drawPeople(loading, err){
   /* One line per person: name with the address under it, then the two
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
+  var tech = hasTechCol();
+  if(PEOPLE.rows.length && !tech)
+    h += '<p class="note bad">The Measure Tech column appears once final-measure.sql has run in Supabase.</p>';
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
+    (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
     '<th></th></tr></thead><tbody>';
-  if(!PEOPLE.rows.length) h += '<tr><td colspan="5">Nobody yet.</td></tr>';
+  if(!PEOPLE.rows.length) h += '<tr><td colspan="6">Nobody yet.</td></tr>';
   PEOPLE.rows.forEach(function(u){
     var self = ME && u.id === ME.id;
     var editing = PEOPLE.editing === u.id;
@@ -583,6 +603,9 @@ function drawPeople(loading, err){
       '<td>' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
         : '<select data-team="' + esc(u.id) + '">' +
           options(TEAM_PICK, TEAM_LABEL, u.role || '', 'None') + '</select>') + '</td>' +
+      (tech ? '<td class="tick"><label><input type="checkbox" data-mtech="' + esc(u.id) + '"' +
+        (u.measure_tech ? ' checked' : '') + (self && u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
+        '> Final Measure</label></td>' : '') +
       '<td><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
@@ -620,6 +643,8 @@ function drawPeople(loading, err){
     '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>' +
     '<div><label>Team access</label><select id="nu-team">' +
       options(TEAM_PICK, TEAM_LABEL, 'user', 'None') + '</select></div>' +
+    (hasTechCol() ? '<div><label>Measure Tech</label><label class="tick"><input id="nu-tech" type="checkbox"> ' +
+      'Final Measure</label></div>' : '') +
     '<div><label>Dealer access</label><select id="nu-dealerrole">' +
       options(DEALER_PICK, DEALER_LABEL, '', 'None') + '</select></div>' +
     '<div><label>For which dealer</label><select id="nu-dealer">' + dealerOptions('') +
@@ -630,7 +655,9 @@ function drawPeople(loading, err){
     '<p class="note">They get an email with a link to choose their own password, and ' +
     'following it confirms their address. The link works once and runs out after a while; ' +
     'Password link on their row sends a fresh one. Team access opens this site and the ' +
-    'measurement app. Dealer access opens the dealer portal for that one dealer: a Dealer ' +
+    'measurement app. Tick Measure Tech for anybody who does final measures, on top of ' +
+    'their team access (Sales and Measure Tech, say), or with Team access None for a login ' +
+    'that opens only the Final Measure app at finalmeasure.gidc.ca. Dealer access opens the dealer portal for that one dealer: a Dealer ' +
     'orders and sees prices, a Dealer administrator follows orders and sees no prices. ' +
     'Removing a login leaves that dealer’s orders alone.</p>' +
     '</div>';
@@ -757,13 +784,14 @@ document.addEventListener('click', function(e){
   if(d.add !== undefined){
     var name = $('nu-name').value.trim(), email = $('nu-email').value.trim();
     var team = $('nu-team').value, drole = $('nu-dealerrole').value, dealer = $('nu-dealer').value;
+    var ntech = !!($('nu-tech') && $('nu-tech').checked);
     if(name.length < 2) return peopleMsg('Give the person a name');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return peopleMsg('That is not an email address');
-    if(!team && !drole) return peopleMsg('Give them team access, dealer access, or both');
+    if(!team && !drole && !ntech) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
     if(drole && !dealer) return peopleMsg('Choose which dealer their dealer access is for');
     busy('Sending…');
     userAction({action:'create', name:name, email:email, role:team, dealer_role:drole,
-                dealer_id: drole ? dealer : ''}, 'create that login')
+                dealer_id: drole ? dealer : '', measure_tech: ntech}, 'create that login')
       .then(function(j){ loadPeople();
         peopleMsg(j.warning || ('An invitation has gone to ' + email +
           '. They choose their own password from it.'), !j.warning); })
@@ -776,9 +804,10 @@ document.addEventListener('click', function(e){
 document.addEventListener('change', function(e){
   var t = e.target, d = t.dataset || {};
   if(!PEOPLE.open) return;
-  var id = d.team || d.dealerrole || d.dealerof;
+  var id = d.team || d.dealerrole || d.dealerof || d.mtech;
   if(!id) return;
   var u = rowOf(id), change;
+  if(d.mtech !== undefined) change = {measure_tech: !!t.checked};
 
   if(d.team !== undefined) change = {role: t.value || null};
   if(d.dealerrole !== undefined){
@@ -843,6 +872,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.15 · 10 Dec 2026</div>
+<div class="gidc-build">Tools 3.16 · 10 Dec 2026</div>
 </body>
 </html>

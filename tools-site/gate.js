@@ -47,8 +47,10 @@
      step at a time to what has always been there.
        dealer_role         two-sided-access.sql
        email_verified_at   email-verification.sql
-       active              the installer roles */
-  var ASK = ['id,name,role,dealer_role,active,email_verified_at',
+       active              the installer roles
+       measure_tech        final-measure.sql (the Measure Tech tick, 10 Dec) */
+  var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech',
+             'id,name,role,dealer_role,active,email_verified_at',
              'id,name,role,dealer_role,active', 'id,name,role,active', 'id,name,role'];
   function whoami(step){
     if(!session || !session.user) return Promise.resolve(null);
@@ -159,6 +161,9 @@
     installer: ['admin', 'installer']
   };
   function mayOpen(me, who){
+    /* A tile may also name its own rule, for access that is a tick rather
+       than a team role (Final Measure: admins and the Measure Tech tick). */
+    if(typeof who === 'function') return !!(me && me.active !== false && who(me));
     var allowed = typeof who === 'string' ? (GROUPS[who] || GROUPS.staff)
                 : (who && who.length)     ? who
                 : GROUPS.staff;

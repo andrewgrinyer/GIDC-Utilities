@@ -206,6 +206,17 @@ there for dealers selling through the measurement app later. The Access
 upload file for these orders comes from the portal. See
 `sql/sold-jobs-to-portal.sql`.
 
+**Final Measure is its own app and never writes a job.** Decided 10
+December. `final-measure/` is the site finalmeasure.gidc.ca. It reads and
+writes only the Grinyer orders made from sold jobs, through the RPCs in
+`sql/final-measure.sql`; the original measurement job is never changed.
+Who may use it: administrators, and anybody with the **Measure Tech tick**
+(`profiles.measure_tech`). It is a tick, not a team role, because some
+people sell AND measure (Andrew). It sits on top of any team access, is
+ticked on the tools People screen, and only an administrator can change
+it. A login with the tick and no team access opens Final Measure only, and
+the database refuses it any write to `jobs`.
+
 ## 4. Facts about Grinyer's data that nothing explains
 
 These cost the most to find and are invisible in the code.
