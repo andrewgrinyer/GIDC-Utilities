@@ -97,8 +97,20 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.click('#pad [data-pk="w48"]'); await page.screenshot({path:path.join(process.env.SHOTS, 'fm-pick-eighths.png')}); }
   await page.click('#pad [data-pk="cancel"]');
   await shot('fm-door-red.png');
-  await size('openW:wT', 49); await size('openW:wM', 48.5); await size('openW:wB', 49.25);   // sold 47.5
-  await size('openH:hL', 80.5); await size('openH:hM', 80.25); await size('openH:hR', 80.75);
+  // 1.10: tap the first, then each of the six opens by itself, labelled
+  const inPad = async v => {
+    await page.waitForSelector('#pad');
+    const w = Math.floor(v), e = Math.round((v - w) * 8);
+    if(await page.$('#pad [data-pk="w' + w + '"]')){ await page.click('#pad [data-pk="w' + w + '"]'); await page.click('#pad [data-pk="pf' + e + '"]'); }
+    else { await page.click('#pad [data-pk="manual"]'); for(const k of String(w)) await page.click('#pad [data-pk="' + k + '"]');
+      if(e) await page.click('#pad [data-pk="f' + e + '"]'); await page.click('#pad [data-pk="done"]'); }
+    await page.waitForTimeout(150);
+  };
+  const labels = [];
+  await page.click('[data-padof="openW:wT"]');
+  for(const v of [49, 48.5, 49.25, 80.5, 80.25, 80.75]){ await page.waitForSelector('#pad'); labels.push(await page.innerText('#pad .pad-head b')); await inPad(v); }
+  check('the six open one after another, each labelled', labels.join('|') === 'Width at the Top, 1 of 6|Width in the Middle, 2 of 6|Width at the Bottom, 3 of 6|Height on the Left, 4 of 6|Height in the Middle, 5 of 6|Height on the Right, 6 of 6', labels);
+  check('the pad closes after the sixth', !(await page.$('#pad')), null);
   const flag = await page.innerText('#diffs');
   const used = await page.$$eval('.three .padbox.used', b => b.map(x => x.textContent));
   check('the sizes used are green on the drawing (48 1/2 and 80 1/4)', used.join('|') === '48 1/2"|80 1/4"', used);

@@ -162,12 +162,12 @@ body.padding{overflow:hidden}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.9 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.10 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.9 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.10 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -593,7 +593,12 @@ function doorPlan(op){
 function setOpeningSize(op, f, v){
   const r = state.order.form.rows[op.id]; if(!r) return false;
   r.final = r.final || {};
-  if(pad && pad.part){ r.final[pad.part] = v; threeToOpening(r); }   // 1.6: one of the three widths or heights
+  if(pad && pad.part){ r.final[pad.part] = v; threeToOpening(r);    // 1.6: one of the three widths or heights
+    /* 1.10, Andrew 10 Dec: straight on to the next of the six, no tap needed
+       (and ready for a Bluetooth laser measure later) */
+    const order = THREE_W.concat(THREE_H).map(([k]) => k), nx = order[order.indexOf(pad.part) + 1];
+    if(v !== '' && nx) setTimeout(() => openPart(op.id, nx), 0);
+  }
   else r.final[PAD_KEYS[f] || f] = v;
   touch(r); return true;
 }
@@ -622,6 +627,19 @@ function threeDiagram(r){
     THREE_H.map(([k], i) => btn('openH', k, ['Left', 'Middle', 'Right'][i] + ' H', W[i], 70, hUsed(k))).join('') +
     '</div><div class="three-key"><span>W: width across, top, middle, bottom</span><span>H: height, left, middle, right</span></div>';
 }
+function openPart(i, part){
+  if(state.view !== 'door' || state.i !== i) return;
+  const op = padDoor(i); if(!op) return;
+  const f0 = THREE_W.some(([k]) => k === part) ? 'openW' : 'openH';
+  op[f0] = op[part]; openPad(op, f0); if(pad){ pad.part = part; relabelPad(); }
+}
+/* the pad says which of the six is being entered: "Width at the Top, 1 of 6" */
+function relabelPad(){
+  if(!pad || !pad.part) return;
+  const all = THREE_W.concat(THREE_H), n = all.findIndex(([k]) => k === pad.part);
+  const b = document.querySelector('#pad .pad-head b'); if(b) b.textContent = all[n][1] + ', ' + (n + 1) + ' of 6';
+}
+{ const draw0 = drawPad; drawPad = function(){ draw0(); relabelPad(); }; }   // every redraw of the pad keeps the label
 /* bifold: narrowest width, bypass: widest width, both: shortest height */
 function threeToOpening(r){
   const f = r.final, ws = THREE_W.map(([k]) => num(f[k])).filter(n => n != null), hs = THREE_H.map(([k]) => num(f[k])).filter(n => n != null);
@@ -1130,7 +1148,7 @@ document.addEventListener('click', async e => {
   const d = t.dataset;
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
     const [f0, part] = d.padof.split(':');                       // 1.6: "openW:wT" is one of the three widths
-    if(part){ op[f0] = op[part]; openPad(op, f0); if(pad) pad.part = part; } else openPad(op, f0);
+    if(part) openPart(state.i, part); else openPad(op, f0);
     return; }
   if(d.plxml) return prolinerDownload();
   if(d.signin) return signIn();
