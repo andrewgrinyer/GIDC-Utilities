@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 #  GIDC  ·  hourly measurement app sync
 #
 #  Reads the retail customers out of Access and sends them to the
@@ -64,7 +64,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 function Say($msg, $colour = "Gray") { Write-Host $msg -ForegroundColor $colour }
-function Stop-Badly($msg) { Say $msg "Red"; exit 1 }
+# 10 Dec 2026: a failure is written to the log too. Before, only a good run
+# left a line, so the hourly task stopped quietly from 25 Nov with no trace.
+function Log-Line($text) {
+  try {
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    Add-Content -LiteralPath (Join-Path $LogDir "measurement-sync.log") -Value ("{0}  {1}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm"), $text)
+  } catch { }
+}
+function Stop-Badly($msg) { Say $msg "Red"; if (-not $WhatIfPreference) { Log-Line ("FAILED  " + $msg) }; exit 1 }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
 
 $mode = if ($WhatIfPreference) { "TRY" } elseif ($Preview) { "PREVIEW" } else { "SEND" }
@@ -331,6 +339,7 @@ try {
   if (-not $detail -and $_.ErrorDetails) { $detail = $_.ErrorDetails.Message }
   Say ("The measurement app would not take it: " + $_.Exception.Message) "Red"
   if ($detail) { Say ""; Say "What the far end said:" "Yellow"; Say $detail }
+  Log-Line ("FAILED  the measurement app would not take it: " + $_.Exception.Message + $(if ($detail) { "  " + $detail } else { "" }))
   exit 1
 }
 
