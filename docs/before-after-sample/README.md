@@ -10,3 +10,5 @@ Sample page only, not in the app. Andrew asked for a sample before any build.
 
 A real build would send the CompanyCam "before" photo plus the door style and handle photos
 to an image editing model from an edge function and drop the result into contractPdf.
+
+Sample d (Andrew's own photo of a double 6 panel opening, not committed): d-straighten.py squares the photo from the slab corners, d-make-double.py puts a 1 Panel Shaker on each leaf with R Latitude Collins Chrome levers, d-fill-corners.py fills the empty corners left by straightening.
