@@ -3051,7 +3051,7 @@ function quoteFigures(job){
   const hst = scOn(job) ? SC_LABEL : 'HST (ON) 13%';    // 2.99.3: Status Card
   const sums = [{label:'Subtotal', amount:stt ? sttSub() : sub.v}]
     .concat(stt ? [{label:hst, amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
-                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New ' + hst, amount:tax.v}, {label:'You save', amount:sttTax0()}]
+                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New ' + hst, amount:tax.v}, {label:'You save', amount:sttSave()}]
                 : [{label:hst, amount:tax.v}])
     .concat(fee.v ? [{label:'Credit card fee', amount:fee.v}] : [])
     .concat([{label:stt ? 'Final price' : 'Total', amount:grand.v, grand:true},
@@ -5013,7 +5013,7 @@ function promoFormula(raw, ref, T){
      U53 (card fee on Credit) and U54 stay the sheet's own formulas. */
   let f = raw.replace(/\$P\$1\s*=\s*"Sales Contract - Cash Web Pricing"/g, m => m + ',$P$1="' + STT[0] + '"')
              .replace(/\$P\$1\s*=\s*"Sales Contract - Credit Web Pricing"/g, m => m + ',$P$1="' + STT[1] + '"');
-  if(ref === 'U51') f = 'IF(' + STT_OR + ',ROUND(' + f + ',2)-ROUND((' + f + ')*' + sttFrac(T) + ',2),' + f + ')';
+  if(ref === 'U51') f = 'IF(' + STT_OR + ',ROUND(' + f + ',2)-ROUND((' + f + ')*13/113,2),' + f + ')';
   return f;
 }
 /* 2.99.3, Andrew 10 Dec: Status Card. A status card holder in Ontario does not
@@ -5021,22 +5021,23 @@ function promoFormula(raw, ref, T){
    federal part. A tick on the review screen; it needs a photo of the card and
    its Registration Number (Ontario wants the number, band, date, name and
    what was sold kept). The workbook gets NO added cells: on a status card job
-   its Sales Tax (U52) formula is U51*0.05 instead of U51*0.13, and on Save the
-   Tax the discount in U51 is 5/105 so the final price is still the subtotal.
+   its Sales Tax (U52) formula is U51*0.05 instead of U51*0.13. 2.99.4, Andrew:
+   the Save the Tax discount stays 13/113 on status card jobs too.
    Jobs without the tick export exactly as before. */
 const scOn = job => !!(job && job.statusCard && job.statusCard.on);
 const taxRate = job => scOn(job) ? 0.05 : 0.13;
-const sttFrac = T => { const p = Math.round((T == null ? 0.13 : T) * 100); return p + '/' + (100 + p); };
 const taxJob = () => (calc && calc.job) || state.job;
 const T0 = () => taxRate(taxJob());
 const SC_LABEL = 'HST 5% (Status Card, Ontario 8% Removed)';
 // 2.95: the Save the Tax figures. U51 holds the discounted price, so the subtotal before it is the box added up again
 const r2 = v => Math.round(v * 100) / 100;
 const sttSub = () => r2([44, 45, 46, 47, 48, 49, 50].reduce((a, r) => a + ['U', 'V'].reduce((b, c) => b + (typeof cv(c + r) === 'number' ? cv(c + r) : 0), 0), 0));
-const sttDisc = () => r2(sttSub() * T0() / (1 + T0()));    // the discount: price after it plus the HST is the subtotal (13/113, status card 5/105)
+const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal (2.99.4: 13/113 on status card jobs too, Andrew)
 const sttHst = () => typeof cv('U52') === 'number' ? r2(cv('U52')) : null;   // the real HST, on the discounted price
 const sttTax0 = () => r2(sttSub() * T0());                  // the sales tax without the promo
-const sttNote = () => 'Save the Tax: you save ' + money(sttTax0()) + '. Price after the discount ' + money(r2(cv('U51'))) +
+// what the customer saves: the original total less what is paid (the sales tax itself, unless a status card)
+const sttSave = () => scOn(taxJob()) ? r2(sttSub() + sttTax0() - r2(cv('U51')) - r2(cv('U52'))) : sttTax0();
+const sttNote = () => 'Save the Tax: you save ' + money(sttSave()) + '. Price after the discount ' + money(r2(cv('U51'))) +
   ' plus HST' + (scOn(taxJob()) ? ' 5%' : '') + ' ' + money(sttHst()) + '.';
 // 2.99.3: the status card line under the totals, for the office's records
 const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST removed at point of sale, HST 5% charged. Registration No. ' +
@@ -5048,7 +5049,7 @@ const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST
    names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
 const scLab = t => scOn(taxJob()) ? t + ' 5% (Status Card)' : t;
 const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
-  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttTax0()], fp:['Final Price', () => cv('U54')],
+  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttSave()], fp:['Final Price', () => cv('U54')],
   sc:['Sales Tax', () => cv('U52')]};
 const STT_TAX = {ot:1, nt:1, sc:1};      // 2.99.3: the tax rows say 5% (Status Card) on a status card job
 const boxRows = (rows, job, price) => price && isSaveTax(job && job.docType) && rows.indexOf(51) !== -1
@@ -9384,6 +9385,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.3 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.4 · 10 Dec 2026</div>
 </body>
 </html>

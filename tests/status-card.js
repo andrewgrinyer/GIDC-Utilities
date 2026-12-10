@@ -59,13 +59,16 @@ const check = (name, ok, got) => {
   const fin = await T('Sales Contract - Financing'), fins = await T('Sales Contract - Financing', 1);
   const back = await T('Sales Contract - Cash Web Pricing');
   console.log(JSON.stringify({cw, sw, cs, ss, kw, kws, fin, fins}));
-  const S = cw.sub;
+  const S = cw.sub, money0 = v => '$' + v.toLocaleString('en-CA', {minimumFractionDigits:2, maximumFractionDigits:2});
   check('ticked: HST is 5% of the subtotal, not 13%', sw.sub === S && sw.tax === Math.round(S * 5) / 100 && Math.abs(sw.grand - (S + sw.tax)) < 0.011, {sw, S});
   check('unticked: back to 13%', back.tax === cw.tax && back.grand === cw.grand && cw.tax === Math.round(S * 13) / 100, {back, cw});
   check('Credit: card fee on the lower total', kws.fee > 0 && kws.fee < kw.fee && Math.abs(kws.grand - (kws.sub + kws.tax + kws.fee)) < 0.011, {kw, kws});
   check('Financing: 5% too', Math.abs(fins.tax - fins.sub * 0.05) < 0.011 && fins.sub === fin.sub, {fin, fins});
-  const D = Math.round(S * 5 / 105 * 100) / 100, P = Math.round((S - D) * 100) / 100;
-  check('Save the Tax with a status card: discount 5/105, final price is still the subtotal', ss.sub === P && Math.abs(ss.grand - S) < 0.011, {ss, S, D, P});
+  const D = Math.round(S * 13 / 113 * 100) / 100, P = Math.round((S - D) * 100) / 100;
+  check('Save the Tax with a status card: discount 13/113 as usual (Andrew), HST 5% on the lower price', ss.sub === P && ss.tax === Math.round(P * 5) / 100 &&
+    Math.abs(ss.grand - (P + ss.tax)) < 0.011, {ss, S, D, P});
+  check('and You Save is the original total less the final price', /you save \$/.test(ss.note) &&
+    ss.note.indexOf(money0(Math.round((S + Math.round(S * 5) / 100 - ss.grand) * 100) / 100)) !== -1, ss.note);
   check('the note gives the card number', /Registration No\. 1234567890, Band Six Nations/.test(sw.note) && !/Status Card/.test(cw.note), [sw.note, cw.note]);
 
   // the review screen
@@ -99,11 +102,10 @@ const check = (name, ok, got) => {
     const cells = x => { const o = {}; x.replace(/<c r="([A-Z]+\d+)"[^>]*?(?:\/>|>.*?<\/c>)/g, (m, r) => { o[r] = m; return m; }); return o; };
     const a = cells(ws), b = cells(ws0); return {diff:Object.keys(a).filter(k => a[k] !== b[k]).concat(Object.keys(b).filter(k => !(k in a))), u52:a.U52, u51:a.U51, n:[Object.keys(a).length, Object.keys(b).length]}; });
   const wb = await wbOf();
-  check('workbook (Web Pricing): only Sales Tax (U51*0.05) and the Save the Tax fraction inside U51 differ, no cells added',
-    JSON.stringify(wb.diff.sort()) === '["U51","U52"]' && /U51\*0\.05/.test(wb.u52) && /\*5\/105,2\),SUM/.test(wb.u51) && wb.n[0] === wb.n[1], wb);
+  check('workbook (Web Pricing): only the Sales Tax cell differs, U51*0.05, no cells added', JSON.stringify(wb.diff) === '["U52"]' && /U51\*0\.05/.test(wb.u52) && wb.n[0] === wb.n[1], wb);
   await page.evaluate(() => { state.job.docType = 'Sales Contract - Cash Save the Tax'; calcJob(state.job); });
   const wb2 = await wbOf();
-  check('workbook (Save the Tax): only U51 (5/105) and U52 differ', JSON.stringify(wb2.diff.sort()) === '["U51","U52"]' && /5\/105/.test(wb2.u51), wb2);
+  check('workbook (Save the Tax): only U52 differs, U51 keeps 13/113', JSON.stringify(wb2.diff) === '["U52"]' && /13\/113/.test(wb2.u51), wb2);
   const q = await page.evaluate(() => quoteFigures(state.job).sums.map(s => s.label + '|' + s.amount));
   check('estimate (Save the Tax) says HST 5% on the status card', q.some(x => /^HST 5% \(Status Card, Ontario 8% Removed\)\|/.test(x)) && q.some(x => /^New HST 5%/.test(x)), q);
   if(process.env.SHOTS){
