@@ -23,6 +23,8 @@
 //   node scripts/proliner-preset.js --strip export.xml > preset.xml (a real export, measurements taken out)
 const fs = require('fs');
 
+/* PROLINER STOCK START: plain browser code, copied into the Final Measure app by
+   scripts/port-proliner.js. No Node in here. */
 const x = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
 const isDouble = r => /double/i.test(r.doorType || '');
@@ -46,20 +48,6 @@ const stockName = o => {
 };
 // the stock library's Style: HC hollow core, SC solid core (FD, PK, BF, BP not used for swing doors here)
 const stockStyle = r => /solid/i.test(r.productType || '') ? 'SC' : 'HC';
-const LIBS = {
-  gidc: {version:'GIDC Options 5.0', reveal:'0.0940', floorRef:'Existing', lockBackset: '2.375',
-    style: r => r.location || '', hinge: t => t || '3 Inch 0.625 R',
-    lock: dbl => dbl ? 'Dummy Sch Cust 2.375 BKST' : 'Standard 2.375 BKST', passive: () => 'Dummy Sch Cust 2.375 BKST',
-    fields: () => '\t\t\t\t<HingePos/>\n\t\t\t\t<LockPos>36</LockPos>\n'},
-  stock: {version:'1.0', reveal:'0.0938', floorRef:'Carpet',
-    style: stockStyle, hinge: stockHinge,
-    lock: () => 'Standard_lock', passive: () => 'None',
-    // the stock library has one Backsets list (0.1563 to 0.3125) and the Proliner refused the
-    // lock's 2.375 as "unknown backset" (Andrew, 10 Dec), so the lock carries one from that list
-    lockBackset: '0.2188',
-    fields: r => '\t\t\t\t<Location>' + x(r.location || '') + '</Location>\n\t\t\t\t<ProductionProfile>Production1</ProductionProfile>\n\t\t\t\t<BlankDoor/>\n'}
-};
-let LIB = LIBS.gidc;
 
 /* The stock ProlinerDoorLibrary, written EXACTLY as the Proliner's own export
    from that library (tests/fixtures/proliner-stock-export.xml, leboyeReo1492,
@@ -69,7 +57,8 @@ let LIB = LIBS.gidc;
    blank door inside the door and again as a measurement field. The settings
    the tech sets at the house (tolerances, floor) are the export's. */
 function stockSize(r){
-  const w = +((r.sold && r.sold.slabW) || r.slabW || 0), h = +((r.sold && r.sold.slabH) || r.slabH || 0);
+  const f = r.final || {}, so = r.sold || {};   // a slab width or door height changed at the final measure wins
+  const w = +(f.slabW || so.slabW || r.slabW || 0), h = +(f.doorH || so.slabH || r.slabH || 0);
   return w > 0 && h > 0 ? {name: w + 'x' + h, w: w.toFixed(4), h: h.toFixed(4)} : null;
 }
 function stockMeasurement(r){
@@ -122,6 +111,23 @@ function stockPreset(o, only, name){
     '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
     '  </Project>\n</ProlinerDoor>\n';
 }
+
+/* PROLINER STOCK END */
+
+const LIBS = {
+  gidc: {version:'GIDC Options 5.0', reveal:'0.0940', floorRef:'Existing', lockBackset: '2.375',
+    style: r => r.location || '', hinge: t => t || '3 Inch 0.625 R',
+    lock: dbl => dbl ? 'Dummy Sch Cust 2.375 BKST' : 'Standard 2.375 BKST', passive: () => 'Dummy Sch Cust 2.375 BKST',
+    fields: () => '\t\t\t\t<HingePos/>\n\t\t\t\t<LockPos>36</LockPos>\n'},
+  stock: {version:'1.0', reveal:'0.0938', floorRef:'Carpet',
+    style: stockStyle, hinge: stockHinge,
+    lock: () => 'Standard_lock', passive: () => 'None',
+    // the stock library has one Backsets list (0.1563 to 0.3125) and the Proliner refused the
+    // lock's 2.375 as "unknown backset" (Andrew, 10 Dec), so the lock carries one from that list
+    lockBackset: '0.2188',
+    fields: r => '\t\t\t\t<Location>' + x(r.location || '') + '</Location>\n\t\t\t\t<ProductionProfile>Production1</ProductionProfile>\n\t\t\t\t<BlankDoor/>\n'}
+};
+let LIB = LIBS.gidc;
 
 function measurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior';

@@ -25,7 +25,7 @@ let fails = 0; const patches = [], photos = [], jobTouched = [];
 const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  got: ' + JSON.stringify(got).slice(0, 700))); if(!ok) fails++; };
 (async () => {
   const b = await chromium.launch();
-  const ctx = await b.newContext(Object.assign({}, devices['iPhone 13'], {geolocation:{latitude:44.39, longitude:-79.69}, permissions:['geolocation']}));
+  const ctx = await b.newContext(Object.assign({}, devices['iPhone 13'], {geolocation:{latitude:44.39, longitude:-79.69}, permissions:['geolocation'], acceptDownloads:true}));
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
@@ -58,6 +58,14 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   ORDER.form = JSON.parse(JSON.stringify(ORDER.form)); ORDER.form.rows[1].pinStop = 'office typed this';
   await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
   await shot('fm-2-job.png');
+  // 1.5: the Proliner file, stock ProlinerDoorLibrary, as proven on the Proliner on 10 Dec
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-plxml]')]);
+  const plx = fs.readFileSync(await dl.path(), 'utf8');
+  check('Proliner file: SMITH 12.xml, the swing doors 3 and 5 only, Andrew\'s standards, no lock backset',
+    dl.suggestedFilename() === 'SMITH 12.xml' && /<Project Name="SMITH 12">/.test(plx) &&
+    (plx.match(/<Measurement Name="(\d+)">/g) || []).join() === '<Measurement Name="3">,<Measurement Name="5">' &&
+    /<FloorReveal>0\.5000<\/FloorReveal>/.test(plx) && /<Backset>0\.2500<\/Backset>/.test(plx) &&
+    !(plx.match(/<Locks>[\s\S]*?<\/Locks>/g) || ['x<Backset>']).some(l => /Backset/.test(l)), {name: dl.suggestedFilename(), head: plx.slice(0, 300)});
   await page.click('#dock .primary');                            // Start at door 1
   // 1.4: sizes go in exactly as in the GIDC Quotation Utility: tap the box, pick the
   // inches then the eighths, or Manual entry on its number pad for an inch not listed
