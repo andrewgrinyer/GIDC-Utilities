@@ -277,6 +277,12 @@ begin
     'files',         '[]'::jsonb,
     'created_at',    now(),
     'created_by_name', 'Measurement app',
+    -- 10 Dec: the live table needs created_by, and the hourly sync and the
+    -- SQL editor have no login: the person pressing the button, else the
+    -- rep who owns the job, else the first administrator
+    'created_by',    coalesce(auth.uid(),
+                       (select p.id from public.profiles p where p.id = j.owner),
+                       (select p.id from public.profiles p where p.role = 'admin' order by p.created_at nulls last, p.id limit 1)),
     'access_order_id', c.order_id,
     'access_order_no', c.order_no,
     'form', jsonb_build_object(
