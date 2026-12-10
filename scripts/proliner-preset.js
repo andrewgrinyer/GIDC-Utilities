@@ -95,7 +95,8 @@ function stockMeasurement(r){
     I(5) + '<Locks>\n' + (dbl ? '' : I(6) + '<Measure>Yes</Measure>\n') + I(6) + '<Quantity>1</Quantity>\n' +
       // its export writes an empty lock Backset, but its upload refuses it ("unknown element Backset", 10 Dec)
       I(6) + '<Type>Standard_lock</Type>\n' +
-      (dbl ? I(6) + '<PassiveType>None</PassiveType>\n' : '') + I(5) + '</Locks>\n' +
+      // no PassiveType: this library has no passive handle and the upload refused it (10 Dec)
+      I(5) + '</Locks>\n' +
     (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<SwingType></SwingType>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
            I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>0.0000</Astragal>\n' : '') +
     blank('Active') + (dbl ? blank('Passive') : '') +
