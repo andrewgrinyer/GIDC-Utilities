@@ -16,6 +16,9 @@ const srv = http.createServer((q, r) => {
   r.setHeader('Content-Type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.png') ? 'image/png' : 'text/html'); r.end(fs.readFileSync(f));
 }).listen(8741);
 const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
+// a third door: a pre hung (sold on a rough opening), the only kind asked swing and hinges (1.2)
+form.rows.push(Object.assign({}, form.rows[1], {id:'mj3-prehung', opening:'5', location:'Den', width:32.25, asRead:{width:32.25, height:80},
+  sold:Object.assign({}, form.rows[1].sold, {cond:'Rough Opening', openW:'32.25', openH:'81', swing:'LO'})}));
 const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
   customer_city:'Barrie', door_count:3, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
 let fails = 0; const patches = [], photos = [], jobTouched = [];
@@ -68,9 +71,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
   await page.fill('[data-f="openW"]', '30.375'); await page.fill('[data-f="openH"]', '80.5');
   await page.fill('[data-f="doorH"]', '79.5');
-  await page.click('[data-set="swing"][data-v="RI"]');
-  await page.click('[data-set="hQty"][data-v="3"]');
-  await page.click('[data-set="hSize"][data-v="3.5 Inch 0.625 R"]');
+  check('a swing slab is not asked swing or hinges (Proliner XML has them)', !(await page.$('[data-set="hQty"]')) && !(await page.$('[data-set="swing"]')), null);
   await page.click('[data-set="handle"][data-v="changed"]');
   await page.selectOption('[data-h="handleType"]', 'Privacy');
   await page.selectOption('[data-h="hwColour"]', 'Satin Nickel');
@@ -80,20 +81,29 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.waitForFunction(() => !document.getElementById('ccam-badge'), null, {timeout:10000}).catch(() => {});
   await page.waitForTimeout(500);
   await shot('fm-4-door3.png');
+  await page.click('#dock .primary');                            // door 5, the pre hung
+  check('the pre hung door asks swing and hinges', /Door 5, Den/.test(await page.innerText('#app')) && !!(await page.$('[data-set="hQty"]')), null);
+  await page.fill('[data-f="openW"]', '32.25'); await page.fill('[data-f="openH"]', '81');
+  await page.click('[data-set="swing"][data-v="RI"]');
+  await page.click('[data-set="hQty"][data-v="3"]');
+  await page.click('[data-set="hSize"][data-v="3.5 Inch 0.625 R"]');
+  await page.click('[data-set="handle"][data-v="ok"]');
   await page.click('#dock .primary');                            // Review and Confirm
   const conf = await page.innerText('#app');
   await shot('fm-5-confirm.png');
-  check('confirm lists the changes', /Opening width 47\.5" to 49"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left In to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
+  check('confirm lists the changes', /Opening width 47\.5" to 49"/.test(conf) && /Door height 80" to 79\.5"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
   check('confirm shows door 1 in red', /has a size far from the first measurement: 1/.test(conf), conf);
   await page.click('#ck'); await page.click('[data-confirm]');
   await page.waitForTimeout(800);
   const last = patches[patches.length - 1] || {form:{rows:[]}};
   const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
   check('door 1 width is the final opening (49), sold size kept as read', r1 && r1.width === 49 && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
-  check('door 3 gets 30.375 x 79.5, 3 hinges 3.5 Inch 0.625 R, Right In', r3 && r3.width === 30.375 && r3.height === 79.5 && r3.hQty === '3' && r3.hSize === '3.5 Inch 0.625 R' && r3.final.swing === 'RI', r3);
+  const r5 = last.form.rows.find(r => r.opening === '5');
+  check('door 3 (slab) gets 30.375 x 79.5 and no hinges from the app', r3 && r3.width === 30.375 && r3.height === 79.5 && !r3.hQty && !r3.final.swing, r3);
+  check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
-  check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3', last.form.rows.map(r => r.opening));
-  check('confirmed by the tech, changes recorded', last.form.finalMeasure && last.form.finalMeasure.confirmedBy === 'Kevin Tech' && last.form.finalMeasure.changes.length === 2, last.form.finalMeasure);
+  check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));
+  check('confirmed by the tech, changes recorded', last.form.finalMeasure && last.form.finalMeasure.confirmedBy === 'Kevin Tech' && last.form.finalMeasure.changes.length === 3, last.form.finalMeasure);
   check('photo sent to CompanyCam as Opening 3 Bed 1, Final Measure, with GPS', photos.length === 1 && photos[0].label === 'Opening 3 Bed 1' && photos[0].note === 'Final Measure' && photos[0].kind === 'door' && photos[0].job === 'j-signed' && photos[0].lat > 44 && photos[0].img > 100, photos);
   check('the measurement job is never written (original measurements untouched)', !jobTouched.some(x => !/^GET/.test(x)), jobTouched);
   check('no page errors', !errs.length, errs);

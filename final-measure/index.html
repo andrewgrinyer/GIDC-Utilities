@@ -95,12 +95,12 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
-<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.1 · 10 Dec 2026</small></header>
+<header><b id="hd">Final Measure</b><small id="ver">Final Measure 1.2 · 10 Dec 2026</small></header>
 <main id="app"></main>
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.1 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.2 · 10 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -206,7 +206,11 @@ function paintSave(){
 
 /* ---- door kinds ---- */
 const typeOf = r => String(r.doorType || '');
-const isSwing = r => /swing|pivot/i.test(typeOf(r));
+/* 1.2, Andrew 10 Dec: swing direction and hinges are asked ONLY on a pre hung
+   door. A single or double swing slab gets them from the Proliner XML. A pre
+   hung is a Pre-Hung type in the portal, or a swing door sold on a Rough
+   Opening (the measurement app's pre hung, with its jamb width). */
+const isSwing = r => /pre[\s-]*hung/i.test(typeOf(r)) || (/swing/i.test(typeOf(r)) && soldOf(r).cond === 'Rough Opening');
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
 const soldOf = r => r.sold || {};
@@ -358,7 +362,7 @@ function viewDoor(){
   // type specific
   if(isSwing(r)){
     const hq = f.hQty || '', hs = f.hSize || '';
-    h += '<div class="card"><h3>Swing and Hinges</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+    h += '<div class="card"><h3>Pre Hung: Swing and Hinges</h3><label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
       (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') +
       '<div style="height:12px"></div><label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
       '<div style="height:12px"></div><label>Hinge size</label>' + chips(HINGE_SIZE.map(n => [n, n]), hs, 'hSize') + '</div>';
