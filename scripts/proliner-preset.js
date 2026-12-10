@@ -53,6 +53,65 @@ const LIBS = {
 };
 let LIB = LIBS.gidc;
 
+/* The stock ProlinerDoorLibrary, written EXACTLY as the Proliner's own export
+   from that library (tests/fixtures/proliner-stock-export.xml, leboyeReo1492,
+   Andrew 10 Dec): two space indent, no DateTime on the project, no project
+   fields at the end, hinge and lock children in its order, an EMPTY lock
+   backset (2.375 and 0.2188 were both refused as "unknown backset"), the
+   blank door inside the door and again as a measurement field. The settings
+   the tech sets at the house (tolerances, floor) are the export's. */
+function stockSize(r){
+  const w = +((r.sold && r.sold.slabW) || r.slabW || 0), h = +((r.sold && r.sold.slabH) || r.slabH || 0);
+  return w > 0 && h > 0 ? {name: w + 'x' + h, w: w.toFixed(4), h: h.toFixed(4)} : null;
+}
+function stockMeasurement(r){
+  const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', I = n => '  '.repeat(n);
+  const hand = sw.hand || 'Right', side = hand === 'Right' ? 'Left' : 'Right';   // the export, Proliner Outside: hinges opposite the handing
+  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = stockHinge((r.final && r.final.hSize) || r.hSize || '');
+  const z = stockSize(r);
+  const blank = t => z ? I(5) + '<BlankDoor Name="' + z.name + '" Type="' + t + '" Width="' + z.w + '" Height="' + z.h + '"/>\n' : '';
+  return I(3) + '<Measurement Name="' + x(r.opening) + '">\n' +
+    I(4) + '<CornerPoints>No</CornerPoints>\n' +
+    I(4) + '<' + tag + '>\n' +
+    I(5) + '<TemplateName></TemplateName>\n' +
+    I(5) + '<OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>\n' +
+    I(5) + '<OpeningBottomTolerance>1.0000</OpeningBottomTolerance>\n' +
+    I(5) + '<OpeningTopTolerance>0.5000</OpeningTopTolerance>\n' +
+    I(5) + (dbl ? '<DoorTolerance ActiveApproved="Yes" PassiveApproved="Yes">1.0000</DoorTolerance>\n' : '<DoorTolerance Approved="Yes">1.0000</DoorTolerance>\n') +
+    I(5) + '<DoorBottomTolerance>1.0000</DoorBottomTolerance>\n' +
+    I(5) + '<DoorTopTolerance>1.0000</DoorTopTolerance>\n' +
+    I(5) + '<ProlinerPosition>Outside</ProlinerPosition>\n' +
+    I(5) + '<SwingDirection>' + (sw.way || 'Inside') + '</SwingDirection>\n' +
+    I(5) + '<Handing>' + hand + '</Handing>\n' +
+    I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
+    I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
+    I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
+    I(5) + '<FloorReveal>0.1250</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    I(5) + '<FloorReference>Tile</FloorReference>\n' +
+    I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
+      I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>0.2813</Backset>\n' +
+      I(6) + '<Type>' + hType + '</Type>\n' + I(5) + '</Hinges>\n' +
+    I(5) + '<Locks>\n' + I(6) + '<Measure>Yes</Measure>\n' + I(6) + '<Quantity>1</Quantity>\n' +
+      I(6) + '<Backset></Backset>\n' + I(6) + '<Type>Standard_lock</Type>\n' +
+      (dbl ? I(6) + '<PassiveType>None</PassiveType>\n' : '') + I(5) + '</Locks>\n' +
+    (dbl ? I(5) + '<ActiveSide>' + hand + '</ActiveSide>\n' + I(5) + '<SwingType></SwingType>\n' + I(5) + '<Type>Symmetrical</Type>\n' +
+           I(5) + '<Split>0.0000</Split>\n' + I(5) + '<Astragal>0.0000</Astragal>\n' : '') +
+    blank('Active') + (dbl ? blank('Passive') : '') +
+    I(4) + '</' + tag + '>\n' +
+    I(4) + '<Location>' + x(r.location || '') + '</Location>\n' +
+    I(4) + '<ProductionProfile>Production1</ProductionProfile>\n' +
+    I(4) + '<BlankDoor>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoor>\n' +
+    I(3) + '</Measurement>\n';
+}
+function stockPreset(o, only){
+  const rows = ((o.form && o.form.rows) || []).filter(isSwing).filter(r => !only || only(r));
+  const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<ProlinerDoor Version="1.0" Unit="inch">\n' +
+    '  <Project Name="' + x((last + (o.access_order_no || '')).replace(/\s+/g, '')) + '">\n' +
+    '    <Measurements>\n' + rows.map(stockMeasurement).join('') + '    </Measurements>\n' +
+    '  </Project>\n</ProlinerDoor>\n';
+}
+
 function measurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior';
   const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = LIB.hinge((r.final && r.final.hSize) || r.hSize || '');
@@ -117,11 +176,13 @@ function stripMeasured(xml){
   return xml.replace(/\s*<MeasurementData[\s\S]*?<\/MeasurementData>/g, '')
             .replace(/\s*<BlankDoorWxH_WxH>[^<]*<\/BlankDoorWxH_WxH>/g, '');
 }
-module.exports = {prolinerPreset, stripMeasured};
+module.exports = {prolinerPreset, stockPreset, stripMeasured};
 
 if(require.main === module){
   const a = process.argv.slice(2);
   let lib = 'gidc'; if(a[0] === '--lib'){ lib = a[1]; a.splice(0, 2); }
   if(a[0] === '--strip') process.stdout.write(stripMeasured(fs.readFileSync(a[1], 'utf8')));
+  else if(lib === 'stock'){ const o = JSON.parse(fs.readFileSync(a[0], 'utf8')), k = a[1];
+    process.stdout.write(stockPreset(o, k === 'singles' ? r => !isDouble(r) : k === 'doubles' ? isDouble : null)); }
   else process.stdout.write(prolinerPreset(JSON.parse(fs.readFileSync(a[0], 'utf8')), null, lib));
 }
