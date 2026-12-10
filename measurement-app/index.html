@@ -4348,6 +4348,12 @@ const ACC_COLS = 'access_estimate_id,access_order_no,access_status,access_status
                  'access_completed,access_link,access_flag';
 const accRow = j => (j && state.jobs.find(x => x.id === j.id)) || j || {};
 const accLinked = j => !!(j && j.accEst);
+/* 2.99.1, Andrew 10 Dec: sold in Access is any job showing an order status
+   (Templating Booked, Order Sent...): the status sort is 1000 and up once
+   Access has a sales date (gidc_acc_status), or it has a job number */
+const accSold = a => !!(a && a.accEst && (a.accNo || (a.accSort != null && +a.accSort >= 1000)));
+const toPortalBtn = (job, a) => SB && isAdmin() && accSold(a)
+  ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '';
 const needsLink = j => SB && j && !j.accEst && j.accLink !== 'none';
 const accLabel = j => j.accEst ? (j.accStatus || 'In Access') : j.accLink === 'none' ? 'Not in Access' : 'Not linked';
 const accKey = j => j.accEst ? 's:' + (j.accStatus || '') : j.accLink === 'none' ? '_none' : '_unlinked';
@@ -7804,6 +7810,7 @@ function renderJob(){
     h += '<div class="card custline"><div class="cl-t"><b>' + esc(job.customer) + '</b>' +
          '<span>' + esc([docAddress(job), job.condo ? 'Condo' : '', job.phone, job.email, SB ? accText(accRow(job)) : '']
            .filter(Boolean).join('  \u00b7  ')) + '</span></div>' +
+         toPortalBtn(job, accRow(job)) +                    // 2.99.1: on the folded line too
          '<button class="btn btn-ghost btn-sm" data-custopen="1">Edit customer</button></div>';
   } else {
   h += '<div class="card jobcard"><div class="card-body" style="border-top:0;padding-top:8px">';
@@ -7820,7 +7827,7 @@ function renderJob(){
          (canLinkAccess() && needsLink(a) && a.accFlag ? '<small>' + esc(a.accFlag) + '</small>' : '') +
          /* 2.99: a sold job goes to the dealer portal by itself within the hour;
             an administrator can send one now, or one sold before 2.99 */
-         (isAdmin() && a.accNo ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '') +
+         toPortalBtn(job, a) +
          '</div></div>';
   }
   JOBFIELDS.forEach(f => {
@@ -9278,6 +9285,6 @@ document.addEventListener('click', async e => {
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 </script>
-<div class="gidc-build">Measurement app 2.99 · 9 Dec 2026</div>
+<div class="gidc-build">Measurement app 2.99.1 · 10 Dec 2026</div>
 </body>
 </html>
