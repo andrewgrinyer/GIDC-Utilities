@@ -11,7 +11,15 @@
 // What we know from the sample: Measurement Name is the door number, Style
 // holds the location, Interior is a single door, InteriorDouble a pair.
 //
-//   node scripts/proliner-preset.js order.json > preset.xml       (a portal order's form)
+// Two libraries (Andrew, 10 Dec): "GIDC Options 5.0" is the normal one, and
+// the stock ProlinerDoorLibrary (tests/fixtures/ProlinerDoorLibrary.xml) is
+// the one tested on 10 Dec. In the stock library Location is its own field
+// (as the custom fields sit at the end of a measurement in the GIDC export),
+// Style is the door kind (HC, SC, FD, PK, BF, BP), and the hinge and lock
+// names differ (3.5_R0.6250, Standard_lock).
+//
+//   node scripts/proliner-preset.js order.json > preset.xml       (a portal order's form, GIDC Options 5.0)
+//   node scripts/proliner-preset.js --lib stock order.json > preset.xml   (the stock ProlinerDoorLibrary)
 //   node scripts/proliner-preset.js --strip export.xml > preset.xml (a real export, measurements taken out)
 const fs = require('fs');
 
@@ -25,10 +33,27 @@ function swingOf(r){
   return {hand: s[0] === 'L' ? 'Left' : s[0] === 'R' ? 'Right' : '', way: s[1] === 'I' ? 'Inside' : s[1] === 'O' ? 'Outside' : ''};
 }
 
+// "3.5 Inch 0.625 R" in our lists is "3.5_R0.6250" in the stock library
+const stockHinge = t => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || '');
+  return m ? (+m[1]).toFixed(1) + '_R' + (+m[2]).toFixed(4) : '3.0_R0.6250'; };
+// the stock library's Style: HC hollow core, SC solid core (FD, PK, BF, BP not used for swing doors here)
+const stockStyle = r => /solid/i.test(r.productType || '') ? 'SC' : 'HC';
+const LIBS = {
+  gidc: {version:'GIDC Options 5.0', reveal:'0.0940', floorRef:'Existing',
+    style: r => r.location || '', hinge: t => t || '3 Inch 0.625 R',
+    lock: dbl => dbl ? 'Dummy Sch Cust 2.375 BKST' : 'Standard 2.375 BKST', passive: () => 'Dummy Sch Cust 2.375 BKST',
+    fields: () => '\t\t\t\t<HingePos/>\n\t\t\t\t<LockPos>36</LockPos>\n'},
+  stock: {version:'1.0', reveal:'0.0938', floorRef:'Carpet',
+    style: stockStyle, hinge: stockHinge,
+    lock: () => 'Standard_lock', passive: () => 'None',
+    fields: r => '\t\t\t\t<Location>' + x(r.location || '') + '</Location>\n\t\t\t\t<ProductionProfile>Production1</ProductionProfile>\n\t\t\t\t<BlankDoor/>\n'}
+};
+let LIB = LIBS.gidc;
+
 function measurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior';
-  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = (r.final && r.final.hSize) || r.hSize || '3 Inch 0.625 R';
-  const lock = dbl ? 'Dummy Sch Cust 2.375 BKST' : 'Standard 2.375 BKST';
+  const hinges = (r.final && r.final.hQty) || r.hQty || 2, hType = LIB.hinge((r.final && r.final.hSize) || r.hSize || '');
+  const lock = LIB.lock(dbl);
   return '\t\t\t<Measurement Name="' + x(r.opening) + '">\n' +
     '\t\t\t\t<CornerPoints>No</CornerPoints>\n' +
     '\t\t\t\t<' + tag + '>\n' +
@@ -43,23 +68,23 @@ function measurement(r){
     '\t\t\t\t\t<ProlinerPosition>Outside</ProlinerPosition>\n' +
     '\t\t\t\t\t<SwingDirection>' + x(sw.way || 'Inside') + '</SwingDirection>\n' +
     '\t\t\t\t\t<Handing>' + x(sw.hand || 'Right') + '</Handing>\n' +
-    '\t\t\t\t\t<Style>' + x(r.location || '') + '</Style>\n' +
+    '\t\t\t\t\t<Style>' + x(LIB.style(r)) + '</Style>\n' +
     '\t\t\t\t\t<Thickness>' + thick(r) + '</Thickness>\n' +
-    '\t\t\t\t\t<Reveal>0.0940</Reveal>\n\t\t\t\t\t<TopReveal>0.0940</TopReveal>\n' +
+    '\t\t\t\t\t<Reveal>' + LIB.reveal + '</Reveal>\n\t\t\t\t\t<TopReveal>' + LIB.reveal + '</TopReveal>\n' +
     '\t\t\t\t\t<FloorReveal>0.5000</FloorReveal>\n\t\t\t\t\t<FloorOffset>0.0000</FloorOffset>\n' +
-    '\t\t\t\t\t<FloorReference>Existing</FloorReference>\n' +
+    '\t\t\t\t\t<FloorReference>' + LIB.floorRef + '</FloorReference>\n' +
     '\t\t\t\t\t<Hinges>\n\t\t\t\t\t\t<Quantity>' + x(hinges) + '</Quantity>\n\t\t\t\t\t\t<Backset>0.2188</Backset>\n' +
     '\t\t\t\t\t\t<Type>' + x(hType) + '</Type>\n\t\t\t\t\t\t<Measure>Yes</Measure>\n' +
     (dbl ? '' : '\t\t\t\t\t\t<Side>' + (sw.hand === 'Right' ? 'Left' : 'Right') + '</Side>\n') +
     '\t\t\t\t\t</Hinges>\n' +
     '\t\t\t\t\t<Locks>\n\t\t\t\t\t\t<Quantity>1</Quantity>\n\t\t\t\t\t\t<Backset>2.375</Backset>\n' +
     '\t\t\t\t\t\t<Type>' + lock + '</Type>\n' +
-    (dbl ? '\t\t\t\t\t\t<PassiveType>' + lock + '</PassiveType>\n' : '\t\t\t\t\t\t<Measure>Yes</Measure>\n') +
+    (dbl ? '\t\t\t\t\t\t<PassiveType>' + LIB.passive() + '</PassiveType>\n' : '\t\t\t\t\t\t<Measure>Yes</Measure>\n') +
     '\t\t\t\t\t</Locks>\n' +
     (dbl ? '\t\t\t\t\t<ActiveSide>' + x(sw.hand || 'Left') + '</ActiveSide>\n\t\t\t\t\t<SwingType/>\n' +
            '\t\t\t\t\t<Type>Symmetrical</Type>\n\t\t\t\t\t<Split>0.0000</Split>\n\t\t\t\t\t<Astragal>0.0000</Astragal>\n' : '') +
     '\t\t\t\t</' + tag + '>\n' +
-    '\t\t\t\t<HingePos/>\n\t\t\t\t<LockPos>36</LockPos>\n' +
+    LIB.fields(r) +
     '\t\t\t</Measurement>\n';
 }
 
@@ -68,12 +93,13 @@ function stamp(d){
   return p(d.getDate()) + '-' + p(d.getMonth() + 1) + '-' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 // one order: { order_ref, access_order_no, customer_addr, customer_city, form:{rows} }
-function prolinerPreset(o, when){
+function prolinerPreset(o, when, lib){
+  LIB = LIBS[lib || 'gidc'] || LIBS.gidc;
   const rows = ((o.form && o.form.rows) || []).filter(isSwing);
   const last = String(o.order_ref || '').trim().split(/\s+/).pop() || 'ORDER';
   const name = (last.toUpperCase() + ' ' + (o.access_order_no || '')).trim();
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<ProlinerDoor Version="GIDC Options 5.0" Unit="inch">\n' +
+    '<ProlinerDoor Version="' + x(LIB.version) + '" Unit="inch">\n' +
     '\t<Project Name="' + x(name) + '" DateTime="' + stamp(when || new Date()) + '">\n' +
     '\t\t<Measurements>\n' + rows.map(measurement).join('') + '\t\t</Measurements>\n' +
     '\t\t<ProjectNumber>' + x(o.access_order_no || '') + '</ProjectNumber>\n' +
@@ -92,6 +118,7 @@ module.exports = {prolinerPreset, stripMeasured};
 
 if(require.main === module){
   const a = process.argv.slice(2);
+  let lib = 'gidc'; if(a[0] === '--lib'){ lib = a[1]; a.splice(0, 2); }
   if(a[0] === '--strip') process.stdout.write(stripMeasured(fs.readFileSync(a[1], 'utf8')));
-  else process.stdout.write(prolinerPreset(JSON.parse(fs.readFileSync(a[0], 'utf8'))));
+  else process.stdout.write(prolinerPreset(JSON.parse(fs.readFileSync(a[0], 'utf8')), null, lib));
 }
