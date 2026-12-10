@@ -1,6 +1,6 @@
 import numpy as np
 from PIL import Image, ImageFilter, ImageDraw
-SRC=''+__import__('os').path.dirname(__file__)+'/before-photo.jpg
+import os; SRC=os.path.join(os.path.dirname(os.path.abspath(__file__)),'before-photo.jpg')
 APP='/home/user/gidc-utilities/measurement-app/'
 photo=Image.open(SRC).convert('RGB')
 P=np.asarray(photo).astype(np.float32)/255
