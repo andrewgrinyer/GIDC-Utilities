@@ -1083,6 +1083,20 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .ccam-list span{flex:1;color:var(--muted);font-size:12px}
 .ccam-list i{font-style:normal;font-size:12px}.ccam-list i.ok{color:#2E7D32}.ccam-list i.no{color:#A32020;font-weight:600}
 @media print{.ccam-card,.ccam-photos{display:none!important}}
+.ba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:56vh;overflow:auto}
+.ba-ph{display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid var(--rule);border-radius:8px;background:var(--card);text-align:left;font-size:12px}
+.ba-ph img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:6px}.ba-ph.off{opacity:.45}
+.ba-big{grid-template-columns:repeat(2,1fr)}.ba-big figure{margin:0}.ba-big img{width:100%;border-radius:6px;display:block}
+.ba-big figcaption{font-size:13px;margin-top:4px}.ba-tick{display:flex;gap:6px;align-items:center;font-size:14px}
+.ba-warn{margin:10px 0 0;font-size:13px;color:#A32020;font-weight:600;line-height:1.4}
+.ba-card-w{max-width:640px}
+.ba-strip{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px}.ba-strip figure{margin:0;flex:0 0 auto;width:150px}
+.ba-strip button{padding:0;border:1px solid var(--rule);border-radius:8px;background:none;display:block;width:100%;cursor:zoom-in}
+.ba-strip img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;display:block}.ba-strip figcaption{font-size:12px;margin-top:4px}
+#ba-view{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:10px;color:#fff}
+#ba-view img{max-width:100%;max-height:calc(100vh - 140px);object-fit:contain;border-radius:6px}
+#ba-view .btn:not(.btn-primary){color:#1a1a1a}#ba-view .ba-vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}#ba-view .ba-tick{color:#fff;font-size:16px}
+@media print{.ba-card,#ba-view{display:none!important}}
 </style>
 </head>
 <body>
@@ -2373,11 +2387,62 @@ async function contractPdf(job, opts){
     foot(pg, PW);
   };
 
+
+  /* 2.99.5, Andrew 10 Dec: the Before And After page (the ticked pictures
+     only, none ticked = no page), before the price. */
+  const baPage = async () => {
+    let got = null;
+    try{ got = await baImages(job); }catch(e){ toast('Before And After left out: ' + (e.message || e)); }
+    if(!got || !got.afters.length) return;
+    const emb = async u => u[0] === 0x89 ? pdf.embedPng(u) : pdf.embedJpg(u);
+    let before, afters;
+    try{ before = await emb(got.before); afters = await Promise.all(got.afters.map(emb)); }
+    catch(e){ toast('Before And After left out: a picture could not be read'); return; }
+    const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]), n = afters.length;
+    let y = head(pg, PW, PH, 'Your Before And After', [job.customer, job.date].filter(Boolean).join('  -  '));
+    y -= 6; kicker(pg, got.label.replace(/^Opening\s+(\S+)\s*/i, 'Opening $1  |  '), 28, y); y -= 6;
+    y = para(pg, 'Here Is What Your New Doors Will Look Like In Your Own Doorway. The Before Photo Was Taken During Your In Home Measurement.' +
+      (n > 1 ? ' We Have Shown More Than One View.' : ''), 28, y, 556, {size:10, after:10});
+    const cells = [[before, 'Before', CHAR]].concat(afters.map((im, i) => [im, n > 1 ? 'After ' + (i + 1) : 'After  |  Your New Doors', RED]));
+    const cols = cells.length === 2 ? 2 : cells.length === 3 ? 3 : 2, rows = Math.ceil(cells.length / cols), gap = 10, bar = 20;
+    const cw = (556 - gap * (cols - 1)) / cols, ratio = before.height / before.width;
+    const room = y - 190 - (rows - 1) * gap;                 // leave room for the selections box and the note
+    const ih = Math.min(cw * ratio, room / rows - bar), iw = ih / ratio;
+    cells.forEach(([im, lab, col], k) => {
+      const r = Math.floor(k / cols), c = k % cols, gw = cols * iw + (cols - 1) * gap, x = 306 - gw / 2 + c * (iw + gap), top = y - r * (ih + bar + gap);
+      // each picture fills its box (cut to the before photo's shape, centred)
+      const s = Math.max(iw / im.width, ih / im.height), dw = im.width * s, dh = im.height * s;
+      pg.pushOperators(window.PDFLib.pushGraphicsState(), window.PDFLib.rectangle(x, top - ih, iw, ih), window.PDFLib.clip(), window.PDFLib.endPath());
+      pg.drawImage(im, {x:x + (iw - dw) / 2, y:top - ih + (ih - dh) / 2, width:dw, height:dh});
+      pg.pushOperators(window.PDFLib.popGraphicsState());
+      pg.drawRectangle({x, y:top - ih - bar, width:iw, height:bar, color:col});
+      text(pg, tc(lab), x + 8, top - ih - bar + 6.5, {size:9.5, font:FB, color:WHITE});
+    });
+    y -= rows * (ih + bar) + (rows - 1) * gap + 14;
+    // what they chose, with the door and handle pictures
+    const bh = 70;
+    pg.drawRectangle({x:28, y:y - bh, width:556, height:bh, color:PANEL, borderColor:RULE, borderWidth:0.6});
+    let x = 40;
+    for(const f of [got.styleFile, got.handleFile]){
+      if(!f) continue;
+      try{ const im = await pdf.embedJpg(await (await fetch(f)).arrayBuffer()), h = bh - 16, w = im.width * h / im.height;
+        pg.drawImage(im, {x, y:y - bh + 8, width:w, height:h}); x += w + 12; }catch(e){}
+    }
+    kicker(pg, 'Your selection', x, y - 20);
+    const parts = String(got.words || '').split('  |  ');
+    text(pg, fitText(tc(parts[0] || ''), FB, 11, 584 - x - 10), x, y - 35, {size:11, font:FB});
+    parts.slice(1).forEach((w, i) => text(pg, fitText(tc(w), F, 9, 584 - x - 10), x, y - 49 - i * 12, {size:9, color:CHAR}));
+    y -= bh + 14;
+    para(pg, "Artist's Rendering For Illustration Only. Your Doors Are Made To Your Exact Measurements In Our Factory. Final Colour, Sheen, Hardware And Proportions May Look Slightly Different From These Pictures.",
+      28, y, 556, {size:7.5, color:GREY});
+    foot(pg, PW);
+  };
   /* 2.35, Andrew 18 Nov: the Summary Estimate, one page in the same style:
      category totals from the workbook's Order Total box, no line prices. */
   if(opts.quote){
     await introPages();               // 2.98: who we are and how we are different first,
     await selectionsPage(false);      // then the door and handle selections, the price last
+    await baPage();                   // 2.99.5: then the Before And After pictures, if any are ticked
     const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]);
     const Q = quoteFigures(job);
     let y = head(pg, PW, PH, 'Estimate', [job.customer, job.date].filter(Boolean).join('  -  '));
@@ -5972,7 +6037,7 @@ function renderReview(){
   const lines = reviewLines(job);
   // 2.21: the order sits in a print table whose footer, the signature lines,
   // repeats at the bottom of every page the order runs over
-  let h = '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
+  let h = baCard(job) + '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
   // 2.23: the printed order opens like Andrew's forms: letterhead, then the document as a title
   h += '<div class="print-top">' + letterhead() + '<div class="pt-title"><h1>' + esc((job.docType || 'Order').replace(/ - .*/, '')) +
        (revOf(job) ? ' <b class="pt-rev">' + revLabel(revOf(job)) + '</b>' : '') + '</h1><span>' + esc([quoteRef(job), job.customer, docAddress(job), job.date].filter(Boolean).join('  \u00b7  ')) + '</span></div></div>';
@@ -9384,7 +9449,456 @@ document.addEventListener('click', async e => {
   if(a === 'done'){ await ccamKeep(); ccamState.sheet = null; ccamSheet(); render(); }
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
+/* ---- 2.99.5 Before And After, Andrew 10 Dec 2026 ----
+   The estimate can carry a Before And After page: an opening's own
+   CompanyCam photo and AI pictures of the same doorway with the door,
+   paint colour and handle on the contract. Three are made each time; the
+   rep ticks the ones to put in the estimate (none ticked = no page) and is
+   responsible for checking them. The pictures are made and kept by the
+   before-after edge function (bucket before-after); the job keeps only
+   which ones and the ticks (job.ba).
+   Andrew tests it first: admins only. To open it to the reps add 'user'
+   and 'sales' here AND set BEFORE_AFTER_ROLES in Supabase. */
+const BA_ROLES = ['admin'];
+const BA_FN = '/functions/v1/before-after';
+const baOn = () => SB && !!state.me && BA_ROLES.indexOf(String(state.me.role || '')) !== -1 && !state.remote;
+const baState = {step:null, photos:null, total:0, noProject:false, pick:null, opId:'', err:'', straighten:true, res:null, ticks:[], links:{}};
+async function baCall(body){
+  const r = await sb(BA_FN, {method:'POST', headers:sbHeaders(true), body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ('Before And After did not work (' + r.status + ')'));
+  return j;
+}
+const baOpening = (job, label) => { const m = /\bOpening\s+(\w+)/i.exec(label || '');
+  return m ? (job.openings || []).find(op => String(op.number) === m[1]) || null : null; };
+/* what the opening will get: the included option with a door style */
+function baDoor(op){
+  const o = op && op.options.find(x => x.include && x.v.doorStyle);
+  if(!o) return null;
+  const v = o.v, style = isMix(op, o) && v.mix[0] && v.mix[0].style ? v.mix[0].style : v.doorStyle;
+  const hp = HANDLE_PHOTOS[v.handleStyle], ph = hp && hp.f[v.hwColour], h = handleInfo(v.handleStyle);
+  const off = HANDLE_TYPES_OFF.includes(v.handleType || '') || isGdl(o);
+  const door = {style:styleName(style), family:styleFam(style), doorType:v.doorType || '', colour:v.paintColour || 'STD White',
+    frame:v.frameColour || '', insert:v.insertColour || '', handleType:v.handleType || '',
+    handle:!off && h ? h.name : '', handleKind:!off && hp ? hp.k + (h.rose && h.rose !== 'Standard' ? ' with the ' + h.rose + ' rose' : '') : '',
+    finish:!off ? (ph && ph[2]) || v.hwColour || '' : '',
+    /* 2.99.8: the handle spelled out for the AI, and the rose picture when the handle photo shows another rose */
+    lever:!off && hp ? hp.k === 'lever' : false,
+    rose:!off && h ? (h.rose === 'Standard' ? (h.name === 'Georgian' ? 'Georgian' : 'Plymouth') : h.rose) : '',
+    roseOther:!off && !!(ph && ph[1])};
+  const refs = {style:DOOR_PHOTOS[style] || '', handle:!off && ph ? ph[0] + '.jpg' : '',
+    rose:!off && ph && ph[1] && h ? rosePhotoOf(h, ph[2] || v.hwColour) : ''};
+  const words = [door.style, isGdl(o) ? [door.frame && 'Frame ' + door.frame, door.insert && 'Insert ' + door.insert].filter(Boolean).join(', ') : door.colour,
+    door.handle ? door.handle + ' ' + (hp ? hp.k : 'handle') + (h.rose !== 'Standard' ? ', ' + h.rose + ' Rose' : '') + ', ' + door.finish : ''].filter(Boolean).join('  |  ');
+  return {o, door, refs, words, styleFile:refs.style, handleFile:refs.handle};
+}
+const baTicked = job => job && job.ba ? (job.ba.afters || []).filter(a => a.on) : [];
+/* the door, colour or handle on that opening changed after the pictures were made */
+const baStale = job => { if(!job || !job.ba) return false;
+  const op = (job.openings || []).find(o => o.id === job.ba.op), d = baDoor(op);
+  return !d || d.words !== job.ba.words; };
+/* 2.99.6: the opening for the picked photo: its name, or the one the rep picks */
+const baDoorOps = job => (job.openings || []).filter(op => baDoor(op));
+const baPickOp = job => { const p = baState.pick; if(!p) return null;
+  return (baState.opId && (job.openings || []).find(op => op.id === baState.opId)) || baOpening(job, p.label); };
+function baCard(job){
+  if(!baOn() || !job) return '';
+  const b = job.ba, n = baTicked(job).length;
+  return '<div class="card ba-card"><div class="card-body" style="border-top:0;padding-top:10px">' +
+    '<div class="ccam-head"><b>Before And After</b><span>' + esc(b && baStale(job)
+      ? 'The door, colour or handle on ' + b.label + ' changed after the pictures were made, so they are left out. Make new pictures.'
+      : b
+      ? (n ? n + ' of ' + b.afters.length + ' pictures go in the estimate' : 'None ticked, so the estimate has no Before And After page') + ' (' + b.label + ')'
+      : 'Pick an opening photo from CompanyCam and make three after pictures for the estimate') + '</span></div>' +
+    '<div class="ccam-row"><button type="button" class="btn" data-ba="start">' + (b ? 'Make new pictures' : 'Make Before And After') + '</button>' +
+    (b ? '<button type="button" class="btn btn-primary" data-ba="view" data-bav="1">View pictures</button>' : '') + '</div>' +
+    baStrip(job) + '</div></div>';
+}
+/* 2.99.7, Andrew 11 Dec: the pictures on screen in the review card, not only in the sheet */
+const baPics = job => job.ba ? [{path:job.ba.before, name:'Before' + (job.ba.straightened ? ' (straightened)' : '')}]
+  .concat(job.ba.afters.map((a, i) => ({path:a.path, name:'After ' + (i + 1), i}))) : [];
+let baLoading = '';
+function baStrip(job){
+  const pics = baPics(job), L = baState.links;
+  if(!pics.length) return '';
+  if(pics.some(p => !L[p.path])){
+    if(baLoading !== job.ba.before){ baLoading = job.ba.before;
+      baLinks(job, pics.map(p => p.path)).then(() => render()).catch(() => { baLoading = ''; }); }
+    return '<p class="sure-why" style="margin:8px 0 0">Loading the pictures...</p>';
+  }
+  return '<div class="ba-strip">' + pics.map((p, k) => '<figure><button type="button" data-ba="view" data-bav="' + k + '"><img src="' + esc(L[p.path]) + '" alt=""></button>' +
+    '<figcaption>' + (p.i == null ? esc(p.name) : '<label class="ba-tick" style="font-size:13px"><input type="checkbox" data-batick="' + p.i + '"' +
+    (job.ba.afters[p.i].on ? ' checked' : '') + '> ' + esc(p.name) + ' in estimate</label>') + '</figcaption></figure>').join('') + '</div>';
+}
+/* full screen, one picture at a time, with the tick */
+function baView(){
+  const job = state.job, pics = job ? baPics(job) : [], k = baState.view;
+  let el = document.getElementById('ba-view');
+  if(k == null || !pics[k]){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-view'; document.body.appendChild(el); }
+  const p = pics[k];
+  el.innerHTML = '<div style="font-weight:600">' + esc(p.name) + '  |  ' + esc(job.ba.label) + '</div>' +
+    '<img src="' + esc(baState.links[p.path] || '') + '" alt="">' +
+    '<div class="ba-vrow"><button class="btn" data-ba="vprev"' + (k ? '' : ' disabled') + '>Previous</button>' +
+    (p.i == null ? '' : '<label class="ba-tick"><input type="checkbox" data-batick="' + p.i + '"' + (job.ba.afters[p.i].on ? ' checked' : '') + '> Put in the estimate</label>') +
+    '<button class="btn" data-ba="vnext"' + (k < pics.length - 1 ? '' : ' disabled') + '>Next</button>' +
+    '<button class="btn btn-primary" data-ba="vclose">Close</button></div>';
+}
+function baSheet(){
+  const s = baState, job = state.job;
+  let el = document.getElementById('ba-sheet');
+  if(!s.step || !job){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-sheet'; el.className = 'sure'; document.body.appendChild(el); }
+  let b = '';
+  if(s.step === 'loading') b = '<p class="sure-what">Getting the door photos from CompanyCam...</p>';
+  if(s.step === 'photos'){
+    const list = s.photos || [];
+    /* 2.99.6, Andrew 11 Dec: every CompanyCam photo of the job shows, and a photo can be taken or picked on the phone */
+    b = '<div class="sure-row" style="justify-content:flex-start;margin:0 0 10px"><button type="button" class="btn btn-primary" data-ba="upload">Take or upload a photo</button></div>' +
+      (list.length ? '<p class="sure-why">Or tap a CompanyCam photo of the opening. A straight on photo of the whole doorway works best.</p><div class="ba-grid">' +
+      list.map((p, i) => { const op = baOpening(job, p.label), d = baDoor(op);
+        return '<button type="button" class="ba-ph" data-ba="pick" data-bai="' + i + '">' +
+          '<img src="' + esc(p.thumb) + '" alt="" loading="lazy"><span>' + esc(p.label || 'No name') + (op && !d ? ' (no door chosen)' : '') + '</span></button>'; }).join('') + '</div>'
+      : '<p class="sure-what">' + (s.noProject ? 'This job has no CompanyCam project yet.' : 'CompanyCam has no photos for this job yet.') +
+        ' Tap Take or upload a photo to use a photo from this phone.</p>');
+  }
+  if(s.step === 'confirm'){
+    const p = s.pick, op = baPickOp(job), d = baDoor(op), ops = baDoorOps(job);
+    b = '<img class="ccam-shot" src="' + esc(p.web || p.thumb) + '" alt="">' +
+      (p.label && !s.opId && d ? '' : '<label class="ba-tick" style="display:block">Which opening is this?<br><select data-baop="1" style="width:100%;margin-top:4px">' +
+        '<option value="">Pick the opening</option>' + ops.map(o => '<option value="' + esc(o.id) + '"' + (op && op.id === o.id ? ' selected' : '') + '>' +
+        esc(ccamLabel.door(o)) + '</option>').join('') + '</select></label>') +
+      (op && !d ? '<p class="sure-final">No door is chosen on ' + esc(ccamLabel.door(op)) + ' yet. Pick the door first, or pick another opening.</p>' : '') +
+      '<p class="sure-what"><b>' + esc(op ? ccamLabel.door(op) : (p.label || 'Your photo')) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
+      '<label class="ba-tick"><input type="checkbox" data-bastraight="1"' + (s.straighten ? ' checked' : '') + '> Straighten the photo first</label>' +
+      '<p class="sure-why">Makes three after pictures. It takes about a minute and costs well under a dollar.</p>';
+  }
+  if(s.step === 'busy') b = '<p class="sure-what">Making the pictures. This takes about a minute, keep this screen open.</p>';
+  if(s.step === 'review'){
+    const r = job.ba, L = s.links;
+    b = '<div class="ba-grid ba-big"><figure><img src="' + esc(L[r.before] || '') + '" alt=""><figcaption>Before' + (r.straightened ? ' (straightened)' : '') + '</figcaption></figure>' +
+      r.afters.map((a, i) => '<figure><img src="' + esc(L[a.path] || '') + '" alt=""><figcaption><label class="ba-tick"><input type="checkbox" data-batick="' + i + '"' +
+        (a.on ? ' checked' : '') + '> After ' + (i + 1) + (r.exact ? (i ? ' (touched up by AI)' : ' (exact door and handle)') : '') + ': put in the estimate</label></figcaption></figure>').join('') + '</div>' +
+      /* Andrew 10 Dec: the rep is responsible for what goes out */
+      '<p class="ba-warn">You are responsible for checking these pictures before the estimate goes out. Only tick a picture that looks right and shows what the customer chose. Never send one that looks wrong, odd or fake. If none look good, tick none and the estimate goes without them.</p>' +
+      (r.note ? '<p class="sure-why">' + esc(r.note) + '</p>' : '');
+  }
+  el.innerHTML = '<div class="sure-card ba-card-w"><div class="sure-h">Before And After</div><div class="sure-b">' + b +
+    (s.err ? '<p class="sure-final">' + esc(s.err) + '</p>' : '') +
+    '<div class="sure-row">' +
+      (s.step === 'confirm' ? '<button class="btn" data-ba="back">Back</button><button class="btn btn-primary" data-ba="make"' + (baDoor(baPickOp(job)) ? '' : ' disabled') + '>Make 3 pictures</button>' :
+       s.step === 'review' ? '<button class="btn" data-ba="start">Make new ones</button><button class="btn btn-primary" data-ba="done">Done</button>' :
+       s.step === 'busy' ? '' : '<button class="btn" data-ba="close">Close</button>') +
+    '</div></div></div>';
+}
+async function baLinks(job, paths){
+  const need = paths.filter(p => p && !baState.links[p]);
+  if(need.length){ const j = await baCall({action:'links', job:job.id, paths:need}); Object.assign(baState.links, j.links || {}); }
+  return baState.links;
+}
+async function baStart(job){
+  if(!job.id) return toast('Save the job first');
+  baState.err = ''; baState.step = 'loading'; baSheet();
+  try{ await persist(); const j = await baCall({action:'photos', job:job.id});
+    baState.photos = j.photos || []; baState.total = j.total || 0; baState.noProject = !!j.noProject; baState.step = 'photos'; }
+  catch(err){ baState.step = 'photos'; baState.photos = []; baState.err = err.message; }
+  baSheet();
+}
+/* ---- 2.99.9, Andrew 11 Dec: the EXACT after, made by the app ----
+   The AI kept drawing the wrong panel pattern and handle, and the reps must not
+   do anything extra. So: the AI only finds the four corners of the doors (the
+   corners action), the app straightens the photo on those corners (like the
+   samples Andrew liked), puts in the real door picture, painted the contract
+   colour, with the astragal in the new colour on a pair, and the real handle
+   picture at 36 inches on the latch edge. The room's light is kept, never the
+   old doors' colour. That picture is After 1 and is always the chosen door and
+   handle. The AI only touches up light and shadow for After 2 and 3. */
+const BA_PAINT = {'STD White':[247,247,244], 'Extra White':[249,249,247], 'Pure White':[246,245,239], 'Alabaster':[238,234,223],
+  'Pearly White':[239,236,227], 'Chantilly Lace':[245,245,240], 'Decorators White':[236,238,236], 'Expresso':[64,48,40]};
+const baCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const baJpeg = (c, q) => new Promise(ok => c.toBlob(b => ok(b), 'image/jpeg', q || 0.9)).then(ccamB64);
+const baPicture = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('a picture could not be loaded')); i.src = src; });
+async function baPhotoCanvas(blob){              // the photo the right way up, at most 1600 across
+  let src, w, h;
+  try{ src = await createImageBitmap(blob, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){ src = await baPicture(URL.createObjectURL(blob)); w = src.naturalWidth; h = src.naturalHeight; }
+  const k = Math.min(1, 1600 / Math.max(w, h)), c = baCanvas(w * k, h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); if(src.close) src.close();
+  return c;
+}
+/* (x, y) on one set of 4 points to the other set */
+function baHomog(from, to){
+  const A = [], b = [];
+  for(let i = 0; i < 4; i++){ const [x, y] = from[i], [X, Y] = to[i];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); b.push(X); A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); b.push(Y); }
+  for(let c = 0; c < 8; c++){
+    let p = c; for(let r = c + 1; r < 8; r++) if(Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    if(Math.abs(A[c][c]) < 1e-9) return null;
+    for(let r = 0; r < 8; r++) if(r !== c){ const f = A[r][c] / A[c][c]; for(let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  const h = b.map((v, i) => v / A[i][i]);
+  return (x, y) => { const w = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; };
+}
+/* the finder's answer as 4 corners in pixels (top left, top right, bottom right, bottom left), or null if it makes no sense */
+function baQuad(f, W, H){
+  if(!f || f.found === false) return null;
+  const pts = ['tl', 'tr', 'br', 'bl'].map(k => Array.isArray(f[k]) && f[k].length >= 2 ? [Number(f[k][0]) / 1000 * W, Number(f[k][1]) / 1000 * H] : null);
+  if(pts.some(p => !p || !isFinite(p[0]) || !isFinite(p[1]))) return null;
+  // put them in order whatever order they came in
+  const byY = pts.slice().sort((a, b) => a[1] - b[1]), top = byY.slice(0, 2).sort((a, b) => a[0] - b[0]), bot = byY.slice(2).sort((a, b) => a[0] - b[0]);
+  const q = [top[0], top[1], bot[1], bot[0]];
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2;
+  let area = 0; for(let i = 0; i < 4; i++){ const a = q[i], b = q[(i + 1) % 4]; area += a[0] * b[1] - b[0] * a[1]; }
+  area = Math.abs(area) / 2;
+  if(area < W * H * 0.02 || h < w * 0.9 || h > w * 6 || w < 30) return null;     // a door is taller than it is wide
+  return q;
+}
+/* straighten the photo so the door corners make an upright rectangle; trim the edges that come out empty */
+function baStraighten(photo, q){
+  const W = photo.width, H = photo.height, len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2;
+  const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+  const R = {x:cx - w / 2, y:cy - h / 2, w, h};
+  const inv = baHomog([[R.x, R.y], [R.x + w, R.y], [R.x + w, R.y + h], [R.x, R.y + h]], q);
+  if(!inv) return null;
+  const src = photo.getContext('2d').getImageData(0, 0, W, H).data;
+  const out = new ImageData(W, H), o = out.data, ok = new Uint8Array(W * H);
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+    const [sx, sy] = inv(x + 0.5, y + 0.5), fx = sx - 0.5, fy = sy - 0.5;
+    if(fx < 0 || fy < 0 || fx > W - 1 || fy > H - 1) continue;
+    const x0 = fx | 0, y0 = fy | 0, x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
+    const i00 = (y0 * W + x0) * 4, i10 = (y0 * W + x1) * 4, i01 = (y1 * W + x0) * 4, i11 = (y1 * W + x1) * 4, j = (y * W + x) * 4;
+    for(let c = 0; c < 3; c++) o[j + c] = (src[i00 + c] * (1 - ax) + src[i10 + c] * ax) * (1 - ay) + (src[i01 + c] * (1 - ax) + src[i11 + c] * ax) * ay;
+    o[j + 3] = 255; ok[y * W + x] = 1;
+  }
+  // grow a box from the door out to the edges, as far as the picture is whole
+  let L = Math.max(0, Math.ceil(R.x)), T = Math.max(0, Math.ceil(R.y)), Rt = Math.min(W - 1, Math.floor(R.x + w)), B = Math.min(H - 1, Math.floor(R.y + h));
+  const col = (x, t, b) => { for(let y = t; y <= b; y++) if(!ok[y * W + x]) return false; return true; };
+  const row = (y, l, r) => { for(let x = l; x <= r; x++) if(!ok[y * W + x]) return false; return true; };
+  for(let grew = true; grew;){ grew = false;
+    if(L > 0 && col(L - 1, T, B)){ L--; grew = true; } if(Rt < W - 1 && col(Rt + 1, T, B)){ Rt++; grew = true; }
+    if(T > 0 && row(T - 1, L, Rt)){ T--; grew = true; } if(B < H - 1 && row(B + 1, L, Rt)){ B++; grew = true; } }
+  const full = baCanvas(W, H); full.getContext('2d').putImageData(out, 0, 0);
+  const c = baCanvas(Rt - L + 1, B - T + 1); c.getContext('2d').drawImage(full, -L, -T);
+  return {canvas:c, door:{x:R.x - L, y:R.y - T, w, h}};
+}
+/* a product picture without its background: the door (trimmed to its edges) or the handle (cut out) */
+function baTrim(img){
+  const c = baCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const W = c.width, H = c.height, d = g.getImageData(0, 0, W, H).data;
+  const bg = [0, 1, 2].map(k => (d[k] + d[(W - 1) * 4 + k] + d[((H - 1) * W) * 4 + k] + d[((H - 1) * W + W - 1) * 4 + k]) / 4);
+  let l = W, r = -1, t = H, b = -1;
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){ const i = (y * W + x) * 4;
+    if(Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 24){ if(x < l) l = x; if(x > r) r = x; if(y < t) t = y; if(y > b) b = y; } }
+  if(r < l || b < t) return c;
+  const o = baCanvas(r - l + 1, b - t + 1); o.getContext('2d').drawImage(c, -l, -t); return o;
+}
+function baCutout(img){
+  const c = baCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const W = c.width, H = c.height, id = g.getImageData(0, 0, W, H), d = id.data, seen = new Uint8Array(W * H), st = [];
+  const light = i => Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) > 232;
+  for(let x = 0; x < W; x++){ st.push(x, (H - 1) * W + x); } for(let y = 0; y < H; y++){ st.push(y * W, y * W + W - 1); }
+  while(st.length){ const i = st.pop(); if(seen[i] || !light(i)) continue; seen[i] = 1; d[i * 4 + 3] = 0;
+    const x = i % W, y = (i / W) | 0; if(x > 0) st.push(i - 1); if(x < W - 1) st.push(i + 1); if(y > 0) st.push(i - W); if(y < H - 1) st.push(i + W); }
+  // soften the edge a little
+  for(let i = 0; i < W * H; i++) if(!seen[i]){ const x = i % W, y = (i / W) | 0;
+    if((x > 0 && seen[i - 1]) || (x < W - 1 && seen[i + 1]) || (y > 0 && seen[i - W]) || (y < H - 1 && seen[i + W])) d[i * 4 + 3] = 150; }
+  g.putImageData(id, 0, 0);
+  let l = W, r = -1, t = H, b = -1, cols = new Float32Array(W);
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++) if(!seen[y * W + x]){ cols[x]++; if(x < l) l = x; if(x > r) r = x; if(y < t) t = y; if(y > b) b = y; }
+  if(r < l) return null;
+  const o = baCanvas(r - l + 1, b - t + 1); o.getContext('2d').drawImage(c, -l, -t);
+  // where the rose is: the tallest part. A lever reaches out from it.
+  let best = l; for(let x = l; x <= r; x++) if(cols[x] > cols[best]) best = x;
+  let s = 0, n = 0; for(let x = l; x <= r; x++) if(cols[x] >= cols[best] * 0.85){ s += x; n++; }
+  const roseX = (n ? s / n : best) - l;
+  return {canvas:o, roseX, roseRight:roseX > o.width / 2};
+}
+/* the new door, in the contract colour, into the straightened photo */
+async function baCompose(st, d, op, found){
+  const c = baCanvas(st.canvas.width, st.canvas.height), g = c.getContext('2d'); g.drawImage(st.canvas, 0, 0);
+  const D = st.door, dx = Math.round(D.x), dy = Math.round(D.y), dw = Math.round(D.w), dh = Math.round(D.h);
+  const t = d.door.doorType || '', style = d.door.style || '';
+  const pair = /double/i.test(t), bifold = /bifold/i.test(t), slide = /bypass|barn|pocket/i.test(t);
+  const gdl = /GDL/i.test(d.door.family || '') || /^GDL/i.test(t), glassy = /lite|glass|mirror|glissade|louver|ventilated/i.test(style);
+  const leaves = bifold ? (pair ? 4 : 2) : pair || /bypass/i.test(t) ? 2 : 1;
+  const slabH = (() => { const P = doorPlan(op), b = P && parseFloat(P.blankH); if(b > 60) return b;
+    const h = parseFloat(op.openH || op.height); return h > 60 ? h - 1 : 80; })();
+  const ppi = dh / slabH;
+  // the room's light on the old doors, very soft, so the old panels never show through
+  const GX = 3, GY = 6, src = g.getImageData(dx, dy, dw, dh).data, cell = [];
+  for(let j = 0; j < GY; j++) for(let i = 0; i < GX; i++){ let s = 0, n = 0;
+    for(let y = Math.floor(j * dh / GY); y < Math.floor((j + 1) * dh / GY); y += 3) for(let x = Math.floor(i * dw / GX); x < Math.floor((i + 1) * dw / GX); x += 3){
+      const k = (y * dw + x) * 4; s += 0.3 * src[k] + 0.59 * src[k + 1] + 0.11 * src[k + 2]; n++; }
+    cell.push(n ? s / n : 200); }
+  const top = Math.max(...cell), expo = Math.max(0.9, Math.min(1.03, top / 205));     // crisp white, only the room's light (Andrew 10 Dec)
+  const light = (x, y) => { const fx = Math.max(0, Math.min(GX - 1.001, x / dw * GX - 0.5)), fy = Math.max(0, Math.min(GY - 1.001, y / dh * GY - 0.5));
+    const i = fx | 0, j = fy | 0, ax = fx - i, ay = fy - j, v = (a, b) => cell[b * GX + a];
+    const m = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
+    return expo * Math.max(0.86, Math.min(1, 0.4 + 0.6 * m / top)); };
+  // the door face: the real door picture on each leaf
+  const face = baCanvas(dw, dh), fg = face.getContext('2d'); fg.imageSmoothingQuality = 'high';
+  const ref = d.refs.style ? baTrim(await baPicture(d.refs.style)) : null;
+  const astW = pair && !slide && !bifold ? Math.max(2, Math.round(1.25 * ppi)) : 0, gap = Math.max(1, Math.round(0.12 * ppi));
+  const lw = (dw - astW) / leaves;
+  for(let k = 0; k < leaves; k++){
+    const x0 = Math.round(k * lw + (k >= leaves / 2 && astW ? astW : 0)), x1 = Math.round((k + 1) * lw + (k + 1 > leaves / 2 && astW ? astW : 0));
+    // on a pair the right hand leaves are the mirror of the left, as a real pair is hung
+    if(ref && leaves > 1 && k >= leaves / 2){ fg.save(); fg.translate(x1, 0); fg.scale(-1, 1); fg.drawImage(ref, 0, 0, x1 - x0, dh); fg.restore(); }
+    else if(ref) fg.drawImage(ref, x0, 0, x1 - x0, dh); else { fg.fillStyle = '#e8e8e8'; fg.fillRect(x0, 0, x1 - x0, dh); }
+  }
+  const fd = fg.getImageData(0, 0, dw, dh), p = fd.data;
+  const lums = []; for(let i = 0; i < p.length; i += 4 * 37) lums.push(0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]);
+  lums.sort((a, b) => a - b); const white = Math.max(60, lums[Math.floor(lums.length * 0.9)] || 230);
+  const paint = BA_PAINT[d.door.colour] || BA_PAINT['STD White'], recolour = !gdl && !glassy;
+  for(let y = 0; y < dh; y++) for(let x = 0; x < dw; x++){
+    const i = (y * dw + x) * 4, f = light(x, y), L = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+    for(let ch = 0; ch < 3; ch++){
+      const v = recolour ? paint[ch] * Math.max(0, Math.min(1.03, 1 - 1.4 * (1 - L / white))) : p[i + ch] * Math.min(1.15, 236 / white);
+      p[i + ch] = Math.max(0, Math.min(255, v * f));
+    }
+  }
+  fg.putImageData(fd, 0, 0);
+  // the astragal is part of the new doors, in the new colour (Andrew 10 Dec)
+  if(astW){ const ax = Math.round((dw - astW) / 2), f = light(dw / 2, dh / 2), pc = recolour ? paint : [236, 236, 236];
+    fg.fillStyle = 'rgb(' + pc.map(v => Math.round(v * f * 0.985)).join(',') + ')'; fg.fillRect(ax, 0, astW, dh);
+    fg.fillStyle = 'rgba(0,0,0,.10)'; fg.fillRect(ax, 0, 1, dh); fg.fillRect(ax + astW - 1, 0, 1, dh); }
+  // the thin gaps between leaves
+  fg.fillStyle = 'rgba(0,0,0,.28)';
+  for(let k = 1; k < leaves; k++){ if(astW && k === leaves / 2) continue; fg.fillRect(Math.round(k * lw + (k > leaves / 2 && astW ? astW : 0)) - (gap >> 1), 0, gap, dh); }
+  // a soft shadow along the top and the edges, where the door sits in the frame
+  const sh = fg.createLinearGradient(0, 0, 0, 0.9 * ppi); sh.addColorStop(0, 'rgba(0,0,0,.16)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  fg.fillStyle = sh; fg.fillRect(0, 0, dw, 0.9 * ppi);
+  fg.fillStyle = 'rgba(0,0,0,.12)'; fg.fillRect(0, 0, Math.max(1, gap), dh); fg.fillRect(dw - Math.max(1, gap), 0, Math.max(1, gap), dh);
+  // the handle: the real handle picture, about 2.6 inches tall, 36 inches up, 2 3/8 inches in from the latch edge
+  if(d.refs.handle && d.door.handle && !slide && !bifold){
+    const hd = baCutout(await baPicture(d.refs.handle));
+    if(hd){
+      const hh = 3 * ppi, k = hh / hd.canvas.height, hw = hd.canvas.width * k, cy = dh - 36 * ppi, back = 2.375 * ppi;
+      const put = (roseCX, pointRight) => {
+        const flip = d.door.lever && pointRight === hd.roseRight;     // a lever points away from the latch edge
+        const rx = flip ? hd.canvas.width - hd.roseX : hd.roseX;
+        fg.save(); fg.translate(Math.round(roseCX - rx * k), Math.round(cy - hh / 2));
+        if(flip){ fg.translate(hw, 0); fg.scale(-1, 1); }
+        fg.shadowColor = 'rgba(0,0,0,.25)'; fg.shadowBlur = 0.4 * ppi; fg.shadowOffsetX = 0.15 * ppi; fg.shadowOffsetY = 0.2 * ppi;
+        fg.drawImage(hd.canvas, 0, 0, hw, hh); fg.restore(); };
+      if(pair){ const mid = dw / 2; put(mid - astW / 2 - back, false); put(mid + astW / 2 + back, true); }
+      else {
+        // the latch side: where the old handle is in the photo, else from the swing direction, else the right
+        let latchRight = !/^L/.test(op.swingDir || 'L');
+        const hs = found && Array.isArray(found.handles) ? found.handles.filter(h => Array.isArray(h) && h.length >= 2) : [];
+        if(hs.length){ const tl = found.tl, tr = found.tr; if(Array.isArray(tl) && Array.isArray(tr)){ const mx = (Number(tl[0]) + Number(tr[0])) / 2;
+          latchRight = hs.reduce((s, h) => s + Number(h[0]), 0) / hs.length > mx; } }
+        put(latchRight ? dw - back : back, !latchRight);
+      }
+    }
+  }
+  g.drawImage(face, dx, dy);
+  return c;
+}
+/* photo -> finder -> straightened before + exact after; null when the doors cannot be found */
+async function baExact(job, p, d, op){
+  let blob;
+  if(p.upload) blob = await (await fetch('data:image/jpeg;base64,' + p.upload)).blob();
+  else { const j = await baCall({action:'photo', job:job.id, photo:p.id}); blob = await (await fetch('data:' + (j.mime || 'image/jpeg') + ';base64,' + j.image)).blob(); }
+  const photo = await baPhotoCanvas(blob);
+  const f = (await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)})).found;
+  const q = baQuad(f, photo.width, photo.height);
+  if(!q) return null;
+  const st = baStraighten(photo, q);
+  if(!st) return null;
+  const comp = await baCompose(st, d, op, f);
+  return {before:await baJpeg(st.canvas, 0.9), composite:await baJpeg(comp, 0.92)};
+}
+async function baMake(job){
+  const p = baState.pick, op = baPickOp(job), d = baDoor(op);
+  if(!d) return;
+  const label = ccamLabel.door(op);
+  baState.err = ''; baState.step = 'busy'; baSheet();
+  try{
+    // the door and handle pictures go with the request (the site may sit behind a sign in)
+    /* 2.99.8: the door pictures in the app are small (about 177 x 472), so they are sent
+       3 times bigger, smoothed, on white, to give the AI a clearer door to copy */
+    const big = async blob => { try{ const im = await createImageBitmap(blob), k = Math.max(1, Math.min(4, 1400 / im.height));
+        const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+        g.drawImage(im, 0, 0, c.width, c.height); if(im.close) im.close();
+        return await ccamB64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92))); }catch(e){ return ''; } };
+    const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); if(!r.ok) return ''; const b = await r.blob();
+        return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
+    const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
+    // 2.99.9: the exact after first; only if the doors cannot be found does the AI draw them (and the rep is told)
+    let ex = null, why = '';
+    try{ ex = await baExact(job, p, d, op); if(!ex) why = 'The doors could not be found in this photo, so these are AI only pictures. Check the door and handle very carefully, or use a straighter photo of the whole doorway.'; }
+    catch(err){ why = 'The exact picture could not be made (' + err.message + '), so these are AI only pictures. Check them very carefully.'; }
+    const j = ex
+      ? await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:true, door:d.door, refImages:{style:st, handle:hd}})
+      : await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd, rose:ro}},
+          p.upload ? {upload:p.upload} : {photo:p.id}));
+    if(why) j.note = why + (j.note ? ' ' + j.note : '');
+    Object.assign(baState.links, j.links || {});
+    job.ba = {op:op.id, label, photo:p.id || 'upload', exact:!!ex, before:j.before, straightened:!!j.straightened, note:j.note || '',
+      afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
+      at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
+    baState.step = 'review'; baLoading = ''; persistBg(); render();
+  }catch(err){ baState.step = 'confirm'; baState.err = err.message; }
+  baSheet();
+}
+/* 2.99.6: a photo taken or picked on the phone (made smaller like the CompanyCam photos) */
+async function baUpload(file){
+  try{
+    const blob = await ccamShrink(file);
+    baState.pick = {upload:await ccamB64(blob), web:URL.createObjectURL(blob), label:''};
+    baState.opId = ''; baState.err = ''; baState.step = 'confirm';
+  }catch(err){ baState.err = 'That photo could not be read'; }
+  baSheet();
+}
+/* for the estimate PDF: the before and the ticked afters, as bytes */
+async function baImages(job){
+  const on = baTicked(job);
+  if(!on.length) return null;
+  if(baStale(job)){ toast('Before And After left out: the door choice changed after the pictures were made'); return null; }
+  const L = await baLinks(job, [job.ba.before].concat(on.map(a => a.path)));
+  const get = async p => { const r = await fetch(L[p]); if(!r.ok) throw new Error('a picture could not be downloaded'); return new Uint8Array(await r.arrayBuffer()); };
+  return {label:job.ba.label, words:job.ba.words, styleFile:job.ba.styleFile, handleFile:job.ba.handleFile,
+          before:await get(job.ba.before), afters:await Promise.all(on.map(a => get(a.path)))};
+}
+document.addEventListener('change', e => {
+  const t = e.target, job = state.job;
+  if(t.dataset && t.dataset.bastraight){ baState.straighten = t.checked; return; }
+  if(t.dataset && t.dataset.baop){ baState.opId = t.value; baState.err = ''; return baSheet(); }
+  if(t.id === 'ba-file'){ const f = t.files && t.files[0]; t.value = ''; if(f) baUpload(f); return; }
+  if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
+    if(a){ a.on = t.checked; persistBg(); if(!baState.step) render(); } }
+}, true);
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-ba]');
+  if(!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = t.dataset.ba, job = state.job;
+  if(!job) return;
+  if(a === 'close' || a === 'done'){ baState.step = null; baSheet(); return render(); }
+  if(a === 'view' && job.ba){ baState.view = Number(t.dataset.bav) || 0; baView();
+    try{ await baLinks(job, baPics(job).map(p => p.path)); }catch(err){ toast(err.message); }
+    return baView(); }
+  if(a === 'vprev' || a === 'vnext'){ baState.view += a === 'vnext' ? 1 : -1; return baView(); }
+  if(a === 'vclose'){ baState.view = null; baView(); return render(); }
+  if(a === 'start') return baStart(job);
+  if(a === 'back'){ baState.step = 'photos'; baState.err = ''; return baSheet(); }
+  if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.opId = ''; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
+  if(a === 'upload'){ let i = document.getElementById('ba-file');
+    if(!i){ i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.id = 'ba-file'; i.style.display = 'none'; document.body.appendChild(i); }
+    return i.click(); }
+  if(a === 'make') return baMake(job);
+  if(a === 'open' && job.ba){
+    baState.err = ''; baState.step = 'review'; baSheet();
+    try{ await baLinks(job, [job.ba.before].concat(job.ba.afters.map(x => x.path))); }catch(err){ baState.err = err.message; }
+    return baSheet();
+  }
+}, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.4 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.9 · 11 Dec 2026</div>
 </body>
 </html>
