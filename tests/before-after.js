@@ -70,6 +70,25 @@ const server = http.createServer((q, r) => {
   const warn = await page.evaluate(() => (document.querySelector('.ba-warn') || {}).textContent || '');
   console.log('warning:', warn);
   if(process.argv[3]) await page.screenshot({path:process.argv[3]});
+  // 2.99.7: the pictures in the review card and the full screen view
+  await page.evaluate(() => { baState.step = null; baSheet(); });
+  await page.evaluate(async () => { await baLinks(state.job, []); const d = document.createElement('div'); d.className = 'card ba-card'; d.id = 'strip-test';
+    d.innerHTML = baStrip(state.job); document.querySelector('.pw, main, body').prepend(d); });
+  const strip = await page.$$eval('#strip-test figure', f => f.map(x => x.textContent.trim()));
+  console.log('card pictures:', strip);
+  if(strip.length !== 4) { console.log('FAIL strip'); process.exitCode = 1; }
+  await page.click('#strip-test [data-bav="2"]'); await page.waitForSelector('#ba-view img');
+  if(process.argv[3]) { await page.waitForTimeout(300); await page.screenshot({path:process.argv[3].replace(/\.png$/, '-view.png')}); }
+  const before = await page.evaluate(() => state.job.ba.afters[1].on);
+  await page.click('#ba-view [data-batick]');
+  const after = await page.evaluate(() => state.job.ba.afters[1].on);
+  await page.click('#ba-view [data-ba="vnext"]');
+  const cap = await page.$eval('#ba-view div', d => d.textContent);
+  await page.click('#ba-view [data-ba="vclose"]');
+  const gone = await page.evaluate(() => !document.getElementById('ba-view'));
+  console.log('view: tick', before, '->', after, ' next shows', cap, ' closed', gone);
+  if(before === after || !/After 3/.test(cap) || !gone) { console.log('FAIL view'); process.exitCode = 1; }
+  await page.evaluate(() => document.getElementById('strip-test').remove());
   // 2.99.6: photos with no "Opening N" name, and a photo taken on the phone
   await page.evaluate(() => {
     window.__sent = [];
@@ -79,7 +98,7 @@ const server = http.createServer((q, r) => {
       if(b.action === 'make') return {ok:true, before:'x/b.jpg', afters:['x/a1.jpg','x/a2.jpg','x/a3.jpg'], links:{}, straightened:true};
       return {ok:true, links:{}}; };
   });
-  await page.click('[data-ba="start"]'); await page.waitForSelector('[data-ba="pick"]');
+  await page.evaluate(() => baStart(state.job)); await page.waitForSelector('[data-ba="pick"]');
   if(process.argv[3]) await page.screenshot({path:process.argv[3].replace(/\.png$/, '-photos.png')});
   const tiles = await page.$$eval('[data-ba="pick"]', b => b.map(x => x.textContent + (x.disabled ? ' DISABLED' : '')));
   console.log('photo tiles:', tiles);

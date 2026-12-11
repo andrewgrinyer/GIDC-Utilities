@@ -1090,7 +1090,13 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .ba-big figcaption{font-size:13px;margin-top:4px}.ba-tick{display:flex;gap:6px;align-items:center;font-size:14px}
 .ba-warn{margin:10px 0 0;font-size:13px;color:#A32020;font-weight:600;line-height:1.4}
 .ba-card-w{max-width:640px}
-@media print{.ba-card{display:none!important}}
+.ba-strip{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px}.ba-strip figure{margin:0;flex:0 0 auto;width:150px}
+.ba-strip button{padding:0;border:1px solid var(--rule);border-radius:8px;background:none;display:block;width:100%;cursor:zoom-in}
+.ba-strip img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;display:block}.ba-strip figcaption{font-size:12px;margin-top:4px}
+#ba-view{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:10px;color:#fff}
+#ba-view img{max-width:100%;max-height:calc(100vh - 140px);object-fit:contain;border-radius:6px}
+#ba-view .btn:not(.btn-primary){color:#1a1a1a}#ba-view .ba-vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}#ba-view .ba-tick{color:#fff;font-size:16px}
+@media print{.ba-card,#ba-view{display:none!important}}
 </style>
 </head>
 <body>
@@ -9500,7 +9506,38 @@ function baCard(job){
       ? (n ? n + ' of ' + b.afters.length + ' pictures go in the estimate' : 'None ticked, so the estimate has no Before And After page') + ' (' + b.label + ')'
       : 'Pick an opening photo from CompanyCam and make three after pictures for the estimate') + '</span></div>' +
     '<div class="ccam-row"><button type="button" class="btn" data-ba="start">' + (b ? 'Make new pictures' : 'Make Before And After') + '</button>' +
-    (b ? '<button type="button" class="btn" data-ba="open">Check and tick pictures</button>' : '') + '</div></div></div>';
+    (b ? '<button type="button" class="btn btn-primary" data-ba="view" data-bav="1">View pictures</button>' : '') + '</div>' +
+    baStrip(job) + '</div></div>';
+}
+/* 2.99.7, Andrew 11 Dec: the pictures on screen in the review card, not only in the sheet */
+const baPics = job => job.ba ? [{path:job.ba.before, name:'Before' + (job.ba.straightened ? ' (straightened)' : '')}]
+  .concat(job.ba.afters.map((a, i) => ({path:a.path, name:'After ' + (i + 1), i}))) : [];
+let baLoading = '';
+function baStrip(job){
+  const pics = baPics(job), L = baState.links;
+  if(!pics.length) return '';
+  if(pics.some(p => !L[p.path])){
+    if(baLoading !== job.ba.before){ baLoading = job.ba.before;
+      baLinks(job, pics.map(p => p.path)).then(() => render()).catch(() => { baLoading = ''; }); }
+    return '<p class="sure-why" style="margin:8px 0 0">Loading the pictures...</p>';
+  }
+  return '<div class="ba-strip">' + pics.map((p, k) => '<figure><button type="button" data-ba="view" data-bav="' + k + '"><img src="' + esc(L[p.path]) + '" alt=""></button>' +
+    '<figcaption>' + (p.i == null ? esc(p.name) : '<label class="ba-tick" style="font-size:13px"><input type="checkbox" data-batick="' + p.i + '"' +
+    (job.ba.afters[p.i].on ? ' checked' : '') + '> ' + esc(p.name) + ' in estimate</label>') + '</figcaption></figure>').join('') + '</div>';
+}
+/* full screen, one picture at a time, with the tick */
+function baView(){
+  const job = state.job, pics = job ? baPics(job) : [], k = baState.view;
+  let el = document.getElementById('ba-view');
+  if(k == null || !pics[k]){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-view'; document.body.appendChild(el); }
+  const p = pics[k];
+  el.innerHTML = '<div style="font-weight:600">' + esc(p.name) + '  |  ' + esc(job.ba.label) + '</div>' +
+    '<img src="' + esc(baState.links[p.path] || '') + '" alt="">' +
+    '<div class="ba-vrow"><button class="btn" data-ba="vprev"' + (k ? '' : ' disabled') + '>Previous</button>' +
+    (p.i == null ? '' : '<label class="ba-tick"><input type="checkbox" data-batick="' + p.i + '"' + (job.ba.afters[p.i].on ? ' checked' : '') + '> Put in the estimate</label>') +
+    '<button class="btn" data-ba="vnext"' + (k < pics.length - 1 ? '' : ' disabled') + '>Next</button>' +
+    '<button class="btn btn-primary" data-ba="vclose">Close</button></div>';
 }
 function baSheet(){
   const s = baState, job = state.job;
@@ -9577,7 +9614,7 @@ async function baMake(job){
     job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',
       afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
       at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
-    baState.step = 'review'; persistBg(); render();
+    baState.step = 'review'; baLoading = ''; persistBg(); render();
   }catch(err){ baState.step = 'confirm'; baState.err = err.message; }
   baSheet();
 }
@@ -9606,7 +9643,7 @@ document.addEventListener('change', e => {
   if(t.dataset && t.dataset.baop){ baState.opId = t.value; baState.err = ''; return baSheet(); }
   if(t.id === 'ba-file'){ const f = t.files && t.files[0]; t.value = ''; if(f) baUpload(f); return; }
   if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
-    if(a){ a.on = t.checked; persistBg(); } }
+    if(a){ a.on = t.checked; persistBg(); if(!baState.step) render(); } }
 }, true);
 document.addEventListener('click', async e => {
   const t = e.target.closest && e.target.closest('[data-ba]');
@@ -9615,6 +9652,11 @@ document.addEventListener('click', async e => {
   const a = t.dataset.ba, job = state.job;
   if(!job) return;
   if(a === 'close' || a === 'done'){ baState.step = null; baSheet(); return render(); }
+  if(a === 'view' && job.ba){ baState.view = Number(t.dataset.bav) || 0; baView();
+    try{ await baLinks(job, baPics(job).map(p => p.path)); }catch(err){ toast(err.message); }
+    return baView(); }
+  if(a === 'vprev' || a === 'vnext'){ baState.view += a === 'vnext' ? 1 : -1; return baView(); }
+  if(a === 'vclose'){ baState.view = null; baView(); return render(); }
   if(a === 'start') return baStart(job);
   if(a === 'back'){ baState.step = 'photos'; baState.err = ''; return baSheet(); }
   if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.opId = ''; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
@@ -9629,6 +9671,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.6 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.7 · 11 Dec 2026</div>
 </body>
 </html>
