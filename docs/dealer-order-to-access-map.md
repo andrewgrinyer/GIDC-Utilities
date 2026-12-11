@@ -6,6 +6,21 @@ Draft 3, 11 Dec 2026, after both read only probes and Andrew's screenshot. Nothi
 
 Today an admin opens the order on the dealer portal, downloads the Excel order form, makes the customer in Access by hand, marks it sold, and uploads the Excel into the order. The new way: an admin presses **Write To Access** on the order in the dealer portal. The portal cannot reach Access itself (Access lives on SVR-GDDC inside the office), so the press puts the order in a queue in Supabase. A new scheduled task on SVR-GDDC, the same kind as the dealer sync, picks it up within a couple of minutes, writes the customer, the order and the doors into Grinyer_be.accdb in one go (all or nothing), and sends the new Order Number back to the portal, so the order is linked straight away.
 
+## Andrew's Answers (11 Dec, evening)
+
+1. Phone and province: the dealer's own phone and state. Yes.
+2. Sales associate Andrew (2), created by Ashley (3). Yes.
+3. Price: dealer orders go in at $1.00. Grinyer orders already have their price in Access, so it is not touched.
+4. Doors arrive already ticked Reviewed.
+5. Split orders: Part 2 gets its own new Access job, and the doors moved to Part 2 are deleted from the original Access job. This works for Grinyer orders too. This is the one place the writer removes rows, so the preview lists every row it will delete, and a full copy of each deleted row is kept so it can be put back.
+6. Lettered doors: the number stays the door number and the letter is the Position on the panel rows (doubles A and P, bypass, bifold and pivot A B C D), with the Pin and Stop boxes. So 12P on a split part is door 12 with only its P panel row.
+7. Speed: straight into Access when submit is pressed, no waiting for an hourly pull. See How It Gets There Instantly.
+8. Router, ReRail, ReStile and Bore Handle boxes are ticked automatically by the door rules.
+
+## How It Gets There Instantly
+
+The office server cannot be reached from the internet, and it should stay that way. So a small program runs on SVR-GDDC all the time and keeps a live connection open out to Supabase (the same kind of connection the portal uses to show live updates). The moment the order is submitted, Supabase tells it, and it writes into Access within seconds. Nothing is opened inward on the office network. If the server was off or restarting, it catches up the moment it is back. It runs as a Windows service or a task that starts with the server and restarts itself.
+
 ## Two Kinds Of Order (Andrew, 11 Dec)
 
 - **Outside dealer orders** (SFD, CIN, CDC, PIT): Access has nothing yet, so the button writes all three parts below: the customer, the order and the doors.
@@ -147,9 +162,9 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 ## How It Would Work, Step By Step
 
 1. Admin opens the order in the portal and presses **Write To Access**. Admins only.
-2. The portal shows the whole map for that one order first: the customer, the order and every door line with every value that will be written. Nothing goes until the admin presses **Yes, Write It**.
+2. The portal shows the whole map for that one order first (including any rows a split will delete): the customer, the order and every door line with every value that will be written. Nothing goes until the admin presses **Yes, Write It**.
 3. The order goes into a queue in Supabase.
-4. The task on SVR-GDDC picks it up, checks it again, and writes everything inside one transaction: if any single row fails, nothing at all is written.
+4. The program on SVR-GDDC hears about it within seconds, checks it again, and writes everything inside one transaction: if any single row fails, nothing at all is written.
 5. It sends back the new EstimateID, OrderID and OrderNo. The portal links the order and shows "Written to Access, Job 5123".
 6. Every row it wrote is logged by its ID, so one order can be taken back out cleanly.
 
@@ -159,7 +174,7 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 - **A door with no number, or a style, colour or door type that turns into 0, stops the write.** Today the Excel quietly sends a 0 (the 4 Panel Ture Shaker case); here it refuses and names the line.
 - **Admins only**, through a helper, as everything else.
 - **No change to the Excel.** The Download The Order Form button stays exactly as it is, as the fallback.
-- **The task only ever adds new rows.** It never changes or deletes an existing Access row.
+- **The writer only adds new rows**, except the split case in answer 5, where it deletes exactly the moved doors from the original job and keeps a copy of each.
 
 ## How We Prove It Before The First Real One
 
