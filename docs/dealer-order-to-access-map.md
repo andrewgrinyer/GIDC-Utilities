@@ -1,6 +1,6 @@
 # Dealer Order Straight Into Access: The Map
 
-Draft 3, 11 Dec 2026, after both read only probes and Andrew's screenshot. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
+Final draft for approval, 11 Dec 2026. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
 
 ## The Idea In One Paragraph
 
@@ -195,21 +195,11 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 
 ## Questions For Andrew
 
-1. **First name.** Answered by Probe 2: the street number.
-2. **Phone and province.** Probe 2 shows the office uses the dealer's own phone and the dealer's state. The writer takes both from the dealer's record in the portal. Confirm.
-3. **Who it is made by.** Sales associate Andrew, created by Ashley, as today? Door lines as Nadene (1), as the upload does?
-4. **Price.** Does the office type a price on a dealer estimate or order today? If yes, is it the portal's order total?
-5. **Job number.** Answered by Probe 2: highest plus one.
-6. **Anything else when sold.** The probe found eight tables. Does the office do anything else by hand on a new dealer order (a note, a team member, a production date)?
-7. **Panels.** Answered by Probe 2 (table above).
-8. **Door review.** After an upload someone ticks Reviewed on every door. Should written doors arrive unreviewed so that check still happens?
-9. **Blank lines.** Answered by the probe: dropped.
-10. **Grinyer orders.** Answered 11 Dec: the customer and job are already in Access, so only the doors are written into the existing job.
-11. **Split orders.** Part 2 of a split order needs its own Access job today. Should the button make it as a new customer named "SFD Cortes Part 2", or attach it to the first job?
-12. **The Access front end.** Found: Front End - Versions, newest v2.9.5 (24 Nov 2026). Is that the one the office uses? Step 3 reads a copy of it.
-13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber, which the probe shows takes whole numbers only, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
-14. **Quick or hourly.** Should the task check the queue every 2 minutes (written almost at once), or is hourly with the dealer sync enough?
-15. **Hinges and handles.** Answered 11 Dec: fill everything automatically (see The Goal).
+All answered on 11 Dec (see the sections above), except one:
+
+- **Dealer address:** the Access Site Address, City, Province and Phone are the dealer's own (South Florida Doors' Davie address in the screenshot), and only the First Name street number comes from the customer. To confirm.
+
+Also settled by the size check: ReStile on bifolds and pivots comes from the dealer portal, ticked when required. Barn pairs go in with the width and height of each half (24, not 48), as the portal does now.
 
 ## What Is Written Where In The Code (For Later)
 
