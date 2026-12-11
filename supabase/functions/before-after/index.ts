@@ -152,7 +152,7 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean; ro
   const L: string[] = [];
   L.push("Edit this real photo of a doorway in a customer's home. It is for a door replacement estimate, so it must look like a real photo taken after the new doors were installed.");
   L.push(`Image 1 is the BEFORE photo.${refs.style ? " Image 2 is the door style the customer chose." : ""}${refs.handle ? ` Image ${refs.style ? 3 : 2} is the handle they chose.` : ""}${refs.handle && refs.rose ? ` Image ${refs.style ? 4 : 3} is the rose (the round plate behind the handle) they chose.` : ""}`);
-  L.push(`Replace ONLY the existing door${pair || bifold || slide ? "s" : ""} in the doorway with ${pair || bifold || slide ? "new " : ""}${pair ? "double doors (a pair)" : bifold ? "bifold doors" : slide ? `${type.replace(/^GDL\s*/i, "").toLowerCase()} sliding doors`.replace("bypass sliding", "sliding bypass") : "a new door"} in the style "${style}". The new door${pair || bifold || slide ? "s fill" : " fills"} the same opening.`);
+  L.push(`Replace ONLY the existing door or doors in the doorway with ${pair || bifold || slide ? "new " : ""}${pair ? "double doors (a pair)" : bifold ? "bifold doors" : slide ? `${type.replace(/^GDL\s*/i, "").toLowerCase()} sliding doors`.replace("bypass sliding", "sliding bypass") : "a new door"} in the style "${style}". The new door${pair || bifold || slide ? "s fill" : " fills"} the same opening.`);
   L.push(...doorRules(style, refs.style));
   if (pair || bifold || slide) L.push(`Every leaf is the same exact door design${refs.style ? " as image 2" : ""}.`);
   if (gdl) {
@@ -165,8 +165,9 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean; ro
     else L.push("Keep a simple handle where the old one was.");
   }
   if (mirror) L.push("The mirror glass reflects the room in front of the doors realistically, with no person or camera visible in it.");
-  L.push("Keep everything else exactly as it is: the door casing and trim (do not repaint it), walls, floor, ceiling, furniture, the camera position and the framing. Keep the room's real light and shadows on the new doors so they look installed.");
-  L.push("Photorealistic. No text, labels, logos or watermarks. Return one image with the same framing as image 1.");
+  L.push("Keep everything else exactly as it is: the door casing and trim (do not repaint it), walls, floor, ceiling, furniture and anything hanging on or near the door. Keep the room's real light and shadows on the new doors so they look installed.");
+  L.push("THE PHOTO MUST NOT MOVE: the same camera position, angle, zoom and crop as image 1. Do not straighten, rotate, stretch, zoom or crop it. Every wall, trim edge and object stays in exactly the same place in the picture. Only the doors and handles change.");
+  L.push("Photorealistic. No text, labels, logos or watermarks. Return one image with exactly the same framing and size as image 1.");
   return L.join("\n");
 }
 /* 2.99.11, Andrew 11 Dec: back to the AI editing the photo ("the original method

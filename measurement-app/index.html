@@ -9844,11 +9844,11 @@ async function baMake(job){
         return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
     const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
     // 2.99.9: the exact after first; only if the doors cannot be found does the AI draw them (and the rep is told)
-    /* 2.99.11, Andrew 11 Dec: the AI edits the photo (his choice), guided by the layout
-       the app makes from the doorway's corners, with our grinyer.ca product pictures */
-    const ex = await baExact(job, p, d, op);
-    const j = await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:ex.straightened, empty:ex.empty,
-      life:d.refs.life, door:d.door, refImages:{style:st, handle:hd, rose:ro}});
+    /* 2.99.12, Andrew 11 Dec: "it has taken a straight photo and distorted it ... go back
+       further with the prompts". The photo goes to the AI untouched (no straightening, no
+       layout guide, no room photo), with our grinyer.ca door picture and the handle picture. */
+    const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:false, door:d.door, refs:d.refs,
+      refImages:{style:st, handle:hd, rose:ro}}, p.upload ? {upload:p.upload} : {photo:p.id}));
     Object.assign(baState.links, j.links || {});
     job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',
       afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
@@ -9910,6 +9910,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.11 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.12 · 11 Dec 2026</div>
 </body>
 </html>

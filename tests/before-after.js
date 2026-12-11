@@ -119,18 +119,10 @@ const server = http.createServer((q, r) => {
   await page.waitForSelector('[data-baop]');
   await page.selectOption('[data-baop]', {index:1});
   await page.click('[data-ba="make"]'); await page.waitForFunction(() => baState.step === 'review');
-  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({label:b.label, composite:(b.composite || '').length, before:(b.before || '').length, style:(b.refImages.style || '').length})));
-  const asked = await page.evaluate(() => window.__sent.filter(b => b.action === 'photo').map(b => b.photo));
+  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({photo:b.photo, upload:(b.upload || '').length, label:b.label, straighten:b.straighten, before:b.before, style:(b.refImages.style || '').length})));
   console.log('make calls:', JSON.stringify(sent));
-  console.log('photos fetched from CompanyCam:', asked);
-  if(!(sent.length === 2 && asked.length === 1 && asked[0] === '7' && sent.every(x => x.composite > 1000 && x.before > 1000) && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 10683 * 4 / 3 * 1.5)) { console.log('FAIL make calls'); process.exitCode = 1; }
-  // 2.99.11: no doorway found = the AI still gets the photo, with no layout guide
-  await page.evaluate(() => { const old = baCall; baCall = async b => b.action === 'corners' ? {ok:true, found:{found:false}} : old(b);
-    baState.step = 'confirm'; baState.pick = {id:'7', label:''}; baState.opId = state.job.openings[0].id; });
-  await page.evaluate(() => baMake(state.job));
-  const nf = await page.evaluate(() => { const m = window.__sent.filter(b => b.action === 'make').pop(); return {step:baState.step, guide:m.composite.length, before:m.before.length, straightened:m.straightened}; });
-  console.log('not found:', JSON.stringify(nf));
-  if(nf.step !== 'review' || nf.guide || nf.before < 1000 || nf.straightened) { console.log('FAIL not found'); process.exitCode = 1; }
+  // 2.99.12: the untouched photo goes to the function, never straightened or guided by the app
+  if(!(sent.length === 2 && sent[0].photo === '7' && sent[1].upload > 1000 && sent.every(x => x.straighten === false && !x.before) && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 20000)) { console.log('FAIL make calls'); process.exitCode = 1; }
   console.log('errors', errors);
   if(errors.length) process.exitCode = 1;
   await browser.close(); server.close();
