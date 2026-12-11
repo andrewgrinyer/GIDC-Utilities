@@ -124,14 +124,13 @@ const server = http.createServer((q, r) => {
   console.log('make calls:', JSON.stringify(sent));
   console.log('photos fetched from CompanyCam:', asked);
   if(!(sent.length === 2 && asked.length === 1 && asked[0] === '7' && sent.every(x => x.composite > 1000 && x.before > 1000) && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 10683 * 4 / 3 * 1.5)) { console.log('FAIL make calls'); process.exitCode = 1; }
-  // 2.99.10: no doorway found = no pictures, and the reason is shown
-  await page.evaluate(() => { const old = baCall; baCall = async b => b.action === 'corners' ? {ok:true, found:{found:false}, note:'The door finder did not work: test'} : old(b);
+  // 2.99.11: no doorway found = the AI still gets the photo, with no layout guide
+  await page.evaluate(() => { const old = baCall; baCall = async b => b.action === 'corners' ? {ok:true, found:{found:false}} : old(b);
     baState.step = 'confirm'; baState.pick = {id:'7', label:''}; baState.opId = state.job.openings[0].id; });
-  const n0 = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').length);
   await page.evaluate(() => baMake(state.job));
-  const nf = await page.evaluate(() => ({err:baState.err, step:baState.step, makes:window.__sent.filter(b => b.action === 'make').length}));
+  const nf = await page.evaluate(() => { const m = window.__sent.filter(b => b.action === 'make').pop(); return {step:baState.step, guide:m.composite.length, before:m.before.length, straightened:m.straightened}; });
   console.log('not found:', JSON.stringify(nf));
-  if(nf.makes !== n0 || nf.step !== 'confirm' || !/No pictures were made/.test(nf.err)) { console.log('FAIL not found'); process.exitCode = 1; }
+  if(nf.step !== 'review' || nf.guide || nf.before < 1000 || nf.straightened) { console.log('FAIL not found'); process.exitCode = 1; }
   console.log('errors', errors);
   if(errors.length) process.exitCode = 1;
   await browser.close(); server.close();

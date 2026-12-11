@@ -33,7 +33,7 @@ const server = http.createServer((q, r) => {
     let sent = null;
     baCall = async b => {
       if(b.action === 'photo') return {ok:true, image:img, mime:'image/jpeg'};
-      if(b.action === 'corners') return {ok:true, found:{found:true, tl:[c[0], c[1]], tr:[c[2], c[3]], br:[c[4], c[5]], bl:[c[6], c[7]], leaves:2, handles:[]}};
+      if(b.action === 'corners') return {ok:true, found:{found:true, tl:[c[0], c[1]], tr:[c[2], c[3]], br:[c[4], c[5]], bl:[c[6], c[7]], leaves:0, handles:[]}}; if(b.action === "photos") return {ok:true, photos:[]};
       if(b.action === 'make'){ sent = b; return {ok:true, before:'b', afters:['a1'], links:{}}; }
       return {ok:true}; };
     baState.pick = {id:'1', label:'Opening 1 Hall'}; baState.opId = '';

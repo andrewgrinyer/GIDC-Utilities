@@ -9471,6 +9471,10 @@ async function baCall(body){
 }
 const baOpening = (job, label) => { const m = /\bOpening\s+(\w+)/i.exec(label || '');
   return m ? (job.openings || []).find(op => String(op.number) === m[1]) || null : null; };
+/* 2.99.11, Andrew 11 Dec: our own product pictures from grinyer.ca (bigger and
+   cleaner than the order form ones): [door picture file here, a photo of it in a
+   room on grinyer.ca]. Styles not on the website keep the order form picture. */
+const GR_DOORS = {"1 Lite Clear":["gr-1-lite-clear-glass-interior-door.jpg",""],"1 Lite Mirror":["gr-1-lite-mirror-interior-door.jpg",""],"1 Lite Reed":["gr-1-lite-reed-glass-interior-door.jpg",""],"1 Lite Pantry":["gr-1-lite-pantry-glass-interior-door.jpg",""],"1 Lite Laundry":["gr-1-lite-laundry.jpg",""],"10 Lite Clear":["gr-10-lite-clear-glass-interior-door.jpg","6a2fb4_c8935b7f7d4a4b34aa7b2795176f9865~mv2.jpg"],"3 Lite Privacy":["gr-3-lite-privacy-glass-interior-door.jpg","6a2fb4_97c8db2a7792433ba416b7da683941ca~mv2.jpg"],"Plantation Louver":["gr-plantation-louver-interior-door.jpg","6a2fb4_fe6bfb90cbb54563a86a7c12a798ef67~mv2.jpg"],"Lincoln Park":["gr-lincoln-park-beveled-interior-door.jpg","6a2fb4_33af9df906d94c3a9bb9840fc0a4aaef~mv2.jpg"],"Logan":["gr-logan-beveled-shaker-interior-door.jpg","6a2fb4_3bf014238a6c41c5b609d75c09ca1df9~mv2.jpg"],"Winslow":["gr-winslow-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Berkley":["gr-berkley-modern-interior-door.jpg","6a2fb4_df5ce147f602422c946ec1c010a1bdb2~mv2.jpg"],"Livingston":["gr-livingston-modern-interior-door.jpg","6a2fb4_3524b58416b148ddadae9aba9bd7b422~mv2.jpg"],"1 Panel True Shaker":["gr-1-panel-shaker-interior-door.jpg","6a2fb4_2d6e948a611d4ec3a64e8095a0fafc52~mv2.jpg"],"2 Panel True Shaker":["gr-2-panel-flat-shaker-interior-door.jpg","6a2fb4_31b6ea3a6b754807825b1d39564d6c4c~mv2.jpg"],"3 Panel Equal Shaker":["gr-3-panel-equal-shaker-interior-door.jpg","6a2fb4_b8c2bef41eab4fb1aa743f37d2f6a0e0~mv2.jpg"],"5 Panel True Shaker":["gr-5-panel-equal-shaker-interior-door.jpg",""],"2 Panel Roman Smooth":["gr-2-panel-roman-raised-interior-door.jpg","6a2fb4_1c0afaaa25b843b9bf8caf8f95b1f295~mv2.jpg"],"Flush":["gr-flush-white-interior-door.jpg","6a2fb4_dca6165125fb4c2696951398a750323c~mv2.jpg"],"Columbia":["gr-columbia-raised-interior-door.jpg","6a2fb4_4d1bd774a6d149c3a522b817ca2d352d~mv2.jpg"],"Bonneville":["gr-bonneville-raised-interior-door.jpg","6a2fb4_f48106dbec364fa7bf1a56fbefd7b5d8~mv2.jpg"],"Kingston":["gr-kingston-raised-interior-door.jpg","6a2fb4_8ea50c5432aa4ed29bf99fe029caf187~mv2.jpg"],"Rosario":["gr-rosario-raised-interior-door.jpg","6a2fb4_1c0afaaa25b843b9bf8caf8f95b1f295~mv2.jpg"],"Lopez":["gr-lopez-raised-interior-door.jpg",""],"MontLake":["gr-montlake-modern-interior-door.jpg",""],"Mercer":["gr-mercer-beveled-interior-door.jpg","6a2fb4_72d536d99fb148159f8b831587de8521~mv2.jpg"],"Whitman":["gr-whitman-beveled-interior-door.jpg",""],"Aberdeen":["gr-aberdeen-beveled-interior-door.jpg",""],"Yarrow":["gr-yarrow-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Winthrop":["gr-winthrop-beveled-interior-door.jpg",""],"Benton":["gr-benton-raised-interior-door.jpg",""],"Alki":["gr-alki-modern-interior-door.jpg",""],"Robson":["gr-robson-modern-interior-door.jpg","6a2fb4_5515c6ece593421198be19fbe6595955~mv2.jpg"],"Van Air Ventilated":["gr-vanair-ventilated-interior-door.jpg",""],"Laurelhurst":["gr-laurelhurst-modern-interior-door.jpg",""],"Ballard":["gr-ballard-modern-interior-door.jpg",""],"Fairview":["gr-fairview-modern-interior-door.jpg",""],"Granville":["gr-granville-modern-interior-door.jpg",""],"Ravenna":["gr-ravenna-modern-interior-door.jpg",""],"Cheyenne":["gr-cheyenne-raised-interior-door.jpg","6a2fb4_b43a641d622343399ceda78dd6359268~mv2.jpg"],"1 Lite Mirror Double Sided":["gr-1-lite-double-sided-mirror-interior-door.jpg",""],"4 Panel True Shaker":["gr-4-panel-shaker-interior-door.jpg","6a2fb4_5e118783ebbb4dfaadbdf1fadd60450c~mv2.jpg"],"3 Lite Clear":["gr-3-lite-clear-glass-interior-door.jpg","6a2fb4_32784ab4798f454b9c1922aaee9c0e25~mv2.jpg"],"4 Lite Clear":["gr-4-lite-clear-glass-interior-door.jpg",""],"15 Lite Clear":["gr-15-lite-clear-glass-interior-door.jpg","6a2fb4_debb32df573645039907c9cb934fc33c~mv2.jpg"],"Monroe Smooth":["gr-monroe-beveled-interior-door.jpg",""],"Birkdale Smooth":["gr-birkdale-beveled-interior-door.jpg","6a2fb4_98dcee2f7e79472aa25146882051dacc~mv2.jpg"],"Rockport Smooth":["gr-rockport-raised-interior-door.jpg",""],"Santa Fe Smooth":["gr-santa-fe-raised-interior-door.jpg",""],"Colonist Textured":["gr-colonist-raised-interior-door.jpg","6a2fb4_f48106dbec364fa7bf1a56fbefd7b5d8~mv2.jpg"],"Carrara Smooth":["gr-carrara-raised-interior-door.jpg","6a2fb4_8ea50c5432aa4ed29bf99fe029caf187~mv2.jpg"],"Conmore Smooth":["gr-conmore-beveled-interior-door.jpg",""],"Craftsman III Smooth":["gr-craftsman-iii-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Madison Smooth":["gr-madison-beveled-interior-door.jpg","6a2fb4_72d536d99fb148159f8b831587de8521~mv2.jpg"]};
 /* what the opening will get: the included option with a door style */
 function baDoor(op){
   const o = op && op.options.find(x => x.include && x.v.doorStyle);
@@ -9486,7 +9490,7 @@ function baDoor(op){
     lever:!off && hp ? hp.k === 'lever' : false,
     rose:!off && h ? (h.rose === 'Standard' ? (h.name === 'Georgian' ? 'Georgian' : 'Plymouth') : h.rose) : '',
     roseOther:!off && !!(ph && ph[1])};
-  const refs = {style:DOOR_PHOTOS[style] || '', handle:!off && ph ? ph[0] + '.jpg' : '',
+  const refs = {style:(GR_DOORS[style] || [])[0] || DOOR_PHOTOS[style] || '', life:(GR_DOORS[style] || [])[1] || '', handle:!off && ph ? ph[0] + '.jpg' : '',
     rose:!off && ph && ph[1] && h ? rosePhotoOf(h, ph[2] || v.hwColour) : ''};
   const words = [door.style, isGdl(o) ? [door.frame && 'Frame ' + door.frame, door.insert && 'Insert ' + door.insert].filter(Boolean).join(', ') : door.colour,
     door.handle ? door.handle + ' ' + (hp ? hp.k : 'handle') + (h.rose !== 'Standard' ? ', ' + h.rose + ' Rose' : '') + ', ' + door.finish : ''].filter(Boolean).join('  |  ');
@@ -9727,7 +9731,7 @@ async function baCompose(st, d, op, found){
     const h = parseFloat(op.openH || op.height); return h > 60 ? h - 1 : 80; })();
   const ppi = dh / slabH;
   // the room's light on the old doors, very soft, so the old panels never show through
-  const GX = 3, GY = 6, src = g.getImageData(dx, dy, dw, dh).data, cell = [];
+  const GX = 4, GY = 8, src = g.getImageData(dx, dy, dw, dh).data, cell = [];
   for(let j = 0; j < GY; j++) for(let i = 0; i < GX; i++){ let s = 0, n = 0;
     for(let y = Math.floor(j * dh / GY); y < Math.floor((j + 1) * dh / GY); y += 3) for(let x = Math.floor(i * dw / GX); x < Math.floor((i + 1) * dw / GX); x += 3){
       const k = (y * dw + x) * 4; s += 0.3 * src[k] + 0.59 * src[k + 1] + 0.11 * src[k + 2]; n++; }
@@ -9736,7 +9740,7 @@ async function baCompose(st, d, op, found){
   const light = (x, y) => { const fx = Math.max(0, Math.min(GX - 1.001, x / dw * GX - 0.5)), fy = Math.max(0, Math.min(GY - 1.001, y / dh * GY - 0.5));
     const i = fx | 0, j = fy | 0, ax = fx - i, ay = fy - j, v = (a, b) => cell[b * GX + a];
     const m = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
-    return expo * Math.max(0.86, Math.min(1, 0.4 + 0.6 * m / top)); };
+    return expo * Math.max(0.72, Math.min(1, 0.2 + 0.8 * m / top)); };
   // the door face: the real door picture on each leaf
   const face = baCanvas(dw, dh), fg = face.getContext('2d'); fg.imageSmoothingQuality = 'high';
   const ref = d.refs.style ? baTrim(await baPicture(d.refs.style)) : null;
@@ -9786,7 +9790,7 @@ async function baCompose(st, d, op, found){
       if(pair){ const mid = dw / 2; put(mid - astW / 2 - back, false); put(mid + astW / 2 + back, true); }
       else {
         // the latch side: where the old handle is in the photo, else from the swing direction, else the right
-        let latchRight = !/^L/.test(op.swingDir || 'L');
+        let latchRight = op.swingDir ? !/^L/.test(op.swingDir) : true;     // hinges left = latch right
         const hs = found && Array.isArray(found.handles) ? found.handles.filter(h => Array.isArray(h) && h.length >= 2) : [];
         if(hs.length){ const tl = found.tl, tr = found.tr; if(Array.isArray(tl) && Array.isArray(tr)){ const mx = (Number(tl[0]) + Number(tr[0])) / 2;
           latchRight = hs.reduce((s, h) => s + Number(h[0]), 0) / hs.length > mx; } }
@@ -9794,7 +9798,17 @@ async function baCompose(st, d, op, found){
       }
     }
   }
-  g.drawImage(face, dx, dy);
+  // make it sit in the photo: a shadow at the floor, the photo's own grain and softness
+  const fl = fg.createLinearGradient(0, dh - 1.2 * ppi, 0, dh); fl.addColorStop(0, 'rgba(0,0,0,0)'); fl.addColorStop(1, 'rgba(0,0,0,.18)');
+  fg.fillStyle = fl; fg.fillRect(0, dh - 1.2 * ppi, dw, 1.2 * ppi);
+  const dif = []; for(let y = 2; y < dh - 2; y += 7) for(let x = 2; x < dw - 3; x += 7){ const k = (y * dw + x) * 4; dif.push(Math.abs(src[k + 1] - src[k + 5])); }
+  dif.sort((a, b) => a - b);
+  const sigma = Math.max(1.2, Math.min(5, (dif[Math.floor(dif.length / 2)] || 2) * 1.1));
+  const gd = fg.getImageData(0, 0, dw, dh), q = gd.data;
+  for(let i = 0; i < q.length; i += 4){ const n = (Math.random() + Math.random() + Math.random() - 1.5) * sigma * 1.6;
+    q[i] = Math.max(0, Math.min(255, q[i] + n)); q[i + 1] = Math.max(0, Math.min(255, q[i + 1] + n)); q[i + 2] = Math.max(0, Math.min(255, q[i + 2] + n * 1.1)); }
+  fg.putImageData(gd, 0, 0);
+  g.save(); g.filter = 'blur(' + Math.max(0.3, Math.min(1.2, c.width / 1600)).toFixed(2) + 'px)'; g.drawImage(face, dx, dy); g.restore();
   return c;
 }
 /* photo -> finder -> straightened before + exact after; null when the doors cannot be found */
@@ -9803,14 +9817,14 @@ async function baExact(job, p, d, op){
   if(p.upload) blob = await (await fetch('data:image/jpeg;base64,' + p.upload)).blob();
   else { const j = await baCall({action:'photo', job:job.id, photo:p.id}); blob = await (await fetch('data:' + (j.mime || 'image/jpeg') + ';base64,' + j.image)).blob(); }
   const photo = await baPhotoCanvas(blob);
-  const ans = await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)}), f = ans.found;
-  if(!f || f.found === false) throw new Error(ans.note || 'No doorway was found in this photo.');
-  const q = baQuad(f, photo.width, photo.height);
-  if(!q) throw new Error('The doorway found in this photo did not look right (' + ['tl','tr','br','bl'].map(k => JSON.stringify(f[k])).join(' ') + ').');
-  const st = baStraighten(photo, q);
-  if(!st) throw new Error('The photo could not be straightened.');
+  /* 2.99.11: the doorway's corners straighten the photo and place the layout guide.
+     If they cannot be found the AI still gets the photo and the product pictures. */
+  let f = null, q = null;
+  try{ f = (await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)})).found; q = baQuad(f, photo.width, photo.height); }catch(e){}
+  const st = q && baStraighten(photo, q);
+  if(!st) return {before:await baJpeg(photo, 0.9), composite:'', straightened:false, empty:false};
   const comp = await baCompose(st, d, op, f);
-  return {before:await baJpeg(st.canvas, 0.9), composite:await baJpeg(comp, 0.92)};
+  return {before:await baJpeg(st.canvas, 0.9), composite:await baJpeg(comp, 0.9), straightened:true, empty:!!(f && f.empty)};
 }
 async function baMake(job){
   const p = baState.pick, op = baPickOp(job), d = baDoor(op);
@@ -9830,14 +9844,13 @@ async function baMake(job){
         return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
     const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
     // 2.99.9: the exact after first; only if the doors cannot be found does the AI draw them (and the rep is told)
-    /* 2.99.10, Andrew 11 Dec: never the AI drawing the door. If the doorway cannot be
-       found, no pictures are made and the rep is told why (no AI only fallback). */
-    let ex;
-    try{ ex = await baExact(job, p, d, op); }
-    catch(err){ throw new Error('No pictures were made: ' + err.message + ' Try a straight on photo that shows the whole doorway, top to floor.'); }
-    const j = await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:true, door:d.door, refImages:{style:st, handle:hd}});
+    /* 2.99.11, Andrew 11 Dec: the AI edits the photo (his choice), guided by the layout
+       the app makes from the doorway's corners, with our grinyer.ca product pictures */
+    const ex = await baExact(job, p, d, op);
+    const j = await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:ex.straightened, empty:ex.empty,
+      life:d.refs.life, door:d.door, refImages:{style:st, handle:hd, rose:ro}});
     Object.assign(baState.links, j.links || {});
-    job.ba = {op:op.id, label, photo:p.id || 'upload', exact:!!ex, before:j.before, straightened:!!j.straightened, note:j.note || '',
+    job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',
       afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
       at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
     baState.step = 'review'; baLoading = ''; persistBg(); render();
@@ -9897,6 +9910,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.10 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.11 · 11 Dec 2026</div>
 </body>
 </html>

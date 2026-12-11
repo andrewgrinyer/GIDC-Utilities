@@ -169,6 +169,69 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean; ro
   L.push("Photorealistic. No text, labels, logos or watermarks. Return one image with the same framing as image 1.");
   return L.join("\n");
 }
+/* 2.99.11, Andrew 11 Dec: back to the AI editing the photo ("the original method
+   was working much better"), with a SUPER CLEAR prompt (his words), our own
+   product pictures from grinyer.ca, and, when the doorway was found, a layout
+   guide made by the app showing exactly where the doors, panels and handles go. */
+export const EDIT_ORDER = ["before", "guide", "slab", "life", "handle", "rose"] as const;
+export function editKeys(d: Door, refs: { guide: boolean; slab: boolean; life: boolean; handle: boolean; rose: boolean }): string[] {
+  const type = clean(d.doorType, 40), gdl = /GDL/i.test(String(d.family ?? "")) || /^GDL/i.test(type), slide = /bypass|barn|pocket/i.test(type);
+  const hasHandle = !gdl && !slide && !!(refs.handle && d.handle);
+  return EDIT_ORDER.filter((k) => k === "before" || (refs as Record<string, boolean>)[k] && (k !== "handle" && k !== "rose" || hasHandle));
+}
+export function editPrompt(d: Door, refs: { guide: boolean; slab: boolean; life: boolean; handle: boolean; rose: boolean; empty?: boolean }): string {
+  const type = clean(d.doorType, 40), style = clean(d.style, 60);
+  const gdl = /GDL/i.test(String(d.family ?? "")) || /^GDL/i.test(type);
+  const pair = /double/i.test(type), bifold = /bifold/i.test(type), slide = /bypass|barn|pocket/i.test(type);
+  const colourName = clean(d.colour, 40) || "STD White";
+  const colour = COLOURS[colourName] ?? `${colourName}, freshly painted`;
+  const lever = d.lever ?? /lever/i.test(String(d.handleKind ?? ""));
+  const what = lever ? "lever" : "knob", rose = clean(d.rose, 30), fin = clean(d.finish, 30);
+  const hasHandle = !gdl && !slide && !!(refs.handle && d.handle);
+  const count = pair ? "TWO doors (a pair of double doors) that meet in the middle" : bifold ? `${pair ? "four" : "two"} bifold panels`
+    : slide ? "sliding bypass doors" : "ONE single door";
+  // number the pictures in the order they are sent (editKeys gives the same order)
+  const no: Record<string, number> = {}; editKeys(d, refs).forEach((k, i) => { no[k] = i + 1; });
+  const L: string[] = [];
+  L.push("TASK: Edit a real photo for a door company's estimate. The result must look like a real photograph of the SAME room, taken from the SAME spot, after our new doors were installed.");
+  L.push("");
+  L.push("THE PICTURES:");
+  L.push(`Image ${no.before}: the customer's doorway as it is today (the BEFORE photo). This is the photo you edit.`);
+  if (no.guide) L.push(`Image ${no.guide}: a LAYOUT GUIDE made by our software from image ${no.before}. It shows exactly where the new doors go, how many doors, the exact panel design, the paint colour and where the handles go. It looks flat and pasted in. Your job is to make it look real.`);
+  if (no.slab) L.push(`Image ${no.slab}: our product photo of the exact door the customer bought, "${style}". Copy this door design exactly.`);
+  if (no.life) L.push(`Image ${no.life}: the same door style installed in another home, only to show how the panels look in real light. Its paint colour and its room are NOT to be copied.`);
+  if (no.handle) L.push(`Image ${no.handle}: the exact handle the customer bought: Schlage ${clean(d.handle, 40)} ${what}${rose ? ` on the ${rose} rose` : ""} in ${fin}.`);
+  if (no.rose) L.push(`Image ${no.rose}: the ${rose} rose (the plate behind the handle) they chose. Image ${no.handle} may show the ${what} on a different rose: use this rose.`);
+  L.push("");
+  L.push("WHAT TO DO:");
+  L.push(`${refs.empty ? "The doorway in image " + no.before + " has no door in it. Hang" : "Take out the old door" + (pair ? "s" : "") + " in image " + no.before + " and put in"} ${count}, style "${style}", filling the doorway exactly${no.guide ? ` where image ${no.guide} shows them` : ""}.`);
+  L.push("");
+  L.push("RULES. EVERY ONE MUST BE FOLLOWED:");
+  let r = 1;
+  L.push(`${r++}. DOOR DESIGN: exactly ${[no.guide && `image ${no.guide}`, no.slab && `image ${no.slab}`].filter(Boolean).join(" and ") || `the style "${style}"`}. ` +
+    "The same number of panels, in the same places, with the same shapes and proportions. Do NOT invent, redesign, add or remove panels, glass, mouldings, grooves or decoration. " +
+    "Do NOT keep the old door's design. If you are unsure, copy the picture.");
+  const pn = /(\d+)\s*Panel/i.exec(style), ln = /(\d+)\s*Lite/i.exec(style);
+  const glassy = /lite|glass|mirror|glissade|louver|ventilated/i.test(style);
+  if (pn) L.push(`${r++}. PANELS: each door has exactly ${pn[1]} panel${pn[1] === "1" ? "" : "s"}.`);
+  if (ln) L.push(`${r++}. GLASS: each door has exactly ${ln[1]} glass lite${ln[1] === "1" ? "" : "s"}.`);
+  if (!glassy) L.push(`${r++}. NO GLASS: this door has no glass, no windows, no mirror and no louvers.`);
+  L.push(`${r++}. NUMBER OF DOORS: ${count}.${no.guide ? ` The same as image ${no.guide}.` : ""}${pair ? " Both doors are the same design, mirror images of each other." : ""}`);
+  if (!gdl) {
+    L.push(`${r++}. COLOUR: ${colour}. Never the colour of the old doors.`);
+    if (pair) L.push(`${r++}. ASTRAGAL: the strip where the two doors meet is part of the new doors and is the same new colour.`);
+  } else L.push(`${r++}. These are aluminum framed closet doors.${d.frame ? ` Frame colour: ${clean(d.frame, 40)}.` : ""}${d.insert ? ` Panel inserts: ${clean(d.insert, 60)}.` : ""} No handles or knobs.`);
+  if (hasHandle) {
+    L.push(`${r++}. HANDLES: exactly image ${no.handle}: the same ${what} shape, the same rose${no.rose ? ` (image ${no.rose})` : ""}, the same finish (${fin}). It is a ${what}, not a ${lever ? "knob" : "lever"}. ` +
+      `Remove every old handle, knob and plate. No deadbolt, no keyhole, no extra hardware.`);
+    L.push(`${r++}. HANDLE POSITION: ${pair ? "one on each door, both next to the strip where the doors meet" : "one, on the latch edge (the side away from the hinges)"}, about 36 inches above the floor (a little below the middle of the door)${no.guide ? `, where image ${no.guide} shows them` : ""}.` +
+      (lever ? ` Each lever points away from the edge it sits on, toward that door's hinges.` : ""));
+  }
+  L.push(`${r++}. KEEP EVERYTHING ELSE: the trim and casing around the door, walls, floor, ceiling, furniture, the camera position and the framing stay exactly as in image ${no.before}. Do not crop, zoom, rotate or move anything.`);
+  L.push(`${r++}. LOOK REAL: real paint, real shadows inside the panel edges, the room's own light and shadows, and the same sharpness and grain as image ${no.before}.`);
+  L.push(`${r++}. No text, labels, logos or watermarks. Return ONE image with exactly the same framing as image ${no.before}.`);
+  return L.join("\n");
+}
 export const STRAIGHT_PROMPT =
   "Correct the perspective of this photo so the doorway is seen straight on: the vertical lines of the door frame perfectly vertical and its top level, " +
   "as if the photo was taken square to the wall. Change nothing else: the same doors, handles, colours, room and light. " +
@@ -357,7 +420,7 @@ Deno.serve(async (req) => {
     // CompanyCam is only needed when the rep picks one of its photos.
     const upload = action === "make" ? String(body.upload ?? "").replace(/^data:image\/\w+;base64,/, "") : "";
     const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
-    const made = action === "make" && !!body.composite;   // 2.99.9: the app made the after itself
+    const made = action === "make" && !!body.before;   // 2.99.11: the app straightened the photo itself
     if (!token && !upload && !made) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
     const ccHead = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     const ln = upload || made ? null : await call("our link", `${url}/rest/v1/companycam_projects?select=project_id&job_id=eq.${encodeURIComponent(id)}`, { headers: asService });
@@ -416,27 +479,37 @@ Deno.serve(async (req) => {
     };
 
     // 2.99.9: the app sends the straightened before and its exact after; the AI only relights it
+    // 2.99.11: the app sends the straightened before and (when the doorway was found)
+    // its layout guide; the AI edits the photo three times with the clear prompt
     if (made) {
-      const comp = imgIn(body.composite), bef = imgIn(body.before);
-      if (!comp || !bef) return json({ error: "The pictures did not come through" }, 400);
+      const bef = imgIn(body.before), guide = imgIn(body.composite);
+      if (!bef) return json({ error: "The photo did not come through" }, 400);
       const key = Deno.env.get("GEMINI_API_KEY") ?? "";
-      const sent = (body.refImages ?? {}) as { style?: string; handle?: string };
-      const st = imgIn(sent.style, 4_000_000), hd = imgIn(sent.handle, 4_000_000);
-      const gModel = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image";
-      const sz = sizeOf(comp), aspect = aspectOf(sz && sz.w && sz.h ? sz.w / sz.h : 0.75);
-      const n = Math.max(0, Math.min(2, Number(body.relights ?? 2)));
-      const afters: Uint8Array[] = [comp], errors: string[] = [];
-      if (key && n) {
-        const prompt = relightPrompt({ style: !!st, handle: !!hd });
-        const inputs = [comp, ...(st ? [st] : []), ...(hd ? [hd] : [])];
-        const res = await Promise.allSettled(Array.from({ length: n }, () => gemini(key, gModel, prompt, inputs, aspect, 0.2)));
-        res.forEach((r) => r.status === "fulfilled" ? afters.push(r.value) : errors.push(String((r.reason as Error)?.message ?? r.reason)));
+      if (!key) return json({ error: "Add GEMINI_API_KEY in Supabase first", setup: true }, 400);
+      const sent = (body.refImages ?? {}) as { style?: string; handle?: string; rose?: string };
+      const st = imgIn(sent.style, 4_000_000), hd = imgIn(sent.handle, 4_000_000), ro = imgIn(sent.rose, 4_000_000);
+      const lifeId = String(body.life ?? "");
+      let life: Uint8Array | null = null;
+      if (/^[\w~.-]+\.(jpe?g|png)$/i.test(lifeId)) {     // only our own grinyer.ca pictures
+        const r = await call("door in a room", `https://static.wixstatic.com/media/${lifeId}/v1/fit/w_1280,h_1280,q_85/file.jpg`, {}).catch(() => null);
+        life = r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
       }
+      const door = (body.door ?? {}) as Door;
+      const refs = { guide: !!guide, slab: !!st, life: !!life, handle: !!hd, rose: !!(hd && ro), empty: !!body.empty };
+      const pics: Record<string, Uint8Array | null> = { before: bef, guide, slab: st, life, handle: hd, rose: ro };
+      const inputs = editKeys(door, refs).map((k) => pics[k] as Uint8Array);
+      const prompt = editPrompt(door, refs);
+      const gModel = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image";
+      const sz = sizeOf(bef), aspect = aspectOf(sz && sz.w && sz.h ? sz.w / sz.h : 0.75);
+      const afters: Uint8Array[] = [], errors: string[] = [];
+      const res = await Promise.allSettled([0, 1, 2].map(() => gemini(key, gModel, prompt, inputs, aspect, 0.3)));
+      res.forEach((r) => r.status === "fulfilled" ? afters.push(r.value) : errors.push(String((r.reason as Error)?.message ?? r.reason)));
+      if (!afters.length) return json({ error: errors[0] || "No pictures came back", prompt }, 502);
       const bPath = await store("before", bef);
       const aPaths: string[] = [];
       for (let i = 0; i < afters.length; i++) aPaths.push(await store(`after${i + 1}`, afters[i]));
-      return json({ ok: true, provider: "google", model: gModel, straightened: !!body.straightened, note: errors.length ? "Touched up pictures: " + errors[0] : "",
-        errors, before: bPath, afters: aPaths, links: await sign([bPath, ...aPaths]), label: clean(body.label, 120) });
+      return json({ ok: true, provider: "google", model: gModel, straightened: !!body.straightened, note: errors.length ? errors[0] : "",
+        errors, prompt, before: bPath, afters: aPaths, links: await sign([bPath, ...aPaths]), label: clean(body.label, 120) });
     }
 
     // ---- make (AI only, 2.99.5 to 2.99.8; used when the doors could not be found) ----
