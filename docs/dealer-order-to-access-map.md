@@ -25,6 +25,8 @@ The office server cannot be reached from the internet, and it should stay that w
 
 Client Name "2685 SFD Andruczyk" is First Name, a space, Last Name. Contact first name "2685", last name "SFD Andruczyk". Site Address shows Address1, City, Province. Phone is the dealer's (954). Products: Doors ticked. Sale Type Deal Doors, Sales Associate Andrew Grinyer, Showroom Mississauga, Estimate Status Sold, Price $1.00. This one shows Lead Source Repeat Customer, the last three show Whole Sale Dealer (46); the writer uses Whole Sale Dealer.
 
+**Names (Andrew, 11 Dec):** Last Name = dealer code + the order customer's last name ("SFD Andruczyk"). First Name = the street number of the customer's address ("2685"), so two SFD customers called Smith stay apart. In the screenshot the Site Address (10392 W State Rd 84, Davie, FL) is South Florida Doors' own address, not the customer's, which matches the probe (2 cities per dealer, the dealer's phone). So Address1, City, Province and Phone come from the dealer's record; only the street number comes from the customer.
+
 Confirmed by Andrew: estimate status Sold, order status To Be Ordered, every other field filled the same as completed orders. Submit = a Grinyer admin pressing Write To Access. Double doors keep matching what Access has now (A Active, B).
 
 ## Two Kinds Of Order (Andrew, 11 Dec)
