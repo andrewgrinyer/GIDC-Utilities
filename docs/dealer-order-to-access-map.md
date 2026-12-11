@@ -11,6 +11,21 @@ Today an admin opens the order on the dealer portal, downloads the Excel order f
 - **Outside dealer orders** (SFD, CIN, CDC, PIT): Access has nothing yet, so the button writes all three parts below: the customer, the order and the doors.
 - **Grinyer orders** (sold jobs from the Quotation Utility): the customer and the job are already in Access, with no doors. Parts 1 and 2 are skipped. The button writes only the doors (Part 3) into that existing job, found through the Access link the job already carries. If that job already has any door lines, it stops and asks rather than add a second set.
 
+## The Goal: Every Field Filled, Nothing Typed (Andrew, 11 Dec)
+
+Andrew: everything fills in automatically. Hardware, handles, colour and the rest are already in the Proliner file on the portal order, the Quotation Utility job, Final Measure or the dealer portal. Where each door field comes from:
+
+| Access field | Source, first that has it |
+|---|---|
+| Hinge Quantity, Size, Radius | Proliner XML on the portal order (already read: hQty, hSize, hRadius, also backset and side), then Final Measure (hQty, hSize) |
+| Handle Type, Handle, Trim Style, Handle Style, Handle Finish | Quotation Utility job (handleType, handleStyle, hwColour on each line), turned into Access numbers with the same Data sheet table the Excel uses (the v21 table, see handle IDs) |
+| Paint Colour ID and Paint Colour Name | portal line paint colour |
+| Mag catch, astragal, flush bolt, router, bore, roller sets, panel cut, blank sizes, panels | worked out from door type and size, the same sums the Access front end does |
+| Order Slab Width and Height | Quotation Utility slab (slabW, slabH) or Proliner door size, else the front end sum |
+| Door Order Reviewed | left unticked unless Andrew says otherwise (Question 8) |
+
+Outside dealer orders have no Quotation Utility job, so handles come only if the dealer's Proliner file or order form has them; otherwise those stay 0 as today.
+
 ## The Rule That Keeps It Safe
 
 **The doors must land in Access exactly as the Excel upload puts them there today, value for value.** The upload already says which table and column each value goes to (rows 2 and 36 of the UploadTemplate sheet), and the portal already works out every number for it (fillUploadDb). The writer uses that same code, so there is one source of truth and the UploadTemplate and Pricing Sheet do not change.
@@ -169,7 +184,7 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 12. **The Access front end.** Found: Front End - Versions, newest v2.9.5 (24 Nov 2026). Is that the one the office uses? Step 3 reads a copy of it.
 13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber, which the probe shows takes whole numbers only, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
 14. **Quick or hourly.** Should the task check the queue every 2 minutes (written almost at once), or is hourly with the dealer sync enough?
-15. **Hinges and handles.** See above.
+15. **Hinges and handles.** Answered 11 Dec: fill everything automatically (see The Goal).
 
 ## What Is Written Where In The Code (For Later)
 
