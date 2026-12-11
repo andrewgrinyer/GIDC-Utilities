@@ -67,9 +67,15 @@ function SafeName($n) { return ($n -replace '[\\/:*?"<>|]', '_') }
 $acc = $null
 $src = $null
 $counts = @{ modules = 0; forms = 0; reports = 0; macros = 0; queries = 0; failed = 0 }
+$failures = New-Object System.Collections.Generic.List[string]
 try {
   $acc = New-Object -ComObject Access.Application
-  try { $acc.AutomationSecurity = 3 } catch { }   # msoAutomationSecurityForceDisable: no macro, no VBA runs
+  # First run (11 Dec) had code switched off here, and every object that
+  # carries code (127 of them) refused to import. Importing never runs any
+  # code, and the copy is never opened as the current database, so its
+  # startup form and AutoExec cannot run either way. Code is left on so the
+  # objects with code can be imported.
+  try { $acc.AutomationSecurity = 1 } catch { }
   $acc.Visible = $false
   # The copy is never opened as the current database, so its startup form
   # and AutoExec macro cannot run. A new empty database is opened instead,
@@ -97,6 +103,7 @@ try {
         $counts[$s.folder]++
       } catch {
         $counts.failed++
+        $failures.Add(("  {0} {1}: {2}" -f $s.folder, $name, ($_.Exception.Message -replace "[\r\n]+", " ")))
         Say ("  could not save {0} {1}: {2}" -f $s.folder, $name, $_.Exception.Message) "Yellow"
       }
     }
@@ -170,6 +177,11 @@ $sum.Add(("GIDC Access front end code  ·  {0}" -f (Get-Date -Format "yyyy-MM-dd
 $sum.Add(("Front end read: {0}  (saved {1:yyyy-MM-dd HH:mm})" -f $feInfo.FullName, $feInfo.LastWriteTime))
 $sum.Add(("Saved as text: {0} modules, {1} forms, {2} reports, {3} macros, {4} queries, {5} could not be saved" -f `
   $counts.modules, $counts.forms, $counts.reports, $counts.macros, $counts.queries, $counts.failed))
+if ($failures.Count) {
+  $sum.Add("")
+  $sum.Add("OBJECTS THAT COULD NOT BE SAVED, AND WHY")
+  foreach ($x in $failures) { $sum.Add($x) }
+}
 $sum.Add("")
 $sum.Add("WHERE THE WORDS THAT MATTER APPEAR (file, line, text)")
 $words = 'UploadTemplate|TransferSpreadsheet|Excel\.Application|GetObject|\.xlsx|\.xls\b|DoorOrders|DoorOrderPanels|DoorPanelCut|DoorResized|DoorOrderWidth|PreviousDoorCount|DoorPin|DoorActive|DoorPosition|OrderNo|EstimateNo|ProductsSelected|ProductsSelectedList|DMax|Upload Validation|CustomerName'
