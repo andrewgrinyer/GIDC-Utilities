@@ -1,6 +1,6 @@
 # Dealer Order Straight Into Access: The Map
 
-Draft 1, 11 Dec 2026. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
+Draft 2, 11 Dec 2026, after the first read only probe. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
 
 ## The Idea In One Paragraph
 
@@ -17,82 +17,85 @@ Today an admin opens the order on the dealer portal, downloads the Excel order f
 
 ---
 
-## Part 1. The Customer (Access: Estimates)
+## What The First Probe Found (11 Dec, last 3 dealer orders: CIN, CIN, CDC)
 
-What the office types by hand today when it makes the customer.
+Making a dealer customer by hand and marking it sold writes **eight tables**, not two: Clients, Contacts, Addresses, Estimates, ProductsSelected (with 12 ProductsSelectedDetails rows), ProductsSelectedList and Orders. The upload then writes DoorOrders and one DoorOrderPanels row per line. The writer has to make every one of these, the same way, or Access screens may show the customer half made. Probe 2 reads the Contacts, Addresses and ProductsSelectedList columns and the 12 detail rows.
 
-| Access column | What goes in | From the portal | Sure? |
-|---|---|---|---|
-| EstimateID | new number, Access gives it | | Autonumber, probe confirms |
-| LastName | Dealer ID, a space, customer last name. Example "SFD Cortes". This is the shape the hourly dealer sync looks for | Dealer ID box + last word of Customer box | Yes, the sync depends on it |
-| FirstName | Street number, the shape most dealer orders have in Access today | from Customer Address | **Question 1** |
-| Address1 | Customer address | Customer Address box | Yes |
-| City | City | City box | Yes |
-| PhoneNumbers | Phone | **the portal order has no customer phone today** | **Question 2** |
-| EmailAddresses | left empty | | **Question 2** |
-| EstimateStatusID | Sold | | Probe shows the number |
-| SaleTypeID | the dealer sale type | | Probe copies it from recent dealer orders |
-| SalesAssociateID | whoever the office puts on dealer orders | | **Question 3** |
-| DateTimeCreated | the moment of the write | | Yes |
-| MeasureDate, ShowroomBookedDate | left empty | | Probe shows what dealer orders have |
-| Price | **Question 4** | order total | **Question 4** |
-| OrderID | the new order below | | Yes |
-| any other column | copied from what the last dealer orders have, never guessed | | Probe |
+Grinyer retail orders in Access have **no door lines at all** (all 3 checked had 0), which matches what you said.
 
-## Part 2. The Order (Access: Orders)
+## Part 1. The Customer (outside dealers only)
 
-What happens when the office marks the estimate sold.
-
-| Access column | What goes in | Sure? |
+| Table and column | What the office puts there today | What the writer would put |
 |---|---|---|
-| OrderID | new number, Access gives it | Autonumber, probe confirms |
-| OrderNo | the next job number. Estimate numbers and job numbers share one range, so this must be taken the same way Access takes it | **Question 5** |
-| EstimateID | the estimate above | Yes |
-| DealerID | the dealer (South Florida, Cincinnati, Closet Design, Pittsburgh) | Probe shows if the office fills it |
-| OrderStatusID | the status a new dealer order starts at | Probe |
-| SalesDate | the day of the write | Yes |
-| SalesAssociateSoldID | as Question 3 | |
-| ProductsSelected and ProductsSelectedDetails | the product rows and the production date rows (Packaging Date and so on) that a sold order gets. The dealer sync reads Packaging Date from here, so these must exist exactly as Access makes them | **Question 6** |
+| Clients | one new row, ClientName | same, Probe 2 shows the shape |
+| Contacts | one new row for the client | same, Probe 2 |
+| Addresses | one new row for the client | same, Probe 2 |
+| Estimates.EstimateID | Access gives it | same |
+| Estimates.EstimateNo | its own number (10901 on ID 11020) | **Question 5**, Probe 2 shows the pattern |
+| Estimates.ClientID, ContactID, AddressID | the three rows above | same |
+| Estimates.FirstName | typed, 3 or 4 characters | **Question 1** |
+| Estimates.LastName | "CIN Smith" | Dealer ID, a space, customer last name |
+| Estimates.PhoneNumbers | always filled, 12 characters | **Question 2**. Probe 2 tells whether it is the dealer's phone |
+| Estimates.Address1, City | the customer's | Customer Address and City boxes |
+| Estimates.Province | 2 letters (OH, FL, PA) | **new, Question 2b**: the portal has no province box |
+| Estimates.EmailAddresses, Address2, PostalCode | empty | empty |
+| Estimates.SalesAssociateID | 2 | 2 |
+| Estimates.EstimateStatusID | 7 | 7 |
+| Estimates.LeadSourceID | 46 | 46 |
+| Estimates.SaleTypeID | 4 | 4 |
+| Estimates.LocationID | 2 | 2 |
+| Estimates.Price | filled | **Question 4** |
+| Estimates.CreatedBy | 3 (the person who typed it) | **Question 3** |
+| Estimates.MeasureDate, ShowroomBookedDate, LeadTypeID, LegID | empty | empty |
+| ProductsSelected | one row, product type 1, Selected yes | same |
+| ProductsSelectedDetails | 12 rows, no dates yet | same 12, Probe 2 shows their values |
+| ProductsSelectedList | one row | same, Probe 2 |
 
-## Part 3. The Doors (Access: DoorOrders, one row per order form line)
+## Part 2. The Order (outside dealers only)
 
-Straight from the upload block (UploadTemplate rows 37 onward). Every value is what the portal already puts in the Excel today.
-
-| Access column | Value | Worked out from |
+| Orders column | Today | Writer |
 |---|---|---|
-| OrderID | the new order | |
-| DoorOpeningNumber | the locked door number | r.opening. **Door numbers are never changed** |
-| DoorLocation | Location | r.location |
-| DoorQuantity | Qty | r.qty |
-| DoorCore | Core | product type, Data sheet column E |
-| DoorOrderThickness | Thickness | product type, Data sheet column F |
-| DoorOrderStatusID | 1 | always |
-| DoorProductionStatusID | 1 for product 1, 15 for products 2 and 3, else 0 | product type id |
-| DoorTypeID | door type number | Data sheet H to J, with the swing aliases |
-| DoorMagCatch | 1 when door type 7 | |
-| DoorAstragal | 1 when door type 8 | |
-| DoorFlushBolt | 1 when door type 8 | |
-| DoorBarnTrack | 1 when door type 5 | |
-| DoorRollerSetNumber | Qty when product 1 and door type 4 | |
-| DoorCutOnRouter | 1 when door type 1, 2, 7 or 8 | |
-| DoorBoreHandleHole | 1 when door type 1 | |
-| DoorProductTypeID | product type id | Door Styles sheet |
-| DoorJamb | 1 on pre hung | |
-| DoorJambThickness | jamb width as typed, on pre hung | r.jambW |
-| DoorRouterStop | 0 | |
-| DoorOpeningHeight | Height | r.height |
-| DoorReRail | 1 when Yes | r.reRail |
-| DoorOpeningWidth | Width, times the number of leaves on doubles, exactly as the upload does today | r.width |
-| DoorReStile | 1 when Yes | r.reStile |
-| DoorHandleTypeID, DoorHandleID, DoorTrimStyleID, DoorHandleStyleID, DoorHandleFinishID | 0, handles are not ordered on the portal | |
-| DoorPaintColourID | paint colour number | def_DoorColours |
-| DoorOrderID | new number, Access gives it | |
+| OrderID | Access gives it | same |
+| OrderNo | 5291 on ID 5293 | **Question 5** |
+| EstimateID, ClientID, ContactID, AddressID | from Part 1 | same |
+| SalesDate | the day | the day |
+| OrderStatusID | 4 | 4 |
+| SalesAssociateSoldID | 2 | 2 |
+| DepositTaken, GrossProfit | filled | **Question 4** |
+| MaterialsOrdered, PreInstallMeetingRequired, SupplierOrder boxes | No | No |
+| InstallTime | 0 | 0 |
+| DealerID | 0 (only 197 of 710 dealer orders ever had one) | 0 |
+| CreatedBy | 3 | **Question 3** |
 
-**Access: DoorOrderPanels.** The upload sends two values here for each line: DoorStyleID (style number) and DoorModel. How many panel rows a line gets (one per line, or one per leaf) is **Question 7**.
+## Part 3. The Doors (every order, Grinyer and dealer)
 
-**Columns the upload does not send.** DoorOrders also has columns such as DoorHingeQuantity, DoorValanceLength, DoorFingerPullNumber, DoorFloorGuideNumber and DoorBumpStops. Either the upload button works them out, or the office types them afterwards. **Question 8.**
+One DoorOrders row per line. The three dealer orders show the upload fills more columns than the Excel sends:
 
-**Lines the order does not use.** The Excel carries 26 lines and fills the unused ones with zeros. The writer writes only real doors, never blank lines. **Question 9** confirms that is what Access keeps today.
+| DoorOrders column | What the upload made | Writer |
+|---|---|---|
+| OrderID | the job | the job |
+| DoorOpeningNumber | door number (a whole number column) | locked door number. **Question 13** for 12A |
+| DoorLocation | "Bed 1" | Location |
+| DoorProductTypeID, DoorTypeID, DoorCore, DoorOrderThickness | from the Excel | same numbers fillUploadDb works out |
+| DoorQuantity | Qty | Qty |
+| DoorOpeningWidth, DoorOpeningHeight | 28 x 80 | Width and Height exactly as the Excel |
+| DoorOrderWidth, DoorOrderHeight | same as opening on singles | same. Probe 2 shows doubles and bifolds |
+| DoorResizedWidth, DoorResizedHeight | same as opening on singles | same. Probe 2 |
+| DoorStyleModelList | the style name as text, "Kingston" | style name |
+| DoorPaintColourID | number | number |
+| DoorPaintColourName | the colour name as text | colour name |
+| DoorPanelCutWidth, DoorPanelCutHeight, DoorRollerSetNumber | 0 | 0 (rollers as the Excel on bypass) |
+| Yes/No boxes (router, bore, mag catch, astragal, flush bolt, barn, jamb, rerail, restile) | from the Excel | same |
+| DoorJambThickness | "0" when no jamb | same |
+| Handle columns | 0 | 0 |
+| DoorOrderStatusID, DoorProductionStatusID | 1, 1 | same rule as the Excel |
+| Hinges, track, valance, floor guides, finger pulls, bump stops, notes | **empty** on all three | empty |
+| CreatedBy | 1 (the upload) | 1 |
+| DoorReviewed | Yes, by person 3, two minutes after the upload | **Question 8**: I would leave it No, so the office still reviews |
+
+**DoorOrderPanels**, one row per line on these singles: DoorStyleID (46 Kingston, 47 Rasario), DoorNumber 1, DoorPosition "A", DoorModel empty, Active and Pin No. Probe 2 shows what a double, bifold or bypass line gets (**Question 7**).
+
+**Blank lines.** Order 1 has 12 lines and order 3 has 5, so the empty Excel lines are not kept. The writer writes only real doors (Question 9 answered).
 
 ---
 
@@ -125,18 +128,18 @@ Straight from the upload block (UploadTemplate rows 37 onward). Every value is w
 ## Questions For Andrew
 
 1. **First name.** For a dealer customer, what does the office type in First Name? Most dealer orders in Access have the street number there. Should the writer do the same?
-2. **Phone.** The portal order has no customer phone box today, only Customer, Dealer ID, Address and City. Do you want a Customer Phone box added to the order (and email?), or should the dealer's own phone go in?
-3. **Sales associate.** Which person goes on a dealer order as the sales associate (and sold by)?
+2. **Phone and province.** Every dealer customer in Access has a phone and a 2 letter province, but the portal order has neither box. Do you want a Customer Phone box added to the order (and email?), or should the dealer's own phone go in?
+3. **Who it is made by.** Dealer orders have sales associate 2 and created by 3. Who are 2 and 3 (Probe 2 shows), and should the writer always use those?
 4. **Price.** Does the office type a price on a dealer estimate or order today? If yes, is it the portal's order total?
 5. **Job number.** When the office marks an estimate sold, does Access give the next job number by itself, or does someone type it? The writer must take it the same way so two jobs never share a number.
-6. **What else marking sold creates.** When you mark an estimate sold in Access, does the front end also make the product rows and production date rows (ProductsSelected), status history, or anything else? If the front end has a "Sold" button with code behind it, the writer has to repeat every step of it.
-7. **Panels.** How many DoorOrderPanels rows does one line get after an upload, one per line or one per door?
-8. **Hinges, valance, finger pulls, floor guides, bump stops.** After the upload, are these filled in by the upload button, or typed by the office?
-9. **Blank lines.** After an upload, does Access keep the empty Excel lines as zero rows, or drop them?
+6. **Anything else when sold.** The probe found eight tables. Does the office do anything else by hand on a new dealer order (a note, a team member, a production date)?
+7. **Panels.** Singles get one panel row. Probe 2 shows what doubles, bifolds and bypass get.
+8. **Door review.** After an upload someone ticks Reviewed on every door. Should written doors arrive unreviewed so that check still happens?
+9. **Blank lines.** Answered by the probe: dropped.
 10. **Grinyer orders.** Answered 11 Dec: the customer and job are already in Access, so only the doors are written into the existing job.
 11. **Split orders.** Part 2 of a split order needs its own Access job today. Should the button make it as a new customer named "SFD Cortes Part 2", or attach it to the first job?
-12. **The Access front end.** Where is the front end file the office opens, and may I read its upload code (a copy, opened read only)? That code answers Questions 6 to 9 for certain.
-13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber if that column only takes numbers, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
+12. **The Access front end.** It is not next to the database on the server (Probe 2 looks further). Where is the file the office opens? Microsoft Access is installed on the server, so a copy of it could be read there for the exact upload code.
+13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber, which the probe shows takes whole numbers only, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
 14. **Quick or hourly.** Should the task check the queue every 2 minutes (written almost at once), or is hourly with the dealer sync enough?
 
 ## What Is Written Where In The Code (For Later)
