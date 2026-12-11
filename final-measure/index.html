@@ -164,6 +164,53 @@ body.padding{overflow:hidden}
 .pk-whole button:active,.pk-fr button:active{background:var(--brass-soft)}
 .pk-back{justify-content:center;min-height:50px}
 /* SIZE PAD STYLE END */
+/* 1.14, Andrew 11 Dec: a tablet (iPad Air 2, 1024 x 768, either way up) shows
+   everything for one door on one screen with no scrolling: tabletLayout() puts the
+   door screen in columns, this makes it compact. A phone, even turned sideways,
+   is too short for this and keeps the layout above. Layout only. */
+@media (min-width:740px) and (min-height:600px){
+  header{padding:calc(6px + env(safe-area-inset-top)) 12px 6px}
+  .brand img{height:28px}
+  main{max-width:none;padding:6px 8px calc(60px + env(safe-area-inset-bottom))}
+  .dock{padding:7px 10px calc(7px + env(safe-area-inset-bottom))}
+  .dock .btn{min-height:42px;padding:8px 14px}
+  #app.v-door .tgrid{display:flex;align-items:flex-start}
+  #app.v-door .tcol{flex:1 1 0;min-width:0;margin-left:6px}
+  #app.v-door .tcol:first-child{margin-left:0}
+  #app.v-door .card.cont{padding-top:2px}
+  #app.v-door .card{padding:6px 9px;margin-bottom:6px;border-radius:9px}
+  #app.v-door .card.cont > .grp:first-child > div[style*="height:12px"]{display:none}
+  #app.v-door h2{font-size:17px;margin:0}
+  #app.v-door h3{font-size:12px;margin:0 0 3px}
+  #app.v-door .sub{font-size:13px}
+  #app.v-door .kv{font-size:13px;gap:0 10px;margin-top:4px!important}
+  #app.v-door label{font-size:12px;margin:0 0 2px}
+  #app.v-door .chips{gap:4px}
+  #app.v-door .chip{min-height:28px;padding:2px 9px;font-size:14px}
+  #app.v-door .lockg .chips{display:grid;grid-template-columns:1fr 1fr}
+  #app.v-door .lockg .chip{font-size:13px;line-height:1.15;padding:3px 7px;border-radius:14px;white-space:normal}
+  #app.v-door .hsel{display:flex;align-items:center;gap:8px;margin-top:5px}
+  #app.v-door .hsel label{margin:0!important;flex:0 0 82px}
+  #app.v-door .hsel select{flex:1;min-width:0}
+  #app.v-door .card div[style*="height:12px"]{height:4px!important}
+  #app.v-door .card div[style*="height:10px"]{height:5px!important}
+  #app.v-door .was{font-size:12px;margin-top:2px;line-height:1.25}
+  #app.v-door .flag{padding:5px 8px;margin-top:5px;font-size:13px}
+  #app.v-door .grid2{gap:8px}
+  #app.v-door .grid2[style*="margin-top"]{margin-top:6px!important}
+  #app.v-door .padbox{min-height:40px;font-size:14px;padding:0 8px}
+  #app.v-door .three{max-width:min(320px, calc((100vh - 432px) * 340 / 420));margin:2px auto}
+  #app.v-door .three .padbox{min-height:30px;font-size:13px;padding:2px;white-space:nowrap;width:32%}
+  #app.v-door .three-key{font-size:11px}
+  #app.v-door select{font-size:15px;padding:4px 9px}
+  #app.v-door label[style*="margin-top"]{margin-top:4px!important}
+  #app.v-door textarea{font-size:15px;min-height:42px;height:42px;padding:6px 9px}
+  #app.v-door .btn{min-height:40px;padding:7px 12px}
+  #app.v-door #savestate{margin-top:3px!important}
+}
+@media (min-width:740px) and (min-height:600px) and (orientation:portrait){
+  #app.v-door .three{max-width:340px}
+}
 </style>
 </head>
 <body>
@@ -172,7 +219,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.13 · 10 Dec 2026';
+const VERSION = 'Final Measure 1.14 · 11 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -801,11 +848,58 @@ function render(){
   else if(state.view === 'door') h = viewDoor();
   else if(state.view === 'confirm') h = viewConfirm();
   else if(state.view === 'colours') h = viewColours();
-  a.innerHTML = h;
+  a.innerHTML = h; a.className = 'v-' + state.view;   // 1.14: lets the tablet lay out the door screen
   dock();
   ccamPaint(); paintSave();
   if(state.view === 'colours') sigInit();
+  tabletLayout();
 }
+/* 1.14, Andrew 11 Dec: on a tablet (an iPad Air 2, 1024 x 768) everything for one
+   door fits on the screen with no scrolling. The door screen's cards are set in
+   three columns sideways and two upright, in the phone's order, top to bottom
+   then left to right. A card too tall for what is left of a column carries on
+   at the top of the next, split between two questions. Layout only: the same
+   cards and buttons as on a phone, which this never touches. */
+const TABLET = window.matchMedia('(min-width:740px) and (min-height:600px)');
+let tabletCols = 0;
+function tabletLayout(){
+  const g = document.querySelector('#app.v-door > .dgrid');
+  tabletCols = 0;
+  if(!g || !TABLET.matches) return;
+  const n = innerWidth > innerHeight ? 3 : 2, d = $('dock');
+  const H = innerHeight - (g.getBoundingClientRect().top + window.pageYOffset) - (d ? d.offsetHeight : 0) - 8;
+  const cards = Array.prototype.slice.call(g.children);
+  cards.forEach(x => g.removeChild(x));   // out of the way while each column is measured
+  const cols = []; for(let k = 0; k < n; k++){ const c = document.createElement('div'); c.className = 'tcol'; g.appendChild(c); cols.push(c); }
+  g.classList.add('tgrid'); tabletCols = n;
+  let c = 0;
+  const queue = cards.slice();
+  while(queue.length){
+    const card = queue.shift();
+    cols[c].appendChild(card);
+    if(cols[c].offsetHeight <= H || c === n - 1) continue;
+    const parts = Array.prototype.slice.call(card.querySelectorAll(':scope > .grp'));
+    if(parts.length > 1){   // split between two questions: the rest goes on in the next column
+      const rest = document.createElement('div'); rest.className = card.className.replace(/ cont$/, '') + ' cont';
+      for(let k = parts.length - 1; k > 0 && cols[c].offsetHeight > H; k--){
+        let x = card.lastChild;
+        while(x){ const p = x.previousSibling; rest.insertBefore(x, rest.firstChild); if(x === parts[k]) break; x = p; }
+      }
+      if(cols[c].offsetHeight <= H || cols[c].children.length > 1){
+        if(cols[c].offsetHeight > H){ while(rest.firstChild) card.appendChild(rest.firstChild); cols[c].removeChild(card); queue.unshift(card); }
+        else queue.unshift(rest);
+        c++; continue;
+      }
+      while(rest.firstChild) card.appendChild(rest.firstChild);
+    }
+    if(cols[c].children.length > 1){ cols[c].removeChild(card); queue.unshift(card); c++; }
+  }
+}
+{ let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => {
+    // turning the tablet over sets the columns again; a keyboard opening does not
+    const want = state.view === 'door' && TABLET.matches ? (innerWidth > innerHeight ? 3 : 2) : 0;
+    if(want !== tabletCols) render();
+  }, 150); }); }
 function dock(){
   let d = $('dock'); if(d) d.remove();
   let h = '';
@@ -993,7 +1087,9 @@ function chips(list, cur, key, extra){
 function viewDoor(){
   const o = state.order, rows = o.form.rows, r = rows[state.i]; if(!r) return '';
   const f = r.final || {}, s = soldOf(r);
-  let h = '<div class="card"><div class="row" style="justify-content:space-between"><h2>Door ' + esc(r.opening) + (r.location ? ', ' + esc(r.location) : '') + '</h2>' +
+  /* 1.14: on a tablet tabletLayout() sets these cards in columns; a phone shows them as before */
+  let h = '<div class="dgrid">' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>Door ' + esc(r.opening) + (r.location ? ', ' + esc(r.location) : '') + '</h2>' +
     '<span class="sub">' + (state.i + 1) + ' of ' + rows.length + '</span></div>' +
     '<div class="sub">' + esc([r.qty > 1 ? r.qty + ' x' : '', r.doorType, r.doorStyle, r.productType].filter(Boolean).join(' ')) + '</div>' +
     '<div class="kv" style="margin-top:10px">' +
@@ -1036,18 +1132,19 @@ function viewDoor(){
   // type specific
   if(isSwing(r)){
     const hq = f.hQty || '', g = hingeOf(r), gap = '<div style="height:12px"></div>', L = libLists(r);
-    h += '<div class="card"><h3>' + (askSwing(r) ? 'Swing, Hinges and Handle' : 'Hinges and Handle') + '</h3>' +
-      (askSwing(r) ? '<label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
-        (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') + gap : '') +
-      '<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
-      gap + '<label>Hinge size</label>' + chips(L.sizes.map(n => [n, fracIn(n) + ' Inch']), L.sizes.find(n => sameNum(n, g.size)) || '', 'hinge', ' data-part="size"') +
-      gap + '<label>Hinge radius</label>' + chips(L.radii.map(n => [n, fracIn(n) + ' R']), L.radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"') +
-      gap + '<label>Hinge backset</label>' + chips(L.backsets.map(n => [n, n]), lockShown(L.backsets, f.hBackset, L.backset), 'hBackset') +
-      gap + '<label>' + (L.passive ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
-        chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lock, L.lock), 'lock') +
-      (L.passive ? gap + '<label>Passive handle on the Proliner</label>' + chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lockP, L.passive), 'lockP') : '') +
-      '<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ', the library picked on the job screen.' +
-      (PROLINER.inFile(r) ? '' : ' Pre hung doors do not go into the Proliner file.') + '</div></div>';
+    const G = (x, c) => '<div class="grp' + (c ? ' ' + c : '') + '">' + x + '</div>';   // 1.14: each question kept whole when the tablet sets them in two columns
+    h += '<div class="card swc"><h3>' + (askSwing(r) ? 'Swing, Hinges and Handle' : 'Hinges and Handle') + '</h3>' +
+      (askSwing(r) ? G('<label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+        (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') + gap) : '') +
+      G('<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty')) +
+      G(gap + '<label>Hinge size</label>' + chips(L.sizes.map(n => [n, fracIn(n) + ' Inch']), L.sizes.find(n => sameNum(n, g.size)) || '', 'hinge', ' data-part="size"')) +
+      G(gap + '<label>Hinge radius</label>' + chips(L.radii.map(n => [n, fracIn(n) + ' R']), L.radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"')) +
+      G(gap + '<label>Hinge backset</label>' + chips(L.backsets.map(n => [n, n]), lockShown(L.backsets, f.hBackset, L.backset), 'hBackset')) +
+      G(gap + '<label>' + (L.passive ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
+        chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lock, L.lock), 'lock'), 'lockg') +
+      (L.passive ? G(gap + '<label>Passive handle on the Proliner</label>' + chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lockP, L.passive), 'lockP'), 'lockg') : '') +
+      G('<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ', the library picked on the job screen.' +
+      (PROLINER.inFile(r) ? '' : ' Pre hung doors do not go into the Proliner file.') + '</div>') + '</div>';
   }
   if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + '</div>';
   if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + '</div>';
@@ -1058,8 +1155,8 @@ function viewDoor(){
     chips([['ok', 'Correct'], ['changed', 'Change it']], f.handle || '', 'handle');
   if(f.handle === 'changed'){
     const nh = f.newHandle || {};
-    const sel = (k, l) => '<label style="margin-top:10px">' + l + '</label><select data-h="' + k + '"><option value=""></option>' +
-      (LISTS[k] || []).map(v => '<option' + (nh[k] === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>';
+    const sel = (k, l) => '<div class="hsel"><label style="margin-top:10px">' + l + '</label><select data-h="' + k + '"><option value=""></option>' +
+      (LISTS[k] || []).map(v => '<option' + (nh[k] === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></div>';
     h += sel('handleType', 'Handle type') + sel('handleStyle', 'Handle style') + sel('hwColour', 'Finish');
   }
   h += '</div>';
@@ -1069,7 +1166,7 @@ function viewDoor(){
   h += ccamDoorCard(r);
   const left = todo(r);
   h += '<div class="card">' + (left.length ? '<div class="flag warn">Still to do: ' + esc(left.join(', ')) + '</div>' : '<div class="flag ok">This door is done.</div>') +
-    '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+    '<div class="sub" id="savestate" style="margin-top:8px"></div></div></div>';
   return h;
 }
 /* 1.7, Andrew 10 Dec (the sample screen): the door colours, grouped with
