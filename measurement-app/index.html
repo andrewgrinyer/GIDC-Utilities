@@ -9481,8 +9481,13 @@ function baDoor(op){
   const door = {style:styleName(style), family:styleFam(style), doorType:v.doorType || '', colour:v.paintColour || 'STD White',
     frame:v.frameColour || '', insert:v.insertColour || '', handleType:v.handleType || '',
     handle:!off && h ? h.name : '', handleKind:!off && hp ? hp.k + (h.rose && h.rose !== 'Standard' ? ' with the ' + h.rose + ' rose' : '') : '',
-    finish:!off ? v.hwColour || '' : ''};
-  const refs = {style:DOOR_PHOTOS[style] || '', handle:!off && ph ? ph[0] + '.jpg' : ''};
+    finish:!off ? (ph && ph[2]) || v.hwColour || '' : '',
+    /* 2.99.8: the handle spelled out for the AI, and the rose picture when the handle photo shows another rose */
+    lever:!off && hp ? hp.k === 'lever' : false,
+    rose:!off && h ? (h.rose === 'Standard' ? (h.name === 'Georgian' ? 'Georgian' : 'Plymouth') : h.rose) : '',
+    roseOther:!off && !!(ph && ph[1])};
+  const refs = {style:DOOR_PHOTOS[style] || '', handle:!off && ph ? ph[0] + '.jpg' : '',
+    rose:!off && ph && ph[1] && h ? rosePhotoOf(h, ph[2] || v.hwColour) : ''};
   const words = [door.style, isGdl(o) ? [door.frame && 'Frame ' + door.frame, door.insert && 'Insert ' + door.insert].filter(Boolean).join(', ') : door.colour,
     door.handle ? door.handle + ' ' + hp.k + (h.rose !== 'Standard' ? ', ' + h.rose + ' Rose' : '') + ', ' + door.finish : ''].filter(Boolean).join('  |  ');
   return {o, door, refs, words, styleFile:refs.style, handleFile:refs.handle};
@@ -9615,8 +9620,8 @@ async function baMake(job){
         return await ccamB64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92))); }catch(e){ return ''; } };
     const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); if(!r.ok) return ''; const b = await r.blob();
         return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
-    const [st, hd] = await Promise.all([pic(d.refs.style), pic(d.refs.handle)]);
-    const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd}},
+    const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
+    const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd, rose:ro}},
       p.upload ? {upload:p.upload} : {photo:p.id}));
     Object.assign(baState.links, j.links || {});
     job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',

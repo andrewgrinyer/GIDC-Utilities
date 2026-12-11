@@ -98,6 +98,7 @@ const COLOURS: Record<string, string> = {
 type Door = {
   style?: string; family?: string; doorType?: string; colour?: string; frame?: string; insert?: string;
   handle?: string; handleKind?: string; handleType?: string; finish?: string; leaves?: number;
+  lever?: boolean; rose?: string; roseOther?: boolean;
 };
 
 /* 2.99.8, Andrew 11 Dec: "it cannot change the style of the door ... it has
@@ -121,7 +122,28 @@ export function doorRules(style: string, ref: boolean): string[] {
   return L;
 }
 
-export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean }): string {
+/* 2.99.8, Andrew 11 Dec: "the handles need to be correctly done as well". The
+   handle is spelled out (lever or knob, model, rose, finish, where it goes) and
+   copied from its picture. Where Schlage has no photo of that lever on the
+   chosen rose, image 3 shows it on another rose and the rose comes on its own
+   as image 4. */
+export function handleRules(d: Door, refs: { style: boolean; handle: boolean; rose?: boolean }, pair: boolean): string[] {
+  const hn = refs.style ? 3 : 2, rn = hn + 1, lever = d.lever ?? /lever/i.test(String(d.handleKind ?? ""));
+  const what = lever ? "lever" : "knob", rose = clean(d.rose, 30), fin = clean(d.finish, 30);
+  const L: string[] = [];
+  L.push(`THE HANDLE IS FIXED TOO. Remove every old handle, knob and rose completely. Put on the Schlage ${clean(d.handle, 40)} ${what}` +
+    `${rose ? ` on the ${rose} rose` : ""} in ${fin}, copied exactly from image ${hn}: the same ${what} shape, the same rose${refs.rose ? ` (from image ${rn})` : ""}, the same finish and colour.`);
+  if (refs.rose) L.push(`Image ${hn} shows the ${what} on a different rose: ignore that rose. The rose to use is the ${rose} rose in image ${rn}.`);
+  L.push(`It is a ${what}${lever ? ", not a knob" : ", not a lever"}. Do not use any other handle design, no deadbolt, no keyhole, no extra plates or locks.`);
+  L.push(pair
+    ? "On the pair, put one handle on each door, both next to the astragal where the doors meet, at the same height as the old handles (about 36 inches from the floor). The two handles match."
+    : "Put it on the same edge and at the same height as the old handle (about 36 inches from the floor), on the latch side, away from the hinges.");
+  if (lever) L.push(`The lever points away from the latch edge, toward the hinge side${pair ? " of its own door" : ""}, level with the floor.`);
+  L.push(`Keep the handle a realistic size for an interior door (the rose about 2.5 inches across) and finish it in ${fin} exactly as in the picture: chrome is bright mirror like silver, satin nickel is soft brushed silver, matte black is flat black, satin brass is soft brushed gold.`);
+  return L;
+}
+
+export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean; rose?: boolean }): string {
   const type = clean(d.doorType, 40), style = clean(d.style, 60);
   const gdl = /GDL/i.test(String(d.family ?? "")) || /^GDL/i.test(type);
   const pair = /double/i.test(type), bifold = /bifold/i.test(type), slide = /bypass|barn|pocket/i.test(type);
@@ -129,7 +151,7 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean }):
   const mirror = /mirror/i.test(style);
   const L: string[] = [];
   L.push("Edit this real photo of a doorway in a customer's home. It is for a door replacement estimate, so it must look like a real photo taken after the new doors were installed.");
-  L.push(`Image 1 is the BEFORE photo.${refs.style ? " Image 2 is the door style the customer chose." : ""}${refs.handle ? ` Image ${refs.style ? 3 : 2} is the handle they chose.` : ""}`);
+  L.push(`Image 1 is the BEFORE photo.${refs.style ? " Image 2 is the door style the customer chose." : ""}${refs.handle ? ` Image ${refs.style ? 3 : 2} is the handle they chose.` : ""}${refs.handle && refs.rose ? ` Image ${refs.style ? 4 : 3} is the rose (the round plate behind the handle) they chose.` : ""}`);
   L.push(`Replace ONLY the existing door${pair || bifold || slide ? "s" : ""} in the doorway with ${pair || bifold || slide ? "new " : ""}${pair ? "double doors (a pair)" : bifold ? "bifold doors" : slide ? `${type.replace(/^GDL\s*/i, "").toLowerCase()} sliding doors`.replace("bypass sliding", "sliding bypass") : "a new door"} in the style "${style}". The new door${pair || bifold || slide ? "s fill" : " fills"} the same opening.`);
   L.push(...doorRules(style, refs.style));
   if (pair || bifold || slide) L.push(`Every leaf is the same exact door design${refs.style ? " as image 2" : ""}.`);
@@ -138,8 +160,7 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean }):
   } else {
     L.push(`Paint colour of the new doors: ${colour}. Do NOT keep or copy the colour of the old doors.`);
     if (pair) L.push("Where the two doors meet, the astragal (the vertical moulding strip) is part of the new doors: give it the same new colour. Do not leave it in the old colour.");
-    if (refs.handle && d.handle)
-      L.push(`Replace the old handle${pair ? "s" : ""} with the ${clean(d.handle, 60)} ${clean(d.handleKind, 60) || "handle"} in ${clean(d.finish, 30)}, exactly as in image ${refs.style ? 3 : 2}, at the same height and on the same edge as the old handle${pair ? "s" : ""}. A lever points toward the hinge side.`);
+    if (refs.handle && d.handle) L.push(...handleRules(d, refs, pair));
     else if (/finger pull/i.test(String(d.handleType ?? ""))) L.push(`Use a small ${clean(d.handleType, 30).toLowerCase()} set into the door instead of a handle.`);
     else L.push("Keep a simple handle where the old one was.");
   }
@@ -319,16 +340,18 @@ Deno.serve(async (req) => {
       const r = await call(`picture ${name}`, `${origin}/${name}`, {});
       return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
     };
-    const refs = (body.refs ?? {}) as { style?: string; handle?: string };
-    const sent = (body.refImages ?? {}) as { style?: string; handle?: string };
+    const refs = (body.refs ?? {}) as { style?: string; handle?: string; rose?: string };
+    const sent = (body.refImages ?? {}) as { style?: string; handle?: string; rose?: string };
     const given = (v: unknown) => {      // the app sends the pictures it has; a link is the fallback
       const s = String(v ?? "").replace(/^data:image\/\w+;base64,/, "");
       if (!s || s.length > 4_000_000 || !/^[A-Za-z0-9+/]+=*$/.test(s)) return null;
       const u = unb64(s); return (u[0] === 0xff && u[1] === 0xd8) || u[0] === 0x89 ? u : null;
     };
-    const [styleImg, handleImg] = await Promise.all([given(sent.style) ?? ref(refs.style), given(sent.handle) ?? ref(refs.handle)]);
+    const [styleImg, handleImg, roseImg0] = await Promise.all([given(sent.style) ?? ref(refs.style), given(sent.handle) ?? ref(refs.handle),
+      given(sent.rose) ?? ref(refs.rose)]);
+    const roseImg = handleImg ? roseImg0 : null;
     const door = (body.door ?? {}) as Door;
-    const prompt = afterPrompt(door, { style: !!styleImg, handle: !!handleImg });
+    const prompt = afterPrompt(door, { style: !!styleImg, handle: !!handleImg, rose: !!roseImg });
 
     const sz = sizeOf(before0), side = sz && rotated(before0) ? { w: sz.h, h: sz.w } : sz;
     const ratio = side && side.w && side.h ? side.w / side.h : 0.75;
@@ -344,7 +367,7 @@ Deno.serve(async (req) => {
         straightened = true;
       } catch (e) { note = "Could not straighten the photo, the original is used: " + (e as Error).message; before = before0; }
     }
-    const inputs = [before, ...(styleImg ? [styleImg] : []), ...(handleImg ? [handleImg] : [])];
+    const inputs = [before, ...(styleImg ? [styleImg] : []), ...(handleImg ? [handleImg] : []), ...(roseImg ? [roseImg] : [])];
     let afters: Uint8Array[] = [];
     const errors: string[] = [];
     if (provider === "openai") {
