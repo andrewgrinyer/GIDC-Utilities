@@ -195,9 +195,7 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 
 ## Questions For Andrew
 
-All answered on 11 Dec (see the sections above), except one:
-
-- **Dealer address:** the Access Site Address, City, Province and Phone are the dealer's own (South Florida Doors' Davie address in the screenshot), and only the First Name street number comes from the customer. To confirm.
+All answered on 11 Dec (see the sections above). Dealer address confirmed by Andrew: Site Address, City, Province and Phone are the dealer's own; only the First Name (the customer's street number) comes from the customer.
 
 Also settled by the size check: ReStile on bifolds and pivots comes from the dealer portal, ticked when required. Barn pairs go in with the width and height of each half (24, not 48), as the portal does now.
 
