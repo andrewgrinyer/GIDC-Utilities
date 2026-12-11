@@ -37,14 +37,14 @@ if (-not $OutFile) {
   $here = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
   $OutFile = Join-Path $here "access-write-probe-2-result.txt"
 }
-$script:lines = New-Object System.Collections.Generic.List[string]
+$script:ProbeOutLines = New-Object System.Collections.Generic.List[string]
 function Out2($text = "", $colour = "Gray") {
   Write-Host $text -ForegroundColor $colour
-  $script:lines.Add([string]$text)
+  $script:ProbeOutLines.Add([string]$text)
 }
 function Finish($code) {
   try {
-    [System.IO.File]::WriteAllLines($OutFile, $script:lines)
+    [System.IO.File]::WriteAllLines($OutFile, $script:ProbeOutLines)
     Write-Host ""; Write-Host ("Saved to {0}" -f $OutFile) -ForegroundColor Cyan
   } catch { Write-Host ("Could not save: {0}" -f $_.Exception.Message) -ForegroundColor Red }
   exit $code
@@ -245,11 +245,11 @@ $types = Rows ("select distinct d.DoorTypeID from (DoorOrders as d inner join Es
 foreach ($ty in $types) {
   $tid = $ty["DoorTypeID"]
   if ($tid -eq $null -or $tid -is [System.DBNull]) { continue }
-  $lines = Rows ("select top 4 d.* from (DoorOrders as d inner join Estimates as e on e.OrderID = d.OrderID) where ($tagWhere) and d.DoorTypeID = $tid and (d.DoorTypeID <> 1 or d.DoorQuantity > 1) order by d.DoorOrderID desc")
-  if (-not $lines.Count) { continue }
+  $doorLines = Rows ("select top 4 d.* from (DoorOrders as d inner join Estimates as e on e.OrderID = d.OrderID) where ($tagWhere) and d.DoorTypeID = $tid and (d.DoorTypeID <> 1 or d.DoorQuantity > 1) order by d.DoorOrderID desc")
+  if (-not $doorLines.Count) { continue }
   Out2 ""
   Out2 ("  ===== door type {0} =====" -f $tid) "White"
-  foreach ($d in $lines) {
+  foreach ($d in $doorLines) {
     $bits = @()
     foreach ($c in $show) {
       if (-not $d.Contains($c)) { continue }

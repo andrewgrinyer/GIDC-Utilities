@@ -40,14 +40,14 @@ if (-not $OutFile) {
   $here = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
   $OutFile = Join-Path $here "access-write-probe-result.txt"
 }
-$script:lines = New-Object System.Collections.Generic.List[string]
+$script:ProbeOutLines = New-Object System.Collections.Generic.List[string]
 function Out2($text = "", $colour = "Gray") {
   Write-Host $text -ForegroundColor $colour
-  $script:lines.Add([string]$text)
+  $script:ProbeOutLines.Add([string]$text)
 }
 function Finish($code) {
   try {
-    [System.IO.File]::WriteAllLines($OutFile, $script:lines)
+    [System.IO.File]::WriteAllLines($OutFile, $script:ProbeOutLines)
     Write-Host ""; Write-Host ("Saved to {0}" -f $OutFile) -ForegroundColor Cyan
   } catch { Write-Host ("Could not save: {0}" -f $_.Exception.Message) -ForegroundColor Red }
   exit $code
