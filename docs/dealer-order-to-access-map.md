@@ -60,7 +60,9 @@ Grinyer retail orders in Access have **no door lines at all** (all 3 checked had
 | Pocket (6) | rounded slab | A, B on doubles | panel cut width = opening divided by doors |
 | Types 9 and 10 | rounded slab | A (B on 10, A Active) | Blank width = opening less 0.625 (type 9) or (opening less 0.75) divided by 2 (type 10); Blank height = opening height less 2.5 |
 
-PreviousDoorCount on panel rows is the number of doors on the lines before it. These sums live in the Access front end code, so step 3 reads that code to copy them exactly rather than from these examples.
+PreviousDoorCount on panel rows is the number of doors on the lines before it.
+
+**Which rules win (Andrew, 11 Dec): the dealer portal's own sizing rules** (panelPlan, panelCut, stock blank lists, bypass overlap, Proliner cut sizes). One set of rules everywhere. The Access front end is only a cross check: before the first write, the portal's rules are run over recent orders already in Access and every difference is shown to Andrew.
 
 ## Part 1. The Customer (outside dealers only)
 
