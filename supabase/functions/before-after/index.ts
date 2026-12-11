@@ -180,14 +180,16 @@ export const STRAIGHT_PROMPT =
    the real door picture and handle picture itself (always exact); the AI then
    only touches up light and shadow on that picture for the other options. */
 export const CORNERS_PROMPT =
-  "Find the interior door or doors that fill the main doorway in this photo. Reply with JSON only, in this form: " +
-  '{"found":true,"tl":[x,y],"tr":[x,y],"br":[x,y],"bl":[x,y],"leaves":2,"handles":[[x,y]]}. ' +
-  "tl, tr, br and bl are the four outer corners of the door slab itself (top left, top right, bottom right, bottom left): " +
-  "where the door meets the door frame or trim at the top, and where the door ends near the floor at the bottom. Do not include the trim or casing. " +
-  "If there are two doors side by side (a pair), give the corners of the pair together, as one shape. " +
-  "x and y are whole numbers from 0 to 1000: x from the left edge of the image, y from the top edge. " +
-  "leaves is the number of door panels across the opening. handles is the centre of each handle or knob. " +
-  'If there is no door, reply {"found":false}.';
+  "This photo shows a doorway in a home, taken for a door replacement. Find the main doorway: the opening inside the door frame where the new door or doors will hang. " +
+  "It may have doors in it (one, or a pair) or it may be empty. Give the four corners of that opening, on the inside edges of the door frame (the jambs): " +
+  "top left and top right where the side jambs meet the top of the opening, bottom left and bottom right where the side jambs meet the floor. " +
+  "If doors are in it, that is the outline of the doors themselves, not the trim or casing around them. " +
+  "Coordinates are numbers from 0 to 1000 across the image: x from the left edge (0) to the right edge (1000), y from the top edge (0) to the bottom edge (1000). " +
+  "If part of the opening is outside the photo, estimate where that corner would be (it may be below 0 or above 1000). " +
+  "Reply with JSON only, exactly in this form: " +
+  '{"found":true,"empty":false,"top_left":{"x":0,"y":0},"top_right":{"x":0,"y":0},"bottom_right":{"x":0,"y":0},"bottom_left":{"x":0,"y":0},"leaves":2,"handles":[{"x":0,"y":0}]}. ' +
+  "empty is true when there is no door in the opening. leaves is how many doors are in the opening. handles are the centres of any door handles or knobs. " +
+  'If there is no doorway in the photo at all, reply {"found":false}.';
 export function relightPrompt(refs: { style: boolean; handle: boolean }): string {
   return [
     "Image 1 already shows the correct NEW doors and handles, placed into the customer's real photo by our software. They are exactly what the customer bought.",
@@ -199,23 +201,45 @@ export function relightPrompt(refs: { style: boolean; handle: boolean }): string
     "Keep everything else exactly as it is: walls, trim, floor, furniture, framing. No text, labels or watermarks. Return one image with the same framing as image 1.",
   ].filter(Boolean).join("\n");
 }
+/* the finder: several Google models in turn (the image model last: it is the
+   one we know this key can use). Its answer is read whatever shape it comes in. */
 const vision = async (key: string, img: Uint8Array) => {
-  const models = [Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.8-flash", "gemini-3.6-flash"];
-  let last = "";
+  const tried: string[] = [];
+  const models = [Deno.env.get("GEMINI_VISION_MODEL") ?? "", "gemini-3.8-flash", "gemini-3.6-flash",
+    Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image"].filter((m, i, a) => m && a.indexOf(m) === i);
   for (const m of models) {
-    const r = await call("find the doors", `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+    const imageModel = /image/i.test(m);
+    const gc: Record<string, unknown> = imageModel ? { responseModalities: ["TEXT"], temperature: 0 } : { responseMimeType: "application/json", temperature: 0 };
+    const r = await call(`find the doors (${m})`, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: CORNERS_PROMPT }, { inline_data: { mime_type: mimeOf(img), data: b64(img) } }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
-    }, 45_000).catch((e) => { last = (e as Error).message; return null; });
+      body: JSON.stringify({ contents: [{ parts: [{ text: CORNERS_PROMPT }, { inline_data: { mime_type: mimeOf(img), data: b64(img) } }] }], generationConfig: gc }),
+    }, 45_000).catch((e) => { tried.push(`${m}: ${(e as Error).message}`); return null; });
     if (!r) continue;
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { last = `Google said ${r.status}: ${clean(j?.error?.message, 160)}`; continue; }
+    if (!r.ok) { tried.push(`${m}: Google said ${r.status} ${clean(j?.error?.message, 120)}`); continue; }
     const text = (j?.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
-    try { return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim()); } catch { last = "the door finder did not answer clearly"; }
+    console.log(`finder ${m} said: ${clean(text, 600)}`);
+    const m1 = /\{[\s\S]*\}/.exec(text);
+    try { const f = JSON.parse(m1 ? m1[0] : text); return { ...normCorners(f), model: m, raw: clean(text, 400) }; }
+    catch { tried.push(`${m}: answer was not readable: ${clean(text, 120)}`); }
   }
-  throw new Error(last || "the door finder did not answer");
+  throw new Error(tried.join(" | ") || "the door finder did not answer");
 };
+/* {top_left:{x,y}} or {tl:[x,y]} -> {tl:[x,y], ...} */
+function normCorners(f: Record<string, unknown>) {
+  const pt = (...keys: string[]) => {
+    for (const k of keys) {
+      const v = f?.[k] as unknown;
+      if (Array.isArray(v) && v.length >= 2) return [Number(v[0]), Number(v[1])];
+      if (v && typeof v === "object" && "x" in (v as object)) return [Number((v as { x: unknown }).x), Number((v as { y: unknown }).y)];
+    }
+    return null;
+  };
+  const hs = Array.isArray(f?.handles) ? (f.handles as unknown[]).map((h) => Array.isArray(h) ? [Number(h[0]), Number(h[1])]
+    : h && typeof h === "object" ? [Number((h as { x: unknown }).x), Number((h as { y: unknown }).y)] : null).filter(Boolean) : [];
+  return { found: f?.found !== false, empty: !!f?.empty, leaves: Number(f?.leaves) || 0, handles: hs,
+    tl: pt("top_left", "tl"), tr: pt("top_right", "tr"), br: pt("bottom_right", "br"), bl: pt("bottom_left", "bl") };
+}
 const temp = () => { const t = Number(Deno.env.get("GEMINI_TEMPERATURE") ?? "0.4"); return isFinite(t) && t >= 0 && t <= 2 ? t : 0.4; };
 async function gemini(key: string, model: string, prompt: string, imgs: Uint8Array[], aspect: string, t?: number): Promise<Uint8Array> {
   const parts: unknown[] = [{ text: prompt }, ...imgs.map((u) => ({ inline_data: { mime_type: mimeOf(u), data: b64(u) } }))];
@@ -325,7 +349,7 @@ Deno.serve(async (req) => {
       const img = imgIn(body.image);
       if (!img) return json({ error: "No photo" }, 400);
       try { return json({ ok: true, found: await vision(key, img) }); }
-      catch (e) { return json({ ok: true, found: { found: false }, note: (e as Error).message }); }
+      catch (e) { return json({ ok: true, found: { found: false }, note: "The door finder did not work: " + (e as Error).message }); }
     }
     if (action !== "photos" && action !== "make" && action !== "photo") return json({ error: "Unknown action" }, 400);
 

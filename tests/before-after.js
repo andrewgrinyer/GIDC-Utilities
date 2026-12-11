@@ -90,14 +90,17 @@ const server = http.createServer((q, r) => {
   if(before === after || !/After 3/.test(cap) || !gone) { console.log('FAIL view'); process.exitCode = 1; }
   await page.evaluate(() => document.getElementById('strip-test').remove());
   // 2.99.6: photos with no "Opening N" name, and a photo taken on the phone
-  await page.evaluate(() => {
+  const fixB64 = fs.readFileSync(path.join(FIX, 'before.jpg')).toString('base64');
+  await page.evaluate(fixB64 => {
     window.__sent = [];
     baCall = async b => { window.__sent.push(b);
       if(b.action === 'photos') return {ok:true, total:2, photos:[{id:'7', label:'', thumb:'/fix/before.jpg', web:'/fix/before.jpg'},
                                                       {id:'8', label:'Opening 1 Hall Closet', thumb:'/fix/before.jpg', web:'/fix/before.jpg'}]};
+      if(b.action === 'photo') return {ok:true, image:fixB64, mime:'image/jpeg'};
+      if(b.action === 'corners') return {ok:true, found:{found:true, tl:[150, 120], tr:[850, 120], br:[850, 950], bl:[150, 950], handles:[]}};
       if(b.action === 'make') return {ok:true, before:'x/b.jpg', afters:['x/a1.jpg','x/a2.jpg','x/a3.jpg'], links:{}, straightened:true};
       return {ok:true, links:{}}; };
-  });
+  }, fixB64);
   await page.evaluate(() => baStart(state.job)); await page.waitForSelector('[data-ba="pick"]');
   if(process.argv[3]) await page.screenshot({path:process.argv[3].replace(/\.png$/, '-photos.png')});
   const tiles = await page.$$eval('[data-ba="pick"]', b => b.map(x => x.textContent + (x.disabled ? ' DISABLED' : '')));
@@ -116,9 +119,19 @@ const server = http.createServer((q, r) => {
   await page.waitForSelector('[data-baop]');
   await page.selectOption('[data-baop]', {index:1});
   await page.click('[data-ba="make"]'); await page.waitForFunction(() => baState.step === 'review');
-  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({photo:b.photo, label:b.label, upload:b.upload ? b.upload.length : 0, style:(b.refImages.style || '').length, handle:(b.refImages.handle || '').length})));
+  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({label:b.label, composite:(b.composite || '').length, before:(b.before || '').length, style:(b.refImages.style || '').length})));
+  const asked = await page.evaluate(() => window.__sent.filter(b => b.action === 'photo').map(b => b.photo));
   console.log('make calls:', JSON.stringify(sent));
-  if(!(sent.length === 2 && sent[0].photo === '7' && sent[1].upload > 1000 && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 10683 * 4 / 3 * 1.5)) { console.log('FAIL make calls'); process.exitCode = 1; }
+  console.log('photos fetched from CompanyCam:', asked);
+  if(!(sent.length === 2 && asked.length === 1 && asked[0] === '7' && sent.every(x => x.composite > 1000 && x.before > 1000) && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 10683 * 4 / 3 * 1.5)) { console.log('FAIL make calls'); process.exitCode = 1; }
+  // 2.99.10: no doorway found = no pictures, and the reason is shown
+  await page.evaluate(() => { const old = baCall; baCall = async b => b.action === 'corners' ? {ok:true, found:{found:false}, note:'The door finder did not work: test'} : old(b);
+    baState.step = 'confirm'; baState.pick = {id:'7', label:''}; baState.opId = state.job.openings[0].id; });
+  const n0 = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').length);
+  await page.evaluate(() => baMake(state.job));
+  const nf = await page.evaluate(() => ({err:baState.err, step:baState.step, makes:window.__sent.filter(b => b.action === 'make').length}));
+  console.log('not found:', JSON.stringify(nf));
+  if(nf.makes !== n0 || nf.step !== 'confirm' || !/No pictures were made/.test(nf.err)) { console.log('FAIL not found'); process.exitCode = 1; }
   console.log('errors', errors);
   if(errors.length) process.exitCode = 1;
   await browser.close(); server.close();

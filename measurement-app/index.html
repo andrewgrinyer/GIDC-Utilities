@@ -9570,7 +9570,6 @@ function baSheet(){
         esc(ccamLabel.door(o)) + '</option>').join('') + '</select></label>') +
       (op && !d ? '<p class="sure-final">No door is chosen on ' + esc(ccamLabel.door(op)) + ' yet. Pick the door first, or pick another opening.</p>' : '') +
       '<p class="sure-what"><b>' + esc(op ? ccamLabel.door(op) : (p.label || 'Your photo')) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
-      '<label class="ba-tick"><input type="checkbox" data-bastraight="1"' + (s.straighten ? ' checked' : '') + '> Straighten the photo first</label>' +
       '<p class="sure-why">Makes three after pictures. It takes about a minute and costs well under a dollar.</p>';
   }
   if(s.step === 'busy') b = '<p class="sure-what">Making the pictures. This takes about a minute, keep this screen open.</p>';
@@ -9652,7 +9651,7 @@ function baQuad(f, W, H){
   const w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2;
   let area = 0; for(let i = 0; i < 4; i++){ const a = q[i], b = q[(i + 1) % 4]; area += a[0] * b[1] - b[0] * a[1]; }
   area = Math.abs(area) / 2;
-  if(area < W * H * 0.02 || h < w * 0.9 || h > w * 6 || w < 30) return null;     // a door is taller than it is wide
+  if(area < W * H * 0.02 || h < w * 0.7 || h > w * 6 || w < 30) return null;     // a door opening is taller than it is wide
   return q;
 }
 /* straighten the photo so the door corners make an upright rectangle; trim the edges that come out empty */
@@ -9804,11 +9803,12 @@ async function baExact(job, p, d, op){
   if(p.upload) blob = await (await fetch('data:image/jpeg;base64,' + p.upload)).blob();
   else { const j = await baCall({action:'photo', job:job.id, photo:p.id}); blob = await (await fetch('data:' + (j.mime || 'image/jpeg') + ';base64,' + j.image)).blob(); }
   const photo = await baPhotoCanvas(blob);
-  const f = (await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)})).found;
+  const ans = await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)}), f = ans.found;
+  if(!f || f.found === false) throw new Error(ans.note || 'No doorway was found in this photo.');
   const q = baQuad(f, photo.width, photo.height);
-  if(!q) return null;
+  if(!q) throw new Error('The doorway found in this photo did not look right (' + ['tl','tr','br','bl'].map(k => JSON.stringify(f[k])).join(' ') + ').');
   const st = baStraighten(photo, q);
-  if(!st) return null;
+  if(!st) throw new Error('The photo could not be straightened.');
   const comp = await baCompose(st, d, op, f);
   return {before:await baJpeg(st.canvas, 0.9), composite:await baJpeg(comp, 0.92)};
 }
@@ -9830,14 +9830,12 @@ async function baMake(job){
         return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
     const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
     // 2.99.9: the exact after first; only if the doors cannot be found does the AI draw them (and the rep is told)
-    let ex = null, why = '';
-    try{ ex = await baExact(job, p, d, op); if(!ex) why = 'The doors could not be found in this photo, so these are AI only pictures. Check the door and handle very carefully, or use a straighter photo of the whole doorway.'; }
-    catch(err){ why = 'The exact picture could not be made (' + err.message + '), so these are AI only pictures. Check them very carefully.'; }
-    const j = ex
-      ? await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:true, door:d.door, refImages:{style:st, handle:hd}})
-      : await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd, rose:ro}},
-          p.upload ? {upload:p.upload} : {photo:p.id}));
-    if(why) j.note = why + (j.note ? ' ' + j.note : '');
+    /* 2.99.10, Andrew 11 Dec: never the AI drawing the door. If the doorway cannot be
+       found, no pictures are made and the rep is told why (no AI only fallback). */
+    let ex;
+    try{ ex = await baExact(job, p, d, op); }
+    catch(err){ throw new Error('No pictures were made: ' + err.message + ' Try a straight on photo that shows the whole doorway, top to floor.'); }
+    const j = await baCall({action:'make', job:job.id, label, before:ex.before, composite:ex.composite, straightened:true, door:d.door, refImages:{style:st, handle:hd}});
     Object.assign(baState.links, j.links || {});
     job.ba = {op:op.id, label, photo:p.id || 'upload', exact:!!ex, before:j.before, straightened:!!j.straightened, note:j.note || '',
       afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
@@ -9899,6 +9897,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.9 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.10 · 11 Dec 2026</div>
 </body>
 </html>
