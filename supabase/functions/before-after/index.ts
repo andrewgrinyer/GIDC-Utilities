@@ -174,13 +174,55 @@ export const STRAIGHT_PROMPT =
   "as if the photo was taken square to the wall. Change nothing else: the same doors, handles, colours, room and light. " +
   "Fill any new edge areas naturally from the room. No borders, no text.";
 
+/* 2.99.9, Andrew 11 Dec: the AI kept drawing the wrong door pattern and handle,
+   and the reps must not do anything extra. So the AI now only FINDS the doors
+   (their four corners, as numbers); the app straightens the photo and puts in
+   the real door picture and handle picture itself (always exact); the AI then
+   only touches up light and shadow on that picture for the other options. */
+export const CORNERS_PROMPT =
+  "Find the interior door or doors that fill the main doorway in this photo. Reply with JSON only, in this form: " +
+  '{"found":true,"tl":[x,y],"tr":[x,y],"br":[x,y],"bl":[x,y],"leaves":2,"handles":[[x,y]]}. ' +
+  "tl, tr, br and bl are the four outer corners of the door slab itself (top left, top right, bottom right, bottom left): " +
+  "where the door meets the door frame or trim at the top, and where the door ends near the floor at the bottom. Do not include the trim or casing. " +
+  "If there are two doors side by side (a pair), give the corners of the pair together, as one shape. " +
+  "x and y are whole numbers from 0 to 1000: x from the left edge of the image, y from the top edge. " +
+  "leaves is the number of door panels across the opening. handles is the centre of each handle or knob. " +
+  'If there is no door, reply {"found":false}.';
+export function relightPrompt(refs: { style: boolean; handle: boolean }): string {
+  return [
+    "Image 1 already shows the correct NEW doors and handles, placed into the customer's real photo by our software. They are exactly what the customer bought.",
+    "Your only job: make image 1 look like a real photograph taken after the installation. Blend the new doors into the room: natural light and soft shadows from the room, " +
+      "a soft shadow under the doors and along the trim, crisp detail, and the same photo grain and sharpness as the rest of the photo.",
+    `DO NOT CHANGE THE DOORS OR HANDLES. Keep exactly the same door design, the same number, shape and position of panels, the same grooves, glass and proportions, ` +
+      "the same paint colour, the same handles in the same places with the same shape and finish. Do not add or remove anything. Do not move anything.",
+    refs.style || refs.handle ? `${refs.style ? "Image 2 is the door" : ""}${refs.style && refs.handle ? " and image 3 is the handle" : refs.handle ? "Image 2 is the handle" : ""}, only to show fine detail. Do not redraw from them.` : "",
+    "Keep everything else exactly as it is: walls, trim, floor, furniture, framing. No text, labels or watermarks. Return one image with the same framing as image 1.",
+  ].filter(Boolean).join("\n");
+}
+const vision = async (key: string, img: Uint8Array) => {
+  const models = [Deno.env.get("GEMINI_VISION_MODEL") ?? "gemini-3.8-flash", "gemini-3.6-flash"];
+  let last = "";
+  for (const m of models) {
+    const r = await call("find the doors", `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+      method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: CORNERS_PROMPT }, { inline_data: { mime_type: mimeOf(img), data: b64(img) } }] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
+    }, 45_000).catch((e) => { last = (e as Error).message; return null; });
+    if (!r) continue;
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { last = `Google said ${r.status}: ${clean(j?.error?.message, 160)}`; continue; }
+    const text = (j?.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
+    try { return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim()); } catch { last = "the door finder did not answer clearly"; }
+  }
+  throw new Error(last || "the door finder did not answer");
+};
 const temp = () => { const t = Number(Deno.env.get("GEMINI_TEMPERATURE") ?? "0.4"); return isFinite(t) && t >= 0 && t <= 2 ? t : 0.4; };
-async function gemini(key: string, model: string, prompt: string, imgs: Uint8Array[], aspect: string): Promise<Uint8Array> {
+async function gemini(key: string, model: string, prompt: string, imgs: Uint8Array[], aspect: string, t?: number): Promise<Uint8Array> {
   const parts: unknown[] = [{ text: prompt }, ...imgs.map((u) => ({ inline_data: { mime_type: mimeOf(u), data: b64(u) } }))];
   const r = await call("google ai", `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
     // 2.99.8: a lower temperature keeps the AI closer to the door picture (GEMINI_TEMPERATURE to change it)
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["IMAGE"], temperature: temp(),
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["IMAGE"], temperature: t ?? temp(),
       imageConfig: { aspectRatio: aspect, imageSize: "2K" } } }),
   }, AI_MS);
   const j = await r.json().catch(() => ({}));
@@ -271,18 +313,34 @@ Deno.serve(async (req) => {
       const paths = (Array.isArray(body.paths) ? body.paths : []).map(String).filter((p) => p.startsWith(folder + "/") && !p.includes("..")).slice(0, 8);
       return json({ ok: true, links: paths.length ? await sign(paths) : {} });
     }
-    if (action !== "photos" && action !== "make") return json({ error: "Unknown action" }, 400);
+    const imgIn = (v: unknown, max = 12_000_000) => {   // a picture the app sends (base64 JPEG or PNG)
+      const s = String(v ?? "").replace(/^data:image\/\w+;base64,/, "");
+      if (!s || s.length > max || !/^[A-Za-z0-9+/]+=*$/.test(s)) return null;
+      const u = unb64(s); return (u[0] === 0xff && u[1] === 0xd8) || u[0] === 0x89 ? u : null;
+    };
+    // 2.99.9: where the doors are in the photo (the app sends the photo as it shows it)
+    if (action === "corners") {
+      const key = Deno.env.get("GEMINI_API_KEY") ?? "";
+      if (!key) return json({ error: "Add GEMINI_API_KEY in Supabase first", setup: true }, 400);
+      const img = imgIn(body.image);
+      if (!img) return json({ error: "No photo" }, 400);
+      try { return json({ ok: true, found: await vision(key, img) }); }
+      catch (e) { return json({ ok: true, found: { found: false }, note: (e as Error).message }); }
+    }
+    if (action !== "photos" && action !== "make" && action !== "photo") return json({ error: "Unknown action" }, 400);
 
     // 2.99.6: a photo can also come straight from the phone (upload), so
     // CompanyCam is only needed when the rep picks one of its photos.
     const upload = action === "make" ? String(body.upload ?? "").replace(/^data:image\/\w+;base64,/, "") : "";
     const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
-    if (!token && !upload) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
+    const made = action === "make" && !!body.composite;   // 2.99.9: the app made the after itself
+    if (!token && !upload && !made) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
     const ccHead = { Authorization: `Bearer ${token}`, Accept: "application/json" };
-    const ln = upload ? null : await call("our link", `${url}/rest/v1/companycam_projects?select=project_id&job_id=eq.${encodeURIComponent(id)}`, { headers: asService });
+    const ln = upload || made ? null : await call("our link", `${url}/rest/v1/companycam_projects?select=project_id&job_id=eq.${encodeURIComponent(id)}`, { headers: asService });
     const project = ln ? String(((ln.ok ? await ln.json().catch(() => []) : [])[0] ?? {}).project_id ?? "") : "";
     if (!project && action === "photos") return json({ ok: true, photos: [], total: 0, noProject: true });
-    if (!project && !upload) return json({ error: "This job has no CompanyCam project yet. Use Take or upload a photo instead." }, 404);
+    const composite = action === "make" ? imgIn(body.composite) : null, before1 = action === "make" ? imgIn(body.before) : null;
+    if (!project && !upload && !made) return json({ error: "This job has no CompanyCam project yet. Use Take or upload a photo instead." }, 404);
     const uriOf = (p: { uris?: { type?: string; uri?: string; url?: string }[] }, t: string) => {
       const u = (p.uris ?? []).find((x) => x.type === t); return String(u?.uri ?? u?.url ?? "");
     };
@@ -308,7 +366,56 @@ Deno.serve(async (req) => {
       return json({ ok: true, photos, total: all.length });
     }
 
-    // ---- make ----
+    // 2.99.9: the CompanyCam photo itself, so the app can work on it
+    if (action === "photo") {
+      const photoId = clean(body.photo, 40);
+      if (!/^[\w-]+$/.test(photoId)) return json({ error: "Which photo?" }, 400);
+      const pg = await call("the photo", `${CC}/photos/${encodeURIComponent(photoId)}`, { headers: ccHead });
+      const ph = pg.ok ? await pg.json().catch(() => null) : null;
+      if (!ph || String(ph.project_id) !== project) return json({ error: "That photo is not in this job's CompanyCam project" }, 404);
+      const src = uriOf(ph, "original") || uriOf(ph, "web");
+      if (!src) return json({ error: "CompanyCam has no file for that photo yet. Try again in a minute." }, 409);
+      const fb = await call("photo file", src, {});
+      const u = fb.ok ? new Uint8Array(await fb.arrayBuffer()) : null;
+      if (!u || u.length > MAX_IN) return json({ error: "The photo could not be read from CompanyCam" }, 502);
+      return json({ ok: true, image: b64(u), mime: mimeOf(u) });
+    }
+
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const store = async (name: string, u: Uint8Array) => {
+      const path = `${folder}/${stamp}-${name}.${mimeOf(u) === "image/png" ? "png" : mimeOf(u) === "image/webp" ? "webp" : "jpg"}`;
+      const r = await call(`store ${name}`, `${url}/storage/v1/object/${BUCKET}/${path}`, {
+        method: "POST", headers: { ...asService, "Content-Type": mimeOf(u), "x-upsert": "true" }, body: u,
+      });
+      if (!r.ok) throw new Error("The pictures could not be saved. Run before-after.sql in Supabase.");
+      return path;
+    };
+
+    // 2.99.9: the app sends the straightened before and its exact after; the AI only relights it
+    if (made) {
+      const comp = imgIn(body.composite), bef = imgIn(body.before);
+      if (!comp || !bef) return json({ error: "The pictures did not come through" }, 400);
+      const key = Deno.env.get("GEMINI_API_KEY") ?? "";
+      const sent = (body.refImages ?? {}) as { style?: string; handle?: string };
+      const st = imgIn(sent.style, 4_000_000), hd = imgIn(sent.handle, 4_000_000);
+      const gModel = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image";
+      const sz = sizeOf(comp), aspect = aspectOf(sz && sz.w && sz.h ? sz.w / sz.h : 0.75);
+      const n = Math.max(0, Math.min(2, Number(body.relights ?? 2)));
+      const afters: Uint8Array[] = [comp], errors: string[] = [];
+      if (key && n) {
+        const prompt = relightPrompt({ style: !!st, handle: !!hd });
+        const inputs = [comp, ...(st ? [st] : []), ...(hd ? [hd] : [])];
+        const res = await Promise.allSettled(Array.from({ length: n }, () => gemini(key, gModel, prompt, inputs, aspect, 0.2)));
+        res.forEach((r) => r.status === "fulfilled" ? afters.push(r.value) : errors.push(String((r.reason as Error)?.message ?? r.reason)));
+      }
+      const bPath = await store("before", bef);
+      const aPaths: string[] = [];
+      for (let i = 0; i < afters.length; i++) aPaths.push(await store(`after${i + 1}`, afters[i]));
+      return json({ ok: true, provider: "google", model: gModel, straightened: !!body.straightened, note: errors.length ? "Touched up pictures: " + errors[0] : "",
+        errors, before: bPath, afters: aPaths, links: await sign([bPath, ...aPaths]), label: clean(body.label, 120) });
+    }
+
+    // ---- make (AI only, 2.99.5 to 2.99.8; used when the doors could not be found) ----
     const provider = (Deno.env.get("BEFORE_AFTER_AI") ?? "google").toLowerCase() === "openai" ? "openai" : "google";
     const key = Deno.env.get(provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY") ?? "";
     if (!key) return json({ error: provider === "openai" ? "Add OPENAI_API_KEY in Supabase first" : "Add GEMINI_API_KEY in Supabase first", setup: true }, 400);
@@ -378,15 +485,6 @@ Deno.serve(async (req) => {
     }
     if (!afters.length) return json({ error: errors[0] || "No pictures came back", prompt }, 502);
 
-    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    const store = async (name: string, u: Uint8Array) => {
-      const path = `${folder}/${stamp}-${name}.${mimeOf(u) === "image/png" ? "png" : mimeOf(u) === "image/webp" ? "webp" : "jpg"}`;
-      const r = await call(`store ${name}`, `${url}/storage/v1/object/${BUCKET}/${path}`, {
-        method: "POST", headers: { ...asService, "Content-Type": mimeOf(u), "x-upsert": "true" }, body: u,
-      });
-      if (!r.ok) throw new Error("The pictures could not be saved. Run before-after.sql in Supabase.");
-      return path;
-    };
     const bPath = await store("before", before);
     const aPaths: string[] = [];
     for (let i = 0; i < afters.length; i++) aPaths.push(await store(`after${i + 1}`, afters[i]));
