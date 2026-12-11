@@ -116,9 +116,9 @@ const server = http.createServer((q, r) => {
   await page.waitForSelector('[data-baop]');
   await page.selectOption('[data-baop]', {index:1});
   await page.click('[data-ba="make"]'); await page.waitForFunction(() => baState.step === 'review');
-  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({photo:b.photo, label:b.label, upload:b.upload ? b.upload.length : 0})));
+  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({photo:b.photo, label:b.label, upload:b.upload ? b.upload.length : 0, style:(b.refImages.style || '').length, handle:(b.refImages.handle || '').length})));
   console.log('make calls:', JSON.stringify(sent));
-  if(!(sent.length === 2 && sent[0].photo === '7' && sent[1].upload > 1000 && sent[1].label === 'Opening 1 Hall Closet')) { console.log('FAIL make calls'); process.exitCode = 1; }
+  if(!(sent.length === 2 && sent[0].photo === '7' && sent[1].upload > 1000 && sent[1].label === 'Opening 1 Hall Closet' && sent[0].style > 10683 * 4 / 3 * 1.5)) { console.log('FAIL make calls'); process.exitCode = 1; }
   console.log('errors', errors);
   if(errors.length) process.exitCode = 1;
   await browser.close(); server.close();

@@ -100,6 +100,27 @@ type Door = {
   handle?: string; handleKind?: string; handleType?: string; finish?: string; leaves?: number;
 };
 
+/* 2.99.8, Andrew 11 Dec: "it cannot change the style of the door ... it has
+   to be exactly that door". The AI was changing the panel pattern and adding
+   glass. The door is spelled out from its name where the name says it
+   (panel count, glass or no glass), and image 2 is to be copied, never
+   redesigned. */
+export function doorRules(style: string, ref: boolean): string[] {
+  const n = /(\d+)\s*Panel/i.exec(style), lites = /(\d+)\s*Lite/i.exec(style);
+  const glassy = /lite|glass|mirror|glissade|louver|ventilated/i.test(style);
+  const solid = !glassy && /panel|shaker|flush|slab|smooth|textured|arch|roman|square/i.test(style);
+  const L: string[] = [];
+  L.push(`THE DOOR DESIGN IS FIXED. The customer bought exactly the door "${style}"${ref ? " shown in image 2" : ""}. ` +
+    `${ref ? "Copy image 2 exactly, as if it is the real product photo: " : "Show that exact door: "}the same number of panels, the same layout, the same panel shapes and proportions, the same edges and grooves.`);
+  if (n) L.push(`This door has exactly ${n[1]} recessed panel${n[1] === "1" ? "" : "s"}${ref ? ", laid out as in image 2" : ""}. Not more, not fewer.`);
+  if (lites) L.push(`This door has exactly ${lites[1]} glass lite${lites[1] === "1" ? "" : "s"}${ref ? ", laid out as in image 2" : ""}. Not more, not fewer.`);
+  if (solid) L.push("This door has NO glass, NO windows, NO mirror and NO louvers. It is solid painted wood panels only.");
+  else if (!glassy && ref) L.push("Use glass only if image 2 shows glass, and only where image 2 shows it.");
+  L.push("Do NOT invent, redesign, simplify or decorate the door. Do NOT add glass, windows, extra panels, extra grooves, raised mouldings, arches, carvings, hardware or patterns that the chosen door does not have, and do not leave out any that it has. " +
+    "If you are unsure about a detail, copy image 2. A different looking door is wrong, even if it looks nice.");
+  return L;
+}
+
 export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean }): string {
   const type = clean(d.doorType, 40), style = clean(d.style, 60);
   const gdl = /GDL/i.test(String(d.family ?? "")) || /^GDL/i.test(type);
@@ -109,7 +130,9 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean }):
   const L: string[] = [];
   L.push("Edit this real photo of a doorway in a customer's home. It is for a door replacement estimate, so it must look like a real photo taken after the new doors were installed.");
   L.push(`Image 1 is the BEFORE photo.${refs.style ? " Image 2 is the door style the customer chose." : ""}${refs.handle ? ` Image ${refs.style ? 3 : 2} is the handle they chose.` : ""}`);
-  L.push(`Replace ONLY the existing door${pair || bifold || slide ? "s" : ""} in the doorway with new ${pair ? "double doors (a pair)" : bifold ? "bifold doors" : slide ? `${type.replace(/^GDL\s*/i, "").toLowerCase()} sliding doors`.replace("bypass sliding", "sliding bypass") : "door"} in the style "${style}"${refs.style ? ", matching image 2 exactly: the same panels, grooves, glass and proportions" : ""}. The new doors fill the same opening.`);
+  L.push(`Replace ONLY the existing door${pair || bifold || slide ? "s" : ""} in the doorway with ${pair || bifold || slide ? "new " : ""}${pair ? "double doors (a pair)" : bifold ? "bifold doors" : slide ? `${type.replace(/^GDL\s*/i, "").toLowerCase()} sliding doors`.replace("bypass sliding", "sliding bypass") : "a new door"} in the style "${style}". The new door${pair || bifold || slide ? "s fill" : " fills"} the same opening.`);
+  L.push(...doorRules(style, refs.style));
+  if (pair || bifold || slide) L.push(`Every leaf is the same exact door design${refs.style ? " as image 2" : ""}.`);
   if (gdl) {
     L.push(`These are aluminum framed sliding closet doors.${d.frame ? ` Frame colour: ${clean(d.frame, 40)}.` : ""}${d.insert ? ` Panel inserts: ${clean(d.insert, 60)}.` : ""} No handles or knobs: the pull is part of the frame. Remove the old handles.`);
   } else {
@@ -130,11 +153,14 @@ export const STRAIGHT_PROMPT =
   "as if the photo was taken square to the wall. Change nothing else: the same doors, handles, colours, room and light. " +
   "Fill any new edge areas naturally from the room. No borders, no text.";
 
+const temp = () => { const t = Number(Deno.env.get("GEMINI_TEMPERATURE") ?? "0.4"); return isFinite(t) && t >= 0 && t <= 2 ? t : 0.4; };
 async function gemini(key: string, model: string, prompt: string, imgs: Uint8Array[], aspect: string): Promise<Uint8Array> {
   const parts: unknown[] = [{ text: prompt }, ...imgs.map((u) => ({ inline_data: { mime_type: mimeOf(u), data: b64(u) } }))];
   const r = await call("google ai", `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: aspect, imageSize: "2K" } } }),
+    // 2.99.8: a lower temperature keeps the AI closer to the door picture (GEMINI_TEMPERATURE to change it)
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["IMAGE"], temperature: temp(),
+      imageConfig: { aspectRatio: aspect, imageSize: "2K" } } }),
   }, AI_MS);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Google said ${r.status}: ${clean(j?.error?.message, 200)}`);

@@ -9606,7 +9606,15 @@ async function baMake(job){
   baState.err = ''; baState.step = 'busy'; baSheet();
   try{
     // the door and handle pictures go with the request (the site may sit behind a sign in)
-    const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); return r.ok ? toB64(new Uint8Array(await r.arrayBuffer())) : ''; }catch(e){ return ''; } };
+    /* 2.99.8: the door pictures in the app are small (about 177 x 472), so they are sent
+       3 times bigger, smoothed, on white, to give the AI a clearer door to copy */
+    const big = async blob => { try{ const im = await createImageBitmap(blob), k = Math.max(1, Math.min(4, 1400 / im.height));
+        const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+        g.drawImage(im, 0, 0, c.width, c.height); if(im.close) im.close();
+        return await ccamB64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92))); }catch(e){ return ''; } };
+    const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); if(!r.ok) return ''; const b = await r.blob();
+        return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
     const [st, hd] = await Promise.all([pic(d.refs.style), pic(d.refs.handle)]);
     const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd}},
       p.upload ? {upload:p.upload} : {photo:p.id}));
@@ -9671,6 +9679,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.7 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.8 · 11 Dec 2026</div>
 </body>
 </html>
