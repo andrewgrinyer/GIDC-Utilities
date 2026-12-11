@@ -21,6 +21,12 @@ Today an admin opens the order on the dealer portal, downloads the Excel order f
 
 The office server cannot be reached from the internet, and it should stay that way. So a small program runs on SVR-GDDC all the time and keeps a live connection open out to Supabase (the same kind of connection the portal uses to show live updates). The moment the order is submitted, Supabase tells it, and it writes into Access within seconds. Nothing is opened inward on the office network. If the server was off or restarting, it catches up the moment it is back. It runs as a Windows service or a task that starts with the server and restarts itself.
 
+## From The Estimate Details Screenshot (Andrew, 11 Dec)
+
+Client Name "2685 SFD Andruczyk" is First Name, a space, Last Name. Contact first name "2685", last name "SFD Andruczyk". Site Address shows Address1, City, Province. Phone is the dealer's (954). Products: Doors ticked. Sale Type Deal Doors, Sales Associate Andrew Grinyer, Showroom Mississauga, Estimate Status Sold, Price $1.00. This one shows Lead Source Repeat Customer, the last three show Whole Sale Dealer (46); the writer uses Whole Sale Dealer.
+
+Confirmed by Andrew: estimate status Sold, order status To Be Ordered, every other field filled the same as completed orders. Submit = a Grinyer admin pressing Write To Access. Double doors keep matching what Access has now (A Active, B).
+
 ## Two Kinds Of Order (Andrew, 11 Dec)
 
 - **Outside dealer orders** (SFD, CIN, CDC, PIT): Access has nothing yet, so the button writes all three parts below: the customer, the order and the doors.
