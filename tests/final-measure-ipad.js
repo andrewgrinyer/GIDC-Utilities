@@ -1,0 +1,91 @@
+// Final Measure 1.14 (Andrew 11 Dec): on a tablet (an iPad Air 2, 1024 x 768)
+// everything for one door fits on the screen without scrolling, turned
+// either way. The phone layout does not change. Fake Supabase, nothing
+// leaves the machine. Opens each kind of door at iPad Air 2 size in both
+// orientations (Safari bars taken off the height) and checks the page
+// does not scroll; the iPhone 13 door screen must keep its old height.
+//
+//   node tests/final-measure-ipad.js      (SHOTS=dir saves pictures)
+const { chromium, devices } = require(process.env.PLAYWRIGHT || 'playwright');
+const path = require('path'), fs = require('fs'), http = require('http');
+const DIR = path.join(__dirname, '..', 'final-measure');
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split('?')[0]); if(p === '/') p = '/index.html';
+  const f = path.join(DIR, p);
+  if(!f.startsWith(DIR) || !fs.existsSync(f)){ r.statusCode = 404; return r.end('nf'); }
+  r.setHeader('Content-Type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.png') ? 'image/png' : 'text/html'); r.end(fs.readFileSync(f));
+}).listen(8742);
+const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
+const [bif, sw] = form.rows;
+const add = (base, o, sold) => form.rows.push(Object.assign({}, base, o, {sold: Object.assign({}, base.sold, sold || {})}));
+add(sw, {id:'d-dbl', opening:'4', location:'Linen', doorType:'Double Swing', width:30, asRead:{width:30, height:80}});
+add(sw, {id:'d-ph', opening:'5', location:'Den', width:32.25, asRead:{width:32.25, height:80}}, {cond:'Rough Opening', openW:'32.25', openH:'81', swing:'LO'});
+add(sw, {id:'d-dph', opening:'6', location:'Office', doorType:'Double Pre-Hung', width:60, asRead:{width:60, height:80}}, {openW:'61', openH:'82', swing:'LI'});
+add(bif, {id:'d-bp', opening:'7', location:'Master Clst 2', doorType:'Bypass', qty:2});
+add(sw, {id:'d-barn', opening:'8', location:'Laundry', doorType:'Barn Door', width:36, asRead:{width:36, height:84}}, {openW:'36', openH:'84'});
+const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
+  customer_city:'Barrie', door_count:form.rows.length, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
+let fails = 0;
+const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  got: ' + JSON.stringify(got).slice(0, 700))); if(!ok) fails++; };
+// iPad Air 2 is 1024 x 768. Safari's address and tab bars take about 74 px off the
+// height; the home screen app gets the whole screen less the 20 px status bar.
+const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-landscape', 1024, 748], ['home-screen-portrait', 768, 1004]];
+(async () => {
+  const b = await chromium.launch();
+  const open = async (viewport, scale, extra) => {
+    const ctx = await b.newContext(Object.assign({viewport, deviceScaleFactor:scale, hasTouch:true, isMobile:true}, extra || {}));
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', e => errs.push(e.message)); page.errs = errs;
+    await page.route('https://baakegbtuygtldksmant.supabase.co/**', route => {
+      const u = new URL(route.request().url());
+      const j = x => route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(x)});
+      if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:null, measure_tech:true}]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([ORDER]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(ORDER);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_save') return j({saved:true, status:'draft'});
+      return j([]);
+    });
+    await page.goto('http://localhost:8742/');
+    await page.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
+    await page.goto('http://localhost:8742/');
+    await page.waitForSelector('[data-open="m1"]');
+    await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
+    await page.click('#dock .primary');
+    return {ctx, page};
+  };
+  // the worst case of each door: every chip row answered, the handle changed
+  const fill = async (page, i) => {
+    for(const sel of ['[data-set="slabW"][data-v="30"]', '[data-set="doorH"][data-v="80"]', '[data-set="handle"][data-v="changed"]', '[data-set="swing"]', '[data-set="hQty"]'])
+      { const e = await page.$(sel); if(e) await e.click({timeout:3000}).catch(err => console.log('CLICK FAIL ' + sel + ' door ' + i)); }
+  };
+  const goto = async (page, i) => { await page.evaluate(i => { const btn = document.createElement('button'); btn.dataset.door = i; document.body.appendChild(btn); btn.click(); btn.remove(); }, i); await page.waitForTimeout(80); };
+  for(const [name, w, h] of SIZES){
+    const {ctx, page} = await open({width:w, height:h}, 2);
+    for(let i = 0; i < form.rows.length; i++){
+      await goto(page, i); await fill(page, i); await page.evaluate(() => scrollTo(0, 0));
+      const r = form.rows[i];
+      const m = await page.evaluate(() => ({scroll: document.documentElement.scrollHeight, inner: innerHeight,
+        dockTop: document.getElementById('dock').getBoundingClientRect().top,
+        last: Math.max(...[...document.querySelectorAll('#app > *')].map(e => e.getBoundingClientRect().bottom))}));
+      if(process.env.PROBE) console.log(name, r.opening, await page.evaluate(() => [...document.querySelectorAll('.tcol')].map(c => c.offsetHeight + ':' + [...c.children].map(x => x.offsetHeight + (x.classList.contains('cont') || x.classList.contains('swc') ? '[' + [...x.children].map(y => y.offsetHeight).join(',') + ']' : '')).join('+')).join(' | ') + ' H=' + (innerHeight - document.querySelector('.dgrid').getBoundingClientRect().top - document.getElementById('dock').offsetHeight - 8)));
+      check(name + ' door ' + r.opening + ' (' + r.doorType + ') fits with no scrolling', m.scroll <= m.inner + 1, m);
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-' + name + '-door-' + r.opening + '.png')});
+    }
+    if(name === 'landscape'){   // turned over: the columns are set again for the new shape
+      await page.setViewportSize({width:768, height:950}); await page.waitForTimeout(400);
+      check('turned upright: two columns, no scrolling', await page.evaluate(() => document.querySelectorAll('.tcol').length === 2 && document.documentElement.scrollHeight <= innerHeight + 1), null);
+    }
+    check(name + ': no script errors', !page.errs.length, page.errs);
+    await ctx.close();
+  }
+  // the phone keeps its layout: same door screen height as before 1.14
+  const {ctx, page} = await open(devices['iPhone 13'].viewport, 3, {userAgent: devices['iPhone 13'].userAgent});
+  const hs = [];
+  for(let i = 0; i < form.rows.length; i++){ await goto(page, i); hs.push(await page.evaluate(() => document.documentElement.scrollHeight)); }
+  console.log('iPhone door heights ' + hs.join(','));
+  if(process.env.PHONE_HEIGHTS) check('iPhone door screens unchanged', hs.join(',') === process.env.PHONE_HEIGHTS, hs);
+  if(process.env.SHOTS){ await goto(page, 1); await page.screenshot({path:path.join(process.env.SHOTS, 'iphone-door-3.png'), fullPage:true}); }
+  await ctx.close();
+  await b.close(); srv.close();
+  console.log(fails ? fails + ' FAILED' : 'ALL PASS'); process.exit(fails ? 1 : 0);
+})();
