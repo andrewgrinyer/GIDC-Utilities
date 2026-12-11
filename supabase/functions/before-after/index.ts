@@ -7,8 +7,9 @@
 // the rep ticks the ones that look right (none ticked = no page).
 //
 // Actions, one per call:
-//   photos  the door photos in the job's CompanyCam project (newest first).
-//   make    one door photo -> optionally straightened (Andrew: no crooked
+//   photos  the photos in the job's CompanyCam project (newest first). 2.99.6:
+//           all of them; the app matches "Opening N" or the rep picks the opening.
+//   make    one door photo (from CompanyCam, or 2.99.6 uploaded from the phone) -> optionally straightened (Andrew: no crooked
 //           photos) -> three after pictures. All four are kept in the private
 //           Storage bucket before-after under <job id>/ and short links come back.
 //   links   short links again for pictures of a job (the estimate PDF uses them).
@@ -225,12 +226,16 @@ Deno.serve(async (req) => {
     }
     if (action !== "photos" && action !== "make") return json({ error: "Unknown action" }, 400);
 
+    // 2.99.6: a photo can also come straight from the phone (upload), so
+    // CompanyCam is only needed when the rep picks one of its photos.
+    const upload = action === "make" ? String(body.upload ?? "").replace(/^data:image\/\w+;base64,/, "") : "";
     const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
-    if (!token) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
+    if (!token && !upload) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
     const ccHead = { Authorization: `Bearer ${token}`, Accept: "application/json" };
-    const ln = await call("our link", `${url}/rest/v1/companycam_projects?select=project_id&job_id=eq.${encodeURIComponent(id)}`, { headers: asService });
-    const project = String(((ln.ok ? await ln.json().catch(() => []) : [])[0] ?? {}).project_id ?? "");
-    if (!project) return json({ error: "This job has no CompanyCam project yet. Take the door photos in the app first." }, 404);
+    const ln = upload ? null : await call("our link", `${url}/rest/v1/companycam_projects?select=project_id&job_id=eq.${encodeURIComponent(id)}`, { headers: asService });
+    const project = ln ? String(((ln.ok ? await ln.json().catch(() => []) : [])[0] ?? {}).project_id ?? "") : "";
+    if (!project && action === "photos") return json({ ok: true, photos: [], total: 0, noProject: true });
+    if (!project && !upload) return json({ error: "This job has no CompanyCam project yet. Use Take or upload a photo instead." }, 404);
     const uriOf = (p: { uris?: { type?: string; uri?: string; url?: string }[] }, t: string) => {
       const u = (p.uris ?? []).find((x) => x.type === t); return String(u?.uri ?? u?.url ?? "");
     };
@@ -245,27 +250,41 @@ Deno.serve(async (req) => {
         all.push(...rows);
         if (rows.length < 100) break;
       }
+      // 2.99.6 (Andrew 11 Dec: "there aren't any photos"): every photo of the
+      // project comes back, not only the ones named "Opening N". The app
+      // matches the name to an opening, or the rep picks the opening.
       const photos = all.map((p) => p as { id: string; description?: string; captured_at?: number; uris?: { type?: string; uri?: string; url?: string }[] })
-        .filter((p) => /^Opening\s+\S+/i.test(String(p.description ?? "")))
+        .filter((p) => uriOf(p, "thumbnail") || uriOf(p, "web"))
         .sort((a, b) => Number(b.captured_at ?? 0) - Number(a.captured_at ?? 0))
-        .map((p) => ({ id: String(p.id), label: clean(p.description, 120), at: p.captured_at ?? null, thumb: uriOf(p, "thumbnail") || uriOf(p, "web"), web: uriOf(p, "web") }));
-      return json({ ok: true, photos });
+        .slice(0, 120)
+        .map((p) => ({ id: String(p.id), label: clean(String(p.description ?? "").replace(/<[^>]*>/g, " "), 120), at: p.captured_at ?? null, thumb: uriOf(p, "thumbnail") || uriOf(p, "web"), web: uriOf(p, "web") }));
+      return json({ ok: true, photos, total: all.length });
     }
 
     // ---- make ----
     const provider = (Deno.env.get("BEFORE_AFTER_AI") ?? "google").toLowerCase() === "openai" ? "openai" : "google";
     const key = Deno.env.get(provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY") ?? "";
     if (!key) return json({ error: provider === "openai" ? "Add OPENAI_API_KEY in Supabase first" : "Add GEMINI_API_KEY in Supabase first", setup: true }, 400);
-    const photoId = clean(body.photo, 40);
-    if (!/^\d+$/.test(photoId) && !/^[\w-]+$/.test(photoId)) return json({ error: "Which photo?" }, 400);
-    const pg = await call("the photo", `${CC}/photos/${encodeURIComponent(photoId)}`, { headers: ccHead });
-    const ph = pg.ok ? await pg.json().catch(() => null) : null;
-    if (!ph || String(ph.project_id) !== project) return json({ error: "That photo is not in this job's CompanyCam project" }, 404);
-    const src = uriOf(ph, "original") || uriOf(ph, "web");
-    if (!src) return json({ error: "CompanyCam has no file for that photo yet. Try again in a minute." }, 409);
-    const fb = await call("photo file", src, {});
-    const before0 = fb.ok ? new Uint8Array(await fb.arrayBuffer()) : null;
-    if (!before0 || before0.length > MAX_IN) return json({ error: "The photo could not be read from CompanyCam" }, 502);
+    let before0: Uint8Array | null = null, photoLabel = clean(body.label, 120);
+    if (upload) {                           // 2.99.6: taken or picked on the phone
+      if (upload.length > 20_000_000 || !/^[A-Za-z0-9+/]+=*$/.test(upload)) return json({ error: "That photo is too big or not a picture" }, 400);
+      const u = unb64(upload);
+      if (!((u[0] === 0xff && u[1] === 0xd8) || u[0] === 0x89)) return json({ error: "That photo is not a JPEG or PNG" }, 400);
+      before0 = u;
+    } else {
+      const photoId = clean(body.photo, 40);
+      if (!/^[\w-]+$/.test(photoId)) return json({ error: "Which photo?" }, 400);
+      const pg = await call("the photo", `${CC}/photos/${encodeURIComponent(photoId)}`, { headers: ccHead });
+      const ph = pg.ok ? await pg.json().catch(() => null) : null;
+      if (!ph || String(ph.project_id) !== project) return json({ error: "That photo is not in this job's CompanyCam project" }, 404);
+      photoLabel = photoLabel || clean(String(ph.description ?? "").replace(/<[^>]*>/g, " "), 120);
+      const src = uriOf(ph, "original") || uriOf(ph, "web");
+      if (!src) return json({ error: "CompanyCam has no file for that photo yet. Try again in a minute." }, 409);
+      const fb = await call("photo file", src, {});
+      before0 = fb.ok ? new Uint8Array(await fb.arrayBuffer()) : null;
+      if (!before0 || before0.length > MAX_IN) return json({ error: "The photo could not be read from CompanyCam" }, 502);
+    }
+    if (!before0) return json({ error: "No photo" }, 400);
 
     const origin = (Deno.env.get("APP_ORIGIN") ?? "https://measurement.gidc.ca").replace(/\/+$/, "");
     const ref = async (f: unknown) => {
@@ -324,7 +343,7 @@ Deno.serve(async (req) => {
     for (let i = 0; i < afters.length; i++) aPaths.push(await store(`after${i + 1}`, afters[i]));
     const links = await sign([bPath, ...aPaths]);
     return json({ ok: true, provider, model: provider === "openai" ? oModel : gModel, straightened, note, errors,
-      before: bPath, afters: aPaths, links, label: clean(ph.description, 120) });
+      before: bPath, afters: aPaths, links, label: photoLabel });
   } catch (e) {
     console.log("failed: " + ((e as Error)?.message ?? e));
     return json({ error: "Before And After failed: " + ((e as Error)?.message ?? e) }, 502);

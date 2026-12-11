@@ -1,4 +1,4 @@
-// Quotation Utility 2.99.5: Before And After. Makes the estimate for a made up job
+// Quotation Utility 2.99.5/2.99.6: Before And After. Makes the estimate for a made up job
 // with Before And After pictures ticked, checks the page is there (and not when
 // none are ticked), and checks the review screen card and the rep's sheet.
 //   node tests/before-after.js out.pdf [shot.png]
@@ -70,6 +70,36 @@ const server = http.createServer((q, r) => {
   const warn = await page.evaluate(() => (document.querySelector('.ba-warn') || {}).textContent || '');
   console.log('warning:', warn);
   if(process.argv[3]) await page.screenshot({path:process.argv[3]});
+  // 2.99.6: photos with no "Opening N" name, and a photo taken on the phone
+  await page.evaluate(() => {
+    window.__sent = [];
+    baCall = async b => { window.__sent.push(b);
+      if(b.action === 'photos') return {ok:true, total:2, photos:[{id:'7', label:'', thumb:'/fix/before.jpg', web:'/fix/before.jpg'},
+                                                      {id:'8', label:'Opening 1 Hall Closet', thumb:'/fix/before.jpg', web:'/fix/before.jpg'}]};
+      if(b.action === 'make') return {ok:true, before:'x/b.jpg', afters:['x/a1.jpg','x/a2.jpg','x/a3.jpg'], links:{}, straightened:true};
+      return {ok:true, links:{}}; };
+  });
+  await page.click('[data-ba="start"]'); await page.waitForSelector('[data-ba="pick"]');
+  if(process.argv[3]) await page.screenshot({path:process.argv[3].replace(/\.png$/, '-photos.png')});
+  const tiles = await page.$$eval('[data-ba="pick"]', b => b.map(x => x.textContent + (x.disabled ? ' DISABLED' : '')));
+  console.log('photo tiles:', tiles);
+  await page.click('[data-ba="pick"][data-bai="0"]');
+  const off = await page.$eval('[data-ba="make"]', b => b.disabled);
+  await page.selectOption('[data-baop]', {index:1});
+  const on = await page.$eval('[data-ba="make"]', b => b.disabled);
+  console.log('unnamed photo: make disabled before picking the opening', off, ' after', on);
+  if(!(off && !on)) { console.log('FAIL opening pick'); process.exitCode = 1; }
+  await page.click('[data-ba="make"]'); await page.waitForFunction(() => baState.step === 'review');
+  await page.click('[data-ba="done"]');
+  await page.evaluate(() => baStart(state.job)); await page.waitForSelector('[data-ba="upload"]');
+  await page.click('[data-ba="upload"]');
+  await page.setInputFiles('#ba-file', path.join(FIX, 'before.jpg'));
+  await page.waitForSelector('[data-baop]');
+  await page.selectOption('[data-baop]', {index:1});
+  await page.click('[data-ba="make"]'); await page.waitForFunction(() => baState.step === 'review');
+  const sent = await page.evaluate(() => window.__sent.filter(b => b.action === 'make').map(b => ({photo:b.photo, label:b.label, upload:b.upload ? b.upload.length : 0})));
+  console.log('make calls:', JSON.stringify(sent));
+  if(!(sent.length === 2 && sent[0].photo === '7' && sent[1].upload > 1000 && sent[1].label === 'Opening 1 Hall Closet')) { console.log('FAIL make calls'); process.exitCode = 1; }
   console.log('errors', errors);
   if(errors.length) process.exitCode = 1;
   await browser.close(); server.close();

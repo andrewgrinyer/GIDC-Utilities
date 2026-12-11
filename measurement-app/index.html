@@ -9456,14 +9456,14 @@ setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
 const BA_ROLES = ['admin'];
 const BA_FN = '/functions/v1/before-after';
 const baOn = () => SB && !!state.me && BA_ROLES.indexOf(String(state.me.role || '')) !== -1 && !state.remote;
-const baState = {step:null, photos:null, pick:null, err:'', straighten:true, res:null, ticks:[], links:{}};
+const baState = {step:null, photos:null, total:0, noProject:false, pick:null, opId:'', err:'', straighten:true, res:null, ticks:[], links:{}};
 async function baCall(body){
   const r = await sb(BA_FN, {method:'POST', headers:sbHeaders(true), body:JSON.stringify(body)});
   const j = await r.json().catch(() => ({}));
   if(!r.ok) throw new Error(j.error || ('Before And After did not work (' + r.status + ')'));
   return j;
 }
-const baOpening = (job, label) => { const m = /^Opening\s+(\S+)/i.exec(label || '');
+const baOpening = (job, label) => { const m = /\bOpening\s+(\w+)/i.exec(label || '');
   return m ? (job.openings || []).find(op => String(op.number) === m[1]) || null : null; };
 /* what the opening will get: the included option with a door style */
 function baDoor(op){
@@ -9486,6 +9486,10 @@ const baTicked = job => job && job.ba ? (job.ba.afters || []).filter(a => a.on) 
 const baStale = job => { if(!job || !job.ba) return false;
   const op = (job.openings || []).find(o => o.id === job.ba.op), d = baDoor(op);
   return !d || d.words !== job.ba.words; };
+/* 2.99.6: the opening for the picked photo: its name, or the one the rep picks */
+const baDoorOps = job => (job.openings || []).filter(op => baDoor(op));
+const baPickOp = job => { const p = baState.pick; if(!p) return null;
+  return (baState.opId && (job.openings || []).find(op => op.id === baState.opId)) || baOpening(job, p.label); };
 function baCard(job){
   if(!baOn() || !job) return '';
   const b = job.ba, n = baTicked(job).length;
@@ -9507,16 +9511,23 @@ function baSheet(){
   if(s.step === 'loading') b = '<p class="sure-what">Getting the door photos from CompanyCam...</p>';
   if(s.step === 'photos'){
     const list = s.photos || [];
-    b = list.length ? '<p class="sure-why">Tap the photo of the opening to show. A straight on photo of the whole doorway works best.</p><div class="ba-grid">' +
-      list.map((p, i) => { const d = baDoor(baOpening(job, p.label));
-        return '<button type="button" class="ba-ph' + (d ? '' : ' off') + '" data-ba="pick" data-bai="' + i + '"' + (d ? '' : ' disabled') + '>' +
-          '<img src="' + esc(p.thumb) + '" alt="" loading="lazy"><span>' + esc(p.label) + (d ? '' : ' (no door chosen)') + '</span></button>'; }).join('') + '</div>'
-      : '<p class="sure-what">There are no opening photos in this job\'s CompanyCam project yet. Take them with Photo to CompanyCam on each opening.</p>';
+    /* 2.99.6, Andrew 11 Dec: every CompanyCam photo of the job shows, and a photo can be taken or picked on the phone */
+    b = '<div class="sure-row" style="justify-content:flex-start;margin:0 0 10px"><button type="button" class="btn btn-primary" data-ba="upload">Take or upload a photo</button></div>' +
+      (list.length ? '<p class="sure-why">Or tap a CompanyCam photo of the opening. A straight on photo of the whole doorway works best.</p><div class="ba-grid">' +
+      list.map((p, i) => { const op = baOpening(job, p.label), d = baDoor(op);
+        return '<button type="button" class="ba-ph" data-ba="pick" data-bai="' + i + '">' +
+          '<img src="' + esc(p.thumb) + '" alt="" loading="lazy"><span>' + esc(p.label || 'No name') + (op && !d ? ' (no door chosen)' : '') + '</span></button>'; }).join('') + '</div>'
+      : '<p class="sure-what">' + (s.noProject ? 'This job has no CompanyCam project yet.' : 'CompanyCam has no photos for this job yet.') +
+        ' Tap Take or upload a photo to use a photo from this phone.</p>');
   }
   if(s.step === 'confirm'){
-    const p = s.pick, d = baDoor(baOpening(job, p.label));
+    const p = s.pick, op = baPickOp(job), d = baDoor(op), ops = baDoorOps(job);
     b = '<img class="ccam-shot" src="' + esc(p.web || p.thumb) + '" alt="">' +
-      '<p class="sure-what"><b>' + esc(p.label) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
+      (p.label && !s.opId && d ? '' : '<label class="ba-tick" style="display:block">Which opening is this?<br><select data-baop="1" style="width:100%;margin-top:4px">' +
+        '<option value="">Pick the opening</option>' + ops.map(o => '<option value="' + esc(o.id) + '"' + (op && op.id === o.id ? ' selected' : '') + '>' +
+        esc(ccamLabel.door(o)) + '</option>').join('') + '</select></label>') +
+      (op && !d ? '<p class="sure-final">No door is chosen on ' + esc(ccamLabel.door(op)) + ' yet. Pick the door first, or pick another opening.</p>' : '') +
+      '<p class="sure-what"><b>' + esc(op ? ccamLabel.door(op) : (p.label || 'Your photo')) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
       '<label class="ba-tick"><input type="checkbox" data-bastraight="1"' + (s.straighten ? ' checked' : '') + '> Straighten the photo first</label>' +
       '<p class="sure-why">Makes three after pictures. It takes about a minute and costs well under a dollar.</p>';
   }
@@ -9533,7 +9544,7 @@ function baSheet(){
   el.innerHTML = '<div class="sure-card ba-card-w"><div class="sure-h">Before And After</div><div class="sure-b">' + b +
     (s.err ? '<p class="sure-final">' + esc(s.err) + '</p>' : '') +
     '<div class="sure-row">' +
-      (s.step === 'confirm' ? '<button class="btn" data-ba="back">Back</button><button class="btn btn-primary" data-ba="make">Make 3 pictures</button>' :
+      (s.step === 'confirm' ? '<button class="btn" data-ba="back">Back</button><button class="btn btn-primary" data-ba="make"' + (baDoor(baPickOp(job)) ? '' : ' disabled') + '>Make 3 pictures</button>' :
        s.step === 'review' ? '<button class="btn" data-ba="start">Make new ones</button><button class="btn btn-primary" data-ba="done">Done</button>' :
        s.step === 'busy' ? '' : '<button class="btn" data-ba="close">Close</button>') +
     '</div></div></div>';
@@ -9546,25 +9557,37 @@ async function baLinks(job, paths){
 async function baStart(job){
   if(!job.id) return toast('Save the job first');
   baState.err = ''; baState.step = 'loading'; baSheet();
-  try{ await persist(); baState.photos = (await baCall({action:'photos', job:job.id})).photos || []; baState.step = 'photos'; }
+  try{ await persist(); const j = await baCall({action:'photos', job:job.id});
+    baState.photos = j.photos || []; baState.total = j.total || 0; baState.noProject = !!j.noProject; baState.step = 'photos'; }
   catch(err){ baState.step = 'photos'; baState.photos = []; baState.err = err.message; }
   baSheet();
 }
 async function baMake(job){
-  const p = baState.pick, op = baOpening(job, p.label), d = baDoor(op);
+  const p = baState.pick, op = baPickOp(job), d = baDoor(op);
   if(!d) return;
+  const label = ccamLabel.door(op);
   baState.err = ''; baState.step = 'busy'; baSheet();
   try{
     // the door and handle pictures go with the request (the site may sit behind a sign in)
     const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); return r.ok ? toB64(new Uint8Array(await r.arrayBuffer())) : ''; }catch(e){ return ''; } };
     const [st, hd] = await Promise.all([pic(d.refs.style), pic(d.refs.handle)]);
-    const j = await baCall({action:'make', job:job.id, photo:p.id, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd}});
+    const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:baState.straighten, door:d.door, refs:d.refs, refImages:{style:st, handle:hd}},
+      p.upload ? {upload:p.upload} : {photo:p.id}));
     Object.assign(baState.links, j.links || {});
-    job.ba = {op:op.id, label:p.label, photo:p.id, before:j.before, straightened:!!j.straightened, note:j.note || '',
+    job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',
       afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
       at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
     baState.step = 'review'; persistBg(); render();
   }catch(err){ baState.step = 'confirm'; baState.err = err.message; }
+  baSheet();
+}
+/* 2.99.6: a photo taken or picked on the phone (made smaller like the CompanyCam photos) */
+async function baUpload(file){
+  try{
+    const blob = await ccamShrink(file);
+    baState.pick = {upload:await ccamB64(blob), web:URL.createObjectURL(blob), label:''};
+    baState.opId = ''; baState.err = ''; baState.step = 'confirm';
+  }catch(err){ baState.err = 'That photo could not be read'; }
   baSheet();
 }
 /* for the estimate PDF: the before and the ticked afters, as bytes */
@@ -9580,6 +9603,8 @@ async function baImages(job){
 document.addEventListener('change', e => {
   const t = e.target, job = state.job;
   if(t.dataset && t.dataset.bastraight){ baState.straighten = t.checked; return; }
+  if(t.dataset && t.dataset.baop){ baState.opId = t.value; baState.err = ''; return baSheet(); }
+  if(t.id === 'ba-file'){ const f = t.files && t.files[0]; t.value = ''; if(f) baUpload(f); return; }
   if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
     if(a){ a.on = t.checked; persistBg(); } }
 }, true);
@@ -9592,7 +9617,10 @@ document.addEventListener('click', async e => {
   if(a === 'close' || a === 'done'){ baState.step = null; baSheet(); return render(); }
   if(a === 'start') return baStart(job);
   if(a === 'back'){ baState.step = 'photos'; baState.err = ''; return baSheet(); }
-  if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
+  if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.opId = ''; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
+  if(a === 'upload'){ let i = document.getElementById('ba-file');
+    if(!i){ i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.id = 'ba-file'; i.style.display = 'none'; document.body.appendChild(i); }
+    return i.click(); }
   if(a === 'make') return baMake(job);
   if(a === 'open' && job.ba){
     baState.err = ''; baState.step = 'review'; baSheet();
@@ -9601,6 +9629,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.5 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.6 · 11 Dec 2026</div>
 </body>
 </html>
