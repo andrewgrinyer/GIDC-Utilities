@@ -1,6 +1,6 @@
 # Dealer Order Straight Into Access: The Map
 
-Draft 2, 11 Dec 2026, after the first read only probe. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
+Draft 3, 11 Dec 2026, after both read only probes and Andrew's screenshot. Nothing is built. This is what would be written where, for Andrew to check before anything touches Access.
 
 ## The Idea In One Paragraph
 
@@ -22,6 +22,30 @@ Today an admin opens the order on the dealer portal, downloads the Excel order f
 Making a dealer customer by hand and marking it sold writes **eight tables**, not two: Clients, Contacts, Addresses, Estimates, ProductsSelected (with 12 ProductsSelectedDetails rows), ProductsSelectedList and Orders. The upload then writes DoorOrders and one DoorOrderPanels row per line. The writer has to make every one of these, the same way, or Access screens may show the customer half made. Probe 2 reads the Contacts, Addresses and ProductsSelectedList columns and the 12 detail rows.
 
 Grinyer retail orders in Access have **no door lines at all** (all 3 checked had 0), which matches what you said.
+
+## What Probe 2 Found (11 Dec)
+
+**The customer.** Clients gets ClientName. Contacts gets first name, last name and phone, Primary yes, Active yes. Addresses gets Address1, City and Province, Billing yes, Active yes. ProductsSelectedList gets "Doors". The 12 detail rows are Templated, Ordered and Hardware Ordered set to 2, and Cost of Doors, Hardware, Shipping, Door ETA, Arrival, Cut, Prime, Paint and Packaging dates set to 0, all made by Ashley.
+
+**The codes.** Estimate status 7 = Sold. Order status 4 = To Be Ordered. Sale type 4 = Deal Doors. Lead source 46 = Whole Sale Dealer. Location 2 = Mississauga. Sales associate 2 = Andrew. Created by 3 = Ashley. Door lines made by the upload say created by 1 (Nadene).
+
+**Numbers.** EstimateNo and OrderNo both go up by one each time (EstimateNo 10903, OrderNo 5291 today). Each has one number already used twice, so the writer takes the highest plus one inside its transaction and checks it is free.
+
+**What the office types for a dealer customer (last 20 per dealer).** First Name is the street number from the address on almost every order (Question 1 answered). The phone is nearly always the same number per dealer, so it is the dealer's phone (Question 2 answered: use the dealer's phone from the portal). Province is the dealer's state (FL, OH, IL, PA). No postal code.
+
+**The doors: the upload works these out itself.**
+
+| Door type | Slab (Order) width | Panel rows | Other sums it does |
+|---|---|---|---|
+| Single swing (1) | opening | 1 row, A | |
+| Double swing (2), Dummy (7), AST (8) | opening divided by 2 | A Active, B | Blank (resized) = slab |
+| Bifold (3) | rounded slab per door | 2 per door: A B on door 1, C D on door 2, pins on A and D | Panel cut width: one door 15.75 on 32 (half less 0.25), two doors 14.53 on 58.875 (quarter less 0.1875). Panel cut height = opening height less 1.5 |
+| Bypass (4) | (opening + 1 overlap) divided by 2 | A, B | Overlap 1, panel cut = slab, panel cut height = opening height less 2.5, roller sets 2 |
+| Barn (5) | opening divided by doors | A, B | panel cut = slab, panel cut height = opening height |
+| Pocket (6) | rounded slab | A, B on doubles | panel cut width = opening divided by doors |
+| Types 9 and 10 | rounded slab | A (B on 10, A Active) | Blank width = opening less 0.625 (type 9) or (opening less 0.75) divided by 2 (type 10); Blank height = opening height less 2.5 |
+
+PreviousDoorCount on panel rows is the number of doors on the lines before it. These sums live in the Access front end code, so step 3 reads that code to copy them exactly rather than from these examples.
 
 ## Part 1. The Customer (outside dealers only)
 
@@ -131,18 +155,18 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 
 ## Questions For Andrew
 
-1. **First name.** For a dealer customer, what does the office type in First Name? Most dealer orders in Access have the street number there. Should the writer do the same?
-2. **Phone and province.** Every dealer customer in Access has a phone and a 2 letter province, but the portal order has neither box. Do you want a Customer Phone box added to the order (and email?), or should the dealer's own phone go in?
-3. **Who it is made by.** Dealer orders have sales associate 2 and created by 3. Who are 2 and 3 (Probe 2 shows), and should the writer always use those?
+1. **First name.** Answered by Probe 2: the street number.
+2. **Phone and province.** Probe 2 shows the office uses the dealer's own phone and the dealer's state. The writer takes both from the dealer's record in the portal. Confirm.
+3. **Who it is made by.** Sales associate Andrew, created by Ashley, as today? Door lines as Nadene (1), as the upload does?
 4. **Price.** Does the office type a price on a dealer estimate or order today? If yes, is it the portal's order total?
-5. **Job number.** When the office marks an estimate sold, does Access give the next job number by itself, or does someone type it? The writer must take it the same way so two jobs never share a number.
+5. **Job number.** Answered by Probe 2: highest plus one.
 6. **Anything else when sold.** The probe found eight tables. Does the office do anything else by hand on a new dealer order (a note, a team member, a production date)?
-7. **Panels.** Singles get one panel row. Probe 2 shows what doubles, bifolds and bypass get.
+7. **Panels.** Answered by Probe 2 (table above).
 8. **Door review.** After an upload someone ticks Reviewed on every door. Should written doors arrive unreviewed so that check still happens?
 9. **Blank lines.** Answered by the probe: dropped.
 10. **Grinyer orders.** Answered 11 Dec: the customer and job are already in Access, so only the doors are written into the existing job.
 11. **Split orders.** Part 2 of a split order needs its own Access job today. Should the button make it as a new customer named "SFD Cortes Part 2", or attach it to the first job?
-12. **The Access front end.** It is not next to the database on the server (Probe 2 looks further). Where is the file the office opens? Microsoft Access is installed on the server, so a copy of it could be read there for the exact upload code.
+12. **The Access front end.** Found: Front End - Versions, newest v2.9.5 (24 Nov 2026). Is that the one the office uses? Step 3 reads a copy of it.
 13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber, which the probe shows takes whole numbers only, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
 14. **Quick or hourly.** Should the task check the queue every 2 minutes (written almost at once), or is hourly with the dealer sync enough?
 15. **Hinges and handles.** See above.
