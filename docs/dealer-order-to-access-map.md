@@ -95,6 +95,10 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 
 **DoorOrderPanels**, one row per line on these singles: DoorStyleID (46 Kingston, 47 Rasario), DoorNumber 1, DoorPosition "A", DoorModel empty, Active and Pin No. Probe 2 shows what a double, bifold or bypass line gets (**Question 7**).
 
+**From Andrew's screenshot (Door Order Specifications, a Double Swing Dummy, 11 Dec).** Opening 36 x 80, quantity 2, Order Slab Width 18 (opening split across the doors), Blank (resized) Width 18. Two panel rows: Door 1 Position A and Door 2 Position B, both style Mercer, Model empty, Active ticked on A only. Mag Catch ticked, Bore Handle Hole not ticked. Hinge Quantity 2, Hinge Size 3, Hinge Radius 0.625. Handle Finish, Style, Handle and Trim filled (Matte Black, Schlage Residential, Latitude, Standard). Door Order Reviewed ticked by Ashley. So on a multi door line the writer makes one panel row per door (A, B, C...), and the slab width is the opening divided by the doors. Probe 2 confirms this across bifolds and bypass.
+
+**Where the extra fields come from.** Hinges and handles are not on the dealer portal order today. Final Measure records hinge quantity and size on Grinyer orders, so those can be written. **Question 15**: who fills hinges, radius and handles today, and when (at review by Ashley?), and should the writer fill them where the portal knows them?
+
 **Blank lines.** Order 1 has 12 lines and order 3 has 5, so the empty Excel lines are not kept. The writer writes only real doors (Question 9 answered).
 
 ---
@@ -141,6 +145,7 @@ One DoorOrders row per line. The three dealer orders show the upload fills more 
 12. **The Access front end.** It is not next to the database on the server (Probe 2 looks further). Where is the file the office opens? Microsoft Access is installed on the server, so a copy of it could be read there for the exact upload code.
 13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber, which the probe shows takes whole numbers only, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
 14. **Quick or hourly.** Should the task check the queue every 2 minutes (written almost at once), or is hourly with the dealer sync enough?
+15. **Hinges and handles.** See above.
 
 ## What Is Written Where In The Code (For Later)
 
