@@ -6,6 +6,11 @@ Draft 1, 11 Dec 2026. Nothing is built. This is what would be written where, for
 
 Today an admin opens the order on the dealer portal, downloads the Excel order form, makes the customer in Access by hand, marks it sold, and uploads the Excel into the order. The new way: an admin presses **Write To Access** on the order in the dealer portal. The portal cannot reach Access itself (Access lives on SVR-GDDC inside the office), so the press puts the order in a queue in Supabase. A new scheduled task on SVR-GDDC, the same kind as the dealer sync, picks it up within a couple of minutes, writes the customer, the order and the doors into Grinyer_be.accdb in one go (all or nothing), and sends the new Order Number back to the portal, so the order is linked straight away.
 
+## Two Kinds Of Order (Andrew, 11 Dec)
+
+- **Outside dealer orders** (SFD, CIN, CDC, PIT): Access has nothing yet, so the button writes all three parts below: the customer, the order and the doors.
+- **Grinyer orders** (sold jobs from the Quotation Utility): the customer and the job are already in Access, with no doors. Parts 1 and 2 are skipped. The button writes only the doors (Part 3) into that existing job, found through the Access link the job already carries. If that job already has any door lines, it stops and asks rather than add a second set.
+
 ## The Rule That Keeps It Safe
 
 **The doors must land in Access exactly as the Excel upload puts them there today, value for value.** The upload already says which table and column each value goes to (rows 2 and 36 of the UploadTemplate sheet), and the portal already works out every number for it (fillUploadDb). The writer uses that same code, so there is one source of truth and the UploadTemplate and Pricing Sheet do not change.
@@ -128,7 +133,7 @@ Straight from the upload block (UploadTemplate rows 37 onward). Every value is w
 7. **Panels.** How many DoorOrderPanels rows does one line get after an upload, one per line or one per door?
 8. **Hinges, valance, finger pulls, floor guides, bump stops.** After the upload, are these filled in by the upload button, or typed by the office?
 9. **Blank lines.** After an upload, does Access keep the empty Excel lines as zero rows, or drop them?
-10. **Grinyer retail orders.** Sold jobs from the Quotation Utility are already in Access as customers. For those, should the button write only the doors into the existing job? (I would say yes, as a second step.)
+10. **Grinyer orders.** Answered 11 Dec: the customer and job are already in Access, so only the doors are written into the existing job.
 11. **Split orders.** Part 2 of a split order needs its own Access job today. Should the button make it as a new customer named "SFD Cortes Part 2", or attach it to the first job?
 12. **The Access front end.** Where is the front end file the office opens, and may I read its upload code (a copy, opened read only)? That code answers Questions 6 to 9 for certain.
 13. **Lettered doors.** A door numbered 12A (a split inside an opening) cannot go in DoorOpeningNumber if that column only takes numbers, and today the Excel quietly sends the line position instead, which breaks the rule that door numbers never change. How does the office enter a 12A in Access today?
