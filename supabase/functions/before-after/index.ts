@@ -131,7 +131,7 @@ export function handleRules(d: Door, refs: { style: boolean; handle: boolean; ro
   const hn = refs.style ? 3 : 2, rn = hn + 1, lever = d.lever ?? /lever/i.test(String(d.handleKind ?? ""));
   const what = lever ? "lever" : "knob", rose = clean(d.rose, 30), fin = clean(d.finish, 30);
   const L: string[] = [];
-  L.push(`THE HANDLE IS FIXED TOO. Remove every old handle, knob and rose completely. Put on the Schlage ${clean(d.handle, 40)} ${what}` +
+  L.push(`THE HANDLE IS FIXED TOO. Image ${hn} is the ONLY handle allowed: every picture you make uses exactly this handle, never a different one. Remove every old handle, knob and rose completely. Put on the Schlage ${clean(d.handle, 40)} ${what}` +
     `${rose ? ` on the ${rose} rose` : ""} in ${fin}, copied exactly from image ${hn}: the same ${what} shape, the same rose${refs.rose ? ` (from image ${rn})` : ""}, the same finish and colour.`);
   if (refs.rose) L.push(`Image ${hn} shows the ${what} on a different rose: ignore that rose. The rose to use is the ${rose} rose in image ${rn}.`);
   L.push(`It is a ${what}${lever ? ", not a knob" : ", not a lever"}. Do not use any other handle design, no deadbolt, no keyhole, no extra plates or locks.`);
@@ -166,6 +166,8 @@ export function afterPrompt(d: Door, refs: { style: boolean; handle: boolean; ro
   }
   if (mirror) L.push("The mirror glass reflects the room in front of the doors realistically, with no person or camera visible in it.");
   L.push("Keep everything else exactly as it is: the door casing and trim (do not repaint it), walls, floor, ceiling, furniture and anything hanging on or near the door. Keep the room's real light and shadows on the new doors so they look installed.");
+  // 2.99.13, Andrew 11 Dec: the trim disappeared on one side
+  L.push("THE TRIM STAYS: the door casing (trim) on the LEFT side, the RIGHT side and across the TOP stays exactly as in image 1, the same width, shape and colour. Do not remove, cover, narrow or move any of it. The new doors sit inside the trim, in the same opening.");
   L.push("THE PHOTO MUST NOT MOVE: the same camera position, angle, zoom and crop as image 1. Do not straighten, rotate, stretch, zoom or crop it. Every wall, trim edge and object stays in exactly the same place in the picture. Only the doors and handles change.");
   L.push("Photorealistic. No text, labels, logos or watermarks. Return one image with exactly the same framing and size as image 1.");
   return L.join("\n");
@@ -304,7 +306,7 @@ function normCorners(f: Record<string, unknown>) {
   return { found: f?.found !== false, empty: !!f?.empty, leaves: Number(f?.leaves) || 0, handles: hs,
     tl: pt("top_left", "tl"), tr: pt("top_right", "tr"), br: pt("bottom_right", "br"), bl: pt("bottom_left", "bl") };
 }
-const temp = () => { const t = Number(Deno.env.get("GEMINI_TEMPERATURE") ?? "0.4"); return isFinite(t) && t >= 0 && t <= 2 ? t : 0.4; };
+const temp = () => { const t = Number(Deno.env.get("GEMINI_TEMPERATURE") ?? "0.25"); return isFinite(t) && t >= 0 && t <= 2 ? t : 0.25; };   // 2.99.13: 0.25 keeps the handle the same in all 3
 async function gemini(key: string, model: string, prompt: string, imgs: Uint8Array[], aspect: string, t?: number): Promise<Uint8Array> {
   const parts: unknown[] = [{ text: prompt }, ...imgs.map((u) => ({ inline_data: { mime_type: mimeOf(u), data: b64(u) } }))];
   const r = await call("google ai", `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
