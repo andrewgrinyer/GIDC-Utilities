@@ -20,7 +20,7 @@ Final draft for approval, 11 Dec 2026. Nothing is built. Every value is written 
 | Client Name | First name, a space, last name: "2685 SFD Andruczyk" | built from the two below | Clients.ClientName |
 | Contact Name, First Name | The street number of the customer's address: "2685" | portal Customer Address | FirstName, ContactFirstName |
 | Contact Name, Last Name | Dealer code, a space, customer last name: "SFD Andruczyk" | portal Dealer ID and Customer | LastName, ContactLastName |
-| Site Address | The dealer's own street address | dealer's record in the portal | Address1 |
+| Site Address | The order's house number (the same number as the First Name) in front of the dealer's street: "2685 W State Rd 84". The house number is what the production stickers need | First Name number plus the dealer's street from the dealer's record | Address1 |
 | City | The dealer's city | dealer's record | City |
 | Province | The dealer's state: FL, OH, IL, PA | dealer's record | Province |
 | Intersection, Postal Code | left empty | | |
@@ -60,7 +60,7 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 | Location | "Bed 1" | portal Location | DoorLocation |
 | Door Product Type | Interior Doors | portal style | DoorProductTypeID |
 | Door Type | Single Swing, Double Swing Dummy, Double Swing AST, Bifold, Bypass, Barn, Pocket, Premium Bifold, Single Pivot, Double Pivot | portal Door Type | DoorTypeID |
-| Quantity of Doors | 1, or 2 on a pair | portal Qty | DoorQuantity |
+| Quantity of Doors | 1, 2, and 3 or 4 on bypass. A 3 or 4 door bypass gets one panel row per door (A B C or A B C D), each door the stock width that covers the opening when shared out, the overlap split across the joints, and roller sets equal to the doors | portal Qty and the portal's bypass rules | DoorQuantity |
 | Opening Width | as the portal Excel sends it today (barn pairs: each half) | portal Width | DoorOpeningWidth |
 | Opening Height | as the portal sends it | portal Height | DoorOpeningHeight |
 | Door Core / Weight | Hollow Core (HC), Solid Core and so on | portal Product Type | DoorCore |
@@ -68,18 +68,18 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 | Order Slab Width and Height | the slab per door, from the portal's sizing rules | portal | DoorOrderWidth, DoorOrderHeight |
 | Door Order Status | Ready to Order | always | DoorOrderStatusID 1 |
 | Door Production Status | Order Pending | always | DoorProductionStatusID 1 |
-| Custom Note | left empty | | DoorNote |
+| Custom Note | the door's note | **new: a Door Note box on each line of the dealer portal order**, up to 255 characters (what Access holds) | DoorNote |
 | Door # and Position | one row per door: singles A; pairs A (Active ticked) and B; bifolds A B on door 1 and C D on door 2 with Pin on A and D | door type and quantity | DoorOrderPanels |
 | Style Marketing Name | the style name, "Mercer" | portal Door Style, matched to Access's own style list by name | DoorStyleID |
-| Model | left empty, as today | | DoorModel |
+| Model | the Glissade style number, from the style list (as the Excel sends it today); empty on other doors | portal Door Style | DoorModel |
 | Blank (resized) Width and Height | from the portal's sizing rules | portal | DoorResizedWidth, DoorResizedHeight |
 | Paint Colour | the colour, matched to Access's own colour list by name | portal Paint Colour | DoorPaintColourID, DoorPaintColourName |
 | Jamb, JambThickness | ticked with the jamb width on pre hung, otherwise off and 0 | portal | DoorJamb, DoorJambThickness |
-| Router and Stop | off | | DoorRouterStop |
+| Router and Stop | ticked when Router and Stop was chosen on that opening in the Quotation Utility; always off on dealer orders | Quotation Utility (the portal copy of the job needs to carry it, it does not yet) | DoorRouterStop |
 | ReRail | ticked when required | portal | DoorReRail |
-| ReStile | ticked when required (bifolds and pivots included) | portal | DoorReStile |
+| ReStile | ticked when required, by the portal's rule (see ReStile Rules below) | portal | DoorReStile |
 | Cut on Router | ticked on Single Swing and the double swings | door type | DoorCutOnRouter |
-| Bore Handle Hole | ticked on Single Swing | door type | DoorBoreHandleHole |
+| Bore Handle Hole | ticked unless the Proliner file says the lock (handle) type is None | Proliner file, Locks Type | DoorBoreHandleHole |
 | Mag Catch | ticked on Double Swing Dummy | door type | DoorMagCatch |
 | Astragal, Flush Bolt | ticked on Double Swing AST | door type | DoorAstragal, DoorFlushBolt |
 | Hinge Quantity, Hinge Size, Hinge Radius | from the Proliner file on the order, else Final Measure | Proliner file, Final Measure | DoorHingeQuantity, DoorHingeSize, DoorHingeRadius |
@@ -89,6 +89,17 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 | Reviewed By, Reviewed By Date | the admin who pressed Write To Access, and the time | portal login | DoorReviewedBy, DateTimeReviewedBy |
 
 ---
+
+## ReStile Rules (how the dealer portal decides today)
+
+The portal ticks ReStile itself on every line; nobody types it. It compares the stock blank with the finished door and looks at how much comes off the width:
+
+- **Bifold and Premium Bifold:** blanks come in 24, 30 and 36 only. The finished bifold width is taken up to the next of those. If more than 1 inch comes off one door, ReStile is ticked. A double bifold is judged per door (the opening shared between the doors), so a pair losing an inch each is the same rule.
+- **Pivot, Pocket, Barn:** the same 1 inch per door (Andrew, 1 Oct: "1 inch per door, 2 inches for a double set total").
+- **Bypass:** never. A bypass panel is always a full stock blank.
+- **Swing doors:** the double stile allowance: more than 0.700 off (0.400 on the shaker styles).
+- **Stile and rail doors (Plantation and the like):** never ReStile or ReRail.
+- ReRail is the same idea on the height: more than 1 inch off the bottom.
 
 ## Split Orders
 
