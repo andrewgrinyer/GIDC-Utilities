@@ -55,20 +55,20 @@ section.past{opacity:.55}
 h2{font-size:1.45vh;padding:.4vh .5vw;background:#17171A;color:#fff;display:flex;align-items:baseline;gap:.4vw;flex:none}
 h2 span{font-weight:500;color:#cfcfd4}
 h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;padding:.1vh .5vw;border-radius:1vh;letter-spacing:.1em}
-.blk{flex:1 1 0;min-height:0;padding:.3vh .45vw .2vh;border-bottom:1px solid #E2E2E6;overflow:hidden;font-size:var(--f,13px)}
-.blk:last-child{border-bottom:0}
-.bh{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap;gap:.3vw;font-size:max(10px,.95em)}
+.blk{flex:none;padding:.3vh .45vw .2vh;border-bottom:1px solid #E2E2E6;overflow:hidden;font-size:var(--f,13px)}
+.blk:last-child{border-bottom:0;flex:1 0 auto}
+.bh{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap;gap:.3vw;font-size:1.05em;line-height:1.2}
 .st{font-weight:800;letter-spacing:.08em;color:#C80000}
 .tt{color:#55555c;font-size:.9em}.tt b{color:#17171A;font-size:1.08em}
-.bar{height:3px;background:#EFEFF2;border-radius:2px;margin:.15vh 0;overflow:hidden}.bar i{display:block;height:100%;background:#2F9E44}
-.cg{font-size:.78em;font-weight:700;color:#6E6E76;text-transform:uppercase;letter-spacing:.06em;line-height:1.5;
+.bar{height:.25em;background:#EFEFF2;border-radius:2px;margin:.1em 0;overflow:hidden}.bar i{display:block;height:100%;background:#2F9E44}
+.cg{font-size:.72em;font-weight:700;color:#6E6E76;text-transform:uppercase;letter-spacing:.06em;line-height:1.15;
   display:flex;align-items:center;gap:.3em;white-space:nowrap;overflow:hidden}
 .sw{width:.8em;height:.8em;border-radius:2px;border:1px solid #bdbdc4;flex:none}
-.r{display:grid;grid-template-columns:2.6em minmax(0,1fr) 1.7em 3.2em;gap:.35em;align-items:center;line-height:1.36}
+.r{display:grid;grid-template-columns:2.6em minmax(0,1fr) 1.7em 3.2em;gap:.35em;align-items:center;line-height:1.2}
 .r .no{color:#8a8a92;font-size:.85em}
 .r b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r .p{text-align:right;font-weight:700}
-.r .s{text-align:center;font-size:.82em;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
+.r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
 .part .s{background:#FFF4D6;color:#8A5A00}.full .s{background:#E3F4E6;color:#1F6E31}.full b{color:#1F6E31}
 .none{color:#b0b0b6;font-style:italic;font-size:.85em}
 .ins{background:#fff;border-radius:.8vh;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column;overflow:hidden}
@@ -92,6 +92,13 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
 #msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border:1px solid #E2E2E6;
   border-radius:1vh;padding:2vh 2vw;font-size:2vh;color:#4b4b52;display:none;max-width:60vw;text-align:center;box-shadow:0 6px 30px #0002}
 .gidc-build{position:fixed;right:.6vw;bottom:.4vh;font-size:1vh;color:#a6a6ae}
+/* TV mode (Fire Stick Silk, or ?tv): a safe margin so the TV's overscan does not
+   cut the edges off (Andrew's photo 14 Dec), and a hint for full screen. */
+html.tv body{padding:4.5vh 3.5vw 4vh}
+html.tv .gidc-build{right:3.5vw;bottom:1.2vh}
+#fs{position:fixed;left:50%;bottom:1.2vh;transform:translateX(-50%);background:#17171A;color:#fff;font-size:1.6vh;
+  padding:.5vh 1.2vw;border-radius:2vh;display:none;z-index:5}
+html.tv.notfs #fs{display:block}
 </style>
 </head>
 <body>
@@ -104,7 +111,8 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
   <div class="ins"><div class="ititle"><span>INSTALLATION</span><em>by truck</em></div><div class="igrid" id="igrid"></div></div>
 </div>
 <div id="msg"></div>
-<div class="gidc-build">Production Board 1.0 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div id="fs">Press OK on the remote for full screen</div>
+<div class="gidc-build">Production Board 1.1 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -119,6 +127,26 @@ var SWATCH = {'extra white':'#F8F7F1','pure white':'#F1F1EC','alabaster':'#EDE4D
               'pearly':'#EEE8DC','chantilly lace':'#F4EFE3'};
 
 var state = null, lines = [], installs = [], rev = null, loading = false;
+
+/* ---- TV mode ---------------------------------------------------------------- */
+var TV = /[?&]tv\b/.test(location.search) || /Silk|AFT[A-Z]|FireTV|Android TV|SMART-TV|Web0S|Tizen/i.test(navigator.userAgent);
+if(/[?&]notv\b/.test(location.search)) TV = false;
+function fsState(){
+  var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  var el = document.documentElement, can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  /* the hint only where full screen exists, and only for the first two minutes */
+  el.className = (TV ? 'tv' : '') + (TV && can && !on && Date.now() - fsBorn < 120000 ? ' notfs' : '');
+}
+function goFull(){
+  var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+  if(f && !(document.fullscreenElement || document.webkitFullscreenElement)){ try { var p = f.call(el); if(p && p.catch) p.catch(function(){}); } catch(e){} }
+}
+var fsBorn = Date.now();
+fsState(); setTimeout(fsState, 121000);
+document.addEventListener('fullscreenchange', function(){ fsState(); setTimeout(function(){ if(rev !== null) fit(); }, 300); });
+document.addEventListener('webkitfullscreenchange', fsState);
+document.addEventListener('keydown', function(e){ if(TV && (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23 || e.key === ' ')) goFull(); });
+document.addEventListener('click', function(){ if(TV) goFull(); });
 
 function iso(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function addDays(d, n){ var x = new Date(d); x.setDate(x.getDate() + n); return x; }
@@ -271,16 +299,18 @@ function drawInstalls(mon, today){
 function over(els){ return els.some(function(b){ return b.scrollHeight > b.clientHeight + 1; }); }
 function fit(){
   var prod = $('prod'), secs = [].slice.call(prod.querySelectorAll('section'));
-  [].forEach.call(prod.querySelectorAll('.blk'), function(b){ b.style.flexGrow = b.getAttribute('data-rows'); });
+  /* Blocks take the height their orders need, so a busy step is not squeezed
+     by an empty one; the text size is the largest at which every day's four
+     blocks fit in the day (Fire Stick photo 14 Dec: rows were tiny). */
   function load(w){ return Math.max.apply(null, secs.filter(function(s){ return s.getAttribute('data-week') === w; })
       .map(function(s){ return [].reduce.call(s.querySelectorAll('.blk'), function(a, b){ return a + Number(b.getAttribute('data-rows')); }, 0); })); }
   var w1 = load('0'), w2 = load('1');
   prod.style.gridTemplateRows = 'auto minmax(0,' + w1 + 'fr) auto minmax(0,' + w2 + 'fr)';
-  var maxF = Math.round(window.innerHeight / 52);
+  var maxF = window.innerHeight / 40;
   ['0','1'].forEach(function(w){
     var wk = secs.filter(function(s){ return s.getAttribute('data-week') === w; });
-    var blks = [].concat.apply([], wk.map(function(s){ return [].slice.call(s.querySelectorAll('.blk')); }));
-    var lo = 5, hi = maxF;
+    var blks = wk;
+    var lo = 2, hi = maxF;
     wk.forEach(function(s){ s.style.setProperty('--f', hi + 'px'); });
     if(!over(blks)) return;
     while(hi - lo > 0.25){                     /* halve until it just fits */
@@ -291,7 +321,7 @@ function fit(){
     wk.forEach(function(s){ s.style.setProperty('--f', lo + 'px'); });
   });
   var g = $('igrid'), cells = [].slice.call(g.querySelectorAll('.ic'));
-  var lo2 = 5, hi2 = Math.round(window.innerHeight / 72);
+  var lo2 = 2, hi2 = window.innerHeight / 50;
   g.style.setProperty('--fi', hi2 + 'px');
   if(over(cells)){
     while(hi2 - lo2 > 0.25){
