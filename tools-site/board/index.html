@@ -44,7 +44,7 @@ body{background:#F4F3F1;font-family:"Segoe UI",Inter,-apple-system,Helvetica,Ari
 .live.stale .dot{background:#C80000;box-shadow:0 0 0 .45vh #C8000033}
 .live.stale{color:#C80000;font-weight:700}
 .clock{font-size:2.8vh;font-weight:700;margin-left:1vw;color:#17171A}
-.wrap{flex:1;min-height:0;display:grid;grid-template-columns:1.5fr 1fr;gap:.9vw}
+.wrap{flex:1;min-height:0;display:grid;grid-template-columns:1.75fr 1fr;gap:.9vw}
 .wrap>*{min-height:0}
 .prod{display:grid;gap:.5vh .45vw;min-height:0}
 .wl{grid-column:1/-1;font-size:1.25vh;font-weight:800;letter-spacing:.15em;color:#6E6E76;text-transform:uppercase}
@@ -52,6 +52,8 @@ section{background:#fff;border-radius:.8vh;overflow:hidden;box-shadow:0 1px 0 #E
   display:flex;flex-direction:column;min-height:0}
 section.today{outline:.3vh solid #C80000}
 section.past{opacity:.55}
+section.sum .blk{font-size:1.45vh;flex:none;padding:.25vh .45vw}
+section.sum .bar{height:.3vh}
 h2{font-size:1.45vh;padding:.4vh .5vw;background:#17171A;color:#fff;display:flex;align-items:baseline;gap:.4vw;flex:none}
 h2 span{font-weight:500;color:#cfcfd4}
 h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;padding:.1vh .5vw;border-radius:1vh;letter-spacing:.1em}
@@ -64,14 +66,14 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
 .cg{font-size:.72em;font-weight:700;color:#6E6E76;text-transform:uppercase;letter-spacing:.06em;line-height:1.15;
   display:flex;align-items:center;gap:.3em;white-space:nowrap;overflow:hidden}
 .sw{width:.8em;height:.8em;border-radius:2px;border:1px solid #bdbdc4;flex:none}
-.r{display:grid;grid-template-columns:2.6em minmax(0,1fr) 5.6em 1.7em 3.2em;gap:.35em;align-items:center;line-height:1.2}
+.r{display:grid;grid-template-columns:2.4em minmax(0,1fr) 5em 1.5em 3em;gap:.35em;align-items:center;line-height:1.2}
 .r .no{color:#8a8a92;font-size:.85em}
-.r b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r b{font-weight:500;overflow-wrap:anywhere}
 .r .p{text-align:right;font-weight:700}
 .r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
 .part .s{background:#FFF4D6;color:#8A5A00}.full .s{background:#E3F4E6;color:#1F6E31}.full b{color:#1F6E31}
 /* Access order status on every order (Board 1.2, Andrew 14 Dec) */
-.os{font-size:.74em;font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;
+.os{font-size:.7em;font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;border-radius:.4em;padding:0 .35em;line-height:1.45;background:#EEF0F6;color:#3A4A7A;text-align:center}
 .os.k-hold{background:#C80000;color:#fff}.os.k-wait{background:#FFF4D6;color:#8A5A00}
 .os.k-ready{background:#E3F4E6;color:#1F6E31}.os.k-done{background:#F1F1F3;color:#7a7a82}
@@ -118,7 +120,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.2 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.3 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -235,13 +237,14 @@ function dayCols(){
   var n = 4 + (extra[2] ? 3 : extra[1] ? 2 : extra[0] ? 1 : 0);
   return n;
 }
-function blockHtml(step, rows){
+function blockHtml(step, rows, sumOnly){
   var P = 0, D = 0, X = 0, orders = {};
   rows.forEach(function(l){ P += l.panels; D += Number(l.doors); X += Number(l.doors_done); orders[l.access_order_id] = 1; });
   var n = Object.keys(orders).length;
   var h = '<div class="blk" data-rows="' + (rows.length + 2) + '"><div class="bh"><span class="st">' + step[1].toUpperCase() +
     '</span><span class="tt"><b>' + P + '</b> pnl · <b>' + n1(D) + '</b> drs · <b>' + n + '</b> ord</span></div>' +
     '<div class="bar"><i style="width:' + (D ? Math.round(100 * X / D) : 0) + '%"></i></div>';
+  if(sumOnly) return h + '</div>';            /* next week: the quantities only */
   if(!rows.length) return h + '<div class="none">Nothing scheduled</div></div>';
   var lastCol = null;
   rows.forEach(function(l){
@@ -264,12 +267,12 @@ function draw(){
 
   var prod = $('prod'), h = '';
   [0, 7].forEach(function(off, wi){
-    h += '<div class="wl">' + (wi ? 'Next Week' : 'This Week') + '</div>';
+    h += '<div class="wl">' + (wi ? 'Next Week: booked quantities' : 'This Week') + '</div>';
     for(var i = 0; i < cols; i++){
       var d = addDays(mon, off + i), k = iso(d);
-      h += '<section class="' + (k === today ? 'today' : k < today ? 'past' : '') + '" data-week="' + wi + '">' +
+      h += '<section class="' + (k === today ? 'today' : k < today ? 'past' : '') + (wi ? ' sum' : '') + '" data-week="' + wi + '">' +
         '<h2>' + DAYS[d.getDay()] + ' <span>' + MONTHS[d.getMonth()] + ' ' + d.getDate() + '</span>' + (k === today ? '<em>TODAY</em>' : '') + '</h2>';
-      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || []); });
+      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || [], wi === 1); });
       h += '</section>';
     }
   });
@@ -320,15 +323,15 @@ function fit(){
   /* Blocks take the height their orders need, so a busy step is not squeezed
      by an empty one; the text size is the largest at which every day's four
      blocks fit in the day (Fire Stick photo 14 Dec: rows were tiny). */
-  function load(w){ return Math.max.apply(null, secs.filter(function(s){ return s.getAttribute('data-week') === w; })
-      .map(function(s){ return [].reduce.call(s.querySelectorAll('.blk'), function(a, b){ return a + Number(b.getAttribute('data-rows')); }, 0); })); }
-  var w1 = load('0'), w2 = load('1');
-  prod.style.gridTemplateRows = 'auto minmax(0,' + w1 + 'fr) auto minmax(0,' + w2 + 'fr)';
+  /* Andrew 14 Dec: this week in full, next week only the booked quantities
+     (no job names), so this week gets nearly all the height. */
+  prod.style.gridTemplateRows = 'auto minmax(0,1fr) auto auto';
   var maxF = window.innerHeight / 40;
-  ['0','1'].forEach(function(w){
+  ['0'].forEach(function(w){
     var wk = secs.filter(function(s){ return s.getAttribute('data-week') === w; });
     var blks = wk;
-    var lo = 2, hi = maxF;
+    /* and never so big that a client name has no room (about 25 em across a day) */
+    var hi = Math.min(maxF, wk.length ? wk[0].clientWidth / 19 : maxF), lo = Math.min(2, hi);
     wk.forEach(function(s){ s.style.setProperty('--f', hi + 'px'); });
     if(!over(blks)) return;
     while(hi - lo > 0.25){                     /* halve until it just fits */
