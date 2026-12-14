@@ -330,8 +330,10 @@ if ($WhatIfPreference) {
   foreach ($s in $Steps.Keys) {
     Say ("  " + $s.ToUpper()) "Cyan"
     $snap.lines | Where-Object { $_.step -eq $s } | Group-Object { $_.day } | Sort-Object Name | ForEach-Object {
-      $p = ($_.Group | Measure-Object panels -Sum).Sum; $d = ($_.Group | Measure-Object doors -Sum).Sum
-      $x = ($_.Group | Measure-Object doors_done -Sum).Sum
+      # Lines are ordered hashtables; Windows PowerShell 5.1 Measure-Object cannot read
+      # their keys (Andrew 14 Dec preview failed here), so add them up by hand.
+      $p = 0; $d = 0; $x = 0
+      foreach ($l in $_.Group) { $p += [double]$l.panels; $d += [double]$l.doors; $x += [double]$l.doors_done }
       $o = @($_.Group | ForEach-Object { $_.order_id } | Sort-Object -Unique).Count
       Say ("    {0}  {1,3} orders  {2,4} panels  {3,4} doors  {4,4} done" -f $_.Name, $o, $p, $d, $x)
     }
