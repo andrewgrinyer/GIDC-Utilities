@@ -94,7 +94,7 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 
 In Access the style is kept per panel (each Door # and Position row has its own Style), but Frame Colour, Insert Type and Insert Colour are kept once per door line. So a Glissade opening whose panels differ cannot be held exactly.
 
-Proposal: one door line, as now. Each panel row gets its own style. Frame Colour, Insert Type and Insert Colour on the line are taken from panel A. For any panel that differs from A, the writer adds it to the Custom Note automatically, for example "Panel C: Black frame, Mirror insert". The preview shows that note before anything is written, so it is never missed. (Waiting for Andrew's OK.)
+Proposal: one door line, as now. Each panel row gets its own style. Frame Colour, Insert Type and Insert Colour on the line are taken from panel A. For any panel that differs from A, the writer adds it to the Custom Note automatically, for example "Panel C: Black frame, Mirror insert". The preview shows that note before anything is written, so it is never missed. Approved by Andrew 14 Dec as the way to do it until Access is updated to hold frame and insert per panel.
 
 ## ReStile Rules (how the dealer portal decides today)
 
