@@ -47,7 +47,7 @@ const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.ex
 const STOCK_HINGE = '3.0_R0.2500';
 /* Final Measure 1.6, Andrew 10 Dec: the tech picks hinge size and radius,
    hinge backset and the handle (lock) at the house from the library's own
-   lists; reveal 0.094 all round, floor 0.5, measured from Carpet. */
+   lists; reveal 0.0938 all round on the stock library (0.094 would not load; GIDC Options 5.0 keeps 0.094, Andrew 14 Dec), floor 0.5, measured from Carpet. */
 const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
 const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
 const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
@@ -101,7 +101,7 @@ function stockMeasurement(r){
     I(5) + '<Handing>' + hand + '</Handing>\n' +
     I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
-    I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
+    I(5) + '<Reveal>0.0938</Reveal>\n' + I(5) + '<TopReveal>0.0938</TopReveal>\n' +
     I(5) + '<FloorReveal>' + floorRevealOf(r) + '</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     I(5) + '<FloorReference>Carpet</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +

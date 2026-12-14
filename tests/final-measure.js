@@ -192,15 +192,15 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const px = fs.readFileSync(await dl2.path(), 'utf8'), m3 = (px.match(/<Measurement Name="3">[\s\S]*?<\/Measurement>/) || [''])[0],
         m5 = (px.match(/<Measurement Name="5">[\s\S]*?<\/Measurement>/) || [''])[0];
   if(process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'fm-after.xml'), px);
-  check('XML door 3: Carpet, reveal 0.094, floor 0.75 as picked, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
-    /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0940</.test(m3) && /<FloorReveal>0\.7500</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
+  check('XML door 3: Carpet, reveal 0.0938, floor 0.75 as picked, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
+    /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0938</.test(m3) && /<FloorReveal>0\.7500</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
     /<Type>None<\/Type>/.test(m3) && /<Handing>Left</.test(m3) && /<SwingDirection>Inside</.test(m3) && /<Location>Bed 1</.test(m3), m3);
   check('pre hung door 5 is not in the file', !m5, m5);
   await page.evaluate(() => localStorage.setItem('fm:plLib', 'gidc'));
   const [dl3] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
   const g3 = fs.readFileSync(await dl3.path(), 'utf8');
   check('GIDC file door 3 after the final measure: 2 hinges, backset 0.1875, 3 Inch 0.25 R, Side Right, blank 32x84',
-    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>32x84</.test(g3) && /<FloorReveal>0\.7500</.test(g3), g3.slice(0, 2500));
+    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>32x84</.test(g3) && /<FloorReveal>0\.7500</.test(g3) && /<Reveal>0\.0940</.test(g3), g3.slice(0, 2500));
   check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));
