@@ -25,7 +25,7 @@
          seconds (gidc-production-board-sync.ps1); this page checks the
          revision every 5 seconds and redraws when it moves.
        Monday to Thursday always; Friday to Sunday only when something is
-         scheduled on them (Friday not yet answered, 14 Dec). -->
+         scheduled on them (Andrew 14 Dec: often closed Fridays). Installs the same. -->
 <script>window.GIDC_TOOL = {who: 'team'};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
@@ -235,9 +235,14 @@ function draw(){
 function drawInstalls(mon, today){
   var trucks = (state && state.trucks && state.trucks.length) ? state.trucks : TRUCKS_DEFAULT;
   var days = [];
-  var sat = installs.some(function(a){ return new Date(a.starts_at).getDay() === 6; });
+  /* Monday to Thursday always; Friday to Sunday only on a date with something
+     booked (Andrew 14 Dec: often closed Fridays). */
   [0, 7].forEach(function(off, wi){
-    for(var i = 0; i < (sat ? 6 : 5); i++) days.push({d: addDays(mon, off + i), wk2: wi === 1 && i === 0});
+    for(var i = 0; i < 7; i++){
+      var d = addDays(mon, off + i), k = iso(d);
+      if(i > 3 && !installs.some(function(a){ return a.starts_at.slice(0, 10) === k; })) continue;
+      days.push({d: d, wk2: wi === 1 && i === 0});
+    }
   });
   var g = $('igrid');
   g.style.gridTemplateColumns = '4vw repeat(' + trucks.length + ',minmax(0,1fr))';
