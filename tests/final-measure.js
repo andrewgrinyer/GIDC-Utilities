@@ -99,7 +99,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.waitForSelector('#pad', {state:'detached'});
   };
   const red = await page.$$eval('.padbox.need', b => b.map(x => x.textContent));
-  check('bifold: three widths and three heights on the drawing, all red until entered (1.7)', red.join('|') === 'Top W|Middle W|Bottom W|Left H|Middle H|Right H', red);
+  check('bifold: three widths, three heights and two diagonals, all red until entered (1.7, 1.16)', red.join('|') === 'Top W|Middle W|Bottom W|Left H|Middle H|Right H|Tap to enter|Tap to enter', red);
   await page.click('[data-padof="openW:wT"]');
   const picks = await page.$$eval('#pad .pk-whole button', b => b.map(x => x.textContent));
   check('the Quotation Utility picker opens: inches 12 to 72', picks[0] === '12' && picks[picks.length - 1] === '72', picks);
@@ -119,8 +119,17 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const labels = [];
   await page.click('[data-padof="openW:wT"]');
   for(const v of [49, 48.5, 49.25, 80.5, 80.25, 80.75]){ await page.waitForSelector('#pad'); labels.push(await page.innerText('#pad .pad-head b')); await inPad(v); }
-  check('the six open one after another, each labelled', labels.join('|') === 'Width at the Top, 1 of 6|Width in the Middle, 2 of 6|Width at the Bottom, 3 of 6|Height on the Left, 4 of 6|Height in the Middle, 5 of 6|Height on the Right, 6 of 6', labels);
-  check('the pad closes after the sixth', !(await page.$('#pad')), null);
+  // 1.16, Andrew 14 Dec: then the two diagonals, typed on the number pad; 3/4" apart is out of square
+  const typeIn = async v => { const w = Math.floor(v), e = Math.round((v - w) * 8);
+    for(const k of String(w)) await page.click('#pad [data-pk="' + k + '"]'); if(e) await page.click('#pad [data-pk="f' + e + '"]');
+    await page.click('#pad [data-pk="done"]'); await page.waitForTimeout(150); };
+  for(const v of [93.5, 94.25]){ await page.waitForSelector('#pad'); labels.push(await page.innerText('#pad .pad-head b')); await typeIn(v); }
+  check('the six then the two diagonals open one after another, each labelled', labels.join('|') === 'Width at the Top, 1 of 8|Width in the Middle, 2 of 8|Width at the Bottom, 3 of 8|Height on the Left, 4 of 8|Height in the Middle, 5 of 8|Height on the Right, 6 of 8|Diagonal, Top Left to Bottom Right, 7 of 8|Diagonal, Top Right to Bottom Left, 8 of 8', labels);
+  check('the pad closes after the last diagonal', !(await page.$('#pad')), null);
+  check('diagonals 3/4" apart: both red, out of square warning (1.16)', (await page.$$('.diags .padbox.need')).length === 2 && /Out of square: the diagonals are 93\.5" and 94\.25", 0\.75" apart/.test(await page.innerText('#square')), await page.innerText('#app'));
+  await page.click('[data-padof="openW:dgB"]'); await page.waitForSelector('#pad'); await typeIn(93.75);
+  await page.waitForTimeout(100); if(await page.$('#pad')) await page.click('#pad [data-pk="cancel"]');
+  check('1/4" apart is square: no warning, not red', !(await page.$('.diags .padbox.need')) && !(await page.innerText('#square')).trim(), await page.innerText('#square'));
   const flag = await page.innerText('#diffs');
   const used = await page.$$eval('.three .padbox.used', b => b.map(x => x.textContent));
   check('the sizes used are green on the drawing (48 1/2 and 80 1/4)', used.join('|') === '48 1/2"|80 1/4"', used);

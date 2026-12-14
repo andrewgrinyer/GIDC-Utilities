@@ -22,6 +22,9 @@ add(sw, {id:'d-dbl', opening:'4', location:'Linen', doorType:'Double Swing', wid
 add(sw, {id:'d-ph', opening:'5', location:'Den', width:32.25, asRead:{width:32.25, height:80}}, {cond:'Rough Opening', openW:'32.25', openH:'81', swing:'LO'});
 add(sw, {id:'d-dph', opening:'6', location:'Office', doorType:'Double Pre-Hung', width:60, asRead:{width:60, height:80}}, {openW:'61', openH:'82', swing:'LI'});
 add(bif, {id:'d-bp', opening:'7', location:'Master Clst 2', doorType:'Bypass', qty:2});
+add(bif, {id:'d-pk', opening:'9', location:'Ensuite', doorType:'Pocket', qty:1});
+add(bif, {id:'d-dpk', opening:'10', location:'Dining', doorType:'Pocket', qty:2});
+add(bif, {id:'d-pbf', opening:'11', location:'Hall Clst', doorType:'Premium Bifold', qty:2});
 add(sw, {id:'d-barn', opening:'8', location:'Laundry', doorType:'Barn Door', width:36, asRead:{width:36, height:84}}, {openW:'36', openH:'84'});
 const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
   customer_city:'Barrie', door_count:form.rows.length, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
@@ -68,8 +71,16 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
         dockTop: document.getElementById('dock').getBoundingClientRect().top,
         last: Math.max(...[...document.querySelectorAll('#app > *')].map(e => e.getBoundingClientRect().bottom))}));
       if(process.env.PROBE) console.log(name, r.opening, await page.evaluate(() => [...document.querySelectorAll('.tcol')].map(c => c.offsetHeight + ':' + [...c.children].map(x => x.offsetHeight + (x.classList.contains('cont') || x.classList.contains('swc') ? '[' + [...x.children].map(y => y.offsetHeight).join(',') + ']' : '')).join('+')).join(' | ') + ' H=' + (innerHeight - document.querySelector('.dgrid').getBoundingClientRect().top - document.getElementById('dock').offsetHeight - 8)));
+      if(/pocket|premium/i.test(r.doorType) && name === 'landscape')
+        check('door ' + r.opening + ' (' + r.doorType + ') is measured like a bifold: six sizes and two diagonals (1.16)', (await page.$$('.three .padbox')).length === 6 && (await page.$$('.diags .padbox')).length === 2, null);
       check(name + ' door ' + r.opening + ' (' + r.doorType + ') fits with no scrolling', m.scroll <= m.inner + 1, m);
       if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-' + name + '-door-' + r.opening + '.png')});
+    }
+    if(name === 'landscape'){   // 1.16: a bifold out of square, for the picture
+      await goto(page, 0);
+      await page.evaluate(() => { const r = state.order.form.rows[0]; r.final = Object.assign(r.final || {}, {wT:'48', wM:'47.75', wB:'48.125', hL:'80.5', hM:'80.25', hR:'80.375', dgA:'93.5', dgB:'94.25'}); threeToOpening(r); render(); });
+      check('out of square warning on the iPad screen', /Out of square/.test(await page.innerText('#square')), null);
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-landscape-out-of-square.png')});
     }
     if(name === 'landscape'){   // turned over: the columns are set again for the new shape
       await page.setViewportSize({width:768, height:950}); await page.waitForTimeout(400);
