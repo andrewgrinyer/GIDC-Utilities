@@ -323,6 +323,13 @@ not an error, which hid two silent failures. An RPC without
 
 ---
 
+### Production board TV (Tools 3.18, Andrew 14 Dec 2026)
+- tools.gidc.ca/board/ replaces the paper Cut, Prime, Paint and Packaging schedules: this week above next week, days across (Mon to Thu, Fri to Sun only when something is on them), the four steps stacked under each day, installs by truck on the right. Every order always shows (fixed TV, no scrolling): text shrinks per week row to fit.
+- The paper reports are the front end's q_DoorCutScheduleReport (detail 30), q_DoorPrdnScheduleReport (31, 32) and q_DoorPackagingScheduleReport (33): ProductsSelected type 1, ProductTypeDetailValue_Text not empty, door product types of product type 1, grouped by date, colour (DoorPaintColourName, DoorPaintColourCode), then sales date; panels = count of DoorOrderPanels rows; client = LastName, FirstName via Orders.EstimateID.
+- Door production status is per door LINE (DoorOrders.DoorProductionStatusID, names in def_DoorProductionStatus, two sets for product types 1 and 3). On 14 Dec almost every line sat at Order Pending, so "9/12 CUT" only fills in once the shop sets it. There is no Packed status; Package counts Ready for Install (a guess, told to Andrew).
+- Trucks: Appointments rows with ApptCalendarTableName def_Trucks; ApptCalendarName is the truck (GMC Cube Van = GMC 1, GMC 2 Cube Van, Ford Cube Van, Muffin Van). AutoApptID 4 install (kept only on the order's InstallBookedDate), 5 revisit (RevisitBookedDate).
+- Access cannot push, so gidc-production-board-sync.ps1 runs all the time (task "GIDC production board", at start up and checked every 10 minutes), reads every 20 s, sends a snapshot only when it changed, a heartbeat every 3 min. The page polls production_board_state.revision every 5 s (no supabase-js on the tools site) and shows red when the heartbeat is over 10 min old.
+
 ## 5. Open items
 
 - Rotate the service role key pasted in a transcript in September.
