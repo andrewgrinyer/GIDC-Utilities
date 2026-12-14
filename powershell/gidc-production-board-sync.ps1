@@ -357,6 +357,21 @@ if ($WhatIfPreference) {
 if (-not $Key) { Say "No key. Set GIDC_KPI_KEY on this machine, or pass -Key. Use -WhatIf to look without one." "Red"; exit 1 }
 
 # ---- the loop ----------------------------------------------------------------------
+# Only one copy may run. Replacing the task does not stop a copy that is
+# already running, so an older script kept sending its own board over the new
+# one (14 Dec: the order statuses came and went). The newest copy stops the rest.
+if (-not $Once) {
+  try {
+    Get-CimInstance Win32_Process -Filter "Name like 'powershell%' or Name like 'pwsh%'" -ErrorAction Stop |
+      Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -like '*gidc-production-board-sync*' -and
+                     "$($_.CommandLine)" -notmatch '-WhatIf|-Once|-NoRun' } |
+      ForEach-Object {
+        $old = $_.ProcessId
+        try { Stop-Process -Id $old -Force -ErrorAction Stop; Log ("stopped an older copy (process {0})" -f $old); Say ("Stopped an older copy, process $old") "Yellow" }
+        catch { Log ("could not stop an older copy (process {0}): {1}" -f $old, $_.Exception.Message) }
+      }
+  } catch { Log ("could not look for older copies: " + $_.Exception.Message) }
+}
 $lastHash = ""; $lastSent = [datetime]::MinValue; $lastFull = [datetime]::MinValue; $fails = 0
 Say ("Watching Access every {0} seconds. Ctrl+C to stop." -f $Seconds) "Green"
 Log "started"

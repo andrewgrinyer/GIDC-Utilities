@@ -108,6 +108,7 @@ if ($WhatIf) {
 
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
   Write-Host ("There is already a task called {0}. Replacing it." -f $TaskName) -ForegroundColor Yellow
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
 }
 $desc = "Keeps the live production board on the tools site up to date: reads Access every 20 seconds."
