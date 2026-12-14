@@ -38,7 +38,7 @@
    see "TV mode" in the script. */
 :root{--vh:1vh;--vw:1vw}
 html.stage,html.stage body{overflow:hidden}
-html.stage body{position:absolute;left:0;top:0;transform-origin:0 0;height:auto}
+html.stage body{position:fixed;left:0;top:0;transform-origin:0 0;height:auto}
 :root{color-scheme:light only}
 html,body{height:100%;overflow:hidden}
 body{background:#F4F3F1;font-family:"Segoe UI",Inter,-apple-system,Helvetica,Arial,sans-serif;color:#17171A;
@@ -128,7 +128,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.5 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.6 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -185,12 +185,23 @@ if(TV || MINTEXT > 2.5){
   STAGE = {w: Math.round(1920 * k), h: Math.round(1080 * k)};
 }
 function viewH(){ return STAGE ? STAGE.h : window.innerHeight; }
+/* the window's size before anything wide is drawn */
+var screenSize = {w: document.documentElement.clientWidth || window.innerWidth, h: document.documentElement.clientHeight || window.innerHeight};
+if(STAGE){
+  var vpm = document.querySelector('meta[name=viewport]');
+  if(vpm) vpm.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no');
+}
 function placeStage(){
   if(!STAGE) return;
   var root = document.documentElement, b = document.body;
   root.style.setProperty('--vh', STAGE.h / 100 + 'px'); root.style.setProperty('--vw', STAGE.w / 100 + 'px');
   b.style.width = STAGE.w + 'px'; b.style.height = STAGE.h + 'px';
-  var sx = window.innerWidth / STAGE.w, sy = window.innerHeight / STAGE.h;
+  /* The screen's size, read from the page's own box and not from innerWidth:
+     on Silk a wide stage made innerWidth grow to the stage's width, so the
+     board was never shrunk and came out cropped (Andrew's photo 14 Dec). */
+  var vw = root.clientWidth || screenSize.w, vh = root.clientHeight || screenSize.h;
+  if(vw > STAGE.w * 0.98 || vh > STAGE.h * 0.98){ vw = screenSize.w; vh = screenSize.h; }
+  var sx = vw / STAGE.w, sy = vh / STAGE.h;
   b.style.transform = 'scale(' + sx + ',' + sy + ')';
 }
 function fsState(){
