@@ -122,7 +122,7 @@ $hits = @{}
 while (-not $schema.EOF) {
   $t = [string]$schema.Fields.Item("TABLE_NAME").Value
   $c = [string]$schema.Fields.Item("COLUMN_NAME").Value
-  if (-not $t.StartsWith("MSys") -and ($t + " " + $c) -match '(?i)produc|history|hist|log|cut|panel|modif|changed|updated|stamp|scan|station') {
+  if (-not $t.StartsWith("MSys") -and ($t + " " + $c) -match '(?i)produc|history|hist|log|cut|panel|modif|changed|updated|stamp|scan|station|install|truck|vehicle|van|crew|appoint|calendar|schedul') {
     if (-not $hits.ContainsKey($t)) { $hits[$t] = @() }
     $hits[$t] += $c
   }
@@ -173,6 +173,36 @@ foreach ($nm in $names) {
 }
 Head "5b. Do the date rows carry a time or anyone who changed them?"
 Rows "select top 5 d.* from ProductsSelectedDetails as d where d.ProductTypeDetailID in ($allIds) and d.ProductTypeDetailValue_DateTime >= $(D -3) order by d.ProductTypeDetailValue_DateTime desc"
+
+# ---- 5c. installation by truck (Andrew 14 Dec: GMC 1, GMC 2, Ford, Muffin)
+Head "5c. Anything naming the trucks"
+$schema = $cn.OpenSchema(20)   # adSchemaTables
+$tables = @()
+while (-not $schema.EOF) {
+  $tn = [string]$schema.Fields.Item("TABLE_NAME").Value
+  if ([string]$schema.Fields.Item("TABLE_TYPE").Value -eq "TABLE" -and -not $tn.StartsWith("MSys")) { $tables += $tn }
+  $schema.MoveNext()
+}
+$schema.Close()
+foreach ($tn in $tables) {
+  if ($tn -notmatch '(?i)install|truck|vehicle|van|crew|appoint|calendar|schedul|def_') { continue }
+  try {
+    $rs = $cn.Execute("select * from [$tn] where 1=0"); $txt = @()
+    for ($i = 0; $i -lt $rs.Fields.Count; $i++) { if (@(8,129,130,200,201,202,203) -contains $rs.Fields.Item($i).Type) { $txt += $rs.Fields.Item($i).Name } }
+    $rs.Close()
+    foreach ($c in $txt) {
+      $rs = $cn.Execute("select count(*) from [$tn] where [$c] like '%GMC%' or [$c] like '%Muffin%' or [$c] like '%Ford%'")
+      $hit = $rs.Fields.Item(0).Value; $rs.Close()
+      if ($hit -gt 0) { Say ("   {0}.{1}: {2} rows mention GMC, Ford or Muffin" -f $tn, $c, $hit); Rows ("select top 12 * from [$tn] where [$c] like '%GMC%' or [$c] like '%Muffin%' or [$c] like '%Ford%'") "      " }
+    }
+  } catch { }
+}
+Head "5d. Install tables in full (first rows of anything named install, truck, appointment or calendar)"
+foreach ($tn in $tables) {
+  if ($tn -notmatch '(?i)install|truck|vehicle|crew|appoint|calendar') { continue }
+  Say ("   -- " + $tn); Columns $tn
+  Rows ("select top 5 * from [$tn]") "      "
+}
 
 $cn.Close()
 
