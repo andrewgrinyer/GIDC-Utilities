@@ -7,7 +7,7 @@ colours=["Extra White","Extra White","Extra White","Pure White","Pure White","Al
 weeks=[[("Mon","Dec 14"),("Tue","Dec 15"),("Wed","Dec 16"),("Thu","Dec 17")],[("Mon","Dec 21"),("Tue","Dec 22"),("Wed","Dec 23"),("Thu","Dec 24")]]
 steps=[("CUT","Cut"),("PRIME","Primed"),("PAINT","Painted"),("PACKAGE","Packed")]
 counts={"CUT":[7,6,4,3,5,6,4,2],"PRIME":[6,7,5,4,4,5,6,3],"PAINT":[6,6,6,3,4,5,5,4],"PACKAGE":[7,5,6,4,3,4,6,5]}
-MAX=5
+MAX=4
 def day(di,dn,dd):
   blocks=[]
   for st,word in steps:
@@ -35,16 +35,16 @@ for i,(dn,dd) in enumerate(idays):
     jobs=''.join(f'<div class="job {"done" if i==0 and j==0 else ""}"><span class="tm">{times[x]}</span><b>{random.choice(retail)}</b><i>{random.choice(cities)} · {random.choice([2,3,4,5,6,8,10,12])} doors</i></div>' for j,x in enumerate(ts))
     cells.append(f'<div class="ic {"today" if i==0 else ""}">{jobs or "<em>No installs</em>"}</div>')
 right=f'<div class="ins"><div class="ititle"><span>INSTALLATION</span><em>by truck</em></div><div class="igrid">{"".join(cells)}</div></div>'
-css='''*{box-sizing:border-box;margin:0}body{width:1920px;height:1080px;background:#F4F3F1;font-family:"Segoe UI",Inter,Helvetica,Arial,sans-serif;color:#17171A;padding:14px 18px}
-.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.top h1{font-size:28px}.top h1 span{color:#C80000}
+css='''*{box-sizing:border-box;margin:0}body{width:1920px;height:1080px;overflow:hidden;background:#F4F3F1;font-family:"Segoe UI",Inter,Helvetica,Arial,sans-serif;color:#17171A;padding:14px 18px}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.brand{display:flex;align-items:center;gap:18px}.brand img{height:46px}.top h1{font-size:26px;border-left:2px solid #d6d6db;padding-left:18px;color:#2a2a2f}.top h1 span{color:#C80000}
 .live{display:flex;align-items:center;gap:9px;font-size:16px;color:#4b4b52}.dot{width:11px;height:11px;border-radius:50%;background:#2F9E44;box-shadow:0 0 0 4px #2F9E4433}.clock{font-size:28px;font-weight:700;margin-left:14px;color:#17171A}
-.wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px;height:1010px}
-.prod{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto 1fr auto 1fr;gap:5px 8px}
+.wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px;height:990px;min-height:0}.wrap>*{min-height:0}
+.prod{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) auto minmax(0,1fr);gap:5px 8px;min-height:0}
 .wl{grid-column:1/-1;font-size:13px;font-weight:800;letter-spacing:1.5px;color:#6E6E76;text-transform:uppercase}
 section{background:#fff;border-radius:9px;overflow:hidden;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column}
 section.today{outline:3px solid #C80000}
 h2{font-size:15px;padding:4px 9px;background:#17171A;color:#fff;display:flex;align-items:baseline;gap:6px}h2 span{font-weight:500;color:#cfcfd4}h2 em{margin-left:auto;font-style:normal;font-size:10px;background:#C80000;padding:1px 7px;border-radius:8px;letter-spacing:1px}
-.blk{flex:1;padding:3px 8px 2px;border-bottom:1px solid #E2E2E6;overflow:hidden}
+.blk{flex:1 1 0;min-height:0;padding:3px 8px 2px;border-bottom:1px solid #E2E2E6;overflow:hidden}
 .bh{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap;gap:4px}.st{font-weight:800;font-size:11.5px;letter-spacing:1px;color:#C80000}.tt{font-size:10.5px;color:#55555c}.tt b{color:#17171A;font-size:11.5px}
 .bar{height:3px;background:#EFEFF2;border-radius:2px;margin:2px 0 2px;overflow:hidden}.bar i{display:block;height:100%;background:#2F9E44}
 .r{display:grid;grid-template-columns:8px minmax(0,1fr) 20px 32px;gap:4px;align-items:center;font-size:11.5px;line-height:16px}
@@ -54,7 +54,7 @@ h2{font-size:15px;padding:4px 9px;background:#17171A;color:#fff;display:flex;ali
 .more{font-size:10px;color:#8a8a92;font-style:italic}
 .ins{background:#fff;border-radius:9px;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column;overflow:hidden}
 .ititle{background:#17171A;color:#fff;padding:6px 12px;display:flex;align-items:baseline;gap:10px}.ititle span{font-weight:800;letter-spacing:2px;font-size:17px}.ititle em{font-style:normal;color:#cfcfd4;font-size:14px}
-.igrid{flex:1;display:grid;grid-template-columns:70px repeat(4,minmax(0,1fr));grid-template-rows:28px repeat(8,1fr)}
+.igrid{flex:1;display:grid;grid-template-columns:70px repeat(4,minmax(0,1fr));grid-template-rows:28px repeat(8,minmax(0,1fr));min-height:0}
 .ih{font-weight:800;font-size:15px;letter-spacing:1px;text-transform:uppercase;color:#C80000;padding:5px 10px;border-bottom:2px solid #17171A;border-left:1px solid #E2E2E6}
 .idy{padding:6px 8px;border-bottom:1px solid #E2E2E6;background:#F6F6F7}.idy b{display:block;font-size:15px}.idy span{font-size:12px;color:#6E6E76}
 .idy.today{background:#C80000;color:#fff}.idy.today span{color:#fde}
@@ -62,5 +62,5 @@ h2{font-size:15px;padding:4px 9px;background:#17171A;color:#fff;display:flex;ali
 .ic em{font-size:11px;color:#b0b0b6}
 .job{display:grid;grid-template-columns:58px minmax(0,1fr);column-gap:6px;font-size:12.5px;line-height:15px;margin-bottom:3px}.job .tm{grid-row:span 2;font-weight:700;color:#4b4b52;font-size:11.5px}.job b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.job i{font-style:normal;color:#8a8a92;font-size:11px}
 .job.done b{color:#1F6E31}'''
-page=f'<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body><div class="top"><h1><span>GIDC</span> Production and Installation</h1><div class="live"><span class="dot"></span>Live · last change 10:41 AM<span class="clock">10:42</span></div></div><div class="wrap"><div class="prod">{left}</div>{right}</div></body></html>'
+page=f'<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body><div class="top"><div class="brand"><img src="logo.png"><h1>Production and Installation</h1></div><div class="live"><span class="dot"></span>Live · last change 10:41 AM<span class="clock">10:42</span></div></div><div class="wrap"><div class="prod">{left}</div>{right}</div></body></html>'
 open('split.html','w').write(page)
