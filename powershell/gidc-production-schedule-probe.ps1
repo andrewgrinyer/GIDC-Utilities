@@ -21,7 +21,8 @@
 #  and only its saved query text is read through DAO; Access itself is
 #  never started, so no form, macro or startup code can run.
 #  Saves production-schedule-probe.txt beside itself. Order numbers and
-#  counts only: no customer names, addresses, phones or prices.
+#  counts, plus the first few rows of any install or truck table (those can
+#  hold a customer name and town). No prices.
 # =====================================================================
 param(
   [string] $Database = "\\SVR-GDDC\GIDC Database\Grinyer_be.accdb",
