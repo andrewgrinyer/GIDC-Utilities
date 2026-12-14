@@ -33,35 +33,41 @@
 
 <style>
 *{box-sizing:border-box;margin:0}
+/* Sizes go through --vh and --vw. Normally they are the window's; on a TV the
+   board is drawn on a fixed 1920 x 1080 (or bigger) stage and shrunk to fit,
+   see "TV mode" in the script. */
+:root{--vh:1vh;--vw:1vw}
+html.stage,html.stage body{overflow:hidden}
+html.stage body{position:absolute;left:0;top:0;transform-origin:0 0;height:auto}
 :root{color-scheme:light only}
 html,body{height:100%;overflow:hidden}
 body{background:#F4F3F1;font-family:"Segoe UI",Inter,-apple-system,Helvetica,Arial,sans-serif;color:#17171A;
-  padding:1.3vh 1vw;display:flex;flex-direction:column}
+  padding:calc(1.3*var(--vh)) calc(1*var(--vw));display:flex;flex-direction:column}
 #gidc-bar{display:none !important}
-.top{display:flex;align-items:center;justify-content:space-between;height:5vh;margin-bottom:.8vh;flex:none}
-.brand{display:flex;align-items:center;gap:1vw;height:100%}.brand img{height:100%}
-.top h1{font-size:2.4vh;border-left:2px solid #d6d6db;padding-left:1vw;color:#2a2a2f;font-weight:700}
-.live{display:flex;align-items:center;gap:.6vw;font-size:1.6vh;color:#4b4b52}
-.dot{width:1.1vh;height:1.1vh;border-radius:50%;background:#2F9E44;box-shadow:0 0 0 .45vh #2F9E4433}
-.live.stale .dot{background:#C80000;box-shadow:0 0 0 .45vh #C8000033}
+.top{display:flex;align-items:center;justify-content:space-between;height:calc(5*var(--vh));margin-bottom:calc(.8*var(--vh));flex:none}
+.brand{display:flex;align-items:center;gap:calc(1*var(--vw));height:100%}.brand img{height:100%}
+.top h1{font-size:calc(2.4*var(--vh));border-left:2px solid #d6d6db;padding-left:calc(1*var(--vw));color:#2a2a2f;font-weight:700}
+.live{display:flex;align-items:center;gap:calc(.6*var(--vw));font-size:calc(1.6*var(--vh));color:#4b4b52}
+.dot{width:calc(1.1*var(--vh));height:calc(1.1*var(--vh));border-radius:50%;background:#2F9E44;box-shadow:0 0 0 calc(.45*var(--vh)) #2F9E4433}
+.live.stale .dot{background:#C80000;box-shadow:0 0 0 calc(.45*var(--vh)) #C8000033}
 .live.stale{color:#C80000;font-weight:700}
-.clock{font-size:2.8vh;font-weight:700;margin-left:1vw;color:#17171A}
-.wrap{flex:1;min-height:0;display:grid;grid-template-columns:1.75fr 1fr;gap:.9vw}
+.clock{font-size:calc(2.8*var(--vh));font-weight:700;margin-left:calc(1*var(--vw));color:#17171A}
+.wrap{flex:1;min-height:0;display:grid;grid-template-columns:1.75fr 1fr;gap:calc(.9*var(--vw))}
 .wrap>*{min-height:0}
-.prod{display:grid;gap:.5vh .45vw;min-height:0}
-.wl{grid-column:1/-1;font-size:1.25vh;font-weight:800;letter-spacing:.15em;color:#6E6E76;text-transform:uppercase}
-section{background:#fff;border-radius:.8vh;overflow:hidden;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;
+.prod{display:grid;gap:calc(.5*var(--vh)) calc(.45*var(--vw));min-height:0}
+.wl{grid-column:1/-1;font-size:calc(1.25*var(--vh));font-weight:800;letter-spacing:.15em;color:#6E6E76;text-transform:uppercase}
+section{background:#fff;border-radius:calc(.8*var(--vh));overflow:hidden;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;
   display:flex;flex-direction:column;min-height:0}
-section.today{outline:.3vh solid #C80000}
+section.today{outline:calc(.3*var(--vh)) solid #C80000}
 section.past{opacity:.55}
-section.sum .blk{font-size:1.45vh;flex:none;padding:.25vh .45vw}
-section.sum .bar{height:.3vh}
-h2{font-size:1.45vh;padding:.4vh .5vw;background:#17171A;color:#fff;display:flex;align-items:baseline;gap:.4vw;flex:none}
+section.sum .blk{font-size:calc(1.45*var(--vh));flex:none;padding:calc(.25*var(--vh)) calc(.45*var(--vw))}
+section.sum .bar{height:calc(.3*var(--vh))}
+h2{font-size:calc(1.45*var(--vh));padding:calc(.4*var(--vh)) calc(.5*var(--vw));background:#17171A;color:#fff;display:flex;align-items:baseline;gap:calc(.4*var(--vw));flex:none}
 h2 span{font-weight:500;color:#cfcfd4}
-h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;padding:.1vh .5vw;border-radius:1vh;letter-spacing:.1em}
-.blk{flex:none;padding:.3vh .45vw .2vh;border-bottom:1px solid #E2E2E6;overflow:hidden;font-size:var(--f,13px)}
+h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:#C80000;padding:calc(.1*var(--vh)) calc(.5*var(--vw));border-radius:calc(1*var(--vh));letter-spacing:.1em}
+.blk{flex:none;padding:calc(.3*var(--vh)) calc(.45*var(--vw)) calc(.2*var(--vh));border-bottom:1px solid #E2E2E6;overflow:hidden;font-size:var(--f,13px)}
 .blk:last-child{border-bottom:0;flex:1 0 auto}
-.bh{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap;gap:.3vw;font-size:1.05em;line-height:1.2}
+.bh{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap;gap:calc(.3*var(--vw));font-size:1.05em;line-height:1.2}
 .st{font-weight:800;letter-spacing:.08em;color:#C80000}
 .tt{color:#55555c;font-size:.9em}.tt b{color:#17171A;font-size:1.08em}
 .bar{height:.25em;background:#EFEFF2;border-radius:2px;margin:.1em 0;overflow:hidden}.bar i{display:block;height:100%;background:#2F9E44}
@@ -81,17 +87,17 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
 .os.k-ready{background:#E3F4E6;color:#1F6E31}.os.k-done{background:#F1F1F3;color:#7a7a82}
 .job .os{display:inline-block;margin-left:.3em;font-size:.72em;vertical-align:.05em}
 .none{color:#b0b0b6;font-style:italic;font-size:.85em}
-.ins{background:#fff;border-radius:.8vh;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column;overflow:hidden}
-.ititle{background:#17171A;color:#fff;padding:.5vh .7vw;display:flex;align-items:baseline;gap:.7vw;flex:none}
-.ititle span{font-weight:800;letter-spacing:.15em;font-size:1.6vh}.ititle em{font-style:normal;color:#cfcfd4;font-size:1.3vh}
+.ins{background:#fff;border-radius:calc(.8*var(--vh));box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column;overflow:hidden}
+.ititle{background:#17171A;color:#fff;padding:calc(.5*var(--vh)) calc(.7*var(--vw));display:flex;align-items:baseline;gap:calc(.7*var(--vw));flex:none}
+.ititle span{font-weight:800;letter-spacing:.15em;font-size:calc(1.6*var(--vh))}.ititle em{font-style:normal;color:#cfcfd4;font-size:calc(1.3*var(--vh))}
 .igrid{flex:1;display:grid;min-height:0;font-size:var(--fi,13px)}
-.ih{font-weight:800;font-size:1.4vh;letter-spacing:.08em;text-transform:uppercase;color:#C80000;padding:.4vh .5vw;
+.ih{font-weight:800;font-size:calc(1.4*var(--vh));letter-spacing:.08em;text-transform:uppercase;color:#C80000;padding:calc(.4*var(--vh)) calc(.5*var(--vw));
   border-bottom:2px solid #17171A;border-left:1px solid #E2E2E6;white-space:nowrap}
-.idy{padding:.4vh .4vw;border-bottom:1px solid #E2E2E6;background:#F6F6F7;min-height:0;overflow:hidden}
-.idy b{display:block;font-size:1.35vh}.idy span{font-size:1.1vh;color:#6E6E76;white-space:nowrap}
+.idy{padding:calc(.4*var(--vh)) calc(.4*var(--vw));border-bottom:1px solid #E2E2E6;background:#F6F6F7;min-height:0;overflow:hidden}
+.idy b{display:block;font-size:calc(1.35*var(--vh))}.idy span{font-size:calc(1.1*var(--vh));color:#6E6E76;white-space:nowrap}
 .idy.today{background:#C80000;color:#fff}.idy.today span{color:#fde}
 .idy.wk2{border-top:2px solid #17171A}
-.ic{padding:.3vh .4vw;border-bottom:1px solid #E2E2E6;border-left:1px solid #E2E2E6;overflow:hidden;min-height:0}
+.ic{padding:calc(.3*var(--vh)) calc(.4*var(--vw));border-bottom:1px solid #E2E2E6;border-left:1px solid #E2E2E6;overflow:hidden;min-height:0}
 .ic.wk2{border-top:2px solid #17171A}.ic.today{background:#FFF8F8}
 .ic .none{font-size:.8em}
 .job{display:grid;grid-template-columns:3.3em minmax(0,1fr);column-gap:.35em;line-height:1.25;margin-bottom:.25em}
@@ -100,14 +106,14 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
 .job i{font-style:normal;color:#8a8a92;font-size:.86em}
 .job .rv{color:#fff;background:#8A5A00;border-radius:.4em;padding:0 .3em;font-size:.75em;margin-right:.3em;font-weight:700}
 #msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border:1px solid #E2E2E6;
-  border-radius:1vh;padding:2vh 2vw;font-size:2vh;color:#4b4b52;display:none;max-width:60vw;text-align:center;box-shadow:0 6px 30px #0002}
-.gidc-build{position:fixed;right:.6vw;bottom:.4vh;font-size:1vh;color:#a6a6ae}
+  border-radius:calc(1*var(--vh));padding:calc(2*var(--vh)) calc(2*var(--vw));font-size:calc(2*var(--vh));color:#4b4b52;display:none;max-width:calc(60*var(--vw));text-align:center;box-shadow:0 6px 30px #0002}
+.gidc-build{position:fixed;right:calc(.6*var(--vw));bottom:calc(.4*var(--vh));font-size:calc(1*var(--vh));color:#a6a6ae}
 /* TV mode (Fire Stick Silk, or ?tv): a safe margin so the TV's overscan does not
    cut the edges off (Andrew's photo 14 Dec), and a hint for full screen. */
-html.tv body{padding:4.5vh 3.5vw 4vh}
-html.tv .gidc-build{right:3.5vw;bottom:1.2vh}
-#fs{position:fixed;left:50%;bottom:1.2vh;transform:translateX(-50%);background:#17171A;color:#fff;font-size:1.6vh;
-  padding:.5vh 1.2vw;border-radius:2vh;display:none;z-index:5}
+html.tv body{padding:calc(4.5*var(--vh)) calc(3.5*var(--vw)) calc(4*var(--vh))}
+html.tv .gidc-build{right:calc(3.5*var(--vw));bottom:calc(1.2*var(--vh))}
+#fs{position:fixed;left:50%;bottom:calc(1.2*var(--vh));transform:translateX(-50%);background:#17171A;color:#fff;font-size:calc(1.6*var(--vh));
+  padding:calc(.5*var(--vh)) calc(1.2*var(--vw));border-radius:calc(2*var(--vh));display:none;z-index:5}
 html.tv.notfs #fs{display:block}
 </style>
 </head>
@@ -122,7 +128,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.4 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.5 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -153,37 +159,52 @@ var state = null, lines = [], installs = [], rev = null, loading = false;
 /* ---- TV mode ---------------------------------------------------------------- */
 var TV = /[?&]tv\b/.test(location.search) || /Silk|AFT[A-Z]|FireTV|Android TV|SMART-TV|Web0S|Tizen/i.test(navigator.userAgent);
 if(/[?&]notv\b/.test(location.search)) TV = false;
-/* Silk lays the page out 960 wide and will not draw text smaller than about
-   8 pixels, so on the Fire Stick the small text came out bigger than its
-   columns and the order numbers and statuses were squeezed to "5" and "O.."
-   (Andrew's photo 14 Dec). On a TV the page is laid out 1920 wide instead,
-   which Silk then fits to the screen: every pixel of a 1080p TV is used and
-   the text never needs to go under the browser's limit. */
-/* Any browser that will not draw small text (TV browsers usually) gets the
-   same treatment, found by measuring, whatever it calls itself. */
-function minFontClamped(){
-  var t = document.createElement('span'), w;
-  t.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-size:4px';
-  t.textContent = 'MMMMMMMMMM'; document.documentElement.appendChild(t); w = t.offsetWidth;
-  t.style.fontSize = '40px'; var big = t.offsetWidth; t.parentNode.removeChild(t);
-  return big > 0 && w > big / 10 * 1.3;
+/* TV browsers (Silk on the Fire Stick) will not draw text smaller than some
+   size, about 8 pixels of their 960 x 540 page. The board's small text then
+   came out bigger than its columns: order numbers and statuses squeezed to
+   "5" and "O..", times running into names (Andrew's photos 14 Dec; changing
+   the page width in 1.4 made it worse). So on a TV, or wherever small text is
+   measured to be enlarged, the board is laid out on a fixed stage of
+   1920 x 1080 page pixels, where every text size is well above the limit,
+   and the whole stage is then shrunk to the screen as a picture. Shrinking a
+   picture is not subject to the text limit, so nothing is squeezed. */
+function smallestText(){                       /* the smallest size drawn as asked */
+  var t = document.createElement('span'), w1, w100;
+  t.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font-size:1px;line-height:1';
+  t.textContent = 'MMMMMMMMMMMMMMMMMMMM'; document.documentElement.appendChild(t);
+  w1 = t.getBoundingClientRect().width; t.style.fontSize = '100px'; w100 = t.getBoundingClientRect().width;
+  t.parentNode.removeChild(t);
+  return w100 > 0 ? w1 / (w100 / 100) : 1;
 }
-if((TV || minFontClamped()) && window.innerWidth < 1600){
-  var vp = document.querySelector('meta[name=viewport]');
-  if(vp) vp.setAttribute('content', 'width=1920, user-scalable=no');
+var MINTEXT = smallestText();
+var STAGE = null;                              /* {w, h} when the board is on a stage */
+if(TV || MINTEXT > 2.5){
+  /* the smallest text on the board (install times) is about 6 page pixels on a 1080 stage;
+     make the stage bigger if the browser's limit is higher than that */
+  var k = Math.max(1, MINTEXT / 5.5);
+  STAGE = {w: Math.round(1920 * k), h: Math.round(1080 * k)};
+}
+function viewH(){ return STAGE ? STAGE.h : window.innerHeight; }
+function placeStage(){
+  if(!STAGE) return;
+  var root = document.documentElement, b = document.body;
+  root.style.setProperty('--vh', STAGE.h / 100 + 'px'); root.style.setProperty('--vw', STAGE.w / 100 + 'px');
+  b.style.width = STAGE.w + 'px'; b.style.height = STAGE.h + 'px';
+  var sx = window.innerWidth / STAGE.w, sy = window.innerHeight / STAGE.h;
+  b.style.transform = 'scale(' + sx + ',' + sy + ')';
 }
 function fsState(){
   var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
   var el = document.documentElement, can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
   /* the hint only where full screen exists, and only for the first two minutes */
-  el.className = (TV ? 'tv' : '') + (TV && can && !on && Date.now() - fsBorn < 120000 ? ' notfs' : '');
+  el.className = (STAGE ? 'stage ' : '') + (TV ? 'tv' : '') + (TV && can && !on && Date.now() - fsBorn < 120000 ? ' notfs' : '');
 }
 function goFull(){
   var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
   if(f && !(document.fullscreenElement || document.webkitFullscreenElement)){ try { var p = f.call(el); if(p && p.catch) p.catch(function(){}); } catch(e){} }
 }
 var fsBorn = Date.now();
-fsState(); setTimeout(fsState, 121000);
+fsState(); placeStage(); setTimeout(fsState, 121000);
 document.addEventListener('fullscreenchange', function(){ fsState(); setTimeout(function(){ if(rev !== null) fit(); }, 300); });
 document.addEventListener('webkitfullscreenchange', fsState);
 document.addEventListener('keydown', function(e){ if(TV && (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23 || e.key === ' ')) goFull(); });
@@ -315,7 +336,7 @@ function drawInstalls(mon, today){
     }
   });
   var g = $('igrid');
-  g.style.gridTemplateColumns = '4vw repeat(' + trucks.length + ',minmax(0,1fr))';
+  g.style.gridTemplateColumns = 'calc(4*var(--vw)) repeat(' + trucks.length + ',minmax(0,1fr))';
   g.style.gridTemplateRows = 'auto repeat(' + days.length + ',minmax(0,1fr))';
   var h = '<div class="ih" style="border-left:0"></div>' + trucks.map(function(t){ return '<div class="ih">' + esc(t) + '</div>'; }).join('');
   days.forEach(function(x){
@@ -347,7 +368,7 @@ function fit(){
   /* Andrew 14 Dec: this week in full, next week only the booked quantities
      (no job names), so this week gets nearly all the height. */
   prod.style.gridTemplateRows = 'auto minmax(0,1fr) auto auto';
-  var maxF = window.innerHeight / 40;
+  var maxF = viewH() / 40;
   ['0'].forEach(function(w){
     var wk = secs.filter(function(s){ return s.getAttribute('data-week') === w; });
     var blks = wk;
@@ -363,7 +384,7 @@ function fit(){
     wk.forEach(function(s){ s.style.setProperty('--f', lo + 'px'); });
   });
   var g = $('igrid'), cells = [].slice.call(g.querySelectorAll('.ic'));
-  var lo2 = 2, hi2 = window.innerHeight / 50;
+  var lo2 = 2, hi2 = viewH() / 50;
   g.style.setProperty('--fi', hi2 + 'px');
   if(over(cells)){
     while(hi2 - lo2 > 0.25){
@@ -383,7 +404,7 @@ setInterval(function(){
 }, 1000);
 var bornAt = Date.now();
 setInterval(function(){ if(Date.now() - bornAt > 6 * 3600000) location.reload(); }, 60000);
-window.addEventListener('resize', function(){ if(rev !== null) fit(); });
+window.addEventListener('resize', function(){ placeStage(); if(rev !== null) fit(); });
 
 /* For a test or a screenshot: ?sample draws made up data and reads nothing. */
 window.GIDCBoard = {draw: function(s, l, i){ state = s; lines = l; installs = i; rev = -1; live(); draw(); }};
