@@ -72,7 +72,7 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
         last: Math.max(...[...document.querySelectorAll('#app > *')].map(e => e.getBoundingClientRect().bottom))}));
       if(process.env.PROBE) console.log(name, r.opening, await page.evaluate(() => [...document.querySelectorAll('.tcol')].map(c => c.offsetHeight + ':' + [...c.children].map(x => x.offsetHeight + (x.classList.contains('cont') || x.classList.contains('swc') ? '[' + [...x.children].map(y => y.offsetHeight).join(',') + ']' : '')).join('+')).join(' | ') + ' H=' + (innerHeight - document.querySelector('.dgrid').getBoundingClientRect().top - document.getElementById('dock').offsetHeight - 8)));
       if(/pocket|premium/i.test(r.doorType) && name === 'landscape')
-        check('door ' + r.opening + ' (' + r.doorType + ') is measured like a bifold: six sizes and two diagonals (1.16)', (await page.$$('.three .padbox')).length === 6 && (await page.$$('.diags .padbox')).length === 2, null);
+        check('door ' + r.opening + ' (' + r.doorType + ') is measured like a bifold: six sizes and two diagonals (1.16)', (await page.$$('.three .padbox:not(.dg)')).length === 6 && (await page.$$('.three .padbox.dg')).length === 2, null);
       check(name + ' door ' + r.opening + ' (' + r.doorType + ') fits with no scrolling', m.scroll <= m.inner + 1, m);
       if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-' + name + '-door-' + r.opening + '.png')});
     }

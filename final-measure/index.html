@@ -116,10 +116,8 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .three{position:relative;width:100%;max-width:380px;aspect-ratio:340/420;margin:6px auto 4px}
 .three svg{position:absolute;inset:0;width:100%;height:100%}
 .three .padbox{position:absolute;width:30%;min-height:40px;padding:4px 2px;font-size:15px;transform:translate(-50%,-50%);justify-content:center;text-align:center}
+.three .padbox.dg.set:not(.need){border:2px solid #2F6DB5;color:#2F6DB5;background:#F2F6FC}
 .three .padbox.used{border:2px solid #1E7B34;background:#EEF8F0;color:#1E7B34}
-.three .dglab{position:absolute;transform:translate(-50%,-50%);border:0;border-radius:6px;background:rgba(255,255,255,.92);
-  color:#2F6DB5;font:inherit;font-size:13px;font-weight:700;padding:2px 5px;white-space:nowrap;cursor:pointer}
-.three .dglab.empty{color:#6B6F76;font-weight:600}.three .dglab.bad{color:#C8102E;background:#FFF5F5}
 .three-key{display:flex;justify-content:space-between;font-size:13px;color:var(--muted,#6B6F76);margin-top:2px}
 .padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
 
@@ -203,7 +201,9 @@ body.padding{overflow:hidden}
   #app.v-door .grid2{gap:8px}
   #app.v-door .grid2[style*="margin-top"]{margin-top:6px!important}
   #app.v-door .padbox{min-height:40px;font-size:14px;padding:0 8px}
-  #app.v-door .three{max-width:min(320px, calc((100vh - 516px) * 340 / 420));margin:2px auto}
+  /* 1.20: the drawing uses the whole column width so the sizes on it are readable; it stretches to fit the height left */
+  #app.v-door .three{max-width:none;aspect-ratio:auto;height:max(190px, calc(100vh - 520px));margin:2px auto}
+  #app.v-door .three svg *{vector-effect:non-scaling-stroke}
   #app.v-door .three .padbox{min-height:30px;font-size:13px;padding:2px;white-space:nowrap;width:32%}
   #app.v-door .three-key{font-size:11px}
   #app.v-door select{font-size:15px;padding:4px 9px}
@@ -223,7 +223,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.19 · 14 Dec 2026';
+const VERSION = 'Final Measure 1.20 · 14 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -690,14 +690,16 @@ function threeDiagram(r){
   svg += '<line x1="14" y1="14" x2="326" y2="406" stroke="' + dc + '" stroke-width="2" stroke-dasharray="3 5"/>' +
          '<line x1="326" y1="14" x2="14" y2="406" stroke="' + dc + '" stroke-width="2" stroke-dasharray="3 5"/>';
   svg += '</svg>';
-  const dlab = (k, short, left, top) => '<button type="button" class="dglab' + (sq ? ' bad' : f[k] ? '' : ' empty') + '" data-padof="openW:' + k + '" style="left:' + left + '%;top:' + top + '%">' +
+  // 1.20, Andrew 14 Dec: the diagonals are entered right on the drawing too, red until entered or when out of square
+  const dlab = (k, short, left, top) => '<button type="button" class="padbox dg' + (f[k] ? ' set' + (sq ? ' need' : '') : ' need') + '" data-padof="openW:' + k + '" style="left:' + left + '%;top:' + top + '%" aria-label="' + esc(short) + '">' +
     (f[k] ? esc(sizeText(f[k])) + '"' : esc(short)) + '</button>';
   const wUsed = k => usedW != null && num(f[k]) === usedW, hUsed = k => usedH != null && num(f[k]) === usedH;
   return '<div class="grp"><div class="three">' + svg +
     THREE_W.map(([k], i) => btn('openW', k, ['Top', 'Middle', 'Bottom'][i] + ' W', 68, W[i], wUsed(k))).join('') +
     THREE_H.map(([k], i) => btn('openH', k, ['Left', 'Middle', 'Right'][i] + ' H', W[i], 70, hUsed(k))).join('') +
     dlab('dgA', 'Diag A', 31, 31) + dlab('dgB', 'Diag B', 69, 31) +
-    '</div><div class="three-key"><span>W: width across, top, middle, bottom</span><span>H: height, left, middle, right</span></div></div>' +
+    '</div><div class="three-key"><span>W: width across, top, middle, bottom</span><span>H: height, left, middle, right</span></div>' +
+    '<div class="three-key"><span>Diag A: top left to bottom right</span><span>Diag B: top right to bottom left</span></div></div>' +
     '<div class="grp">' + diagRow(r) + '</div>';   // 1.16: each part kept whole when the tablet splits the card
 }
 /* 1.16: the two diagonals, red until entered, and red with a warning when out of square */
@@ -708,11 +710,7 @@ function outOfSquare(r){
 }
 function diagRow(r){
   const f = r.final || {}, bad = !!outOfSquare(r);
-  const box = (k, l) => { const v = f[k];
-    return '<div class="field"><label>' + l + (v ? '' : ' <b class="req">needed</b>') + '</label><button type="button" class="padbox' +
-      (v ? ' set' + (bad ? ' need' : '') : ' need') + '" data-padof="openW:' + k + '">' + (v ? esc(sizeText(v)) + '"' : 'Tap to enter') + '</button></div>'; };
-  return '<div class="grid2 diags" style="margin-top:8px">' + box('dgA', 'Diagonal, top left to bottom right') + box('dgB', 'Diagonal, top right to bottom left') + '</div>' +
-    '<div id="square">' + (bad ? '<div class="flag bad">' + esc(outOfSquare(r)) + '. Check the opening.</div>' : '') + '</div>';
+  return '<div id="square">' + (bad ? '<div class="flag bad">' + esc(outOfSquare(r)) + '. Check the opening.</div>' : '') + '</div>';
 }
 function openPart(i, part){
   if(state.view !== 'door' || state.i !== i) return;
