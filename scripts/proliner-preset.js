@@ -53,6 +53,10 @@ const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.312
 const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
 // Final Measure 1.9, Andrew 10 Dec: the astragal on a double is picked from the library, 0 unless picked
 const STOCK_ASTRAGALS = ['0.0000', '0.2500', '0.3750', '0.5000'];
+// Final Measure 1.15, Andrew 14 Dec: the floor reveal (gap under the door) is a quick pick
+// per door, 0.5 (his standard) unless picked. The values are a guess, asked Andrew.
+const FLOOR_REVEALS = ['0.2500', '0.3750', '0.5000', '0.6250', '0.7500', '1.0000'], FLOOR_REVEAL = '0.5000';
+const floorRevealOf = r => { const v = (r.final && r.final.floorReveal) || ''; return v !== '' && FLOOR_REVEALS.some(k => +k === +v) ? (+v).toFixed(4) : FLOOR_REVEAL; };
 const astragalOf = (r, list) => { const a = (r.final && r.final.astragal) || ''; return list.some(v => +v === +a) && a !== '' ? (+a).toFixed(4) : '0.0000'; };
 const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
 const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
@@ -98,7 +102,7 @@ function stockMeasurement(r){
     I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
-    I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    I(5) + '<FloorReveal>' + floorRevealOf(r) + '</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     I(5) + '<FloorReference>Carpet</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
       I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>' + stockBackset(r) + '</Backset>\n' +
@@ -179,7 +183,7 @@ function gidcMeasurement(r){
     T(5) + '<Style>' + x(r.location || '') + '</Style>\n' +
     T(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     T(5) + '<Reveal>0.0940</Reveal>\n' + T(5) + '<TopReveal>0.0940</TopReveal>\n' +
-    T(5) + '<FloorReveal>0.5000</FloorReveal>\n' + T(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    T(5) + '<FloorReveal>' + floorRevealOf(r) + '</FloorReveal>\n' + T(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     T(5) + '<FloorReference>' + GIDC.floorRef + '</FloorReference>\n' +
     T(5) + '<Hinges>\n' + T(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + T(6) + '<Backset>' + backset + '</Backset>\n' +
       T(6) + '<Type>' + x(gidcHinge(f.hSize || r.hSize)) + '</Type>\n' + T(6) + '<Measure>Yes</Measure>\n' +
