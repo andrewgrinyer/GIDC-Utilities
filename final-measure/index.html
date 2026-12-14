@@ -203,7 +203,7 @@ body.padding{overflow:hidden}
   #app.v-door .grid2{gap:8px}
   #app.v-door .grid2[style*="margin-top"]{margin-top:6px!important}
   #app.v-door .padbox{min-height:40px;font-size:14px;padding:0 8px}
-  #app.v-door .three{max-width:min(320px, calc((100vh - 432px) * 340 / 420));margin:2px auto}
+  #app.v-door .three{max-width:min(320px, calc((100vh - 516px) * 340 / 420));margin:2px auto}
   #app.v-door .three .padbox{min-height:30px;font-size:13px;padding:2px;white-space:nowrap;width:32%}
   #app.v-door .three-key{font-size:11px}
   #app.v-door select{font-size:15px;padding:4px 9px}
@@ -223,7 +223,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.18 · 14 Dec 2026';
+const VERSION = 'Final Measure 1.19 · 14 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -897,8 +897,8 @@ function render(){
 /* 1.14, Andrew 11 Dec: on a tablet (an iPad Air 2, 1024 x 768) everything for one
    door fits on the screen with no scrolling. The door screen's cards are set in
    three columns sideways and two upright, in the phone's order, top to bottom
-   then left to right. A card too tall for what is left of a column carries on
-   at the top of the next, split between two questions. Layout only: the same
+   then left to right. A card too tall for what is left of a column starts the
+   next one, whole (1.19, Andrew: keep the sections together). Layout only: the same
    cards and buttons as on a phone, which this never touches. */
 const TABLET = window.matchMedia('(min-width:740px) and (min-height:600px)');
 let tabletCols = 0;
@@ -912,28 +912,20 @@ function tabletLayout(){
   cards.forEach(x => g.removeChild(x));   // out of the way while each column is measured
   const cols = []; for(let k = 0; k < n; k++){ const c = document.createElement('div'); c.className = 'tcol'; g.appendChild(c); cols.push(c); }
   g.classList.add('tgrid'); tabletCols = n;
+  // the door's sections in order, top to bottom then left to right, each kept whole
+  const fits = (col, card) => { col.appendChild(card); const ok = col.offsetHeight <= H; if(!ok) col.removeChild(card); return ok; };
   let c = 0;
-  const queue = cards.slice();
-  while(queue.length){
-    const card = queue.shift();
-    cols[c].appendChild(card);
-    if(cols[c].offsetHeight <= H || c === n - 1) continue;
-    const parts = Array.prototype.slice.call(card.querySelectorAll(':scope > .grp'));
-    if(parts.length > 1){   // split between two questions: the rest goes on in the next column
-      const rest = document.createElement('div'); rest.className = card.className.replace(/ cont$/, '') + ' cont';
-      for(let k = parts.length - 1; k > 0 && cols[c].offsetHeight > H; k--){
-        let x = card.lastChild;
-        while(x){ const p = x.previousSibling; rest.insertBefore(x, rest.firstChild); if(x === parts[k]) break; x = p; }
-      }
-      if(cols[c].offsetHeight <= H || cols[c].children.length > 1){
-        if(cols[c].offsetHeight > H){ while(rest.firstChild) card.appendChild(rest.firstChild); cols[c].removeChild(card); queue.unshift(card); }
-        else queue.unshift(rest);
-        c++; continue;
-      }
-      while(rest.firstChild) card.appendChild(rest.firstChild);
-    }
-    if(cols[c].children.length > 1){ cols[c].removeChild(card); queue.unshift(card); c++; }
-  }
+  cards.filter(x => !x.classList.contains('loose')).forEach(card => {
+    while(c < n - 1 && !fits(cols[c], card) && cols[c].children.length) c++;
+    if(card.parentNode) return;
+    if(fits(cols[c], card)) return;
+    // nothing left after it fits it: any column with room, else the shortest
+    if(!cols.some(col => fits(col, card))) cols.reduce((a, b) => a.offsetHeight <= b.offsetHeight ? a : b).appendChild(card);
+  });
+  // the note, photos and what is left to do go wherever there is room, in that order
+  cards.filter(x => x.classList.contains('loose')).forEach(card => {
+    if(!cols.some(col => fits(col, card))) cols.reduce((a, b) => a.offsetHeight <= b.offsetHeight ? a : b).appendChild(card);
+  });
 }
 { let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => {
     // turning the tablet over sets the columns again; a keyboard opening does not
@@ -1140,19 +1132,22 @@ function viewDoor(){
     '</div></div>';
 
   // sizes: entered exactly as in the GIDC Quotation Utility (1.4)
+  /* 1.19, Andrew 14 Dec: single and double swing doors in sections, each kept whole:
+     Slab, then Reveals (floor picks, around preset), Hinges, Handle, Astragal */
+  const dbl = /double/i.test(typeOf(r));
   if(isSlab(r)){
-    const dbl = /double/i.test(typeOf(r)), A = astragals(), a = A.find(v => sameNum(v, f.astragal)) || A[0];
-    h += '<div class="card"><h3>Final measurement</h3>' +
+    h += '<div class="card"><h3>Slab</h3>' +
       '<label>' + (dbl ? 'Slab width, each door' : 'Slab width') + (num(f.slabW) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
       chips(SLAB_W.map(n => [String(n), n + '"']), f.slabW || '', 'slabW') +
       (s.slabW ? '<div class="was">Sold as ' + esc(inch(s.slabW)) + '</div>' : '') +
       '<div style="height:12px"></div><label>Slab height' + (num(f.doorH) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
       chips(SLAB_H.map(n => [String(n), n + '"']), f.doorH || '', 'doorH') +
-      '<div class="was">Sold as ' + esc(inch(s.height != null ? s.height : r.height)) + '. Whole inches only, the Proliner measures the rest.</div>' +
-      /* 1.15, Andrew 14 Dec: the floor reveal (gap under the door) as quick picks, into the Proliner file; 1/2" unless picked */
-      '<div style="height:12px"></div><label>Floor reveal (gap under the door)</label>' +
+      '<div class="was">Sold as ' + esc(inch(s.height != null ? s.height : r.height)) + '. Whole inches only, the Proliner measures the rest.</div></div>';
+    /* 1.15: the floor reveal (gap under the door) as quick picks, into the Proliner file; 1/2" unless picked.
+       1.19: the reveal around the door shown beside it, preset (what the Proliner file carries) */
+    h += '<div class="card"><h3>Reveals</h3><label>Floor reveal (gap under the door)</label>' +
       chips(PROLINER.FLOOR_REVEALS.map(v => [v, fracIn(v) + '"']), PROLINER.FLOOR_REVEALS.find(v => sameNum(v, f.floorReveal)) || PROLINER.FLOOR_REVEAL, 'floorReveal') +
-      (dbl ? '<div style="height:12px"></div><label>Astragal width</label>' + chips(A.map(v => [v, v]), a, 'astragal') : '') + '</div>';
+      '<div class="kv" style="margin-top:10px"><span>Around the door</span><span><b>' + (plLib() === 'gidc' ? '0.094' : '0.0938') + '"</b> preset, top and both sides</span></div></div>';
   } else if(isThree(r)){
     h += '<div class="card"><h3>Final measurement</h3>' + threeDiagram(r) +
       '<div class="grp"><div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
@@ -1175,20 +1170,14 @@ function viewDoor(){
 
   // type specific
   if(isSwing(r)){
-    const hq = f.hQty || '', g = hingeOf(r), gap = '<div style="height:12px"></div>', L = libLists(r);
-    const G = (x, c) => '<div class="grp' + (c ? ' ' + c : '') + '">' + x + '</div>';   // 1.14: each question kept whole when the tablet sets them in two columns
-    h += '<div class="card swc"><h3>' + (askSwing(r) ? 'Swing, Hinges and Handle' : 'Hinges and Handle') + '</h3>' +
-      (askSwing(r) ? G('<label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
-        (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') + gap) : '') +
-      G('<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty')) +
-      G(gap + '<label>Hinge size</label>' + chips(L.sizes.map(n => [n, fracIn(n) + ' Inch']), L.sizes.find(n => sameNum(n, g.size)) || '', 'hinge', ' data-part="size"')) +
-      G(gap + '<label>Hinge radius</label>' + chips(L.radii.map(n => [n, fracIn(n) + ' R']), L.radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"')) +
-      G(gap + '<label>Hinge backset</label>' + chips(L.backsets.map(n => [n, n]), lockShown(L.backsets, f.hBackset, L.backset), 'hBackset')) +
-      G(gap + '<label>' + (L.passive ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
-        chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lock, L.lock), 'lock'), 'lockg') +
-      (L.passive ? G(gap + '<label>Passive handle on the Proliner</label>' + chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lockP, L.passive), 'lockP'), 'lockg') : '') +
-      G('<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ', the library picked on the job screen.' +
-      (PROLINER.inFile(r) ? '' : ' Pre hung doors do not go into the Proliner file.') + '</div>') + '</div>';
+    const hq = f.hQty || '', g = hingeOf(r), gap = '<div style="height:12px"></div>';
+    h += '<div class="card"><h3>' + (askSwing(r) ? 'Swing and Hinges' : 'Hinges') + '</h3>' +
+      (askSwing(r) ? '<label>Swing direction</label>' + chips(SWING_DIRS, f.swing || '', 'swing') +
+        (s.swing && !f.swing ? '<div class="was">Sold as ' + esc(dirName(SWING_DIRS, s.swing)) + '</div>' : '') + gap : '') +
+      '<label>Hinges per door</label>' + chips(HINGE_QTY.map(n => [n, String(n)]), hq, 'hQty') +
+      gap + '<label>Hinge size</label>' + chips(libLists(r).sizes.map(n => [n, fracIn(n) + ' Inch']), libLists(r).sizes.find(n => sameNum(n, g.size)) || '', 'hinge', ' data-part="size"') +
+      gap + '<label>Hinge radius</label>' + chips(libLists(r).radii.map(n => [n, fracIn(n) + ' R']), libLists(r).radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"') +
+      gap + '<label>Hinge backset</label>' + chips(libLists(r).backsets.map(n => [n, n]), lockShown(libLists(r).backsets, f.hBackset, libLists(r).backset), 'hBackset') + '</div>';
   }
   if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + '</div>';
   if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + '</div>';
@@ -1203,13 +1192,25 @@ function viewDoor(){
       (LISTS[k] || []).map(v => '<option' + (nh[k] === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></div>';
     h += sel('handleType', 'Handle type') + sel('handleStyle', 'Handle style') + sel('hwColour', 'Finish');
   }
+  if(isSwing(r)){   // 1.19: the Proliner handle picks sit with the handle
+    const L = libLists(r), gap = '<div style="height:12px"></div>';
+    h += gap + '<div class="lockg"><label>' + (L.passive ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
+        chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lock, L.lock), 'lock') + '</div>' +
+      (L.passive ? gap + '<div class="lockg"><label>Passive handle on the Proliner</label>' + chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lockP, L.passive), 'lockP') + '</div>' : '') +
+      '<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ', the library picked on the job screen.' +
+      (PROLINER.inFile(r) ? '' : ' Pre hung doors do not go into the Proliner file.') + '</div>';
+  }
   h += '</div>';
+  if(isSlab(r) && dbl){
+    const A = astragals(), a = A.find(v => sameNum(v, f.astragal)) || A[0];
+    h += '<div class="card"><h3>Astragal</h3><label>Astragal width</label>' + chips(A.map(v => [v, v]), a, 'astragal') + '</div>';
+  }
 
   // note and photos
-  h += '<div class="card"><h3>Note for the office</h3><textarea data-f="note" placeholder="Anything the office or the shop should know about this door">' + esc(f.note || '') + '</textarea></div>';
+  h += '<div class="card loose"><h3>Note for the office</h3><textarea data-f="note" placeholder="Anything the office or the shop should know about this door">' + esc(f.note || '') + '</textarea></div>';
   h += ccamDoorCard(r);
   const left = todo(r);
-  h += '<div class="card">' + (left.length ? '<div class="flag warn">Still to do: ' + esc(left.join(', ')) + '</div>' : '<div class="flag ok">This door is done.</div>') +
+  h += '<div class="card loose">' + (left.length ? '<div class="flag warn">Still to do: ' + esc(left.join(', ')) + '</div>' : '<div class="flag ok">This door is done.</div>') +
     '<div class="sub" id="savestate" style="margin-top:8px"></div></div></div>';
   return h;
 }
@@ -1548,7 +1549,7 @@ const doorLabel = r => 'Opening ' + r.opening + (r.location ? ' ' + r.location :
 function ccamDoorCard(r){
   const id = jobId(); if(!id) return '';
   const n = ccamCount(id, doorLabel(r));
-  return '<div class="card"><h3>Photos</h3><button class="btn" data-ccam="door" data-label="' + esc(doorLabel(r)) + '" style="width:100%">Photo to CompanyCam' +
+  return '<div class="card loose"><h3>Photos</h3><button class="btn" data-ccam="door" data-label="' + esc(doorLabel(r)) + '" style="width:100%">Photo to CompanyCam' +
     (n ? ' <small>(' + n + ' taken)</small>' : '') + '</button><div class="was">Goes in as "' + esc(doorLabel(r)) + ' Final Measure"</div></div>';
 }
 function ccamTap(d){
