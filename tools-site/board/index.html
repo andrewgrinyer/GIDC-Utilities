@@ -64,12 +64,18 @@ h2 em{margin-left:auto;font-style:normal;font-size:1vh;background:#C80000;paddin
 .cg{font-size:.72em;font-weight:700;color:#6E6E76;text-transform:uppercase;letter-spacing:.06em;line-height:1.15;
   display:flex;align-items:center;gap:.3em;white-space:nowrap;overflow:hidden}
 .sw{width:.8em;height:.8em;border-radius:2px;border:1px solid #bdbdc4;flex:none}
-.r{display:grid;grid-template-columns:2.6em minmax(0,1fr) 1.7em 3.2em;gap:.35em;align-items:center;line-height:1.2}
+.r{display:grid;grid-template-columns:2.6em minmax(0,1fr) 5.6em 1.7em 3.2em;gap:.35em;align-items:center;line-height:1.2}
 .r .no{color:#8a8a92;font-size:.85em}
 .r b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r .p{text-align:right;font-weight:700}
 .r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
 .part .s{background:#FFF4D6;color:#8A5A00}.full .s{background:#E3F4E6;color:#1F6E31}.full b{color:#1F6E31}
+/* Access order status on every order (Board 1.2, Andrew 14 Dec) */
+.os{font-size:.74em;font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;border-radius:.4em;padding:0 .35em;line-height:1.45;background:#EEF0F6;color:#3A4A7A;text-align:center}
+.os.k-hold{background:#C80000;color:#fff}.os.k-wait{background:#FFF4D6;color:#8A5A00}
+.os.k-ready{background:#E3F4E6;color:#1F6E31}.os.k-done{background:#F1F1F3;color:#7a7a82}
+.job .os{display:inline-block;margin-left:.3em;font-size:.72em;vertical-align:.05em}
 .none{color:#b0b0b6;font-style:italic;font-size:.85em}
 .ins{background:#fff;border-radius:.8vh;box-shadow:0 1px 0 #E2E2E6,0 2px 8px #0000000d;display:flex;flex-direction:column;overflow:hidden}
 .ititle{background:#17171A;color:#fff;padding:.5vh .7vw;display:flex;align-items:baseline;gap:.7vw;flex:none}
@@ -112,7 +118,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.1 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.2 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -123,6 +129,18 @@ var STEPS = [['cut','Cut','CUT'],['prime','Prime','PRIMED'],['paint','Paint','PA
 var DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var TRUCKS_DEFAULT = ['GMC 1','GMC 2','Ford','Muffin'];
+/* Short names so the status fits on the row; the full Access name is in the
+   tooltip. Kinds colour them: hold red, waiting yellow, ready green. */
+var OS = {'waiting for deposit':['Deposit','wait'],'to be templated':['To Template','wait'],'templating booked':['Template Bkd','wait'],
+  'to be ordered':['To Order','wait'],'order sent':['Ordered',''],'in production':['In Prod',''],'ready to ship':['Ready Ship','ready'],
+  'received to warehouse':['Received','ready'],'install booked':['Install Bkd','ready'],'completed':['Complete','done'],
+  'revisit/repair required':['Revisit Req','hold'],'revisit/repair booked':['Revisit Bkd','wait'],'cancelled':['Cancelled','hold'],
+  'invoiced, awaiting payment':['Invoiced','done'],'paid, ready to ship':['Paid Ready','ready'],'on hold':['On Hold','hold']};
+function osTag(t){
+  if(!t) return '<span></span>';
+  var m = OS[String(t).trim().toLowerCase()] || [t, ''];
+  return '<span class="os' + (m[1] ? ' k-' + m[1] : '') + '" title="' + esc(t) + '">' + esc(m[0]) + '</span>';
+}
 var SWATCH = {'extra white':'#F8F7F1','pure white':'#F1F1EC','alabaster':'#EDE4D0','decorator\'s white':'#EFEFEA',
               'pearly':'#EEE8DC','chantilly lace':'#F4EFE3'};
 
@@ -234,7 +252,7 @@ function blockHtml(step, rows){
     }
     var d = Number(l.doors), x = Number(l.doors_done);
     var cls = d && x >= d ? 'full' : x > 0 ? 'part' : '';
-    h += '<div class="r ' + cls + '"><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) + '</b>' +
+    h += '<div class="r ' + cls + '"><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) + '</b>' + osTag(l.order_status) +
       '<span class="p">' + l.panels + '</span><span class="s">' + (cls === 'full' ? '✓ ' : '') + n1(x) + '/' + n1(d) + '</span></div>';
   });
   return h + '</div>';
@@ -285,7 +303,7 @@ function drawInstalls(mon, today){
         var at = new Date(a.starts_at);
         var sub = [a.town, a.doors != null ? n1(a.doors) + ' doors' : '', a.what].filter(Boolean).join(' · ');
         return '<div class="job"><span class="tm">' + clock(at).replace(/ (AM|PM)$/, function(m, ap){ return '<small>' + ap.toLowerCase() + '</small>'; }) + '</span><b>' + (a.kind === 'Revisit' ? '<span class="rv">REVISIT</span>' : '') +
-          esc(a.client) + '</b><i>' + esc(sub) + '</i></div>';
+          esc(a.client) + (a.order_status ? osTag(a.order_status) : '') + '</b><i>' + esc(sub) + '</i></div>';
       }).join('') : '<span class="none">No installs</span>') + '</div>';
     });
   });

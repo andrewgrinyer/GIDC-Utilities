@@ -78,6 +78,8 @@ alter table public.production_board_lines drop constraint if exists production_b
 alter table public.production_board_lines add constraint production_board_lines_step_ok
   check (step in ('cut','prime','paint','package'));
 create index if not exists production_board_lines_day on public.production_board_lines (day);
+-- Board 1.2 (Andrew 14 Dec): the Access order status on every order.
+alter table public.production_board_lines add column if not exists order_status text;
 
 create table if not exists public.production_board_installs (
   appt_id         integer primary key,       -- Access Appointments.ApptID
@@ -95,6 +97,7 @@ create table if not exists public.production_board_installs (
   pulled_at       timestamptz not null default now()
 );
 create index if not exists production_board_installs_day on public.production_board_installs (starts_at);
+alter table public.production_board_installs add column if not exists order_status text;
 
 create table if not exists public.production_board_state (
   id          integer primary key default 1,
@@ -129,34 +132,37 @@ begin
   delete from production_board_lines where day < p_from - 7 or day between p_from and p_to;
   insert into production_board_lines
     (line_key, step, day, access_order_id, order_no, client, sales_date, colour, colour_code,
-     panels, doors, doors_done, pulled_at)
+     panels, doors, doors_done, order_status, pulled_at)
   select r->>'line_key', r->>'step', (r->>'day')::date, (r->>'order_id')::int,
          r->>'order_no', r->>'client', nullif(r->>'sales_date','')::date,
          r->>'colour', r->>'colour_code',
          coalesce((r->>'panels')::int, 0), coalesce((r->>'doors')::numeric, 0),
-         coalesce((r->>'doors_done')::numeric, 0), now()
+         coalesce((r->>'doors_done')::numeric, 0), r->>'order_status', now()
     from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) r
      on conflict (line_key) do update set
        step = excluded.step, day = excluded.day, access_order_id = excluded.access_order_id,
        order_no = excluded.order_no, client = excluded.client, sales_date = excluded.sales_date,
        colour = excluded.colour, colour_code = excluded.colour_code, panels = excluded.panels,
-       doors = excluded.doors, doors_done = excluded.doors_done, pulled_at = excluded.pulled_at;
+       doors = excluded.doors, doors_done = excluded.doors_done, order_status = excluded.order_status,
+       pulled_at = excluded.pulled_at;
   get diagnostics nl = row_count;
 
   delete from production_board_installs
    where starts_at < (p_from - 7)::timestamp
       or (starts_at >= p_from::timestamp and starts_at < (p_to + 1)::timestamp);
   insert into production_board_installs
-    (appt_id, truck, kind, starts_at, minutes, access_order_id, order_no, client, town, what, team, doors, pulled_at)
+    (appt_id, truck, kind, starts_at, minutes, access_order_id, order_no, client, town, what, team, doors, order_status, pulled_at)
   select (r->>'appt_id')::int, r->>'truck', r->>'kind', (r->>'starts_at')::timestamp,
          nullif(r->>'minutes','')::int, nullif(r->>'order_id','')::int, r->>'order_no',
-         r->>'client', r->>'town', r->>'what', r->>'team', nullif(r->>'doors','')::numeric, now()
+         r->>'client', r->>'town', r->>'what', r->>'team', nullif(r->>'doors','')::numeric,
+         r->>'order_status', now()
     from jsonb_array_elements(coalesce(p_installs, '[]'::jsonb)) r
      on conflict (appt_id) do update set
        truck = excluded.truck, kind = excluded.kind, starts_at = excluded.starts_at,
        minutes = excluded.minutes, access_order_id = excluded.access_order_id,
        order_no = excluded.order_no, client = excluded.client, town = excluded.town,
-       what = excluded.what, team = excluded.team, doors = excluded.doors, pulled_at = excluded.pulled_at;
+       what = excluded.what, team = excluded.team, doors = excluded.doors,
+       order_status = excluded.order_status, pulled_at = excluded.pulled_at;
   get diagnostics ni = row_count;
 
   update production_board_state

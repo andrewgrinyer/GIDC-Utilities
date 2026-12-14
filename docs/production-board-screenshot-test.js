@@ -8,10 +8,10 @@ function mk(){ // sample data like the real thing, Monday 14 Dec 2026 week
   const L=[];const days=['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-21','2026-12-22','2026-12-23'];
   const counts={cut:[12,6,2,0,9,3,0],prime:[5,4,5,2,1,8,3],paint:[5,4,5,2,1,8,3],package:[1,1,1,2,0,0,0]};
   for(const st of ['cut','prime','paint','package']) days.forEach((d,i)=>{for(let k=0;k<counts[st][i];k++){const n=names[Math.floor(rnd()*names.length)];const c=cols[Math.floor(rnd()*cols.length)];const doors=[1,2,2,3,4,6,8,12][Math.floor(rnd()*8)];
-    L.push({step:st,day:d,access_order_id:5000+k*7+i,order_no:String(5000+k*7+i),client:n,colour:c[0],colour_code:c[1],panels:doors+Math.floor(rnd()*3),doors,doors_done:i==0?[0,doors,Math.floor(doors/2)][Math.floor(rnd()*3)]:0,sales_date:'2026-09-01'})}});
+    L.push({step:st,day:d,access_order_id:5000+k*7+i,order_no:String(5000+k*7+i),client:n,colour:c[0],colour_code:c[1],panels:doors+Math.floor(rnd()*3),doors,order_status:['In Production','To Be Ordered','Order Sent','On Hold','Received to Warehouse'][Math.floor(rnd()*5)],doors_done:i==0?[0,doors,Math.floor(doors/2)][Math.floor(rnd()*3)]:0,sales_date:'2026-09-01'})}});
   L.sort((a,b)=>(a.day+a.step+a.colour).localeCompare(b.day+b.step+b.colour));
   const I=[];const trucks=['GMC 1','GMC 2','Ford','Muffin'];let id=1;
-  ['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-21','2026-12-22','2026-12-23'].forEach(d=>trucks.forEach(t=>{const k=Math.floor(rnd()*3);const hrs=['08:00','08:30','11:00','13:00','14:30'];for(let j=0;j<k;j++)I.push({appt_id:id++,truck:t,kind:rnd()<.15?'Revisit':'Install',starts_at:d+'T'+hrs[j*2]+':00',client:names[Math.floor(rnd()*names.length)].replace(/^(SFD|CIN) /,''),town:['Oakville','Mississauga','Toronto','Milton'][Math.floor(rnd()*4)],doors:[2,4,6,10][Math.floor(rnd()*4)],what:''})}));
+  ['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-21','2026-12-22','2026-12-23'].forEach(d=>trucks.forEach(t=>{const k=Math.floor(rnd()*3);const hrs=['08:00','08:30','11:00','13:00','14:30'];for(let j=0;j<k;j++)I.push({appt_id:id++,truck:t,kind:rnd()<.15?'Revisit':'Install',starts_at:d+'T'+hrs[j*2]+':00',client:names[Math.floor(rnd()*names.length)].replace(/^(SFD|CIN) /,''),town:['Oakville','Mississauga','Toronto','Milton'][Math.floor(rnd()*4)],doors:[2,4,6,10][Math.floor(rnd()*4)],what:'',order_status:['Install Booked','Revisit/Repair Booked','Received to Warehouse'][Math.floor(rnd()*3)]})}));
   return {L,I};
 }
 (async()=>{

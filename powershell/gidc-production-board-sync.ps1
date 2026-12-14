@@ -221,6 +221,11 @@ function Read-Snapshot {
                             from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID
                            where d.OrderID in ($chunk) group by p.DoorOrderID")) { $panels[[int]$r["DoorOrderID"]] = [int]$r["N"] }
   }
+  $orderStatus = @{}
+  foreach ($r in (Rows "select OrderStatusID, OrderStatusName from def_OrderStatus")) {
+    $orderStatus[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"]
+  }
+  foreach ($o in $orders.Values) { $o.statusName = if (Blank $o.status) { "" } else { $orderStatus[[int]$o.status] } }
   $statusName = @{}
   foreach ($r in (Rows "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) {
     $statusName[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"]
@@ -263,6 +268,7 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
         sales_date = if ($o) { $o.sold } else { $null }
         colour = $g.colour; colour_code = $g.code
         panels = $g.panels; doors = $g.doors; doors_done = $g.done[$x.step]
+        order_status = if ($o) { $o.statusName } else { "" }
       })
     }
   }
@@ -298,6 +304,7 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
       order_id = if ($oid) { $oid } else { $null }; order_no = if ($o) { $o.no } else { "" }
       client = $client; town = $town; what = Str $a["ApptSubjectLineNote"]
       team = Str $a["ApptTeamMembers"]; doors = $doors
+      order_status = if ($o) { $o.statusName } else { "" }
     })
   }
 
