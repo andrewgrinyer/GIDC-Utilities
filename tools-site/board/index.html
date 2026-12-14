@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light only">
 <title>Grinyer · Production Board</title>
 
 <!-- gidc-guard
@@ -32,6 +33,7 @@
 
 <style>
 *{box-sizing:border-box;margin:0}
+:root{color-scheme:light only}
 html,body{height:100%;overflow:hidden}
 body{background:#F4F3F1;font-family:"Segoe UI",Inter,-apple-system,Helvetica,Arial,sans-serif;color:#17171A;
   padding:1.3vh 1vw;display:flex;flex-direction:column}
@@ -120,7 +122,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.3 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.4 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -151,6 +153,16 @@ var state = null, lines = [], installs = [], rev = null, loading = false;
 /* ---- TV mode ---------------------------------------------------------------- */
 var TV = /[?&]tv\b/.test(location.search) || /Silk|AFT[A-Z]|FireTV|Android TV|SMART-TV|Web0S|Tizen/i.test(navigator.userAgent);
 if(/[?&]notv\b/.test(location.search)) TV = false;
+/* Silk lays the page out 960 wide and will not draw text smaller than about
+   8 pixels, so on the Fire Stick the small text came out bigger than its
+   columns and the order numbers and statuses were squeezed to "5" and "O.."
+   (Andrew's photo 14 Dec). On a TV the page is laid out 1920 wide instead,
+   which Silk then fits to the screen: every pixel of a 1080p TV is used and
+   the text never needs to go under the browser's limit. */
+if(TV && window.innerWidth < 1600){
+  var vp = document.querySelector('meta[name=viewport]');
+  if(vp) vp.setAttribute('content', 'width=1920, user-scalable=no');
+}
 function fsState(){
   var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
   var el = document.documentElement, can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
