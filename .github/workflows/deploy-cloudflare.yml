@@ -80,43 +80,39 @@ jobs:
           set -euo pipefail
           api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::The CLOUDFLARE_API_TOKEN secret is missing."; exit 1; fi
-          accts=$(api /accounts)
-          n=$(echo "$accts" | jq '.result | length')
-          if [ "$n" != "1" ]; then echo "$accts" | jq -c '{success, errors, accounts: [.result[]? | {id, name}]}'; echo "::error::Expected exactly one Cloudflare account, found $n."; exit 1; fi
-          ACCOUNT=$(echo "$accts" | jq -r '.result[0].id')
-          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
-          echo "Account: $(echo "$accts" | jq -r '.result[0].name')"
+          accts=$(api "/accounts?per_page=50")
+          if [ "$(echo "$accts" | jq -r '.success')" != true ]; then echo "$accts" | jq -c '{errors}'; echo "::error::Cloudflare refused the key."; exit 1; fi
+          # Every Pages project on every account the key can see, each tagged with its account
           projects='{"result":[]}'
-          for page in 1 2 3 4 5 6 7 8 9 10; do
-            one=$(api "/accounts/$ACCOUNT/pages/projects?page=$page")
-            if [ "$(echo "$one" | jq -r '.success')" != true ]; then
-              echo "$one" | jq -c '{success, errors, messages}'
-              echo "::error::Cloudflare refused to list the Pages projects. The key needs Account, Cloudflare Pages, Edit."; exit 1
+          for ACC in $(echo "$accts" | jq -r '.result[].id'); do
+            echo "Account: $(echo "$accts" | jq -r --arg a "$ACC" '.result[] | select(.id == $a) | .name')"
+            for page in 1 2 3 4 5 6 7 8 9 10; do
+              one=$(api "/accounts/$ACC/pages/projects?page=$page")
+              if [ "$(echo "$one" | jq -r '.success')" != true ]; then
+                echo "  cannot list Pages here: $(echo "$one" | jq -c '.errors')"; break
+              fi
+              [ "$(echo "$one" | jq '.result | length')" = 0 ] && break
+              echo "$one" | jq -r '.result[] | "  \(.name)  production branch \(.production_branch)  domains \(.domains | join(", "))"'
+              projects=$(jq -n --argjson a "$projects" --argjson b "$one" --arg acc "$ACC" '{result: ($a.result + [$b.result[] | . + {account: $acc}])}')
+              [ "$page" -ge "$(echo "$one" | jq -r '.result_info.total_pages // 1')" ] && break
+            done
+            ws=$(api "/accounts/$ACC/workers/scripts")
+            if [ "$(echo "$ws" | jq -r '.success')" = true ] && [ "$(echo "$ws" | jq '.result | length')" != 0 ]; then
+              echo "  Workers: $(echo "$ws" | jq -r '[.result[].id] | join(", ")')"
             fi
-            [ "$(echo "$one" | jq '.result | length')" = 0 ] && break
-            projects=$(jq -n --argjson a "$projects" --argjson b "$one" '{result: ($a.result + $b.result)}')
-            [ "$page" -ge "$(echo "$one" | jq -r '.result_info.total_pages // 1')" ] && break
           done
-          echo "Pages projects on the account:"
-          echo "$projects" | jq -r '.result[] | "  \(.name)  production branch \(.production_branch)  domains \(.domains | join(", "))"'
           case "$SITE" in
             quotation-utility) HOST=measurement.gidc.ca;   FOLDER=measurement-app ;;
             dealer-portal)     HOST=dealers.gidc.ca;       FOLDER=dealer-portal ;;
             tools)             HOST=tools.gidc.ca;         FOLDER=tools-site ;;
             final-measure)     HOST=finalmeasure.gidc.ca;  FOLDER=final-measure ;;
-            list-sites)
-              ws=$(api "/accounts/$ACCOUNT/workers/scripts")
-              if [ "$(echo "$ws" | jq -r '.success')" = true ]; then
-                echo "Workers on the account:"; echo "$ws" | jq -r '.result[] | "  \(.id)  assets \(.has_assets // false)  modified \(.modified_on)"'
-                for w in $(echo "$ws" | jq -r '.result[].id'); do
-                  echo "  $w answers on: $(api "/accounts/$ACCOUNT/workers/scripts/$w/domains" | jq -r '[.result[]?.hostname] | join(", ")') $(api "/accounts/$ACCOUNT/workers/domains?service=$w" | jq -r '[.result[]?.hostname] | join(", ")')"
-                done
-              else echo "Workers: the key may not read them: $(echo "$ws" | jq -c '.errors')"; fi
-              echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            list-sites)        echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           PROJECT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].name // empty')
-          if [ -z "$PROJECT" ]; then echo "::error::No Pages project answers on $HOST. Add the custom domain to the project first."; exit 1; fi
-          PRODBRANCH=$(echo "$projects" | jq -r --arg p "$PROJECT" '.result[] | select(.name == $p) | .production_branch')
+          if [ -z "$PROJECT" ]; then echo "::error::No Pages project the key can see answers on $HOST. The site may be under another Cloudflare account: edit the key so Account Resources says All accounts."; exit 1; fi
+          PRODBRANCH=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].production_branch')
+          ACCOUNT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].account')
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
           if [ ! -d "$FOLDER" ]; then echo "::error::Branch $BRANCH has no $FOLDER folder."; exit 1; fi
           live=$(api "/accounts/$ACCOUNT/pages/projects/$PROJECT/deployments?env=production")
           LIVEHASH=$(echo "$live" | jq -r '.result[0].deployment_trigger.metadata.commit_hash // empty')
