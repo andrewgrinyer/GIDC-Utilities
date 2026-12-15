@@ -33,12 +33,12 @@ try {
   $tally = @{}
   foreach ($a in ($rev | Sort-Object { [datetime]$_["ApptDateTime"] })) {
     $oid = [int]$a["ApptTableIDValue"]
-    $o = @(Rows "select OrderNo, OrderStatusID, InstallBookedDate from Orders where OrderID = $oid")
+    $o = Rows "select OrderNo, OrderStatusID, InstallBookedDate from Orders where OrderID = $oid"
     $no = if ($o.Count) { Str $o[0]["OrderNo"] } else { "?" }
     $os = if ($o.Count -and -not (Blank $o[0]["OrderStatusID"])) { $ostat[[int]$o[0]["OrderStatusID"]] } else { "" }
     $inst = if ($o.Count) { Day $o[0]["InstallBookedDate"] } else { $null }
     $by = [ordered]@{}; $all = 0.0; $ready = 0.0
-    foreach ($l in (Rows "select DoorQuantity, DoorProductionStatusID from DoorOrders where OrderID = $oid")) {
+    foreach ($l in @(Rows "select DoorQuantity, DoorProductionStatusID from DoorOrders where OrderID = $oid")) {
       $q = if (Blank $l["DoorQuantity"]) { 0.0 } else { [double]$l["DoorQuantity"] }
       $st = if (Blank $l["DoorProductionStatusID"]) { "(no status)" } else { $names[[int]$l["DoorProductionStatusID"]] }
       $by[$st] = [double]$by[$st] + $q; $all += $q
