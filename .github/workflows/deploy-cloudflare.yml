@@ -217,11 +217,12 @@ jobs:
           [ "$SAFE" != yes ] && echo "::warning::Installing with the safety check overridden."
           msg="$BRANCH: $(git log -1 --format=%s | cut -c1-300)"
           if [ "$KIND" = worker ]; then
-            # Keep everything about the Worker as it is: its name, compatibility date,
-            # custom domain(s), workers.dev and preview settings. Only the files change.
+            # Keep the Worker as it is (name, compatibility date, custom domains); only the
+            # files change. The workers.dev address and preview addresses are kept OFF
+            # (Andrew, 15 Dec 2026): the sites answer only on their own gidc.ca names.
             cdate=$(jq -r '.compatibility_date' /tmp/worker-settings.json)
-            wdev=$(jq -r '.enabled // false' /tmp/worker-subdomain.json)
-            prev=$(jq -r '.previews_enabled // false' /tmp/worker-subdomain.json)
+            wdev=false
+            prev=false
             if [ "$(jq -r '.bindings | length' /tmp/worker-settings.json)" != 0 ]; then echo "::error::This Worker has bindings; installing it from here is not built for that. Nothing was changed."; exit 1; fi
             mkdir -p /tmp/wr
             jq -n --arg name "$PROJECT" --arg cd "$cdate" --arg dir "$GITHUB_WORKSPACE/$FOLDER" \
