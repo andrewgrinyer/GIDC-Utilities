@@ -35,7 +35,7 @@ Say ("Server {0}, {1}, PowerShell {2}, {3}" -f $env:COMPUTERNAME, (Get-CimInstan
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Fail 'This needs administrator rights. Double click 1-INSTALL-SERVER-HELPER.bat and choose Yes.' }
 if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) { Fail 'This server has no ScheduledTasks module.' }
-foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'jobs.json', 'inventory.ps1', 'install-files.ps1')) {
+foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'jobs.json', 'inventory.ps1', 'install-files.ps1', 'gidc-alerts.ps1')) {
   if (-not (Test-Path -LiteralPath (Join-Path $here $f))) { Fail "The file $f is missing beside this script. Unzip the whole zip into one folder first." }
 }
 
@@ -73,7 +73,7 @@ Say "Account: $who"
 # ---- 1. scripts into C:\GIDC\jobs ----------------------------------------
 $jobs = 'C:\GIDC\jobs'
 New-Item -ItemType Directory -Path $jobs -Force | Out-Null
-foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'inventory.ps1', 'install-files.ps1')) {
+foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'inventory.ps1', 'install-files.ps1', 'gidc-alerts.ps1')) {
   Copy-Item -LiteralPath (Join-Path $here $f) -Destination (Join-Path $jobs $f) -Force
 }
 if (-not (Test-Path (Join-Path $jobs 'jobs.json'))) { Copy-Item -LiteralPath (Join-Path $here 'jobs.json') -Destination (Join-Path $jobs 'jobs.json') }

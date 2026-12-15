@@ -65,6 +65,27 @@
       "checkFile": "C:\\GIDC\\backup\\gidc-backup.ps1",
       "timeoutMinutes": 360,
       "oldTask": "GIDC nightly backup"
+    },
+    {
+      "name": "alerts",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\jobs\\gidc-alerts.ps1\"",
+      "workdir": "C:\\GIDC\\jobs",
+      "checkFile": "C:\\GIDC\\jobs\\gidc-alerts.ps1",
+      "schedule": {
+        "everyMinutes": 10
+      },
+      "timeoutMinutes": 5
+    },
+    {
+      "name": "alerts nightly check",
+      "group": "nightly",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\jobs\\gidc-alerts.ps1\" -FromNightly",
+      "workdir": "C:\\GIDC\\jobs",
+      "checkFile": "C:\\GIDC\\jobs\\gidc-alerts.ps1",
+      "timeoutMinutes": 5
     }
   ]
 }

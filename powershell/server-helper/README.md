@@ -31,3 +31,6 @@ GitHub Action **Server** (`.github/workflows/server.yml`), started from the Acti
 * A job only runs once its name is in `C:\GIDC\jobs\switched.json`, which only `gidc-job-switch.ps1` writes. So installing jobs.json never starts anything twice.
 * Each job has its own log `C:\GIDC\logs\jobs\<name>.log` and a timeout. One failure never stops the rest.
 * Status: `C:\GIDC\status\STATUS.txt` (and status-live.json, status-nightly.json). `!!` marks a job that needs a look.
+
+## Alerts (15 Dec 2026)
+`gidc-alerts.ps1` runs as the GIDC live job "alerts" every 10 minutes and as "alerts nightly check" in GIDC nightly (which also checks GIDC live is still writing its status). It emails andrew@grinyer.ca (or the alert email saved by the nightly backup setup) through Resend when a moved job or a switched on "GIDC ..." task fails twice in a row or stops running, and once more when it works again. Never one email per run. The Resend key comes from `C:\GIDC\backup\keys.dat` (nightly backup setup); without it, nothing is sent and the news waits. State: `C:\GIDC\status\alerts.json`. Test: `gidc-alerts.ps1 -Test`.
