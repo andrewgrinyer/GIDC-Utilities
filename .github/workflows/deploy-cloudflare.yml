@@ -104,7 +104,15 @@ jobs:
             dealer-portal)     HOST=dealers.gidc.ca;       FOLDER=dealer-portal ;;
             tools)             HOST=tools.gidc.ca;         FOLDER=tools-site ;;
             final-measure)     HOST=finalmeasure.gidc.ca;  FOLDER=final-measure ;;
-            list-sites)        echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            list-sites)
+              ws=$(api "/accounts/$ACCOUNT/workers/scripts")
+              if [ "$(echo "$ws" | jq -r '.success')" = true ]; then
+                echo "Workers on the account:"; echo "$ws" | jq -r '.result[] | "  \(.id)  assets \(.has_assets // false)  modified \(.modified_on)"'
+                for w in $(echo "$ws" | jq -r '.result[].id'); do
+                  echo "  $w answers on: $(api "/accounts/$ACCOUNT/workers/scripts/$w/domains" | jq -r '[.result[]?.hostname] | join(", ")') $(api "/accounts/$ACCOUNT/workers/domains?service=$w" | jq -r '[.result[]?.hostname] | join(", ")')"
+                done
+              else echo "Workers: the key may not read them: $(echo "$ws" | jq -c '.errors')"; fi
+              echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           PROJECT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].name // empty')
           if [ -z "$PROJECT" ]; then echo "::error::No Pages project answers on $HOST. Add the custom domain to the project first."; exit 1; fi
