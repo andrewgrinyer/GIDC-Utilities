@@ -1,1 +1,17 @@
-{ "jobs": [] }
+{ "jobs": [
+  { "name": "measurement sync", "group": "live",
+    "execute": "powershell.exe", "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-measurement-sync.ps1\"",
+    "workdir": "C:\\GIDC", "checkFile": "C:\\GIDC\\gidc-measurement-sync.ps1",
+    "schedule": { "everyMinutes": 60, "atMinute": 27 }, "timeoutMinutes": 30,
+    "oldTask": "GIDC measurement sync" },
+  { "name": "materials sync", "group": "live",
+    "execute": "powershell.exe", "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-materials-sync.ps1\"",
+    "workdir": "C:\\GIDC", "checkFile": "C:\\GIDC\\gidc-materials-sync.ps1",
+    "schedule": { "everyMinutes": 60, "atMinute": 47 }, "timeoutMinutes": 30,
+    "oldTask": "GIDC materials sync" },
+  { "name": "web leads sync", "group": "live",
+    "execute": "powershell.exe", "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-web-leads-sync.ps1\"",
+    "workdir": "C:\\GIDC", "checkFile": "C:\\GIDC\\gidc-web-leads-sync.ps1",
+    "schedule": { "everyMinutes": 60, "atMinute": 42 }, "timeoutMinutes": 15,
+    "oldTask": "GIDC web leads sync" }
+] }
