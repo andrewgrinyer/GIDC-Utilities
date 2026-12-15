@@ -130,7 +130,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.7 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.8 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
 
 <script>
 (function(){
@@ -148,8 +148,8 @@ var OS = {'waiting for deposit':['Deposit','wait'],'to be templated':['To Templa
   'received to warehouse':['Received','ready'],'install booked':['Install Bkd','ready'],'completed':['Complete','done'],
   'revisit/repair required':['Revisit Req','hold'],'revisit/repair booked':['Revisit Bkd','wait'],'cancelled':['Cancelled','hold'],
   'invoiced, awaiting payment':['Invoiced','done'],'paid, ready to ship':['Paid Ready','ready'],'on hold':['On Hold','hold']};
-/* Priority (Andrew 15 Dec): an install is booked and the order's doors are
-   not all Ready for Install yet. The status then shows in red. */
+/* Priority (Andrew 15 Dec): an install is booked and the WHOLE order (every
+   line on it, any product) is not all Ready for Install yet. The status then shows in red. */
 function hot(installDate, doors, ready){
   return !!installDate && Number(doors) > 0 && Number(ready || 0) < Number(doors);
 }
@@ -367,7 +367,7 @@ function drawInstalls(mon, today){
         var at = new Date(a.starts_at);
         var sub = [a.town, a.doors != null ? n1(a.doors) + ' doors' : '', a.what].filter(Boolean).join(' · ');
         return '<div class="job"><span class="tm">' + clock(at).replace(/ (AM|PM)$/, function(m, ap){ return '<small>' + ap.toLowerCase() + '</small>'; }) + '</span><b>' + (a.kind === 'Revisit' ? '<span class="rv">REVISIT</span>' : '') +
-          esc(a.client) + (a.order_status ? osTag(a.order_status, a.order_id && hot(a.starts_at, a.doors, a.doors_ready), n1(a.doors_ready || 0) + '/' + n1(a.doors) + ' doors ready') : '') + '</b><i>' + esc(sub) + '</i></div>';
+          esc(a.client) + (a.order_status ? osTag(a.order_status, a.order_id && hot(a.starts_at, a.order_doors != null ? a.order_doors : a.doors, a.doors_ready), n1(a.doors_ready || 0) + '/' + n1(a.order_doors != null ? a.order_doors : a.doors) + ' on the order ready') : '') + '</b><i>' + esc(sub) + '</i></div>';
       }).join('') : '<span class="none">No installs</span>') + '</div>';
     });
   });

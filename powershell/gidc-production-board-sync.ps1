@@ -200,6 +200,7 @@ function Read-Snapshot {
                            ForEach-Object { [int]$_["ApptTableIDValue"] }) | Sort-Object -Unique)
 
   $orders = @{}; $lines = New-Object System.Collections.Generic.List[object]; $panels = @{}
+  $allLines = New-Object System.Collections.Generic.List[object]
   InChunks $orderIds {
     param($chunk)
     foreach ($r in (Rows "select o.OrderID, o.OrderNo, o.SalesDate, o.OrderStatusID, o.InstallBookedDate,
@@ -217,6 +218,10 @@ function Read-Snapshot {
                                  d.DoorProductionStatusID
                             from DoorOrders as d inner join def_DoorProductTypes as t on t.DoorProductTypeID = d.DoorProductTypeID
                            where t.ProductTypeID = 1 and d.OrderID in ($chunk)")) { $lines.Add($r) }
+    # every line of the order, whatever the product, for the priority red:
+    # the WHOLE order must be Ready for Install (Andrew 15 Dec)
+    foreach ($r in (Rows "select d.OrderID, d.DoorQuantity, d.DoorProductionStatusID
+                            from DoorOrders as d where d.OrderID in ($chunk)")) { $allLines.Add($r) }
     foreach ($r in (Rows "select p.DoorOrderID, count(*) as N
                             from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID
                            where d.OrderID in ($chunk) group by p.DoorOrderID")) { $panels[[int]$r["DoorOrderID"]] = [int]$r["N"] }
@@ -230,12 +235,12 @@ function Read-Snapshot {
   foreach ($r in (Rows "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) {
     $statusName[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"]
   }
-  return Build-Snapshot $w $sched $orders $lines $panels $statusName $appts
+  return Build-Snapshot $w $sched $orders $lines $panels $statusName $appts $allLines
 }
 
 # ---- turn what was read into what is sent --------------------------------------
 # Kept apart from the reading so the tests can feed it made up rows.
-function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appts) {
+function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appts, $allLines = $null) {
   # per order: its door lines grouped by colour, the way the paper does
   $byOrder = @{}
   # Board 1.7: per order, all its doors and how many are Ready for Install (an
@@ -254,9 +259,22 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
     }
     $g = $byOrder[$oid][$k]
     $g.panels += $pn; $g.doors += $qty
-    $orderDoors[$oid] = [double]$orderDoors[$oid] + $qty
-    if ($st -eq "Ready for Install") { $orderReady[$oid] = [double]$orderReady[$oid] + $qty }
+    if ($null -eq $allLines) {
+      $orderDoors[$oid] = [double]$orderDoors[$oid] + $qty
+      if ($st -eq "Ready for Install") { $orderReady[$oid] = [double]$orderReady[$oid] + $qty }
+    }
     foreach ($s in $Steps.Keys) { if ($st -and ($Done[$s] -contains $st)) { $g.done[$s] += $qty } }
+  }
+
+  # the whole order: every line on it, any product (Andrew 15 Dec)
+  if ($null -ne $allLines) {
+    foreach ($l in $allLines) {
+      $oid = [int]$l["OrderID"]
+      $qty = if (Blank $l["DoorQuantity"]) { 0 } else { [double]$l["DoorQuantity"] }
+      $st  = if (Blank $l["DoorProductionStatusID"]) { "" } else { $statusName[[int]$l["DoorProductionStatusID"]] }
+      $orderDoors[$oid] = [double]$orderDoors[$oid] + $qty
+      if ($st -eq "Ready for Install") { $orderReady[$oid] = [double]$orderReady[$oid] + $qty }
+    }
   }
 
   $out = New-Object System.Collections.ArrayList
@@ -313,6 +331,7 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
       team = Str $a["ApptTeamMembers"]; doors = $doors
       order_status = if ($o) { $o.statusName } else { "" }
       doors_ready = if ($oid -and $orderDoors.ContainsKey($oid)) { [double]$orderReady[$oid] } else { $null }
+      order_doors = if ($oid -and $orderDoors.ContainsKey($oid)) { [double]$orderDoors[$oid] } else { $null }
     })
   }
 

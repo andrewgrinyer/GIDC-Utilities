@@ -167,7 +167,8 @@ Deno.serve(async (req) => {
         order_id: Number.isInteger(oid) && oid > 0 ? oid : null, order_no: txt(a.order_no, 40),
         client: txt(a.client, 160), town: txt(a.town, 80), what: txt(a.what, 200),
         team: txt(a.team, 200), order_status: txt(a.order_status, 60),
-        doors_ready: num(a.doors_ready) >= 0 ? num(a.doors_ready) : null, doors: doors >= 0 && doors < 10000 ? doors : null,
+        doors_ready: a.doors_ready == null ? null : num(a.doors_ready) >= 0 ? num(a.doors_ready) : null,
+        order_doors: a.order_doors == null ? null : num(a.order_doors) >= 0 ? num(a.order_doors) : null, doors: doors >= 0 && doors < 10000 ? doors : null,
       });
     }
     const trucks = Array.isArray(b.trucks) ? (b.trucks as unknown[]).map((t) => txt(t, 40)).filter(Boolean) : null;
