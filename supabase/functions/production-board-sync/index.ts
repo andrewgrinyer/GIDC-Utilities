@@ -137,6 +137,9 @@ Deno.serve(async (req) => {
         sales_date: DAY.test(String(l.sales_date ?? "").slice(0, 10)) ? String(l.sales_date).slice(0, 10) : null,
         colour, colour_code: txt(l.colour_code, 60), panels, doors, doors_done: done,
         order_status: txt(l.order_status, 60),
+        install_date: DAY.test(String(l.install_date ?? "").slice(0, 10)) ? String(l.install_date).slice(0, 10) : null,
+        order_doors: num(l.order_doors) >= 0 ? num(l.order_doors) : null,
+        doors_ready: num(l.doors_ready) >= 0 ? num(l.doors_ready) : null,
       });
     }
     /* Two lines for the same step, order and colour are added together,
@@ -163,7 +166,8 @@ Deno.serve(async (req) => {
         minutes: Number.isInteger(mins) && mins >= 0 && mins < 10000 ? mins : null,
         order_id: Number.isInteger(oid) && oid > 0 ? oid : null, order_no: txt(a.order_no, 40),
         client: txt(a.client, 160), town: txt(a.town, 80), what: txt(a.what, 200),
-        team: txt(a.team, 200), order_status: txt(a.order_status, 60), doors: doors >= 0 && doors < 10000 ? doors : null,
+        team: txt(a.team, 200), order_status: txt(a.order_status, 60),
+        doors_ready: num(a.doors_ready) >= 0 ? num(a.doors_ready) : null, doors: doors >= 0 && doors < 10000 ? doors : null,
       });
     }
     const trucks = Array.isArray(b.trucks) ? (b.trucks as unknown[]).map((t) => txt(t, 40)).filter(Boolean) : null;

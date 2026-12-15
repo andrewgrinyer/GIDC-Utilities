@@ -238,6 +238,9 @@ function Read-Snapshot {
 function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appts) {
   # per order: its door lines grouped by colour, the way the paper does
   $byOrder = @{}
+  # Board 1.7: per order, all its doors and how many are Ready for Install (an
+  # order with an install booked and doors not all ready shows red)
+  $orderDoors = @{}; $orderReady = @{}
   foreach ($l in $lines) {
     $oid = [int]$l["OrderID"]
     $qty = if (Blank $l["DoorQuantity"]) { 0 } else { [double]$l["DoorQuantity"] }
@@ -251,6 +254,8 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
     }
     $g = $byOrder[$oid][$k]
     $g.panels += $pn; $g.doors += $qty
+    $orderDoors[$oid] = [double]$orderDoors[$oid] + $qty
+    if ($st -eq "Ready for Install") { $orderReady[$oid] = [double]$orderReady[$oid] + $qty }
     foreach ($s in $Steps.Keys) { if ($st -and ($Done[$s] -contains $st)) { $g.done[$s] += $qty } }
   }
 
@@ -269,6 +274,8 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
         colour = $g.colour; colour_code = $g.code
         panels = $g.panels; doors = $g.doors; doors_done = $g.done[$x.step]
         order_status = if ($o) { $o.statusName } else { "" }
+        install_date = if ($o -and $o.install) { $o.install } else { $null }
+        order_doors = [double]$orderDoors[$x.order]; doors_ready = [double]$orderReady[$x.order]
       })
     }
   }
@@ -305,6 +312,7 @@ function Build-Snapshot($w, $sched, $orders, $lines, $panels, $statusName, $appt
       client = $client; town = $town; what = Str $a["ApptSubjectLineNote"]
       team = Str $a["ApptTeamMembers"]; doors = $doors
       order_status = if ($o) { $o.statusName } else { "" }
+      doors_ready = if ($oid -and $orderDoors.ContainsKey($oid)) { [double]$orderReady[$oid] } else { $null }
     })
   }
 
