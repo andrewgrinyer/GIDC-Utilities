@@ -31,7 +31,6 @@ try {
   $idList = $ids -join ","
   $orders = Rows "select OrderID, OrderNo, OrderStatusID, InstallBookedDate from Orders
                    where OrderStatusID in ($idList) and InstallBookedDate is not null"
-  Say ("Orders with a done or revisit status and an install date: {0}" -f @($orders).Count) "Cyan"
   $byOrder = @{}
   foreach ($o in $orders) { $byOrder[[int]$o["OrderID"]] = @{ no = Str $o["OrderNo"]; st = $ostat[[int]$o["OrderStatusID"]]; inst = Day $o["InstallBookedDate"]; by = [ordered]@{}; all = 0.0; ready = 0.0 } }
   InChunks @($byOrder.Keys) {
@@ -44,8 +43,10 @@ try {
       if ($st -eq "Ready for Install") { $x.ready += $q }
     }
   }
+  Say ("Orders with a done or revisit status and an install date: " + $byOrder.Count) "Cyan"
   $behind = @($byOrder.Values | Where-Object { $_.all -gt 0 -and $_.ready -lt $_.all } | Sort-Object { $_.inst } -Descending)
-  Say ("Of those, doors short of Ready for Install: {0} orders, {1} doors" -f $behind.Count, ($behind | Measure-Object -Property all -Sum).Sum) "Cyan"
+  $sum = 0.0; foreach ($x in $behind) { $sum += $x.all }
+  Say ("Of those, doors short of Ready for Install: " + $behind.Count + " orders, " + $sum + " doors") "Cyan"
   $tally = @{}
   foreach ($x in $behind) {
     $parts = @($x.by.Keys | ForEach-Object { "{0} {1}" -f $x.by[$_], $_ }) -join "; "
