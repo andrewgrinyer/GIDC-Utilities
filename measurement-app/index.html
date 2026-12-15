@@ -1644,7 +1644,14 @@ function markSigned(job){
  * set aside (job.qt.parked) while it is open, and comes back for the options
  * that have it. An opening removed on another option is kept for the signed
  * one, with its number. Options that are not signed share new openings as
- * before (2.57). */
+ * before (2.57).
+ * 2.99.14, Andrew 15 Dec: "the measurement app is modifying option A when
+ * making changes in option b for quoting". An unsigned Option A still took
+ * every door added on B, with B's choices and price. Now no option changes
+ * when another is worked on, signed or not: a door added on one option is
+ * set aside for the others and shows there under Removed openings with
+ * Add back. The measurements of an opening (its sizes, location, what is
+ * there now) are still one record for the job, as in 2.57. */
 const signedKey = job => job && job.signed && job.signed.at ? (job.signed.opt || 'A') : '';
 const byNumber = (a, b) => (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
 function bringBack(job, Q, c){
@@ -1665,8 +1672,10 @@ function switchOpt(job, k){
   Q.opts[Q.active].data = choicesOf(job);
   const c = Q.opts[k].data;
   bringBack(job, Q, c);
-  if(k === signedKey(job)) setAside(job, Q, c);
-  else if(c && Q.opts[k].dropped) setAside(job, Q, {ops:Object.fromEntries(job.openings.filter(op => !Q.opts[k].dropped[op.id]).map(op => [op.id, 1]))});
+  // 2.99.14: every option is frozen, signed or not (was only the signed one in 2.84);
+  // an opening removed on it (2.85 dropped) stays off it as before
+  const drop = Q.opts[k].dropped;
+  setAside(job, Q, c && drop ? {ops:Object.fromEntries(Object.keys(c.ops).filter(id => !drop[id]).map(id => [id, 1]))} : c);
   applyChoices(job, c);
   delete Q.opts[k].data;
   Q.active = k;
@@ -9910,6 +9919,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.12 · 11 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.14 · 15 Dec 2026</div>
 </body>
 </html>
