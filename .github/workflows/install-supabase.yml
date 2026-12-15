@@ -74,7 +74,7 @@ jobs:
       OVERRIDE: ${{ inputs.override_safety_check }}
     steps:
       - name: Get the branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
           fetch-depth: 0
