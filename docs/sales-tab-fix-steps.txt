@@ -1,0 +1,26 @@
+WEB LEADS SYNC FIX: THE SALES WENT UP IN ONE LOAD THAT TIMED OUT
+Since 4:44 PM on 15 Dec every hourly run failed in Supabase with
+"canceling statement due to statement timeout". The server now sends the
+estimates about a thousand at a time, and Supabase only rewrites the ones
+that changed since the last hour. Until a run finishes, the sheet keeps the
+last good list. Do the steps in this order (the server script needs steps 1
+and 2 first).
+
+1. SUPABASE, SQL editor
+   Open 1-supabase-web-leads-sold.sql, paste it all in, Run.
+   Safe to run twice.
+
+2. SUPABASE, Edge Functions
+   Open web-leads, Code, select all and delete.
+   Paste in all of 2-edge-function-web-leads.ts and deploy.
+   Verify JWT stays OFF.
+
+3. SERVER SVR-GDDC
+   Unzip 3-server-web-leads-fix.zip into a new folder C:\GIDC\web-leads-fix
+   Right click 1-PUT-IN-AND-SEND-NOW.bat, Run as administrator.
+   It puts the new script in C:\GIDC (the old one is kept as .old beside it)
+   and sends once. The first run sends everything; later runs are quicker.
+   It should end with "ok. Sent ... in ... part(s)" and "Finished".
+   Send me what it says. GIDC live keeps running it at 42 past each hour.
+
+Nothing changes in the Google Sheet.

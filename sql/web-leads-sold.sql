@@ -154,6 +154,86 @@ begin
   return jsonb_build_object('loaded', n);
 end $$;
 
+-- ---------- 3b. the same load in parts (16 December 2026) -----------
+-- With the sales tab rows on every sold estimate, the one big load ran
+-- past Supabase's statement timeout (57014) every hour from 15 Dec,
+-- 4:44 PM. The server now sends about a thousand estimates per call,
+-- all with the same run id. Each part only writes the estimates that
+-- changed since the last hour (row_hash), and notes every estimate it
+-- was sent. The last part removes the estimates Access no longer
+-- sent. The table is never empty in between, so the sheet's questions
+-- are answered all through a run.
+alter table public.web_lead_sales add column if not exists row_hash text;
+create table if not exists public.web_lead_sales_seen (
+  run_id      text not null,
+  estimate_id integer not null,
+  primary key (run_id, estimate_id)
+);
+alter table public.web_lead_sales_seen enable row level security;
+revoke all on public.web_lead_sales_seen from anon, authenticated;
+
+create or replace function public.web_lead_sales_load_part(p_run text, p_rows jsonb, p_last boolean, p_counts jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare changed integer; removed integer := 0; seen integer; total integer;
+begin
+  if p_run is null or p_run !~ '^[A-Za-z0-9_-]{8,64}$' then raise exception 'No run id.'; end if;
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then raise exception 'No rows were sent.'; end if;
+  -- what an earlier run left behind if it stopped half way
+  delete from public.web_lead_sales_seen where run_id <> p_run;
+
+  insert into public.web_lead_sales_seen (run_id, estimate_id)
+  select p_run, (r->>'estimate_id')::integer
+    from jsonb_array_elements(p_rows) as r
+   where (r->>'estimate_id') ~ '^\d+$'
+     and ((r->>'created_on') ~ '^\d{4}-\d{2}-\d{2}$' or (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$')
+  on conflict do nothing;
+
+  insert into public.web_lead_sales as t (estimate_id, first_name, last_name, emails, phones, names,
+                                          created_on, sold_on, price, sale, row_hash, pulled_at)
+  select distinct on ((r->>'estimate_id')::integer)
+         (r->>'estimate_id')::integer,
+         nullif(btrim(r->>'first_name'), ''),
+         nullif(btrim(r->>'last_name'), ''),
+         public.gidc_lead_emails(r->>'emails'),
+         public.gidc_lead_phones(r->>'phones'),
+         array_remove(array[
+           public.gidc_lead_name(concat_ws(' ', r->>'first_name', r->>'last_name')),
+           public.gidc_lead_name(concat_ws(' ', r->>'last_name', r->>'first_name'))], null),
+         case when (r->>'created_on') ~ '^\d{4}-\d{2}-\d{2}$' then (r->>'created_on')::date end,
+         case when (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$' then (r->>'sold_on')::date end,
+         nullif(r->>'price', '')::numeric,
+         case when jsonb_typeof(r->'sale') = 'object' and (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$'
+              then r->'sale' end,
+         md5(r::text),
+         now()
+    from jsonb_array_elements(p_rows) as r
+   where (r->>'estimate_id') ~ '^\d+$'
+     and ((r->>'created_on') ~ '^\d{4}-\d{2}-\d{2}$' or (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$')
+  on conflict (estimate_id) do update
+     set first_name = excluded.first_name, last_name = excluded.last_name, emails = excluded.emails,
+         phones = excluded.phones, names = excluded.names, created_on = excluded.created_on,
+         sold_on = excluded.sold_on, price = excluded.price, sale = excluded.sale,
+         row_hash = excluded.row_hash, pulled_at = excluded.pulled_at
+   where t.row_hash is distinct from excluded.row_hash;
+  get diagnostics changed = row_count;
+
+  if p_last then
+    select count(*) into seen from public.web_lead_sales_seen where run_id = p_run;
+    if seen = 0 then raise exception 'Nothing was sent in this run, so nothing was removed.'; end if;
+    delete from public.web_lead_sales s
+     where not exists (select 1 from public.web_lead_sales_seen v
+                        where v.run_id = p_run and v.estimate_id = s.estimate_id);
+    get diagnostics removed = row_count;
+    delete from public.web_lead_sales_seen where run_id = p_run;
+    select count(*) into total from public.web_lead_sales;
+    insert into public.web_lead_sales_runs (id, sent_at, loaded, counts)
+    values (1, now(), total, p_counts)
+    on conflict (id) do update set sent_at = excluded.sent_at, loaded = excluded.loaded,
+                                   counts = excluded.counts;
+  end if;
+  return jsonb_build_object('changed', changed, 'removed', removed, 'loaded', total);
+end $$;
+
 -- ---------- 4. the sheet's question: where did each lead get to ------
 -- p_leads: [{ "row": 2, "day": "2026-03-04", "email": "...", "phone": "...",
 --             "name": "...", "first": "...", "last": "..." }]
@@ -237,6 +317,7 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 
 revoke all on function public.web_lead_sales_load(jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.web_lead_sales_load_part(text, jsonb, boolean, jsonb) from public, anon, authenticated;
 revoke all on function public.web_lead_sold_orders() from public, anon, authenticated;
 revoke all on function public.web_leads_match(jsonb) from public, anon, authenticated;
 do $$
@@ -245,6 +326,8 @@ begin
     execute 'grant execute on function public.web_lead_sales_load(jsonb, jsonb) to service_role';
     execute 'grant execute on function public.web_leads_match(jsonb) to service_role';
     execute 'grant execute on function public.web_lead_sold_orders() to service_role';
+    execute 'grant execute on function public.web_lead_sales_load_part(text, jsonb, boolean, jsonb) to service_role';
+    execute 'grant select, insert, delete on public.web_lead_sales_seen to service_role';
     execute 'grant select, insert, update, delete on public.web_lead_sales, public.web_lead_sales_runs to service_role';
   end if;
 end $$;

@@ -65,6 +65,8 @@ param(
   [string]   $PriceColumn = "Price",
   [string[]] $PhoneColumns = @(),
   [string[]] $EmailColumns = @(),
+  # estimates per call to Supabase (16 Dec: one big load timed out)
+  [int]      $PartSize = 1000,
   # the columns of the sheet's "sales" tab, as Andrew pasted them
   [string[]] $SalesColumns = @("OrderID", "EstimateID", "SalesDate", "DepositTaken", "InstallBookedDate",
     "InstallTime", "OrderStatusID", "OrderStatusName", "ClientID", "ContactID", "AddressID", "ClientName",
@@ -306,28 +308,41 @@ if (-not $rows.Count) { Stop-Badly "Nothing read out of Access, so nothing was s
 
 $counts = @{ read = $rows.Count; sold = $sold; dealer = $skipDealer; wholesale = $skipWholesale; with_email = $withEmail
              with_phone = $withPhone; with_price = $withPrice; since = $since.ToString("yyyy-MM-dd") }
-$body = @{ action = "load"; sales = $rows.ToArray(); counts = $counts } | ConvertTo-Json -Depth 5 -Compress
-$bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
 $headers = @{ "apikey" = $Anon; "Authorization" = "Bearer $Anon"; "x-gidc-key" = $Key }
-try {
-  $res = Invoke-RestMethod -Method Post -Uri "$Url/functions/v1/web-leads" -Headers $headers `
-           -Body $bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 180
-} catch {
-  $detail = ""
+$run = [guid]::NewGuid().ToString("N")
+$all = $rows.ToArray()
+$parts = [math]::Ceiling($all.Count / $PartSize)
+$changed = 0; $res = $null; $dropped = @()
+for ($p = 0; $p -lt $parts; $p++) {
+  $chunk = @($all[($p * $PartSize)..([math]::Min(($p + 1) * $PartSize, $all.Count) - 1)])
+  $last = ($p -eq $parts - 1)
+  $msg = @{ action = "load_part"; run = $run; last = $last; sales = $chunk }
+  if ($last) { $msg.counts = $counts }
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes(($msg | ConvertTo-Json -Depth 6 -Compress))
   try {
-    $stream = $_.Exception.Response.GetResponseStream()
-    $reader = New-Object System.IO.StreamReader($stream)
-    $detail = $reader.ReadToEnd(); $reader.Close()
-  } catch { }
-  if (-not $detail -and $_.ErrorDetails) { $detail = $_.ErrorDetails.Message }
-  Say ("Supabase would not take it: " + $_.Exception.Message) "Red"
-  if ($detail) { Say ""; Say "What the far end said:" "Yellow"; Say $detail }
-  exit 1
+    $res = Invoke-RestMethod -Method Post -Uri "$Url/functions/v1/web-leads" -Headers $headers `
+             -Body $bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 120
+  } catch {
+    $detail = ""
+    try {
+      $stream = $_.Exception.Response.GetResponseStream()
+      $reader = New-Object System.IO.StreamReader($stream)
+      $detail = $reader.ReadToEnd(); $reader.Close()
+    } catch { }
+    if (-not $detail -and $_.ErrorDetails) { $detail = $_.ErrorDetails.Message }
+    Say ("Supabase would not take part {0} of {1}: {2}" -f ($p + 1), $parts, $_.Exception.Message) "Red"
+    if ($detail) { Say ""; Say "What the far end said:" "Yellow"; Say $detail }
+    Say "Nothing was removed; the sheet keeps last hour's list until a run gets all the way through." "Yellow"
+    exit 1
+  }
+  $changed += [int]$res.changed
+  if ($res.dropped) { $dropped += @($res.dropped) }
 }
 
 Say ""
-Say ("ok. Sent {0} estimate(s), {1} loaded." -f $res.sent, $res.loaded) "Green"
-if ($res.dropped) { Say ("  {0} dropped as not making sense: {1}" -f @($res.dropped).Count, (@($res.dropped) -join "; ")) "Yellow" }
+Say ("ok. Sent {0} estimate(s) in {1} part(s), {2} changed since last time, {3} gone from Access, {4} loaded." -f `
+     $all.Count, $parts, $changed, $res.removed, $res.loaded) "Green"
+if ($dropped.Count) { Say ("  {0} dropped as not making sense: {1}" -f $dropped.Count, ($dropped[0..49] -join "; ")) "Yellow" }
 
 try {
   if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }

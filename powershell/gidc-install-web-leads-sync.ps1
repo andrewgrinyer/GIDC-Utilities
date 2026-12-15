@@ -2,9 +2,9 @@
 #  GIDC  ·  put the new web leads sync in place and send once
 #
 #  Andrew, 15 December 2026: the sheet's "sales" tab gets every sold
-#  retail order. The hourly task "GIDC web leads sync" runs
-#  gidc-web-leads-sync.ps1 from wherever its action points. This reads
-#  that path from the task, keeps the old script beside it as
+#  retail order. 16 December: the load goes in parts, as the one big
+#  load timed out in Supabase. This puts the new script in
+#  C:\GIDC (where GIDC live runs it at 42 past each hour), keeps the old script beside it as
 #  gidc-web-leads-sync.ps1.old, copies in the new one from this folder,
 #  checks it is still there 5 seconds later, then runs it once so the
 #  sold orders go up now rather than at the next hour.
@@ -17,18 +17,20 @@ $new = Join-Path $here "gidc-web-leads-sync.ps1"
 Say ("GIDC web leads sync, put in place, {0}" -f (Get-Date -Format "yyyy-MM-dd HH:mm")) "Cyan"
 if (-not (Test-Path -LiteralPath $new)) { Say "gidc-web-leads-sync.ps1 is not beside this file. Unzip the whole zip first." "Red"; exit 1 }
 
-$target = $null; $wd = $null
-$t = Get-ScheduledTask -TaskName "GIDC web leads sync" -ErrorAction SilentlyContinue
-if ($t) {
-  foreach ($a in $t.Actions) {
-    if ($a.Arguments -match '-File\s+"?([^"]+?\.ps1)"?(\s|$)') { $target = $Matches[1] }
-    if ($a.WorkingDirectory) { $wd = $a.WorkingDirectory }
+# 16 Dec: the sync now runs from GIDC live (C:\GIDC\jobs\jobs.json) as
+# C:\GIDC\gidc-web-leads-sync.ps1. The old hourly task is only looked at
+# when that file is not there.
+$target = "C:\GIDC\gidc-web-leads-sync.ps1"; $wd = "C:\GIDC"
+if (-not (Test-Path -LiteralPath $target)) {
+  $t = Get-ScheduledTask -TaskName "GIDC web leads sync" -ErrorAction SilentlyContinue
+  if ($t) {
+    foreach ($a in $t.Actions) {
+      if ($a.Arguments -match '-File\s+"?([^"]+?\.ps1)"?(\s|$)') { $target = $Matches[1] }
+      if ($a.WorkingDirectory) { $wd = $a.WorkingDirectory }
+    }
   }
-  Say ("The task runs {0}" -f $(if ($target) { $target } else { "(could not read it)" }))
-} else {
-  Say "There is no task called GIDC web leads sync. Run 5-SET-UP-HOURLY-WEB-LEADS-SYNC.bat from the" "Yellow"
-  Say "November web leads zip afterwards. For now the new script stays in this folder." "Yellow"
 }
+Say ("Putting the new script in {0}" -f $target)
 
 $run = $new
 if ($target -and ((Resolve-Path -LiteralPath $new).Path -ne $target)) {
