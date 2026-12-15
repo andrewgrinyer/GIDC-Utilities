@@ -1,0 +1,184 @@
+# Installs Supabase SQL files and edge functions straight from a branch of this repo,
+# so nobody has to paste SQL or function code into the Supabase dashboard.
+#
+# Started by hand (or by Claude through the GitHub API) from the Actions tab:
+#   branch     which branch of this repo to take the files from
+#   mode       check      = show what would happen, change nothing
+#              install    = run the SQL files and put the functions live
+#              read-only  = run the SQL files in read only mode and print the result
+#                           (for check queries; the database refuses any change)
+#   sql        SQL files, comma separated, e.g. sql/final-measure.sql
+#   functions  edge function names, comma separated, e.g. send-order,web-leads
+#   override_safety_check  only when Andrew has agreed
+#
+# Safety rules
+# * A SQL file is only run when its first lines say it is safe to run twice (the
+#   rule for every SQL file in this repo).
+# * Every function install is recorded in the database (schema gidc_ops, not
+#   reachable from the web pages). The next install of that function is refused
+#   unless the branch contains the recorded commit, so live work is never taken away.
+# * The first install of a function, before anything is recorded, is only allowed
+#   when the branch code matches the live code exactly; that changes nothing.
+# * A function keeps its current "Verify JWT" setting.
+#
+# Needs one repository secret: SUPABASE_ACCESS_TOKEN (a personal access token, sbp_).
+
+name: Install Supabase SQL and functions
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to take the files from
+        type: string
+        required: true
+      mode:
+        description: check shows only, install changes, read-only runs check queries
+        type: choice
+        options: [check, install, read-only]
+        default: check
+      sql:
+        description: SQL files, comma separated (may be empty)
+        type: string
+        default: ''
+      functions:
+        description: Edge function names, comma separated (may be empty)
+        type: string
+        default: ''
+      override_safety_check:
+        description: Install even if the safety check says no (Andrew must agree)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: baakegbtuygtldksmant
+  SUPABASE_CLI: supabase@3.6.0
+
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      BRANCH: ${{ inputs.branch }}
+      MODE: ${{ inputs.mode }}
+      SQL_FILES: ${{ inputs.sql }}
+      FUNCTIONS: ${{ inputs.functions }}
+      OVERRIDE: ${{ inputs.override_safety_check }}
+    steps:
+      - name: Get the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Helpers
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::The SUPABASE_ACCESS_TOKEN secret is missing."; exit 1; fi
+          cat > /tmp/q.sh <<'EOF'
+          # q.sh "<sql>"  runs SQL through the Supabase Management API, prints the JSON result
+          body=$(jq -n --arg q "$1" '{query: $q}')
+          out=$(curl -sS -w '\n%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$body")
+          code=$(echo "$out" | tail -n1); echo "$out" | sed '$d'
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+          EOF
+          chmod +x /tmp/q.sh
+          /tmp/q.sh "create schema if not exists gidc_ops;
+            revoke all on schema gidc_ops from anon, authenticated;
+            create table if not exists gidc_ops.install_log (
+              id bigserial primary key, kind text not null, name text not null,
+              commit_hash text not null, branch text, note text, at timestamptz not null default now());
+            revoke all on gidc_ops.install_log from anon, authenticated;
+            select 'install log ready' as ok;" > /dev/null
+          echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
+
+      - name: SQL files
+        if: inputs.sql != ''
+        run: |
+          set -uo pipefail
+          fail=0
+          IFS=',' read -ra files <<< "$SQL_FILES"
+          for f in "${files[@]}"; do
+            f=$(echo "$f" | xargs)
+            [ -z "$f" ] && continue
+            echo "=== $f"
+            if [ ! -f "$f" ]; then echo "::error::$f is not on branch $BRANCH"; fail=1; continue; fi
+            if [ "$MODE" = install ] && ! head -n 20 "$f" | grep -qi 'safe to run twice' && [ "$OVERRIDE" != true ]; then
+              echo "::error::$f does not say it is safe to run twice, so it was not run."; fail=1; continue
+            fi
+            case "$MODE" in
+              check)
+                echo "Would run $(wc -l < "$f") lines. First lines:"; head -n 12 "$f" ;;
+              read-only)
+                if /tmp/q.sh "set default_transaction_read_only = on;
+          $(cat "$f")" > /tmp/out.json; then jq . /tmp/out.json | head -c 60000; else echo "::error::$f failed:"; cat /tmp/out.json; fail=1; fi ;;
+              install)
+                if /tmp/q.sh "$(cat "$f")" > /tmp/out.json; then
+                  echo "Ran $f. Result:"; jq . /tmp/out.json | head -c 20000
+                  /tmp/q.sh "insert into gidc_ops.install_log(kind,name,commit_hash,branch) values ('sql', '$(echo "$f" | sed "s/'/''/g")', '$(git rev-parse HEAD)', '$(echo "$BRANCH" | sed "s/'/''/g")'); select 1;" > /dev/null
+                else echo "::error::$f failed, the database reported:"; cat /tmp/out.json; fail=1; fi ;;
+            esac
+          done
+          exit $fail
+
+      - name: Edge functions
+        if: inputs.functions != '' && inputs.mode != 'read-only'
+        run: |
+          set -uo pipefail
+          HEAD=$(git rev-parse HEAD)
+          live=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
+          fail=0
+          IFS=',' read -ra fns <<< "$FUNCTIONS"
+          for fn in "${fns[@]}"; do
+            fn=$(echo "$fn" | xargs)
+            [ -z "$fn" ] && continue
+            echo "=== $fn"
+            src="supabase/functions/$fn"
+            if [ ! -f "$src/index.ts" ]; then echo "::error::$src/index.ts is not on branch $BRANCH"; fail=1; continue; fi
+            exists=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)] | length')
+            vjwt=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)][0].verify_jwt // "new"')
+            echo "Live: $([ "$exists" = 1 ] && echo "yes, version $(echo "$live" | jq -r --arg s "$fn" '.[] | select(.slug == $s) | .version'), verify JWT $vjwt" || echo "not yet created")"
+            rec=$(/tmp/q.sh "select commit_hash from gidc_ops.install_log where kind='function' and name='$fn' order by at desc limit 1;" | jq -r '.[0].commit_hash // empty')
+            SAFE=no
+            if [ "$exists" != 1 ]; then
+              SAFE=yes; echo "New function, nothing live to lose."
+            elif [ -n "$rec" ]; then
+              if ! git cat-file -e "$rec^{commit}" 2>/dev/null; then echo "Recorded live commit $rec is not in this repo."
+              elif [ "$rec" = "$HEAD" ]; then SAFE=same; echo "This branch is exactly what is live."
+              elif git merge-base --is-ancestor "$rec" HEAD; then SAFE=yes; echo "Branch contains everything live, plus:"; git log --format='  %h %s' "$rec..HEAD" -- "$src" | head -20
+              else echo "Branch is missing live work. Live has these commits the branch does not:"; git log --format='  %h %s' "HEAD..$rec" -- "$src" | head -20; fi
+            else
+              echo "No install recorded yet (pasted by hand). Comparing with the live code."
+              rm -rf /tmp/live && mkdir -p /tmp/live/supabase && echo "project_id = \"$PROJECT_REF\"" > /tmp/live/supabase/config.toml
+              if (cd /tmp/live && npx --yes "$SUPABASE_CLI" functions download "$fn" --remote="$PROJECT_REF" --use-api --yes >/tmp/dl.log 2>&1); then
+                livefile=$(find /tmp/live/supabase/functions -name index.ts | head -n1)
+                if [ -n "$livefile" ] && diff -q <(tr -d '\r' < "$livefile") <(tr -d '\r' < "$src/index.ts") >/dev/null; then
+                  SAFE=yes; echo "Branch code matches the live code exactly."
+                else
+                  echo "Branch code differs from the live code:"; diff <(tr -d '\r' < "${livefile:-/dev/null}") <(tr -d '\r' < "$src/index.ts") | head -60
+                fi
+              else echo "Could not read the live code:"; tail -5 /tmp/dl.log; fi
+            fi
+            echo "RESULT $fn: safe=$SAFE"
+            echo "### $fn from $BRANCH: safe=$SAFE" >> "$GITHUB_STEP_SUMMARY"
+            [ "$MODE" != install ] && continue
+            if [ "$SAFE" = same ]; then echo "Already live."; continue; fi
+            if [ "$SAFE" != yes ] && [ "$OVERRIDE" != true ]; then echo "::error::Refused $fn: it could take away live work. Nothing changed."; fail=1; continue; fi
+            rm -rf /tmp/dep && mkdir -p /tmp/dep/supabase/functions && cp -r "$src" /tmp/dep/supabase/functions/
+            echo "project_id = \"$PROJECT_REF\"" > /tmp/dep/supabase/config.toml
+            flag=""; [ "$vjwt" = false ] && flag="--no-verify-jwt"
+            if (cd /tmp/dep && npx --yes "$SUPABASE_CLI" functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes $flag); then
+              /tmp/q.sh "insert into gidc_ops.install_log(kind,name,commit_hash,branch) values ('function','$fn','$HEAD','$(echo "$BRANCH" | sed "s/'/''/g")'); select 1;" > /dev/null
+              echo "Installed $fn (verify JWT kept as $vjwt)."
+            else echo "::error::Installing $fn failed."; fail=1; fi
+          done
+          exit $fail

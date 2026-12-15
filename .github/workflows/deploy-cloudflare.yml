@@ -1,0 +1,188 @@
+# Installs one of the four Cloudflare Pages sites straight from a branch of this repo,
+# so nobody has to zip and upload files by hand.
+#
+# Started by hand (or by Claude through the GitHub API) from the Actions tab:
+#   site    which site to install
+#   branch  which branch of this repo to take the site folder from
+#   mode    check  = compare only, change nothing
+#           install = put the branch live
+#   override_safety_check  only when Andrew has agreed to go back to older files
+#
+# Safety rule: an install never takes away work that is already live. Every install
+# records its commit in Cloudflare. The next install is refused unless its branch
+# already contains that commit (so it carries everything live plus the new work).
+# The very first install, before any commit is recorded, is only allowed when the
+# branch matches the live files exactly; that sets the starting point with no change.
+#
+# Needs one repository secret: CLOUDFLARE_API_TOKEN (Account, Cloudflare Pages, Edit
+# and Account Settings, Read). Optional: CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET,
+# an Access service token, so the check can read tools.gidc.ca behind Cloudflare Access.
+
+name: Install a Cloudflare site
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Which site
+        type: choice
+        options:
+          - quotation-utility
+          - dealer-portal
+          - tools
+          - final-measure
+          - list-sites
+      branch:
+        description: Branch to take the site from
+        type: string
+        required: true
+      mode:
+        description: check compares only, install puts it live
+        type: choice
+        options:
+          - check
+          - install
+        default: check
+      override_safety_check:
+        description: Install even if it would take away live work (Andrew must agree)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-${{ inputs.site }}
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      SITE: ${{ inputs.site }}
+      MODE: ${{ inputs.mode }}
+      OVERRIDE: ${{ inputs.override_safety_check }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - name: Get the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Find the Cloudflare account and site
+        id: find
+        run: |
+          set -euo pipefail
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::The CLOUDFLARE_API_TOKEN secret is missing."; exit 1; fi
+          accts=$(api /accounts)
+          n=$(echo "$accts" | jq '.result | length')
+          if [ "$n" != "1" ]; then echo "$accts" | jq -c '{success, errors, accounts: [.result[]? | {id, name}]}'; echo "::error::Expected exactly one Cloudflare account, found $n."; exit 1; fi
+          ACCOUNT=$(echo "$accts" | jq -r '.result[0].id')
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
+          projects=$(api "/accounts/$ACCOUNT/pages/projects?per_page=100")
+          echo "Pages projects on the account:"
+          echo "$projects" | jq -r '.result[] | "  \(.name)  production branch \(.production_branch)  domains \(.domains | join(", "))"'
+          case "$SITE" in
+            quotation-utility) HOST=measurement.gidc.ca;   FOLDER=measurement-app ;;
+            dealer-portal)     HOST=dealers.gidc.ca;       FOLDER=dealer-portal ;;
+            tools)             HOST=tools.gidc.ca;         FOLDER=tools-site ;;
+            final-measure)     HOST=finalmeasure.gidc.ca;  FOLDER=final-measure ;;
+            list-sites)        echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          PROJECT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].name // empty')
+          if [ -z "$PROJECT" ]; then echo "::error::No Pages project answers on $HOST. Add the custom domain to the project first."; exit 1; fi
+          PRODBRANCH=$(echo "$projects" | jq -r --arg p "$PROJECT" '.result[] | select(.name == $p) | .production_branch')
+          if [ ! -d "$FOLDER" ]; then echo "::error::Branch $BRANCH has no $FOLDER folder."; exit 1; fi
+          live=$(api "/accounts/$ACCOUNT/pages/projects/$PROJECT/deployments?env=production&per_page=1")
+          LIVEHASH=$(echo "$live" | jq -r '.result[0].deployment_trigger.metadata.commit_hash // empty')
+          echo "Site $SITE is Pages project $PROJECT on $HOST, production branch $PRODBRANCH."
+          echo "Live since $(echo "$live" | jq -r '.result[0].created_on // "unknown"'), recorded commit: ${LIVEHASH:-none (uploaded by hand)}"
+          echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
+          { echo "HOST=$HOST"; echo "FOLDER=$FOLDER"; echo "PROJECT=$PROJECT"; echo "PRODBRANCH=$PRODBRANCH"; echo "LIVEHASH=$LIVEHASH"; } >> "$GITHUB_ENV"
+
+      - name: Compare the branch with what is live
+        if: steps.find.outputs.stop != '1'
+        run: |
+          set -uo pipefail
+          SAFE=no; REASON=""
+          HEAD=$(git rev-parse HEAD)
+          if [ -n "$LIVEHASH" ]; then
+            if ! git cat-file -e "$LIVEHASH^{commit}" 2>/dev/null; then
+              REASON="The live commit $LIVEHASH is not in this repo any more, so nothing can prove this branch keeps it."
+            elif [ "$HEAD" = "$LIVEHASH" ]; then
+              SAFE=same; REASON="This branch is exactly what is live already."
+            elif git merge-base --is-ancestor "$LIVEHASH" HEAD; then
+              SAFE=yes; REASON="This branch contains everything live, plus these commits:"
+              git log --format='  %h %s' "$LIVEHASH..HEAD" -- "$FOLDER" | head -40
+            else
+              REASON="This branch is missing live work. Live has these commits the branch does not:"
+              git log --format='  %h %s' "HEAD..$LIVEHASH" -- "$FOLDER" | head -40
+            fi
+          else
+            echo "No commit recorded yet (last upload was by hand). Comparing file by file with https://$HOST"
+            hdr=()
+            if [ "$HOST" = tools.gidc.ca ] && [ -n "$CF_ACCESS_CLIENT_ID" ]; then
+              hdr=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+            fi
+            same=0; diff=0; unread=0
+            while IFS= read -r f; do
+              rel=${f#"$FOLDER"/}
+              case "$(basename "$rel")" in _*|*.md|robots.txt) continue ;; esac  # Cloudflare adds its own lines to robots.txt
+              url="/$rel"
+              case "$url" in */index.html) url=${url%index.html} ;; *.html) url=${url%.html} ;; esac
+              out=$(curl -sS -L --max-time 30 "${hdr[@]}" -o /tmp/live.bin -w '%{http_code} %{url_effective}' "https://$HOST$url" || echo "000 x")
+              code=${out%% *}; eff=${out#* }
+              if [ "$code" != 200 ] || [[ "$eff" == *cloudflareaccess.com* ]]; then
+                unread=$((unread+1)); echo "  cannot read live: $rel ($code)"
+              elif cmp -s /tmp/live.bin "$f"; then
+                same=$((same+1))
+              else
+                diff=$((diff+1)); echo "  different: $rel"
+              fi
+            done < <(git ls-files "$FOLDER")
+            echo "Same $same, different $diff, could not read $unread."
+            if [ "$diff" = 0 ] && [ "$unread" = 0 ] && [ "$same" -gt 0 ]; then
+              SAFE=yes; REASON="Every file matches live, so this install changes nothing and sets the starting point."
+            else
+              REASON="The branch does not match the hand uploaded live files, so it might take work away."
+            fi
+          fi
+          echo "RESULT: safe=$SAFE. $REASON"
+          echo "### $SITE from $BRANCH: safe=$SAFE" >> "$GITHUB_STEP_SUMMARY"
+          echo "$REASON" >> "$GITHUB_STEP_SUMMARY"
+          echo "SAFE=$SAFE" >> "$GITHUB_ENV"
+
+      - name: Install
+        if: steps.find.outputs.stop != '1' && inputs.mode == 'install'
+        run: |
+          set -euo pipefail
+          if [ "$SAFE" = same ]; then echo "Already live, nothing to install."; exit 0; fi
+          if [ "$SAFE" != yes ] && [ "$OVERRIDE" != true ]; then
+            echo "::error::Refused: installing this branch could take away live work (see the compare step). Nothing was changed."
+            exit 1
+          fi
+          [ "$SAFE" != yes ] && echo "::warning::Installing with the safety check overridden."
+          msg="$BRANCH: $(git log -1 --format=%s | cut -c1-300)"
+          npx --yes wrangler@4 pages deploy "$FOLDER" \
+            --project-name "$PROJECT" --branch "$PRODBRANCH" \
+            --commit-hash "$(git rev-parse HEAD)" --commit-message "$msg" --commit-dirty=true
+
+      - name: Confirm it is live
+        if: steps.find.outputs.stop != '1' && inputs.mode == 'install'
+        run: |
+          set -uo pipefail
+          if [ "$HOST" = tools.gidc.ca ] && [ -z "$CF_ACCESS_CLIENT_ID" ]; then echo "tools.gidc.ca is behind Cloudflare Access, skipping the live read."; exit 0; fi
+          hdr=()
+          [ "$HOST" = tools.gidc.ca ] && hdr=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+          for i in $(seq 1 12); do
+            curl -sS -L --max-time 30 "${hdr[@]}" -H 'Cache-Control: no-cache' -o /tmp/live.html "https://$HOST/?v=$RANDOM" || true
+            if cmp -s /tmp/live.html "$FOLDER/index.html"; then echo "Confirmed: https://$HOST now serves this branch."; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::https://$HOST does not show the new index.html yet. Check by hand."
