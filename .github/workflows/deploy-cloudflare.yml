@@ -133,7 +133,7 @@ jobs:
             same=0; diff=0; unread=0
             while IFS= read -r f; do
               rel=${f#"$FOLDER"/}
-              case "$(basename "$rel")" in _*|*.md) continue ;; esac
+              case "$(basename "$rel")" in _*|*.md|robots.txt) continue ;; esac  # Cloudflare adds its own lines to robots.txt
               url="/$rel"
               case "$url" in */index.html) url=${url%index.html} ;; *.html) url=${url%.html} ;; esac
               out=$(curl -sS -L --max-time 30 "${hdr[@]}" -o /tmp/live.bin -w '%{http_code} %{url_effective}' "https://$HOST$url" || echo "000 x")
