@@ -1,7 +1,7 @@
 # Server helper (SVR-GDDC)
 
 Set up once with `setup/1-INSTALL-SERVER-HELPER.bat` (undo: `setup/3-UNDO-SERVER-HELPER.bat`).
-It installs the GitHub runner service (label `svr-gddc`) and two tasks, GIDC live and GIDC nightly.
+It installs the GitHub runner (label `svr-gddc`, started by the task GIDC GitHub runner, never a Windows service: config.cmd is a batch file and splits passwords with special characters) and two tasks, GIDC live and GIDC nightly.
 
 ## Running things on the server
 

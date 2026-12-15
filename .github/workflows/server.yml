@@ -1,5 +1,5 @@
 # Runs a job on the office server SVR-GDDC through the GitHub runner installed there
-# (service "GitHub Actions Runner", runs as the same account as the GIDC tasks).
+# (scheduled task "GIDC GitHub runner", runs as the same account as the GIDC tasks).
 #
 # Started by hand (or by Claude through the GitHub API) from the Actions tab:
 #   branch   branch of this repo to download onto the server for this run
