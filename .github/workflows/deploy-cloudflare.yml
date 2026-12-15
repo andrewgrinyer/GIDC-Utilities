@@ -108,18 +108,50 @@ jobs:
             final-measure)     HOST=finalmeasure.gidc.ca;  FOLDER=final-measure ;;
             list-sites)        echo "list-sites only lists, done."; echo "stop=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
-          PROJECT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].name // empty')
-          if [ -z "$PROJECT" ]; then echo "::error::No Pages project the key can see answers on $HOST. The site may be under another Cloudflare account: edit the key so Account Resources says All accounts."; exit 1; fi
-          PRODBRANCH=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].production_branch')
-          ACCOUNT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].account')
-          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
           if [ ! -d "$FOLDER" ]; then echo "::error::Branch $BRANCH has no $FOLDER folder."; exit 1; fi
-          live=$(api "/accounts/$ACCOUNT/pages/projects/$PROJECT/deployments?env=production")
-          LIVEHASH=$(echo "$live" | jq -r '.result[0].deployment_trigger.metadata.commit_hash // empty')
-          echo "Site $SITE is Pages project $PROJECT on $HOST, production branch $PRODBRANCH."
-          echo "Live since $(echo "$live" | jq -r '.result[0].created_on // "unknown"'), recorded commit: ${LIVEHASH:-none (uploaded by hand)}"
+          PROJECT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].name // empty')
+          if [ -n "$PROJECT" ]; then
+            KIND=pages
+            PRODBRANCH=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].production_branch')
+            ACCOUNT=$(echo "$projects" | jq -r --arg h "$HOST" '[.result[] | select(.domains | index($h))][0].account')
+            live=$(api "/accounts/$ACCOUNT/pages/projects/$PROJECT/deployments?env=production")
+            LIVEHASH=$(echo "$live" | jq -r '.result[0].deployment_trigger.metadata.commit_hash // empty')
+            echo "Site $SITE is Pages project $PROJECT on $HOST, production branch $PRODBRANCH."
+            echo "Live since $(echo "$live" | jq -r '.result[0].created_on // "unknown"'), recorded commit: ${LIVEHASH:-none (uploaded by hand)}"
+          else
+            # Not Pages: look for a Worker (static assets) with this custom domain
+            KIND=""
+            for ACC in $(echo "$accts" | jq -r '.result[].id'); do
+              doms=$(api "/accounts/$ACC/workers/domains")
+              if [ "$(echo "$doms" | jq -r '.success')" != true ]; then echo "  cannot read Workers domains: $(echo "$doms" | jq -c '.errors')"; continue; fi
+              PROJECT=$(echo "$doms" | jq -r --arg h "$HOST" '[.result[] | select(.hostname == $h)][0].service // empty')
+              if [ -n "$PROJECT" ]; then KIND=worker; ACCOUNT=$ACC; break; fi
+            done
+            if [ -z "$KIND" ]; then echo "::error::Nothing the key can see answers on $HOST (no Pages project, no Worker custom domain). The key needs Account, Workers Scripts, Edit."; exit 1; fi
+            PRODBRANCH=""
+            echo "Site $SITE is Worker $PROJECT on $HOST."
+            echo "All custom domains of this Worker: $(echo "$doms" | jq -r --arg s "$PROJECT" '[.result[] | select(.service == $s) | .hostname] | join(", ")')"
+            echo "$doms" | jq -c --arg s "$PROJECT" '[.result[] | select(.service == $s) | .hostname]' > /tmp/worker-domains.json
+            sub=$(api "/accounts/$ACCOUNT/workers/scripts/$PROJECT/subdomain"); echo "workers.dev and previews: $(echo "$sub" | jq -c '.result')"
+            echo "$sub" | jq -c '.result' > /tmp/worker-subdomain.json
+            set_=$(api "/accounts/$ACCOUNT/workers/scripts/$PROJECT/settings"); echo "Settings: $(echo "$set_" | jq -c '.result')"
+            echo "$set_" | jq -c '.result' > /tmp/worker-settings.json
+            echo "Script list entry: $(api "/accounts/$ACCOUNT/workers/scripts" | jq -c --arg s "$PROJECT" '[.result[] | select(.id == $s)][0]')"
+            dep=$(api "/accounts/$ACCOUNT/workers/scripts/$PROJECT/deployments")
+            ver=$(echo "$dep" | jq -r '.result.deployments[0].versions[0].version_id // empty')
+            echo "Live deployment: $(echo "$dep" | jq -c '.result.deployments[0] | {created_on, source, versions}')"
+            LIVEHASH=""
+            if [ -n "$ver" ]; then
+              v=$(api "/accounts/$ACCOUNT/workers/scripts/$PROJECT/versions/$ver")
+              echo "Live version annotations: $(echo "$v" | jq -c '.result.annotations // .result.metadata')"
+              tag=$(echo "$v" | jq -r '.result.annotations["workers/tag"] // empty')
+              [[ "$tag" =~ ^[0-9a-f]{40}$ ]] && LIVEHASH=$tag
+            fi
+            echo "Recorded commit: ${LIVEHASH:-none (uploaded by hand)}"
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
           echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
-          { echo "HOST=$HOST"; echo "FOLDER=$FOLDER"; echo "PROJECT=$PROJECT"; echo "PRODBRANCH=$PRODBRANCH"; echo "LIVEHASH=$LIVEHASH"; } >> "$GITHUB_ENV"
+          { echo "HOST=$HOST"; echo "FOLDER=$FOLDER"; echo "PROJECT=$PROJECT"; echo "PRODBRANCH=$PRODBRANCH"; echo "LIVEHASH=$LIVEHASH"; echo "KIND=$KIND"; } >> "$GITHUB_ENV"
 
       - name: Compare the branch with what is live
         if: steps.find.outputs.stop != '1'
@@ -183,6 +215,7 @@ jobs:
             exit 1
           fi
           [ "$SAFE" != yes ] && echo "::warning::Installing with the safety check overridden."
+          if [ "$KIND" = worker ]; then echo "::error::Installing a Worker site is not switched on yet (check mode only). Nothing was changed."; exit 1; fi
           msg="$BRANCH: $(git log -1 --format=%s | cut -c1-300)"
           npx --yes wrangler@4 pages deploy "$FOLDER" \
             --project-name "$PROJECT" --branch "$PRODBRANCH" \
