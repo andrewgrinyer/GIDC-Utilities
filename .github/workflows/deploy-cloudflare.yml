@@ -85,7 +85,12 @@ jobs:
           if [ "$n" != "1" ]; then echo "$accts" | jq -c '{success, errors, accounts: [.result[]? | {id, name}]}'; echo "::error::Expected exactly one Cloudflare account, found $n."; exit 1; fi
           ACCOUNT=$(echo "$accts" | jq -r '.result[0].id')
           echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
+          echo "Account: $(echo "$accts" | jq -r '.result[0].name')"
           projects=$(api "/accounts/$ACCOUNT/pages/projects?per_page=100")
+          if [ "$(echo "$projects" | jq -r '.success')" != true ]; then
+            echo "$projects" | jq -c '{success, errors, messages}'
+            echo "::error::Cloudflare refused to list the Pages projects. The key needs Account, Cloudflare Pages, Edit."; exit 1
+          fi
           echo "Pages projects on the account:"
           echo "$projects" | jq -r '.result[] | "  \(.name)  production branch \(.production_branch)  domains \(.domains | join(", "))"'
           case "$SITE" in
