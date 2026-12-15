@@ -76,11 +76,14 @@ jobs:
           Set-Location $env:GIDC_REPO
           if ($env:COMMAND) {
             Write-Host "Command: $env:COMMAND"
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $env:COMMAND
+            # -EncodedCommand, so quotes in the command survive the hand over
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($env:COMMAND))
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc
           } else {
             $path = Join-Path $env:GIDC_REPO ($env:SCRIPT -replace '/', '\')
             if (-not (Test-Path -LiteralPath $path)) { throw "Not in the branch: $env:SCRIPT" }
             Write-Host "Script: $env:SCRIPT $env:ARGS"
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ("& '{0}' {1}" -f $path, $env:ARGS)
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(("& '{0}' {1}" -f $path, $env:ARGS)))
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc
           }
           exit $LASTEXITCODE
