@@ -33,6 +33,15 @@
 //   sql/measurement-access-link.sql). With "preview": true the Access list
 //   is still copied up, but the function works everything out and then
 //   undoes it, so no job changes and the answer says what would have.
+//
+// CHANGES ONLY (15 Dec 2026, gidc-measurement-sync.ps1 -Changes, every minute)
+//   { "changes": true, "all": false, "customers": [ only new or changed ],
+//     "gone": [ estimate ids no longer in Access ] }
+//   The rows are written over their old ones in one go by
+//   gidc_access_customers_merge() (sql/measurement-sync-changes.sql), so the
+//   list is never empty part way. "all": true means customers is the whole
+//   list and every other row goes. Then the same gidc_sync_measurement_jobs()
+//   runs. The whole list way above is untouched and still works.
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -114,11 +123,23 @@ Deno.serve(async (req) => {
       return json({ error: "Not allowed" }, 401);
     }
 
-    let body: { customers?: Record<string, unknown>[]; preview?: boolean };
+    let body: { customers?: Record<string, unknown>[]; preview?: boolean;
+                changes?: boolean; all?: boolean; gone?: unknown[] };
     try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
     const incoming = Array.isArray(body.customers) ? body.customers : [];
     const preview = body.preview === true;
-    if (!incoming.length) return json({ error: "No customers" }, 400);
+    const changes = body.changes === true;
+    const all = changes && body.all === true;
+    const gone: number[] = [];
+    if (changes && Array.isArray(body.gone)) {
+      for (const g of body.gone) {
+        const n = int(g);
+        if (n == null || Number.isNaN(n) || n <= 0) return json({ error: `Bad gone estimate id ${g}` }, 400);
+        gone.push(n);
+      }
+    }
+    if (changes && preview) return json({ error: "Changes only has no preview. Use the whole list for that." }, 400);
+    if (!incoming.length && !(changes && !all && gone.length)) return json({ error: "No customers" }, 400);
     if (incoming.length > MAX_ROWS)
       return json({ error: `Too many customers in one go. Send at most ${MAX_ROWS}.` }, 413);
 
@@ -153,10 +174,36 @@ Deno.serve(async (req) => {
         pulled_at: now,
       });
     }
-    if (!rows.length) return json({ error: "Nothing in that was usable", dropped }, 400);
+    if (!rows.length && !(changes && !all && gone.length))
+      return json({ error: "Nothing in that was usable", dropped }, 400);
 
     const asAdmin = { apikey: service, Authorization: `Bearer ${service}`,
                       "Content-Type": "application/json" };
+
+    if (changes) {
+      /* a whole list with rows dropped would remove those customers, so
+         then nobody is removed this time: the good rows are still written */
+      const wholeList = all && !dropped.length;
+      const merged = await call(wholeList ? "merge whole list" : "merge changes",
+        `${url}/rest/v1/rpc/gidc_access_customers_merge`,
+        { method: "POST", headers: asAdmin,
+          body: JSON.stringify({ p_rows: rows, p_gone: gone, p_all: wholeList }) });
+      if (!merged.ok) {
+        const t = await merged.text();
+        if (merged.status === 404 || /gidc_access_customers_merge/.test(t))
+          return json({ error: "Supabase does not have the changes only merge yet. " +
+            "Run measurement-sync-changes.sql first.", detail: t }, 500);
+        return json({ error: "Could not write the changes", detail: t }, 500);
+      }
+      const m = await merged.json();
+      const ran = await call("sync", `${url}/rest/v1/rpc/gidc_sync_measurement_jobs`,
+        { method: "POST", headers: asAdmin, body: JSON.stringify({ p_apply: true }) });
+      if (!ran.ok)
+        return json({ error: "The sync itself failed", detail: await ran.text() }, 500);
+      const result = await ran.json();
+      return json({ changes: true, all: wholeList, staged: rows.length, gone: gone.length, merge: m,
+                    dropped: dropped.length ? dropped : undefined, ...result });
+    }
 
     /* The whole list is replaced rather than merged: a customer who has
        left Access should stop being offered for linking. */
