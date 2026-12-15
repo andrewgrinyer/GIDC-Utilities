@@ -235,6 +235,17 @@ const APPS = [
     who:  'shop'
   },
   {
+    /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
+       paper Cut, Prime, Paint and Packaging schedules, with installs by
+       truck. Everybody who works here: can_see_production_board(). */
+    name: 'Production Board',
+    group: 'Production',
+    desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
+    url:  './board/',
+    icon: 'chart',
+    who:  'team'
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -881,6 +892,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.17 · 10 Dec 2026</div>
+<div class="gidc-build">Tools 3.18 · 14 Dec 2026</div>
 </body>
 </html>
