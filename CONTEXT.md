@@ -330,6 +330,8 @@ not an error, which hid two silent failures. An RPC without
 - Trucks: Appointments rows with ApptCalendarTableName def_Trucks; ApptCalendarName is the truck (GMC Cube Van = GMC 1, GMC 2 Cube Van, Ford Cube Van, Muffin Van). AutoApptID 4 install (kept only on the order's InstallBookedDate), 5 revisit (RevisitBookedDate).
 - Access cannot push, so gidc-production-board-sync.ps1 runs all the time (task "GIDC production board", at start up and checked every 10 minutes), reads every 20 s, sends a snapshot only when it changed, a heartbeat every 3 min. The page polls production_board_state.revision every 5 s (no supabase-js on the tools site) and shows red when the heartbeat is over 10 min old.
 
+- Schedule Viewer (Tools 3.19, Andrew 15 Dec 2026): tools.gidc.ca/schedule/, tile under Project Management, who: team. A copy of the board (Board 1.7) with arrows at the top: each press moves both weeks one week back or forward (left and right arrow keys too, T or This Week goes back; #w=N in the address keeps the place). Andrew: the board itself gets no arrows, so board/index.html is untouched. The sync's window is now 4 weeks back to 8 weeks ahead (-WeeksBack, -WeeksAhead in gidc-production-board-sync.ps1; it was this week and next), the arrows stop at production_board_state.window_from / window_to, and the board still reads only its two weeks.
+
 ## 5. Open items
 
 - Rotate the service role key pasted in a transcript in September.
