@@ -168,7 +168,7 @@ jobs:
                 if [ -n "$livefile" ] && diff -q <(tr -d '\r' < "$livefile") <(tr -d '\r' < "$src/index.ts") >/dev/null; then
                   SAFE=yes; echo "Branch code matches the live code exactly."
                 else
-                  echo "Branch code differs from the live code:"; diff <(tr -d '\r' < "${livefile:-/dev/null}") <(tr -d '\r' < "$src/index.ts") | head -60
+                  echo "Branch code differs from the live code:"; diff <(tr -d '\r' < "${livefile:-/dev/null}") <(tr -d '\r' < "$src/index.ts") | head -800
                 fi
               else echo "Could not read the live code:"; tail -5 /tmp/dl.log; fi
             fi
