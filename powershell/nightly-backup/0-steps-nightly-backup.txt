@@ -1,14 +1,15 @@
 GIDC NIGHTLY BACKUP: SETUP STEPS
 
 WHAT IT DOES
-Every night at 2:15 AM the server SVR-GDDC saves into C:\GIDC\backups, one
+Every night (inside GIDC nightly, 3:30 AM) the server SVR-GDDC saves into C:\GIDC\backups, one
 folder per night, keeping the last 30 nights:
   the whole Supabase database (every table and login), checked row by row
   every Supabase Storage file (contracts, design PDFs, safety documents)
   every edge function's code
   the Supabase settings and the names of the secrets
   every file each Cloudflare site is serving, plus the Cloudflare setup
-  (DNS records, Pages projects, Access rules)
+  (DNS records, Pages projects, Workers and their domains, Access rules)
+  and which GitHub commit each site was installed from (LIVE-COMMITS.txt)
   the Resend setup (domains and their DNS records, templates)
 Nothing in Supabase, Cloudflare or Resend is ever changed by it.
 Datto backs up the server, so these copies go offsite too.
@@ -65,30 +66,23 @@ E. Resend API key
 
 
 INSTALL ON THE SERVER
+Claude has already put the backup files in C:\GIDC\backup from GitHub.
 
-1. Download 1-server-nightly-backup.zip onto SVR-GDDC.
-
-2. Right click it, Extract All, and type C:\GIDC\backup as the folder.
-   Extract.
-
-3. In C:\GIDC\backup double click 1-SET-UP-NIGHTLY-BACKUP.bat and click
-   Yes when Windows asks.
+1. On SVR-GDDC open C:\GIDC\backup, double click
+   1-SET-UP-NIGHTLY-BACKUP.bat and click Yes when Windows asks.
    It downloads the PostgreSQL tools the first time (about 300 MB).
    Paste each key when asked with a right click. Nothing shows while you
    paste; that is normal. Press Enter. It tests each key and says Works.
-   When it asks which account to run as, press Enter for the same account
-   as the KPI import (GDadmin) and type that account's Windows password.
    Type your email address for problem warnings.
-   At the end say Y to run the first backup. The first one takes longest
-   because it copies every Storage file.
+   It does not ask for a Windows password: the backup runs inside the
+   GIDC nightly task, which already has one.
 
-4. Test it: double click 2-TEST-BACKUP-NOW.bat, Yes.
-   It runs the real nightly task exactly as it runs at night, shows the
-   report, then reads the new backup back and counts every row.
-   The window should end with "This backup checks out."
-   Send me a photo of the window.
+2. Tell Claude it is done. Claude switches the backup on in GIDC nightly
+   and runs the first one from GitHub.
 
-5. In Datto, check that drive C (or C:\GIDC) is in SVR-GDDC's backup.
+3. Optional: Claude can run the test (2-TEST-BACKUP-NOW) the same way.
+
+4. In Datto, check that drive C (or C:\GIDC) is in SVR-GDDC's backup.
    It normally is when the whole server is backed up.
 
 

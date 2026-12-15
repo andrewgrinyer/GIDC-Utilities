@@ -55,6 +55,16 @@
       },
       "timeoutMinutes": 30,
       "oldTask": "GIDC sales map sync"
+    },
+    {
+      "name": "nightly backup",
+      "group": "nightly",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\backup\\gidc-backup.ps1\"",
+      "workdir": "C:\\GIDC\\backup",
+      "checkFile": "C:\\GIDC\\backup\\gidc-backup.ps1",
+      "timeoutMinutes": 360,
+      "oldTask": "GIDC nightly backup"
     }
   ]
 }

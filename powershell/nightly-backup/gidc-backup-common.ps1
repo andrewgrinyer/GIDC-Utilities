@@ -92,6 +92,7 @@ function Load-Settings {
       @{ match = "measurement-app"; domain = "measurement.gidc.ca" },
       @{ match = "dealer-portal";   domain = "dealers.gidc.ca" },
       @{ match = "tools-site";      domain = "tools.gidc.ca" },
+      @{ match = "final-measure";   domain = "finalmeasure.gidc.ca" },
       @{ match = "gidc-ca-page";    domain = "gidc.ca" }
     )
   }

@@ -255,6 +255,24 @@ if ($KeysOnly) { exit 0 }
 #  4 and 5 The task, and who may open the backups
 # ---------------------------------------------------------------------
 Head "4. Nightly task"
+# 15 Dec 2026: when the server helper is installed, the backup runs as a job of
+# "GIDC nightly" (C:\GIDC\jobs\jobs.json, job "nightly backup"), so no task of its
+# own and no Windows password is needed here.
+$gn = Get-ScheduledTask -TaskName "GIDC nightly" -ErrorAction SilentlyContinue
+if ($gn -and $gn.Principal.UserId) {
+  $who = [string]$gn.Principal.UserId
+  foreach ($pth in @($script:BackupRoot)) {
+    $r = Run-Exe -Exe "icacls.exe" -Arguments @($pth, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "/grant:r", "*S-1-5-18:(OI)(CI)F", "/grant:r", ($who + ":(OI)(CI)F"))
+    if ($r.Code -ne 0) { Say ("   Could not lock " + $pth + ": " + $r.Out.Trim() + " " + $r.Err.Trim()) Yellow }
+  }
+  $r = Run-Exe -Exe "icacls.exe" -Arguments @($script:KeysFile, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "/grant:r", "*S-1-5-18:F", "/grant:r", ($who + ":R"))
+  if ($r.Code -ne 0) { Say ("   Could not lock the keys file: " + $r.Out.Trim() + " " + $r.Err.Trim()) Yellow }
+  Say "   C:\GIDC\backups and the keys file locked to administrators, SYSTEM and $who." Green
+  Say "   The backup runs inside GIDC nightly (as $who), so no separate task is made." Green
+  Head "5. First backup"
+  Say "   Claude starts the first backup from GitHub once these keys are saved. You can close this window." Cyan
+  exit 0
+}
 $kpi = Get-ScheduledTask -TaskName "GIDC KPI import" -ErrorAction SilentlyContinue
 $guess = if ($kpi -and $kpi.Principal.UserId -and $kpi.Principal.UserId -ne "SYSTEM") { $kpi.Principal.UserId } else { "{0}\{1}" -f [Environment]::UserDomainName, [Environment]::UserName }
 if ($kpi) { Say ("   The KPI import task runs as {0}. Using the same account is simplest." -f $kpi.Principal.UserId) Yellow }

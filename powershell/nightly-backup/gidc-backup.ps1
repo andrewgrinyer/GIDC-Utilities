@@ -506,6 +506,7 @@ function Crawl-Site([string]$domain, [string]$outDir, [hashtable]$extraHeaders) 
 function Backup-Cloudflare {
   $dir = Ensure-Dir (Join-Path $work "5-cloudflare")
   $domains = New-Object System.Collections.ArrayList
+  $liveCommits = New-Object System.Collections.ArrayList
   foreach ($s in @($settings["SiteSeeds"])) { if (-not $domains.Contains([string]$s.domain)) { [void]$domains.Add([string]$s.domain) } }
 
   if (-not $keys["CloudflareToken"]) {
@@ -527,6 +528,12 @@ function Backup-Cloudflare {
             $pn = [string]$proj.name
             $d = Cf-Get "/accounts/$aid/pages/projects/$pn/deployments?per_page=10"
             if (Http-Ok $d) { Save-JsonHidden (Join-Path $adir ("pages-deployments " + (Safe-Segment $pn) + ".json")) $d.Text; $saved++ }
+            if (Http-Ok $d) {
+              try {
+                $dd = ($d.Text | ConvertFrom-Json).result | Where-Object { $_.environment -eq "production" } | Select-Object -First 1
+                if ($dd -and $dd.deployment_trigger.metadata.commit_hash) { [void]$liveCommits.Add("Pages $pn : GitHub commit " + [string]$dd.deployment_trigger.metadata.commit_hash) }
+              } catch { }
+            }
             foreach ($dom in @($proj.domains)) {
               $dn = [string]$dom
               if ($dn -and $dn -notlike "*.pages.dev" -and -not $domains.Contains($dn)) { [void]$domains.Add($dn) }
@@ -540,7 +547,37 @@ function Backup-Cloudflare {
             $wn = [string]$w.id
             $c = Invoke-Http -Url ($script:CfApi + "/accounts/$aid/workers/scripts/$wn/content/v2") -Headers @{ Authorization = "Bearer " + $keys["CloudflareToken"] }
             if (Http-Ok $c) { Save-Text (Join-Path $adir ("worker " + (Safe-Segment $wn) + ".js")) $c.Text; $saved++ }
+            # The sites are Workers with static assets (measurement, tools, dealers). Keep each one's
+            # settings and its deployments: the newest deployment's version tag is the GitHub commit
+            # that is live, which the install Action records on every install.
+            $st = Cf-Get "/accounts/$aid/workers/scripts/$wn/settings"
+            if (Http-Ok $st) { Save-JsonHidden (Join-Path $adir ("worker settings " + (Safe-Segment $wn) + ".json")) $st.Text; $saved++ }
+            $dp = Cf-Get "/accounts/$aid/workers/scripts/$wn/deployments"
+            if (Http-Ok $dp) {
+              Save-JsonHidden (Join-Path $adir ("worker deployments " + (Safe-Segment $wn) + ".json")) $dp.Text; $saved++
+              try {
+                $vid = [string](($dp.Text | ConvertFrom-Json).result.deployments[0].versions[0].version_id)
+                if ($vid) {
+                  $v = Cf-Get "/accounts/$aid/workers/scripts/$wn/versions/$vid"
+                  if (Http-Ok $v) {
+                    $tag = [string](($v.Text | ConvertFrom-Json).result.metadata.annotations.'workers/tag')
+                    if ($tag) { [void]$liveCommits.Add("Worker $wn : GitHub commit $tag") }
+                  }
+                }
+              } catch { }
+            }
           }
+          # Custom domains of the Workers (measurement.gidc.ca, tools.gidc.ca, dealers.gidc.ca),
+          # so their live files are copied below like the Pages sites.
+          $wd = Cf-List "/accounts/$aid/workers/domains"
+          if ($wd.Ok) {
+            Save-CfList (Join-Path $adir "workers-domains.json") $wd; $saved++
+            foreach ($x in $wd.Items) {
+              $dn = [string]$x.hostname
+              if ($dn -and -not $domains.Contains($dn)) { [void]$domains.Add($dn) }
+              if ($dn) { [void]$liveCommits.Add("  $dn is served by Worker " + [string]$x.service) }
+            }
+          } else { $bad += "Workers domains ($($wd.Status))" }
         } else { $bad += "Workers ($($ws.Status))" }
         foreach ($x in @(@("access/apps", "access-applications.json"), @("access/policies", "access-policies.json"),
                          @("access/groups", "access-groups.json"), @("access/service_tokens", "access-service-token-names.json"))) {
@@ -564,7 +601,11 @@ function Backup-Cloudflare {
           if (Http-Ok $pr) { Save-JsonHidden (Join-Path $zdir "page-rules.json") $pr.Text; $saved++ }
         }
       } else { $bad += "domains ($($zones.Status))" }
-      if ($bad.Count -eq 0) { Add-Result "Cloudflare setup" "OK" "$saved settings files saved (Pages projects, DNS records, Access rules, Workers)." }
+      if ($liveCommits.Count -gt 0) {
+        Save-Text (Join-Path $dir "LIVE-COMMITS.txt") ("Which GitHub commit each live site was installed from (github.com/andrewgrinyer/GIDC-Utilities).`r`nThe exact source of every site is that commit; the copies in live-site-files are what the sites served tonight.`r`n`r`n" + ($liveCommits -join "`r`n") + "`r`n")
+        $saved++
+      }
+      if ($bad.Count -eq 0) { Add-Result "Cloudflare setup" "OK" "$saved settings files saved (Pages projects, Workers and their domains, live commits, DNS records, Access rules)." }
       else { Add-Result "Cloudflare setup" "WARNING" ("$saved saved. The token is not allowed to read: " + ($bad -join ", ")) }
     }
   }
