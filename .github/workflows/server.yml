@@ -35,6 +35,10 @@ on:
         description: Only download this folder of the branch (fast); empty downloads everything (slow)
         type: string
         default: powershell
+      backup_setup:
+        description: Set up the nightly backup keys from the GitHub secrets (no script or command runs)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -88,7 +92,23 @@ jobs:
           [IO.File]::AppendAllText($env:GITHUB_ENV, "GIDC_REPO=$root`n", (New-Object Text.UTF8Encoding($false)))
           Write-Host "Branch $env:BRANCH downloaded to $root"
 
+      - name: Nightly backup keys from the GitHub secrets
+        if: ${{ inputs.backup_setup }}
+        shell: powershell
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          $path = Join-Path $env:GIDC_REPO 'powershell\nightly-backup\gidc-backup-auto-setup.ps1'
+          if (-not (Test-Path -LiteralPath $path)) { throw "Not in the branch: powershell/nightly-backup/gidc-backup-auto-setup.ps1" }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $path
+          exit $LASTEXITCODE
+
       - name: Run
+        if: ${{ !inputs.backup_setup }}
         shell: powershell
         env:
           SCRIPT: ${{ inputs.script }}
