@@ -128,7 +128,7 @@ jobs:
       - name: Compare the branch with what is live
         if: steps.find.outputs.stop != '1'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           SAFE=no; REASON=""
           HEAD=$(git rev-parse HEAD)
           if [ -n "$LIVEHASH" ]; then
@@ -195,7 +195,7 @@ jobs:
       - name: Confirm it is live
         if: steps.find.outputs.stop != '1' && inputs.mode == 'install'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           if [ "$HOST" = tools.gidc.ca ] && [ -z "$CF_ACCESS_CLIENT_ID" ]; then echo "tools.gidc.ca is behind Cloudflare Access, skipping the live read."; exit 0; fi
           hdr=()
           [ "$HOST" = tools.gidc.ca ] && hdr=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")

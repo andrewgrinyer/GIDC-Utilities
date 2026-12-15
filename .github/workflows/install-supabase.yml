@@ -108,7 +108,7 @@ jobs:
       - name: SQL files
         if: inputs.sql != ''
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           fail=0
           IFS=',' read -ra files <<< "$SQL_FILES"
           for f in "${files[@]}"; do
@@ -137,7 +137,7 @@ jobs:
       - name: Edge functions
         if: inputs.functions != '' && inputs.mode != 'read-only'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           HEAD=$(git rev-parse HEAD)
           live=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
           fail=0
