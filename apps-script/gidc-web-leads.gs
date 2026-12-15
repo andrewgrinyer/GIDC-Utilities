@@ -38,6 +38,17 @@
  * add notes on the Web Leads page instead.
  * See THE TRACKER, PUTTING IT IN, below.
  *
+ * THE sales TAB (Andrew, 15 December 2026)
+ * Once a day it also adds every new sold retail order in Access to the
+ * bottom of the tab called "sales", one row per order, in that tab's
+ * own columns (OrderID, SalesDate, ClientName, SiteAddress,
+ * ContactPhone, ContactEmail, Price and the rest). The first time it
+ * adds every sold order the tab does not have yet. An order is new when
+ * its OrderID is not on the tab. Rows already there are never changed,
+ * moved or removed, so notes typed on the tab stay. Dealer and
+ * wholesale orders are left out. This tab holds customers' addresses,
+ * emails and phones, so mind who the sheet is shared with. See THE sales TAB, PUTTING IT IN, below.
+ *
  * ---------------------------------------------------------------------
  * PUTTING IT IN, ONCE
  *
@@ -106,6 +117,22 @@
  *     has. "sendAllLeadsToTracker" sends the whole sheet again by hand.
  *
  * ---------------------------------------------------------------------
+ * THE sales TAB, PUTTING IT IN (once the server has sent with the new
+ * sync script)
+ *
+ *  1. Replace all of the code with this new copy and save, as above.
+ *
+ *  2. Choose "checkSalesTab" and press Run. It writes nothing. The log
+ *     says how many sold orders Access has, how many are on the tab
+ *     already, and how many it would add.
+ *
+ *  3. Choose "turnOnSalesTab" and press Run. It adds the missing sold
+ *     orders now, and then the new ones every morning between five and
+ *     six. Running it twice is harmless: an order already on the tab is
+ *     never added again. "turnOffSalesTab" stops it. "refreshSalesTab"
+ *     adds the new ones by hand.
+ *
+ * ---------------------------------------------------------------------
  * IF THE SHEET CHANGES
  *
  * If the form gains or loses columns this keeps working: it looks for
@@ -163,7 +190,21 @@ var SETTINGS = {
   // the column it adds at the end with each lead's tracker status
   leadStatusHeader: 'Lead Status',
   // and the one with each lead's notes from the page, newest first
-  leadNotesHeader: 'Lead Notes'
+  leadNotesHeader: 'Lead Notes',
+
+  // THE sales TAB. Its name (upper or lower case does not matter), the
+  // hour of the morning new sales are added, and its columns in order,
+  // used to start the tab if it is empty and to add any it is missing.
+  // The office server sends every one of these columns for each sold
+  // order. An order is on the tab already when its OrderID is.
+  salesTab: 'sales',
+  salesHour: 5,
+  salesColumns: ['OrderID', 'EstimateID', 'SalesDate', 'DepositTaken', 'InstallBookedDate', 'InstallTime',
+                 'OrderStatusID', 'OrderStatusName', 'ClientID', 'ContactID', 'AddressID', 'ClientName',
+                 'ContactFullNameByLastName', 'SiteAddress', 'ProductsList', 'SalesAssociateSoldID',
+                 'SalesAssociateSold', 'OrderNo', 'ContactPhone', 'ContactEmail', 'Intersection', 'Price',
+                 'MaterialsOrdered', 'PreInstallMeetingRequired', 'TemplateBookedDate', 'RevisitBookedDate',
+                 'SaleTypeID', 'LastUpdated']
 };
 
 // =====================================================================
@@ -732,4 +773,166 @@ function leadsForTracker_() {
   }
   leads.sort(function (a, b) { return a.received_at < b.received_at ? -1 : 1; });
   return { ok: true, leads: leads, noDate: noDate, sheet: sheet, headers: headers, rowCount: values.length - 1 };
+}
+
+// =====================================================================
+//  THE sales TAB (Andrew, 15 December 2026)
+// =====================================================================
+
+/** Shows what it would put on the sales tab, and writes nothing. */
+function checkSalesTab() {
+  var got = salesTab_(false);
+  if (!got.ok) { Logger.log(got.why); return; }
+  Logger.log('Nothing was written. Run turnOnSalesTab when these look right.');
+}
+
+/** Adds the new sold orders to the sales tab now. The daily timer runs this. */
+function refreshSalesTab() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) { Logger.log('Already running.'); return; }
+  try {
+    var got = salesTab_(true);
+    if (!got.ok) Logger.log(got.why);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Sets the daily timer and adds the missing sold orders now. Run once. */
+function turnOnSalesTab() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'refreshSalesTab') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('refreshSalesTab').timeBased().atHour(SETTINGS.salesHour).everyDays(1)
+           .inTimezone(SETTINGS.zone).create();
+  Logger.log('On. New sold orders will be added to the "%s" tab every morning between %s and %s.',
+             SETTINGS.salesTab, SETTINGS.salesHour, SETTINGS.salesHour + 1);
+  refreshSalesTab();
+}
+
+/** Stops it. The tab keeps what it had. */
+function turnOffSalesTab() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'refreshSalesTab') { ScriptApp.deleteTrigger(t); n++; }
+  });
+  Logger.log(n ? 'Off.' : 'It was not on.');
+}
+
+/** The tab, found by name whatever its case. */
+function salesSheet_(book) {
+  var want = SETTINGS.salesTab.toLowerCase();
+  var all = book.getSheets();
+  for (var i = 0; i < all.length; i++) if (all[i].getName().trim().toLowerCase() === want) return all[i];
+  return null;
+}
+
+/** A value from the server as a sheet cell: dates become dates. */
+function salesCell_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(v);
+    if (m) return m[4] ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+                       : new Date(+m[1], +m[2] - 1, +m[3], 12);
+  }
+  return v;
+}
+
+function salesTab_(write) {
+  var key = PropertiesService.getScriptProperties().getProperty('KPI_KEY');
+  if (!key) return { ok: false, why: 'No KPI_KEY in Script Properties, so it cannot ask. Nothing was written.' };
+
+  var res = UrlFetchApp.fetch(SETTINGS.url + '/functions/v1/' + SETTINGS.matchFunction, {
+    method: 'post', contentType: 'application/json',
+    headers: { apikey: SETTINGS.anon, Authorization: 'Bearer ' + SETTINGS.anon, 'x-gidc-key': key },
+    payload: JSON.stringify({ action: 'sold_orders' }),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() < 200 || res.getResponseCode() >= 300) {
+    return { ok: false, why: 'Supabase would not answer. It said ' + res.getResponseCode() + ': ' +
+                             res.getContentText() + ' Nothing was written.' };
+  }
+  var said = JSON.parse(res.getContentText());
+  if (!said.sales_sent_at) {
+    return { ok: false, why: 'The office server has not sent the sold orders yet. Nothing was written. ' +
+                             'Run the server sync first.' };
+  }
+  var orders = said.orders || [];
+  var hoursOld = (Date.now() - new Date(said.sales_sent_at).getTime()) / 3600000;
+  Logger.log('The sold orders came from the office server %s.',
+             Utilities.formatDate(new Date(said.sales_sent_at), SETTINGS.zone, 'yyyy-MM-dd HH:mm'));
+  if (hoursOld > 26) Logger.log('That is over a day old. Check the "GIDC web leads sync" task on the server.');
+  if (!orders.length) {
+    return { ok: false, why: 'No sold orders came back, so the tab was left as it is. If the server sync ran, ' +
+                             'it may still be the old script, which does not send them.' };
+  }
+
+  Logger.log('%s sold order(s) in Access, oldest sale %s, newest %s.', orders.length,
+             orders[0].SalesDate || '?', orders[orders.length - 1].SalesDate || '?');
+
+  // the tab, its headings, and the orders it has already
+  var book = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = salesSheet_(book);
+  var values = sheet && sheet.getLastRow() > 0 ? sheet.getDataRange().getValues() : [];
+  var headers = values.length ? values[0].map(function (h) { return String(h).trim(); }) : [];
+  var missing = SETTINGS.salesColumns.filter(function (h) {
+    return !headers.some(function (x) { return x.toLowerCase() === h.toLowerCase(); });
+  });
+  var cols = headers.concat(missing);                 // the tab's own order, ours added at the end
+  var idCol = -1;
+  cols.forEach(function (h, c) { if (idCol < 0 && h.toLowerCase() === 'orderid') idCol = c; });
+  function idOf(v) {
+    var t = String(v == null ? '' : v).trim();
+    return t !== '' && !isNaN(Number(t)) ? String(Number(t)) : t;
+  }
+  var have = {}, onTab = 0;
+  for (var r = 1; r < values.length; r++) {
+    var id = idCol < headers.length ? idOf(values[r][idCol]) : '';
+    if (id) { have[id] = true; onTab++; }
+  }
+  var inAccess = {}, add = [], noId = 0;
+  orders.forEach(function (o) {
+    var id = idOf(o.OrderID);
+    if (!id) { noId++; return; }
+    inAccess[id] = true;
+    if (!have[id]) { have[id] = true; add.push(o); }
+  });
+  var notInAccess = Object.keys(have).filter(function (id) { return !inAccess[id]; }).length;
+  Logger.log(sheet ? 'The "%s" tab has %s order(s) on it now.' : 'There is no "%s" tab yet; it will be made.',
+             sheet ? sheet.getName() : SETTINGS.salesTab, onTab);
+  if (missing.length && headers.length) Logger.log('Columns the tab does not have, to be added at the end: %s', missing.join(', '));
+  Logger.log('%s new sold order(s) to add.', add.length);
+  if (notInAccess) Logger.log('%s order(s) on the tab are not in the Access list (dealer, wholesale, or older ' +
+                              'than the server reads). They are left where they are.', notInAccess);
+  if (noId) Logger.log('%s sold order(s) have no OrderID, so they cannot be told apart and are not added.', noId);
+  if (!write || !add.length) return { ok: true, added: 0 };
+
+  if (!sheet) sheet = book.insertSheet(SETTINGS.salesTab, book.getSheets().length);
+  if (missing.length) {
+    sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+    if (!headers.length) sheet.setFrozenRows(1);
+  }
+  var byName = {};
+  SETTINGS.salesColumns.forEach(function (h) { byName[h.toLowerCase()] = h; });
+  var rows = add.map(function (o) {
+    return cols.map(function (h) { var k = byName[h.toLowerCase()]; return k ? salesCell_(o[k]) : ''; });
+  });
+  var first = Math.max(sheet.getLastRow(), 1) + 1;
+  sheet.getRange(first, 1, rows.length, cols.length).setValues(rows);
+  cols.forEach(function (h, c) {
+    var k = byName[h.toLowerCase()];
+    if (!k) return;
+    var kind = '';
+    add.forEach(function (o) {
+      var v = o[k];
+      if (typeof v !== 'string' || !v) return;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { if (!kind) kind = 'day'; }
+      else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v)) kind = 'time';
+    });
+    if (k === 'Price') kind = 'money';
+    if (kind) sheet.getRange(first, c + 1, rows.length, 1)
+                   .setNumberFormat(kind === 'day' ? 'yyyy-mm-dd' : kind === 'time' ? 'yyyy-mm-dd hh:mm' : '$#,##0.00');
+  });
+  Logger.log('Added %s sold order(s) to the "%s" tab.', rows.length, sheet.getName());
+  return { ok: true, added: rows.length };
 }

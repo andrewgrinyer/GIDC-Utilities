@@ -43,6 +43,10 @@
 --    Several sales after one lead: the first one is taken, and its
 --    price is the Sold Price.
 --
+--  THE SALES TAB (15 December 2026)
+--    Each sold estimate also carries the row for the sheet's "sales"
+--    tab (column sale), which web_lead_sold_orders() hands the sheet.
+--
 --  WHO MAY
 --    Nobody from a page. Both functions are for the edge function
 --    (service role) only, and the table has row level security on with
@@ -66,6 +70,11 @@ create table if not exists public.web_lead_sales (
 -- the first version had only sold ones, so a sale date was required
 alter table public.web_lead_sales alter column sold_on drop not null;
 alter table public.web_lead_sales add column if not exists created_on date;
+-- The sheet's "sales" tab (Andrew, 15 December 2026): every sold order,
+-- one row each, in the tab's own columns (OrderID, SalesDate, ClientName,
+-- SiteAddress, ContactPhone, ContactEmail, Price and the rest). The
+-- server sends that row, by column name, with each sold estimate.
+alter table public.web_lead_sales add column if not exists sale jsonb;
 alter table public.web_lead_sales enable row level security;
 revoke all on public.web_lead_sales from anon, authenticated;
 create index if not exists web_lead_sales_emails on public.web_lead_sales using gin (emails);
@@ -119,7 +128,7 @@ begin
   end if;
   delete from public.web_lead_sales where true;
   insert into public.web_lead_sales (estimate_id, first_name, last_name, emails, phones, names,
-                                     created_on, sold_on, price)
+                                     created_on, sold_on, price, sale)
   select distinct on ((r->>'estimate_id')::integer)
          (r->>'estimate_id')::integer,
          nullif(btrim(r->>'first_name'), ''),
@@ -131,7 +140,9 @@ begin
            public.gidc_lead_name(concat_ws(' ', r->>'last_name', r->>'first_name'))], null),
          case when (r->>'created_on') ~ '^\d{4}-\d{2}-\d{2}$' then (r->>'created_on')::date end,
          case when (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$' then (r->>'sold_on')::date end,
-         nullif(r->>'price', '')::numeric
+         nullif(r->>'price', '')::numeric,
+         case when jsonb_typeof(r->'sale') = 'object' and (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$'
+              then r->'sale' end
     from jsonb_array_elements(p_rows) as r
    where (r->>'estimate_id') ~ '^\d+$'
      and ((r->>'created_on') ~ '^\d{4}-\d{2}-\d{2}$' or (r->>'sold_on') ~ '^\d{4}-\d{2}-\d{2}$');
@@ -213,13 +224,27 @@ returns jsonb language sql stable security definer set search_path = public as $
               left join near on near.row_no = lead.row_no
 $$;
 
+-- ---------- 5. every sold order, for the sheet's "sales" tab ----------
+-- Andrew, 15 December 2026: "all of the sold orders to go with addresses
+-- emails names sold price", into the tab called sales, then daily.
+-- Oldest sale first, so new ones go on the end. Retail only, as the
+-- server leaves dealer and wholesale out of the copy.
+create or replace function public.web_lead_sold_orders()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(s.sale order by s.sold_on, s.estimate_id), '[]')
+    from public.web_lead_sales s
+   where s.sold_on is not null and s.sale is not null
+$$;
+
 revoke all on function public.web_lead_sales_load(jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.web_lead_sold_orders() from public, anon, authenticated;
 revoke all on function public.web_leads_match(jsonb) from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     execute 'grant execute on function public.web_lead_sales_load(jsonb, jsonb) to service_role';
     execute 'grant execute on function public.web_leads_match(jsonb) to service_role';
+    execute 'grant execute on function public.web_lead_sold_orders() to service_role';
     execute 'grant select, insert, update, delete on public.web_lead_sales, public.web_lead_sales_runs to service_role';
   end if;
 end $$;
