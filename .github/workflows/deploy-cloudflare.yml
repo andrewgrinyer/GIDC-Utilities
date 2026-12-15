@@ -215,8 +215,24 @@ jobs:
             exit 1
           fi
           [ "$SAFE" != yes ] && echo "::warning::Installing with the safety check overridden."
-          if [ "$KIND" = worker ]; then echo "::error::Installing a Worker site is not switched on yet (check mode only). Nothing was changed."; exit 1; fi
           msg="$BRANCH: $(git log -1 --format=%s | cut -c1-300)"
+          if [ "$KIND" = worker ]; then
+            # Keep everything about the Worker as it is: its name, compatibility date,
+            # custom domain(s), workers.dev and preview settings. Only the files change.
+            cdate=$(jq -r '.compatibility_date' /tmp/worker-settings.json)
+            wdev=$(jq -r '.enabled // false' /tmp/worker-subdomain.json)
+            prev=$(jq -r '.previews_enabled // false' /tmp/worker-subdomain.json)
+            if [ "$(jq -r '.bindings | length' /tmp/worker-settings.json)" != 0 ]; then echo "::error::This Worker has bindings; installing it from here is not built for that. Nothing was changed."; exit 1; fi
+            mkdir -p /tmp/wr
+            jq -n --arg name "$PROJECT" --arg cd "$cdate" --arg dir "$GITHUB_WORKSPACE/$FOLDER" \
+              --argjson wdev "$wdev" --argjson prev "$prev" --slurpfile doms /tmp/worker-domains.json \
+              '{name: $name, compatibility_date: $cd, assets: {directory: $dir}, workers_dev: $wdev, preview_urls: $prev,
+                routes: [$doms[0][] | {pattern: ., custom_domain: true}]}' > /tmp/wr/wrangler.json
+            echo "Worker settings used:"; cat /tmp/wr/wrangler.json
+            (cd /tmp/wr && npx --yes wrangler@4 deploy --config /tmp/wr/wrangler.json \
+              --tag "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" --message "$msg")
+            exit $?
+          fi
           npx --yes wrangler@4 pages deploy "$FOLDER" \
             --project-name "$PROJECT" --branch "$PRODBRANCH" \
             --commit-hash "$(git rev-parse HEAD)" --commit-message "$msg" --commit-dirty=true
