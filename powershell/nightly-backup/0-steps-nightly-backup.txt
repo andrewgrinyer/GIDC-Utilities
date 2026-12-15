@@ -1,0 +1,100 @@
+GIDC NIGHTLY BACKUP: SETUP STEPS
+
+WHAT IT DOES
+Every night at 2:15 AM the server SVR-GDDC saves into C:\GIDC\backups, one
+folder per night, keeping the last 30 nights:
+  the whole Supabase database (every table and login), checked row by row
+  every Supabase Storage file (contracts, design PDFs, safety documents)
+  every edge function's code
+  the Supabase settings and the names of the secrets
+  every file each Cloudflare site is serving, plus the Cloudflare setup
+  (DNS records, Pages projects, Access rules)
+  the Resend setup (domains and their DNS records, templates)
+Nothing in Supabase, Cloudflare or Resend is ever changed by it.
+Datto backs up the server, so these copies go offsite too.
+
+
+BEFORE YOU START
+Do A to E ON THE SERVER, in its web browser, so you can copy each key
+and paste it into the setup window. Keep each window open until setup
+has taken it.
+
+A. Supabase access token
+   1. Open https://supabase.com/dashboard/account/tokens and sign in.
+   2. Generate new token. Name it GIDC nightly backup. If it asks for an
+      expiry, choose Never.
+   3. Copy it (it starts with sbp_).
+
+B. Supabase database password
+   If you do not know it: open the GIDC project in Supabase, Project
+   Settings, Database, Reset database password. Copy the new one.
+   Nothing in the GIDC software signs in with this password, so
+   resetting it breaks nothing.
+
+C. Cloudflare API token (read only)
+   1. Open https://dash.cloudflare.com/profile/api-tokens, Create Token,
+      at the bottom Create Custom Token, Get started.
+   2. Name it GIDC nightly backup.
+   3. Add these permissions (use Add more for each line):
+        Account   Account Settings             Read
+        Account   Cloudflare Pages             Read
+        Account   Workers Scripts              Read
+        Account   Access: Apps and Policies    Read
+        Account   Access: Service Tokens       Read
+        Zone      Zone                         Read
+        Zone      DNS                          Read
+   4. Account Resources: Include, your account. Zone Resources: Include,
+      All zones.
+   5. Continue to summary, Create Token, copy it.
+
+D. Tools site pass (so the backup can copy tools.gidc.ca, which needs a
+   sign in). You can skip this; everything else still works.
+   1. Cloudflare, Zero Trust, Access, Service credentials (Service Auth),
+      Service Tokens, Create Service Token. Name GIDC nightly backup,
+      duration Non expiring.
+   2. Copy the Client ID and the Client Secret. The secret is shown only
+      once.
+   3. Zero Trust, Access, Applications, the tools.gidc.ca application,
+      Policies, Add a policy: name Nightly backup, Action Service Auth,
+      Include, Service Token, GIDC nightly backup. Save.
+
+E. Resend API key
+   1. Open https://resend.com/api-keys, Create API Key.
+   2. Name GIDC nightly backup, Permission Full access (a Sending access
+      key cannot read the domains). Add, copy it (starts with re_).
+
+
+INSTALL ON THE SERVER
+
+1. Download 1-server-nightly-backup.zip onto SVR-GDDC.
+
+2. Right click it, Extract All, and type C:\GIDC\backup as the folder.
+   Extract.
+
+3. In C:\GIDC\backup double click 1-SET-UP-NIGHTLY-BACKUP.bat and click
+   Yes when Windows asks.
+   It downloads the PostgreSQL tools the first time (about 300 MB).
+   Paste each key when asked with a right click. Nothing shows while you
+   paste; that is normal. Press Enter. It tests each key and says Works.
+   When it asks which account to run as, press Enter for the same account
+   as the KPI import (GDadmin) and type that account's Windows password.
+   Type your email address for problem warnings.
+   At the end say Y to run the first backup. The first one takes longest
+   because it copies every Storage file.
+
+4. Test it: double click 2-TEST-BACKUP-NOW.bat, Yes.
+   It runs the real nightly task exactly as it runs at night, shows the
+   report, then reads the new backup back and counts every row.
+   The window should end with "This backup checks out."
+   Send me a photo of the window.
+
+5. In Datto, check that drive C (or C:\GIDC) is in SVR-GDDC's backup.
+   It normally is when the whole server is backed up.
+
+
+AFTER THAT
+Nothing to do. Each morning C:\GIDC\backups\LAST-BACKUP-RESULT.txt says
+how the night went, and you get an email if anything went wrong.
+To put something back, see RESTORE-STEPS.txt in C:\GIDC\backup.
+To change a key later, run 1-SET-UP-NIGHTLY-BACKUP.bat again; it keeps
+what still works.
