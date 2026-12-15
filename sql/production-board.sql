@@ -104,6 +104,7 @@ create table if not exists public.production_board_installs (
 create index if not exists production_board_installs_day on public.production_board_installs (starts_at);
 alter table public.production_board_installs add column if not exists order_status text;
 alter table public.production_board_installs add column if not exists doors_ready numeric(8,1);
+alter table public.production_board_installs add column if not exists order_doors numeric(8,1);
 
 create table if not exists public.production_board_state (
   id          integer primary key default 1,
@@ -160,11 +161,12 @@ begin
    where starts_at < (p_from - 7)::timestamp
       or (starts_at >= p_from::timestamp and starts_at < (p_to + 1)::timestamp);
   insert into production_board_installs
-    (appt_id, truck, kind, starts_at, minutes, access_order_id, order_no, client, town, what, team, doors, order_status, doors_ready, pulled_at)
+    (appt_id, truck, kind, starts_at, minutes, access_order_id, order_no, client, town, what, team, doors, order_status, doors_ready, order_doors, pulled_at)
   select (r->>'appt_id')::int, r->>'truck', r->>'kind', (r->>'starts_at')::timestamp,
          nullif(r->>'minutes','')::int, nullif(r->>'order_id','')::int, r->>'order_no',
          r->>'client', r->>'town', r->>'what', r->>'team', nullif(r->>'doors','')::numeric,
-         r->>'order_status', nullif(r->>'doors_ready','')::numeric, now()
+         r->>'order_status', nullif(r->>'doors_ready','')::numeric,
+         nullif(r->>'order_doors','')::numeric, now()
     from jsonb_array_elements(coalesce(p_installs, '[]'::jsonb)) r
      on conflict (appt_id) do update set
        truck = excluded.truck, kind = excluded.kind, starts_at = excluded.starts_at,
@@ -172,7 +174,7 @@ begin
        order_no = excluded.order_no, client = excluded.client, town = excluded.town,
        what = excluded.what, team = excluded.team, doors = excluded.doors,
        order_status = excluded.order_status, doors_ready = excluded.doors_ready,
-       pulled_at = excluded.pulled_at;
+       order_doors = excluded.order_doors, pulled_at = excluded.pulled_at;
   get diagnostics ni = row_count;
 
   update production_board_state
