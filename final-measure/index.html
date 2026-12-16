@@ -128,6 +128,7 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .three .lnum{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:11px;background:#fff;border:2px solid #C9CDD2;color:#6B6F76;font-size:12px;font-weight:700;line-height:18px;text-align:center;pointer-events:none}
 .three .lnum.done{border-color:#9AA0A6;color:#3A3D42}
 .three .lnum.now{background:#2F6DB5;border-color:#2F6DB5;color:#fff;width:26px;height:26px;border-radius:13px;line-height:22px;font-size:14px}
+.btn.danger{background:#C8102E;border-color:#C8102E;color:#fff}
 .kbhint{font-size:13px;font-weight:600;color:#2F6DB5;margin-top:4px}
 .three .padbox.used{border:2px solid #1E7B34;background:#EEF8F0;color:#1E7B34}
 .three-key{display:flex;justify-content:space-between;font-size:13px;color:var(--muted,#6B6F76);margin-top:2px}
@@ -235,7 +236,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.24 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.25 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1126,7 +1127,16 @@ function tabletLayout(){
   // the door's sections in order, top to bottom then left to right, each kept whole
   const fits = (col, card) => { col.appendChild(card); const ok = col.offsetHeight <= H; if(!ok) col.removeChild(card); return ok; };
   let c = 0;
-  cards.filter(x => !x.classList.contains('loose')).forEach(card => {
+  /* 1.25, Andrew 16 Dec: a door measured on the drawing (bifold, bypass, pocket)
+     gives the drawing half the screen: the left half holds the drawing's card,
+     the rest (the door first) share the other half, and the drawing grows to fill
+     whatever height is left in its half. */
+  const mc = cards.find(x => x.querySelector('.three')), three = mc && mc.querySelector('.three');
+  if(mc){
+    cols[0].style.flex = n === 3 ? '2 1 0' : '1 1 0';
+    cols[0].appendChild(mc); c = n > 1 ? 1 : 0;   // the door's own card leads the other half
+  }
+  cards.filter(x => !x.classList.contains('loose') && !x.parentNode).forEach(card => {
     while(c < n - 1 && !fits(cols[c], card) && cols[c].children.length) c++;
     if(card.parentNode) return;
     if(fits(cols[c], card)) return;
@@ -1134,9 +1144,12 @@ function tabletLayout(){
     if(!cols.some(col => fits(col, card))) cols.reduce((a, b) => a.offsetHeight <= b.offsetHeight ? a : b).appendChild(card);
   });
   // the note, photos and what is left to do go wherever there is room, in that order
+  const order = mc && n > 1 ? cols.slice(1).concat(cols[0]) : cols;   // 1.25: the drawing's half takes them last
   cards.filter(x => x.classList.contains('loose')).forEach(card => {
-    if(!cols.some(col => fits(col, card))) cols.reduce((a, b) => a.offsetHeight <= b.offsetHeight ? a : b).appendChild(card);
+    if(!order.some(col => fits(col, card))) cols.reduce((a, b) => a.offsetHeight <= b.offsetHeight ? a : b).appendChild(card);
   });
+  if(mc){ const room = H - cols[0].offsetHeight;
+    if(room > 0){ three.style.maxWidth = 'none'; three.style.aspectRatio = 'auto'; three.style.height = (three.offsetHeight + room) + 'px'; } }
 }
 { let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => {
     // turning the tablet over sets the columns again; a keyboard opening does not
@@ -1364,7 +1377,10 @@ function viewDoor(){
       chips(PROLINER.FLOOR_REVEALS.map(v => [v, fracIn(v) + '"']), PROLINER.FLOOR_REVEALS.find(v => sameNum(v, f.floorReveal)) || PROLINER.FLOOR_REVEAL, 'floorReveal') +
       '<div class="kv" style="margin-top:10px"><span>Around the door</span><span><b>' + (plLib() === 'gidc' ? '0.094' : '0.0938') + '"</b> preset, top and both sides</span></div></div>';
   } else if(isThree(r)){
+    /* 1.25, Andrew 16 Dec: Clear Measurements empties the eight and starts again at 1 (a second tap to be sure) */
+    const clr = state.mclear && state.mclear.i === state.i && Date.now() - state.mclear.at < 5000;
     h += '<div class="card"><h3>Final measurement ' + KBT + '</h3>' + threeDiagram(r) +
+      (THREE_ALL().some(([k]) => f[k]) ? '<button type="button" class="btn sm' + (clr ? ' danger' : '') + '" data-mclear="1" style="margin-top:6px">' + (clr ? 'Tap Again to Clear All 8' : 'Clear Measurements') + '</button>' : '') +
       '<div class="grp"><div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
       (num(f.openW) != null || num(f.openH) != null ? esc((f.openW ? inch(f.openW) : '?') + ' x ' + (f.openH ? inch(f.openH) : '?')) : 'not yet') + '</span></div>' +
       '<div class="was">' + (isBypass(r) ? 'Bypass uses the widest width and the shortest height.' : (isPocket(r) ? 'Pocket' : 'Bifold') + ' uses the narrowest width and the shortest height.') + '</div></div>';
@@ -1556,7 +1572,7 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
@@ -1567,6 +1583,13 @@ document.addEventListener('click', async e => {
     if(part) openPart(state.i, part); else openPad(op, f0);
     return; }
   if(d.kbt){ localStorage.setItem('fm:kb', kbOn() ? '0' : '1'); KB.sel = null; $('kbin').value = ''; render(); return kbFocus(); }
+  if(d.mclear){
+    const r = state.order.form.rows[state.i], m = state.mclear;
+    if(!(m && m.i === state.i && Date.now() - m.at < 5000)){ state.mclear = {i: state.i, at: Date.now()}; render(); setTimeout(() => { if(state.mclear && Date.now() - state.mclear.at >= 5000){ state.mclear = null; if(state.view === 'door') render(); } }, 5100); return; }
+    state.mclear = null; r.final = r.final || {};
+    THREE_ALL().forEach(([k]) => { delete r.final[k]; }); r.final.openW = ''; r.final.openH = '';
+    KB.sel = null; $('kbin').value = ''; touch(r); render(); kbFocus(); return toast('Measurements cleared, start again at 1');
+  }
   if(d.plxml) return prolinerDownload();
   if(d.fclear){ e.preventDefault(); state.q = ''; state.f = {st:'', rep:''}; return render(); }
   if(d.signin) return signIn();

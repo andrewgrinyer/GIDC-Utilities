@@ -102,6 +102,12 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
       check('laser: a measured box can be done again, then back to the next one', (await fin()).wT === '48' && await on() === 'openH:hL', [await fin(), await on()]);
       await page.keyboard.type('80 1/2'); await page.waitForTimeout(1300);
       check('laser: a reading with no Enter goes in once the laser stops sending', (await fin()).hL === '80.5' && await on() === 'openH:hM', [await fin(), await on()]);
+      await page.click('[data-mclear]');
+      check('clear: first tap asks again, nothing cleared', /Tap Again to Clear All 8/.test(await page.innerText('[data-mclear]')) && (await fin()).wT === '48', null);
+      await page.click('[data-mclear]');
+      const fc = await fin();
+      check('clear: second tap empties all 8, back to step 1', !fc.wT && !fc.wM && !fc.wB && !fc.hL && !fc.dgB && !fc.openW && await on() === 'openW:wT' && !(await page.$('[data-mclear]')), [fc, await on()]);
+      check('half the screen: the drawing card has a column of its own, half wide', await page.evaluate(() => { const c = document.querySelector('.three').closest('.tcol'); return c.children.length === 1 && c.offsetWidth > innerWidth * 0.45; }), null);
       await page.click('#kbt');
       check('laser off: field hidden, nothing flashes', !(await page.isVisible('#kbin')) && await on() === null && /Laser Off/.test(await page.innerText('#kbt')), await on());
       await page.click('[data-padof="openH:hM"]'); check('laser off: a tap opens the picker', !!(await page.$('#pad')), null);
