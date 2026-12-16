@@ -76,6 +76,36 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
       check(name + ' door ' + r.opening + ' (' + r.doorType + ') fits with no scrolling', m.scroll <= m.inner + 1, m);
       if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-' + name + '-door-' + r.opening + '.png')});
     }
+    if(name === 'landscape'){   // 1.21: a Leica Disto types readings straight in, the box taking it flashes
+      await goto(page, 0);
+      await page.evaluate(() => { state.order.form.rows[0].final = {}; render(); });
+      const on = () => page.evaluate(() => { const b = document.querySelector('.padbox.kbon'); return b ? b.dataset.padof : null; });
+      const fin = () => page.evaluate(() => state.order.form.rows[0].final);
+      check('laser: Top W flashes first, Laser On shown', await on() === 'openW:wT' && /Laser On/.test(await page.innerText('#kbt')), await on());
+      await page.keyboard.type('48 1/8'); await page.keyboard.press('Enter');
+      check('laser: 48 1/8 then Enter goes in, Middle W flashes next', (await fin()).wT === '48.125' && await on() === 'openW:wM', [await fin(), await on()]);
+      await page.keyboard.type('47.75'); await page.keyboard.press('Tab');
+      check('laser: 47.75 then Tab goes in too', (await fin()).wM === '47.75' && await on() === 'openW:wB', [await fin(), await on()]);
+      await page.keyboard.type('1222 mm'); await page.keyboard.press('Enter');
+      check('laser: millimetres turned into inches, nearest 1/8', (await fin()).wB === '48.125' && await on() === 'openH:hL', [await fin(), await on()]);
+      await page.click('[data-padof="openW:dgB"]');
+      check('laser: a tap picks the box that flashes, no picker', await on() === 'openW:dgB' && !(await page.$('#pad')), await on());
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-laser-flashing.png')});
+      await page.keyboard.type('7\' 10 1/4"'); await page.keyboard.press('Enter');
+      check('laser: feet and inches read, back to the first empty box', (await fin()).dgB === '94.25' && await on() === 'openH:hL', [await fin(), await on()]);
+      await page.click('[data-padof="openH:hL"]');
+      check('laser: a tap on the flashing box opens the picker', !!(await page.$('#pad')), null);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(50);
+      await page.click('#kbt');
+      check('laser off: nothing flashes, a tap opens the picker', await on() === null && /Laser Off/.test(await page.innerText('#kbt')), await on());
+      await page.click('[data-padof="openH:hM"]'); check('laser off: picker opens', !!(await page.$('#pad')), null);
+      await page.keyboard.press('Escape'); await page.click('#kbt');
+      const barn = form.rows.findIndex(r => r.id === 'd-barn'); await goto(page, barn);
+      await page.evaluate(i => { state.order.form.rows[i].final = {}; render(); }, barn);
+      check('laser: barn door, opening width flashes', await on() === 'openW', await on());
+      await page.keyboard.type('36.5'); await page.keyboard.press('Enter');
+      check('laser: barn width in, height flashes next', await on() === 'openH' && (await page.evaluate(i => state.order.form.rows[i].final.openW, barn)) === '36.5', await on());
+    }
     if(name === 'landscape'){   // 1.16: a bifold out of square, for the picture
       await goto(page, 0);
       await page.evaluate(() => { const r = state.order.form.rows[0]; r.final = Object.assign(r.final || {}, {wT:'48', wM:'47.75', wB:'48.125', hL:'80.5', hM:'80.25', hR:'80.375', dgA:'93.5', dgB:'94.25'}); threeToOpening(r); render(); });

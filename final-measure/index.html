@@ -117,6 +117,9 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .three svg{position:absolute;inset:0;width:100%;height:100%}
 .three .padbox{position:absolute;width:30%;min-height:40px;padding:4px 2px;font-size:15px;transform:translate(-50%,-50%);justify-content:center;text-align:center}
 .three .padbox.dg.set:not(.need){border:2px solid #2F6DB5;color:#2F6DB5;background:#F2F6FC}
+.padbox.kbon{animation:kbflash 1.1s ease-in-out infinite;border:2px solid #2F6DB5!important;color:#2F6DB5!important}
+@keyframes kbflash{0%,100%{background:#DCE9F8;box-shadow:0 0 0 3px rgba(47,109,181,.45)}50%{background:#FFFFFF;box-shadow:0 0 0 0 rgba(47,109,181,0)}}
+.kbt{float:right;border:1px solid #C9CDD2;background:#fff;border-radius:14px;padding:1px 10px;font-size:12px;line-height:20px;font-weight:600;color:#2F6DB5;letter-spacing:0;text-transform:none}
 .three .padbox.used{border:2px solid #1E7B34;background:#EEF8F0;color:#1E7B34}
 .three-key{display:flex;justify-content:space-between;font-size:13px;color:var(--muted,#6B6F76);margin-top:2px}
 .padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
@@ -223,7 +226,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.20 · 14 Dec 2026';
+const VERSION = 'Final Measure 1.21 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -738,6 +741,85 @@ const padBox = (f, label, val, need, empty) => '<div class="field"><label>' + la
   '<button type="button" class="padbox' + (val ? ' set' : need ? ' need' : '') + '" data-padof="' + f + '">' +
   (val ? esc(sizeText(val)) + '"' : empty) + '</button></div>';
 
+/* 1.21, Andrew 16 Dec: a Leica Disto (or any wireless keyboard) types each
+   reading straight in. The box taking the next reading flashes; the reading
+   ends with Enter or Tab (either one), goes in rounded to the nearest 1/8",
+   and the next empty box starts flashing, in the app's own order: bifold,
+   bypass and pocket the three widths, three heights, then the two diagonals;
+   other doors the opening width then height. Laser on: a tap picks which box
+   flashes, a tap on the flashing box opens the picker. Laser off: as before.
+   Readings may come as inches (47.375, 47 3/8, 47-3/8"), feet and inches
+   (3' 11 3/8"), or millimetres (1203 mm, or a plain number over 250). */
+const KB = {sel:null, buf:'', t:0};
+const kbOn = () => { const v = localStorage.getItem('fm:kb');
+  return v === null ? matchMedia('(min-width:740px) and (min-height:600px)').matches : v === '1'; };
+function kbOrder(r){
+  if(!r || isSlab(r)) return [];
+  return isThree(r) ? THREE_ALL().map(([k]) => 'openW:' + k).map((k, i) => i >= 3 && i < 6 ? 'openH:' + k.split(':')[1] : k) : ['openW', 'openH'];
+}
+function kbVal(r, key){ const f = r.final || {}, [f0, part] = key.split(':'); return part ? f[part] : f[PAD_KEYS[f0] || f0]; }
+function kbActive(){
+  if(state.view !== 'door' || !kbOn() || pad) return null;
+  const r = state.order && state.order.form.rows[state.i]; if(!r) return null;
+  if(KB.sel && document.querySelector('[data-padof="' + KB.sel + '"]')) return KB.sel;
+  return kbOrder(r).find(k => !kbVal(r, k)) || null;
+}
+function kbPaint(){
+  document.querySelectorAll('.padbox.kbon').forEach(b => b.classList.remove('kbon'));
+  const t = document.getElementById('kbt'); if(t) t.textContent = 'Laser ' + (kbOn() ? 'On' : 'Off');
+  const k = kbActive(); if(!k) return;
+  const b = document.querySelector('[data-padof="' + k + '"]'); if(!b) return;
+  b.classList.add('kbon');
+  if(KB.buf){ if(!b.dataset.was) b.dataset.was = b.innerHTML; b.textContent = KB.buf; }
+  else if(b.dataset.was){ b.innerHTML = b.dataset.was; delete b.dataset.was; }
+}
+function parseLen(s){
+  s = String(s).toLowerCase().replace(/[’′]/g, "'").replace(/[”″]|''/g, '"').replace(/,/g, '.').trim();
+  if(!s) return null;
+  let m;
+  if((m = s.match(/^(\d+(?:\.\d+)?)\s*mm$/))) return +m[1] / 25.4;
+  if((m = s.match(/^(\d+(?:\.\d+)?)\s*cm$/))) return +m[1] / 2.54;
+  if((m = s.match(/^(\d+(?:\.\d+)?)\s*m$/))) return +m[1] / 0.0254;
+  const inchPart = t => { t = t.replace(/("|in|inch|inches)$/, '').trim(); if(!t) return 0;
+    let q;
+    if((q = t.match(/^(\d+(?:\.\d+)?)$/))) return +q[1];
+    if((q = t.match(/^(\d+)\s*[- ]\s*(\d+)\s*\/\s*(\d+)$/))) return +q[1] + q[2] / q[3];
+    if((q = t.match(/^(\d+)\s*\/\s*(\d+)$/))) return q[1] / q[2];
+    return null; };
+  if((m = s.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft)\s*[- ]?\s*(.*)$/))){ const i = inchPart(m[2]); return i == null ? null : +m[1] * 12 + i; }
+  const i = inchPart(s); if(i == null) return null;
+  return /^\d+(\.\d+)?$/.test(s) && i > 250 ? i / 25.4 : i;   // a plain number over 250 is millimetres
+}
+function kbCommit(){
+  const k = kbActive(), raw = KB.buf; KB.buf = '';
+  if(!k || !raw){ kbPaint(); return; }
+  const n = parseLen(raw);
+  if(n == null || n < 1 || n > 200){ toast('Could not read "' + raw + '" as a size'); kbPaint(); return; }
+  const v = String(Math.round(n * 8) / 8);
+  const r = state.order.form.rows[state.i]; r.final = r.final || {};
+  const [f0, part] = k.split(':');
+  if(part){ r.final[part] = v; threeToOpening(r); } else r.final[PAD_KEYS[f0] || f0] = v;
+  touch(r); KB.sel = null;
+  render();
+}
+document.addEventListener('keydown', e => {
+  if(pad || state.view !== 'door' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const a = document.activeElement;
+  if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  if(e.key === 'Enter' || e.key === 'Tab'){
+    if(!KB.buf) return;
+    e.preventDefault(); clearTimeout(KB.t); return kbCommit(); }
+  if(e.key === 'Backspace'){ if(KB.buf){ KB.buf = KB.buf.slice(0, -1); kbPaint(); e.preventDefault(); } return; }
+  if(e.key === 'Escape'){ KB.buf = ''; kbPaint(); return; }
+  if(e.key.length !== 1 || !/[0-9.,\/'" \-a-z’”′″]/i.test(e.key)) return;
+  if(!KB.buf && !/[0-9.]/.test(e.key)) return;
+  if(!kbOn()){ localStorage.setItem('fm:kb', '1'); }   // a reading typed in turns the laser on
+  if(!kbActive()) return;
+  e.preventDefault();
+  KB.buf += e.key; kbPaint();
+  clearTimeout(KB.t); KB.t = setTimeout(() => { if(KB.buf && parseLen(KB.buf) != null) kbCommit(); }, 2500);   // no Enter sent: take it after a pause
+});
+
 /* ---- the sold orders waiting for a final measure ---- */
 async function rpc(fn, args){
   const r = await sb('/rest/v1/rpc/' + fn, {method:'POST', headers: sbHeaders(true), body: JSON.stringify(args || {})});
@@ -891,6 +973,7 @@ function render(){
   ccamPaint(); paintSave();
   if(state.view === 'colours') sigInit();
   tabletLayout();
+  kbPaint();
 }
 /* 1.14, Andrew 11 Dec: on a tablet (an iPad Air 2, 1024 x 768) everything for one
    door fits on the screen with no scrolling. The door screen's cards are set in
@@ -1147,12 +1230,12 @@ function viewDoor(){
       chips(PROLINER.FLOOR_REVEALS.map(v => [v, fracIn(v) + '"']), PROLINER.FLOOR_REVEALS.find(v => sameNum(v, f.floorReveal)) || PROLINER.FLOOR_REVEAL, 'floorReveal') +
       '<div class="kv" style="margin-top:10px"><span>Around the door</span><span><b>' + (plLib() === 'gidc' ? '0.094' : '0.0938') + '"</b> preset, top and both sides</span></div></div>';
   } else if(isThree(r)){
-    h += '<div class="card"><h3>Final measurement</h3>' + threeDiagram(r) +
+    h += '<div class="card"><h3>Final measurement ' + '<button type="button" class="kbt" id="kbt" data-kbt="1">Laser</button>' + '</h3>' + threeDiagram(r) +
       '<div class="grp"><div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
       (num(f.openW) != null || num(f.openH) != null ? esc((f.openW ? inch(f.openW) : '?') + ' x ' + (f.openH ? inch(f.openH) : '?')) : 'not yet') + '</span></div>' +
       '<div class="was">' + (isBypass(r) ? 'Bypass uses the widest width and the shortest height.' : (isPocket(r) ? 'Pocket' : 'Bifold') + ' uses the narrowest width and the shortest height.') + '</div></div>';
   } else
-  h += '<div class="card"><h3>Final measurement</h3><div class="grid2">' +
+  h += '<div class="card"><h3>Final measurement ' + '<button type="button" class="kbt" id="kbt" data-kbt="1">Laser</button>' + '</h3><div class="grid2">' +
     padBox('openW', 'Door opening width (in)', f.openW, true, 'Tap to enter the width') +
     padBox('openH', 'Door opening height (in)', f.openH, true, 'Tap to enter the height') + '</div>';
   if(!isSlab(r)){
@@ -1339,13 +1422,15 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
+    if(kbOn() && kbActive() !== d.padof){ KB.sel = d.padof; KB.buf = ''; return kbPaint(); }   // 1.21: laser on, a tap picks the flashing box
     const [f0, part] = d.padof.split(':');                       // 1.6: "openW:wT" is one of the three widths
     if(part) openPart(state.i, part); else openPad(op, f0);
     return; }
+  if(d.kbt){ localStorage.setItem('fm:kb', kbOn() ? '0' : '1'); KB.buf = ''; KB.sel = null; return kbPaint(); }
   if(d.plxml) return prolinerDownload();
   if(d.fclear){ e.preventDefault(); state.q = ''; state.f = {st:'', rep:''}; return render(); }
   if(d.signin) return signIn();
