@@ -83,7 +83,8 @@ function Backup-SupabaseSettings {
   foreach ($it in $items) {
     $r = Supa-Get $keys $it[1]
     if (Http-Ok $r) { Save-JsonHidden (Join-Path $dir $it[0]) $r.Text; $ok++ }
-    else { $bad += ("{0} ({1})" -f $it[0], $r.Status) }
+    # 400 on custom-hostname = the project has no custom domain, nothing to save
+    elseif (-not ($it[0] -eq "custom-domain.json" -and $r.Status -eq 400)) { $bad += ("{0} ({1})" -f $it[0], $r.Status) }
     if ($it[0] -eq "project.json" -and -not (Http-Ok $r)) {
       throw ("Supabase refused the access token (answer {0}). Make a new token and run 1-SET-UP-NIGHTLY-BACKUP.bat again." -f $r.Status)
     }
@@ -592,7 +593,9 @@ function Backup-Cloudflare {
         foreach ($x in @(@("access/apps", "access-applications.json"), @("access/policies", "access-policies.json"),
                          @("access/groups", "access-groups.json"), @("access/service_tokens", "access-service-token-names.json"))) {
           $res = Cf-List "/accounts/$aid/$($x[0])"
-          if ($res.Ok) { Save-CfList (Join-Path $adir $x[1]) $res; $saved++ } else { $bad += "$($x[0]) ($($res.Status))" }
+          if ($res.Ok) { Save-CfList (Join-Path $adir $x[1]) $res; $saved++ }
+          # Access groups are optional (none are used); the install token cannot read them
+          elseif ($x[0] -ne "access/groups" -or $res.Status -ne 403) { $bad += "$($x[0]) ($($res.Status))" }
         }
       }
       $zones = Cf-List "/zones"
@@ -602,9 +605,12 @@ function Backup-Cloudflare {
           $zid = [string]$z.id; $zn = Safe-Segment ([string]$z.name)
           $zdir = Ensure-Dir (Join-Path $setDir ("domain " + $zn))
           $ex = Cf-Get "/zones/$zid/dns_records/export"
-          if (Http-Ok $ex) { Save-Text (Join-Path $zdir "dns-records-bind-file.txt") $ex.Text; $saved++ } else { $bad += "DNS export $zn ($($ex.Status))" }
           $dr = Cf-List "/zones/$zid/dns_records"
           if ($dr.Ok) { Save-CfList (Join-Path $zdir "dns-records.json") $dr; $saved++ }
+          # The export file is a nicety: when the full record list was saved, a
+          # refused export is not a problem (15 Dec 2026: the token may only list).
+          if (Http-Ok $ex) { Save-Text (Join-Path $zdir "dns-records-bind-file.txt") $ex.Text; $saved++ }
+          elseif (-not $dr.Ok) { $bad += "DNS $zn ($($ex.Status))" }
           $rs = Cf-Get "/zones/$zid/rulesets"
           if (Http-Ok $rs) { Save-JsonHidden (Join-Path $zdir "rules.json") $rs.Text; $saved++ }
           $pr = Cf-Get "/zones/$zid/pagerules"
