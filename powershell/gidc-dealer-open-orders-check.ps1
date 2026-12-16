@@ -50,20 +50,24 @@ try {
     }
   }
   $today = (Get-Date).ToString("yyyy-MM-dd")
-  $count = @{}; $n = 0; $noDate = 0
+  $count = @{}; $n = 0; $noDate = 0; $fut = @{}; $closedN = @{}
   foreach ($x in $by.Values) {
     $st = if (Blank $x.st) { "(no status)" } else { $ostat[[int]$x.st] }
     if (-not $st) { $st = "(status id $($x.st))" }
-    if ($closed -contains $st.ToLower()) { continue }
+    if ($closed -contains $st.ToLower()) { $closedN[$st] = [int]$closedN[$st] + 1; continue }
     $ship = $x.delivery; $how = "Delivery Date"
     if (-not $ship -and $x.packed) { $ship = ([datetime]$x.packed).AddDays(4).ToString("yyyy-MM-dd"); $how = "Packaging Date + 4" }
     if (-not $ship) { $noDate++; continue }
-    if ($ship -ge $today) { continue }
+    if ($ship -ge $today) { $fut["$st|$how"] = [int]$fut["$st|$how"] + 1; continue }
     $count[$st] = [int]$count[$st] + 1; $n++
     Write-Host ("ROW|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}" -f $x.no, $x.tag, $x.cust, $ship, $how, $st, $x.packed, $x.sold)
   }
   Say ("Open dealer orders (not closed) with no ship or packaging date, so not checked: " + $noDate) "Cyan"
   Say ("Dealer orders not closed out, ship date before today: " + $n) "Cyan"
+  Say "Closed dealer orders by status:" "Cyan"
+  foreach ($k in ($closedN.Keys | Sort-Object)) { Say ("   {0,5}  {1}" -f $closedN[$k], $k) }
+  Say "Open dealer orders with a ship date today or later:" "Cyan"
+  foreach ($k in ($fut.Keys | Sort-Object)) { Say ("   {0,5}  {1}" -f $fut[$k], $k) }
   foreach ($k in ($count.Keys | Sort-Object)) { Say ("   {0,5}  {1}" -f $count[$k], $k) }
 } finally { Close-Access }
 Say "Read only. Nothing was changed or sent." "Cyan"
