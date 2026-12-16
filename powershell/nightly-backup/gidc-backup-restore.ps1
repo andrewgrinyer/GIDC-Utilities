@@ -92,7 +92,7 @@ function Restore-Database([string]$dir) {
   $r = Supa-Get $keys "/projects/$ref/config/database/pooler"
   if (-not (Http-Ok $r)) { Fail "Supabase would not give that project's database address. Is it in the same Supabase account?" }
   $hostName = $null
-  foreach ($c in @($r.Text | ConvertFrom-Json)) { if ($c.db_host) { $hostName = [string]$c.db_host; break } }
+  foreach ($c in @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })) { if ($c.db_host) { $hostName = [string]$c.db_host; break } }
   $t = [pscustomobject]@{ Host = $hostName; Port = "5432"; User = "postgres.$ref"; Db = "postgres" }
   $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR((Read-Host "Database password of the NEW project" -AsSecureString))
   $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b); [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)
@@ -144,10 +144,10 @@ function Restore-Files([string]$dir) {
   $r = Supa-Get $keys "/projects/$ref/api-keys?reveal=true"
   if (-not (Http-Ok $r)) { Fail "Supabase would not give that project's keys. Is it in the same Supabase account?" }
   $headers = $null
-  foreach ($k in @($r.Text | ConvertFrom-Json)) {
+  foreach ($k in @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })) {
     if ([string]$k.type -eq "secret" -and [string]$k.api_key -like "sb_secret_*") { $headers = @{ apikey = [string]$k.api_key }; break }
   }
-  if (-not $headers) { foreach ($k in @($r.Text | ConvertFrom-Json)) { if ([string]$k.name -eq "service_role") { $headers = @{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } } }
+  if (-not $headers) { foreach ($k in @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })) { if ([string]$k.name -eq "service_role") { $headers = @{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } } }
   $url = "https://$ref.supabase.co"
   $bj = Join-Path $dir "2-supabase-files\buckets.json"
   if (Test-Path -LiteralPath $bj) {

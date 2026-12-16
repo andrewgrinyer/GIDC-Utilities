@@ -91,13 +91,13 @@ function Backup-SupabaseSettings {
   # Secret and key NAMES only. The values stay in Supabase.
   $r = Supa-Get $keys "/projects/$ref/secrets"
   if (Http-Ok $r) {
-    $names = @($r.Text | ConvertFrom-Json) | ForEach-Object { $_.name } | Sort-Object
+    $names = @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ }) | ForEach-Object { $_.name } | Sort-Object
     Save-Text (Join-Path $dir "secret-names.txt") ("Edge function secrets set in Supabase (names only, values are not backed up):`r`n" + ($names -join "`r`n") + "`r`n")
     $ok++
   } else { $bad += "secret names ($($r.Status))" }
   $r = Supa-Get $keys "/projects/$ref/api-keys"
   if (Http-Ok $r) {
-    $lines = @($r.Text | ConvertFrom-Json) | ForEach-Object { "{0}  ({1})" -f $_.name, $_.type }
+    $lines = @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ }) | ForEach-Object { "{0}  ({1})" -f $_.name, $_.type }
     Save-Text (Join-Path $dir "api-key-names.txt") ("API keys in Supabase (names only):`r`n" + ($lines -join "`r`n") + "`r`n")
     $ok++
   } else { $bad += "api key names ($($r.Status))" }
@@ -152,7 +152,7 @@ function Backup-EdgeFunctions {
   $dir = Ensure-Dir (Join-Path $work "3-supabase-functions")
   $r = Supa-Get $keys "/projects/$($script:ProjectRef)/functions"
   if (-not (Http-Ok $r)) { Add-Result "Edge functions" "FAILED" ("Supabase would not list the functions (answer {0})." -f $r.Status); return }
-  $list = @($r.Text | ConvertFrom-Json)
+  $list = @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })
   $good = 0; $bad = @()
   foreach ($f in $list) {
     $slug = [string]$f.slug
@@ -267,7 +267,7 @@ order by 1;
 function Get-StorageHeaders {
   $r = Supa-Get $keys "/projects/$($script:ProjectRef)/api-keys?reveal=true"
   if (-not (Http-Ok $r)) { throw ("Supabase would not give the storage key (answer {0})." -f $r.Status) }
-  $list = @($r.Text | ConvertFrom-Json)
+  $list = @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })
   $tries = @()
   foreach ($k in $list) { if ([string]$k.type -eq "secret" -and [string]$k.api_key -like "sb_secret_*") { $tries += ,@{ apikey = [string]$k.api_key }; $tries += ,@{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } }
   foreach ($k in $list) { if ([string]$k.name -eq "service_role" -and [string]$k.api_key -like "eyJ*") { $tries += ,@{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } }

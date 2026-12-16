@@ -256,7 +256,7 @@ function Get-DbTarget([hashtable]$keys, [hashtable]$settings) {
   try {
     $r = Supa-Get $keys "/projects/$($script:ProjectRef)/config/database/pooler"
     if (Http-Ok $r) {
-      $list = @($r.Text | ConvertFrom-Json)
+      $list = @(($r.Text | ConvertFrom-Json) | ForEach-Object { $_ })
       foreach ($c in $list) {
         if ($c.db_host -and ([string]$c.database_type -eq "" -or [string]$c.database_type -eq "PRIMARY")) { $hostName = [string]$c.db_host; break }
       }
