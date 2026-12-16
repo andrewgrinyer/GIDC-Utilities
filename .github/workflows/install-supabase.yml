@@ -35,7 +35,7 @@ on:
       mode:
         description: check shows only, install changes, read-only runs check queries
         type: choice
-        options: [check, install, read-only, logs]
+        options: [check, install, read-only, logs, set-order-email]
         default: check
       sql:
         description: SQL files, comma separated (may be empty)
@@ -106,6 +106,17 @@ jobs:
           fi
           echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
 
+      - name: Set the order email secrets to orders@grinyer.ca (set-order-email mode)
+        if: inputs.mode == 'set-order-email'
+        run: |
+          set -euo pipefail
+          # Andrew 16 Dec 2026: every email goes from and to orders@grinyer.ca, never order@.
+          body='[{"name":"ORDER_EMAIL_FROM","value":"Grinyer Orders <orders@grinyer.ca>"},{"name":"ORDER_EMAIL_TO","value":"orders@grinyer.ca"}]'
+          code=$(curl -sS -o /tmp/s.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$body")
+          echo "Supabase answered $code"; cat /tmp/s.json; echo
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+
       - name: Function logs and secret names (logs mode, reads only)
         if: inputs.mode == 'logs'
         run: |
@@ -163,7 +174,7 @@ jobs:
           exit $fail
 
       - name: Edge functions
-        if: inputs.functions != '' && inputs.mode != 'read-only' && inputs.mode != 'logs'
+        if: inputs.functions != '' && inputs.mode != 'read-only' && inputs.mode != 'logs' && inputs.mode != 'set-order-email'
         run: |
           set +e -uo pipefail
           HEAD=$(git rev-parse HEAD)
