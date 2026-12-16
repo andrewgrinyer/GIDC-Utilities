@@ -101,6 +101,31 @@ Deno.serve(async (req) => {
     return entry;
   }
 
+  /* One email when the robot gives up on a PRLD (MAX_TRIES failures), so
+     nothing sits waiting without anybody knowing. Same Resend account and
+     sender as the order emails. */
+  async function alert(row: Record<string, unknown>, ref: string): Promise<boolean> {
+    const key = Deno.env.get("RESEND_API_KEY") ?? "";
+    const from = Deno.env.get("ORDER_EMAIL_FROM") ?? "";
+    const to = Deno.env.get("PRLD_ROBOT_ALERT_TO") ?? "andrew@grinyer.ca";
+    if (!key || !from) return false;
+    const stage = row.stage === 1 ? "make the XML from the Final Measure PRLD" : "make the door PDFs and final XML (Doors Ordered)";
+    const text = [
+      `The PRLD robot on the server could not ${stage} for ${ref || "an order"}, after ${MAX_TRIES} tries, and has stopped trying this file.`,
+      "", `Why: ${row.message ?? "no reason given"}`,
+      row.folder ? `Order folder: ${row.folder}` : "",
+      row.project ? `Factory Door Pro project: ${row.project}` : "",
+      "", "Sending the PRLD again (Final Measure or the portal) makes it try again.",
+      "Ask Claude in the GIDC project to look; it can read the robot's log on the server.",
+    ].filter((x) => x !== null).join("\n");
+    try {
+      const r = await fetch("https://api.resend.com/emails", { method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from, to: [to], subject: `PRLD robot stopped: ${ref || "an order"}`, text }) });
+      return r.ok;
+    } catch { return false; }
+  }
+
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
   const action = String(body.action ?? "");
@@ -199,7 +224,10 @@ Deno.serve(async (req) => {
       };
       const ins = await rest("prld_robot_runs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
       if (!ins.ok) return json({ error: `Could not note the run: ${ins.status} ${await ins.text()}` }, 500);
-      return json({ ok: true, xml_path: xmlPath });
+      // the last try on this PRLD failed: the robot stops trying it, so tell Andrew
+      let emailed = false;
+      if (!ok && Number(body.tries ?? 0) + 1 >= MAX_TRIES) emailed = await alert(row, String(body.order_ref ?? ""));
+      return json({ ok: true, xml_path: xmlPath, emailed });
     }
 
     return json({ error: "Unknown action" }, 400);
