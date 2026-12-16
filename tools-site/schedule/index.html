@@ -103,8 +103,8 @@ h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:
 .r b{font-weight:500;overflow-wrap:anywhere}
 .r .p{text-align:right;font-weight:700}
 .r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
-/* Same day (Andrew 16 Dec): an order with two or more of Prime, Paint and Package
-   on the same day is circled in red on each of those steps. */
+/* Same day (Andrew 16 Dec): an order packaged the same day as its Paint and/or
+   Prime is circled in red on each of those steps. */
 .r.same{box-shadow:inset 0 0 0 .16em #C80000;border-radius:1em;padding:.12em .4em;margin:.1em -.4em}
 .sdl{margin:.1em 0 .05em}
 .sd{display:inline-block;color:#C80000;border:.14em solid #C80000;border-radius:1em;padding:0 .4em;font-size:.82em;font-weight:800;line-height:1.2}
@@ -194,12 +194,13 @@ function osTag(t, isHot, why){
   var m = t ? (OS[String(t).trim().toLowerCase()] || [t, '']) : ['Priority', ''];
   return '<span class="os' + (isHot ? ' k-hot' : m[1] ? ' k-' + m[1] : '') + '" title="' + esc((t || '') + (why ? ' · ' + why : '')) + '">' + esc(m[0]) + '</span>';
 }
-/* Same day (Andrew 16 Dec): an order with any two of Prime, Paint and Package on
-   the same day is circled in red on each of them. ("For now": Cut and Paint the
+/* Same day (Andrew 16 Dec): only when an order is to be PACKAGED the same day as
+   its Paint and/or Prime, it is circled in red on Package and on whichever of
+   those share the day. Prime and Paint the same day without Package: no circle. ("For now": Cut and Paint the
    same day will be yellow, later.)
    Gives "day|order|step" -> what is on that day, for each of
    those steps. */
-var PAIRS = [['prime','paint'],['paint','package'],['prime','package']];
+var PAIRS = [['paint','package'],['prime','package']];
 var NAME = {cut:'Cut',prime:'Prime',paint:'Paint',package:'Package'};
 function sameDay(ls){
   var at = {}, hit = {}, out = {};
@@ -410,7 +411,7 @@ function blockHtml(step, rows, sumOnly, same){
     var sd = {};
     rows.forEach(function(l){ if(same[l.day + '|' + l.access_order_id + '|' + l.step]) sd[l.access_order_id] = 1; });
     var ns = Object.keys(sd).length;
-    return h + (ns ? '<div class="sdl"><span class="sd" title="Orders with two or more of Prime, Paint and Package on this day">' + ns + ' same day</span></div>' : '') + '</div>';
+    return h + (ns ? '<div class="sdl"><span class="sd" title="Orders packaged the same day as their Paint and/or Prime">' + ns + ' same day</span></div>' : '') + '</div>';
   }
   if(!rows.length) return h + '<div class="none">Nothing scheduled</div></div>';
   var lastCol = null;
