@@ -35,7 +35,7 @@ on:
       mode:
         description: check shows only, install changes, read-only runs check queries
         type: choice
-        options: [check, install, read-only]
+        options: [check, install, read-only, logs]
         default: check
       sql:
         description: SQL files, comma separated (may be empty)
@@ -105,6 +105,27 @@ jobs:
           fi
           echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
 
+      - name: Function logs and secret names (logs mode, reads only)
+        if: inputs.mode == 'logs'
+        run: |
+          set +e -uo pipefail
+          echo "=== Secret NAMES only (values are never printed)"
+          curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '.[].name' | sort
+          start=$(date -u -d '-36 hours' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          IFS=',' read -ra fns <<< "$FUNCTIONS"
+          for fn in "${fns[@]}"; do
+            fn=$(echo "$fn" | xargs); [ -z "$fn" ] && continue
+            fid=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions/$fn" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '.id')
+            echo "=== $fn ($fid) calls, last 36 hours"
+            q="select timestamp, m.function_id, r.method, resp.status_code from function_edge_logs cross join unnest(metadata) as m cross join unnest(m.request) as r cross join unnest(m.response) as resp where m.function_id = '$fid' order by timestamp desc limit 50"
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              --data-urlencode "sql=$q" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // . | .[]?' | head -60
+            echo "=== $fn console lines, last 36 hours"
+            q="select timestamp, event_message, m.level from function_logs cross join unnest(metadata) as m where m.function_id = '$fid' order by timestamp desc limit 80"
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              --data-urlencode "sql=$q" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // . | .[]?' | cut -c1-600 | head -90
+          done
+
       - name: SQL files
         if: inputs.sql != ''
         run: |
@@ -135,7 +156,7 @@ jobs:
           exit $fail
 
       - name: Edge functions
-        if: inputs.functions != '' && inputs.mode != 'read-only'
+        if: inputs.functions != '' && inputs.mode != 'read-only' && inputs.mode != 'logs'
         run: |
           set +e -uo pipefail
           HEAD=$(git rev-parse HEAD)
