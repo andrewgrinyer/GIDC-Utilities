@@ -150,6 +150,14 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.click('[data-set="floorReveal"][data-v="0.2500"]');
   check('a 1/4 floor reveal on 85 still 84 (84.66 door, 0.66 gap)', /32" x 84"/.test(await page.innerText('#app')), null);
   await page.click('[data-set="floorReveal"][data-v="0.5000"]');
+  // 1.23, Andrew 16 Dec: more than 0.400 over a width or 1" over a height moves up a size, flagged
+  await size('openW', 30.5); await size('openH', 81.25);
+  const up = await page.innerText('#app');
+  check('30 1/2 x 81 1/4 moves up to 32 x 84 with both flags', /32" x 84"/.test(up) && /Width 30 1\/2" is 0\.5" over 30", more than 0\.400", so the slab moved up to 32"/.test(up) && /Height 81 1\/4" is 1\.25" over 80", more than 1", so the slab moved up to 84"/.test(up), up.slice(0, 1500));
+  await size('openW', 30.375); await size('openH', 81);
+  const keep = await page.innerText('#app');
+  check('30 3/8 x 81 stays 30 x 80, no flag', /30" x 80"/.test(keep) && !/moved up/.test(keep), keep.slice(0, 1500));
+  await size('openW', 32.25); await size('openH', 85);
   check('a swing slab is now asked swing, hinges, backset and handle (1.6)', !!(await page.$('[data-set="hQty"]')) && !!(await page.$('[data-set="lock"]')), null);
   const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
   const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));

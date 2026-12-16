@@ -229,7 +229,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.22 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.23 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -952,10 +952,11 @@ const isSlab = r => PROLINER.inFile(r);
    rules (openPlan, 2.31 to 2.34): the door is the opening less the reveal
    each side and at the top (and one between a pair) and less the floor
    reveal; the slab is the smallest stock width the opening is no more than
-   0.4" over (0.6" over the pair on a double); the height is the tallest stock
-   height under the door if it leaves no more than 3/4" extra floor gap,
-   otherwise the next one up (cut). 90" only on stile and rail styles. */
-const SL_TOL = 0.02, SL_GAP_EXTRA = 0.75, SL_OVER1 = 0.4, SL_OVER2 = 0.6;
+   0.4" over (0.6" over the pair on a double); 1.23, Andrew 16 Dec: the
+   height is the stock height the opening is no more than 1" over, otherwise
+   the next one up. Either move up is flagged on screen. 90" only on stile
+   and rail styles. */
+const SL_TOL = 0.02, SL_GAP_EXTRA = 0.75, SL_OVER1 = 0.4, SL_OVER2 = 0.6, SL_H_OVER = 1;
 const SL_STILE_RAIL = /shaker|\blite\b|mirror|louver|ventilated|glissade/i;
 function slabPlan(r){
   const f = r.final || {}, W = num(f.openW), H = num(f.openH);
@@ -966,13 +967,19 @@ function slabPlan(r){
     P.finW = (W - 2 * rv - (per - 1) * rv) / per;
     P.bW = SLAB_W.find(w => W <= w * per + (per > 1 ? SL_OVER2 : SL_OVER1) + 1e-6);
     if(P.bW === undefined) P.soW = 'No stock slab is wide enough: the widest is ' + SLAB_W[SLAB_W.length - 1] + '"';
+    const low = SLAB_W.filter(w => w * per <= W + 1e-6).pop();   // 1.23: the size it was over, flagged when moved up
+    if(low !== undefined && P.bW !== undefined && P.bW > low)
+      P.upW = 'Width ' + sizeText(W) + '" is ' + r3(W - low * per) + '" over ' + (per > 1 ? '2 x ' : '') + inch(low) + ', more than ' + (per > 1 ? SL_OVER2 : SL_OVER1).toFixed(3) + '", so the slab moved up to ' + inch(P.bW);
   }
   if(H != null){
     const hs = SLAB_H.filter(h => h !== 90 || SL_STILE_RAIL.test(r.doorStyle || ''));
-    const finH = P.finH = H - rv - gap;
-    const under = hs.filter(h => h <= finH + SL_TOL).pop();
-    P.bH = under !== undefined && finH - under <= SL_GAP_EXTRA + SL_TOL ? under : hs.find(h => h >= finH - SL_TOL);
+    /* 1.23, Andrew 16 Dec: the measured height up to 1" over a stock height keeps it;
+       more than 1" over moves up to the next height (flagged) */
+    P.bH = hs.find(h => H <= h + SL_H_OVER + 1e-6);
     if(P.bH === undefined) P.soH = 'No stock slab is tall enough: the tallest is ' + hs[hs.length - 1] + '"';
+    const low = hs.filter(h => h <= H + 1e-6).pop();
+    if(low !== undefined && P.bH !== undefined && P.bH > low)
+      P.upH = 'Height ' + sizeText(H) + '" is ' + r3(H - low) + '" over ' + inch(low) + ', more than 1", so the slab moved up to ' + inch(P.bH);
   }
   return P;
 }
@@ -1321,7 +1328,8 @@ function viewDoor(){
         (num(f.slabW) != null || num(f.doorH) != null ? esc((num(f.slabW) != null ? inch(f.slabW) : '?') + ' x ' + (num(f.doorH) != null ? inch(f.doorH) : '?')) : 'measure the opening') + '</b>' +
         ' <span class="sub">sold ' + esc(inch(s.slabW) + ' x ' + inch(s.height != null ? s.height : r.height)) + '</span></span></div>' +
       (SP.soW || SP.soH ? '<div class="flag bad">' + esc([SP.soW, SP.soH].filter(Boolean).join('. ')) + '</div>' : '') +
-      '<div class="was">Worked out by the slab size rules with the reveals below. The Proliner measures the rest.</div></div>';
+      [SP.upW, SP.upH].filter(Boolean).map(t => '<div class="flag warn">' + esc(t) + '.</div>').join('') +
+      '<div class="was">Worked out by the slab size rules: up to 0.400" over a width or 1" over a height keeps the size. The Proliner measures the rest.</div></div>';
     /* 1.15: the floor reveal (gap under the door) as quick picks, into the Proliner file; 1/2" unless picked.
        1.19: the reveal around the door shown beside it, preset (what the Proliner file carries) */
     h += '<div class="card"><h3>Reveals</h3><label>Floor reveal (gap under the door)</label>' +
