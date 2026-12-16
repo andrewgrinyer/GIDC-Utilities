@@ -570,7 +570,7 @@ function Backup-Cloudflare {
                 if ($vid) {
                   $v = Cf-Get "/accounts/$aid/workers/scripts/$wn/versions/$vid"
                   if (Http-Ok $v) {
-                    $tag = [string](($v.Text | ConvertFrom-Json).result.metadata.annotations.'workers/tag')
+                    $tag = [string](($v.Text | ConvertFrom-Json).result.annotations.'workers/tag')
                     if ($tag) { [void]$liveCommits.Add("Worker $wn : GitHub commit $tag") }
                   }
                 }

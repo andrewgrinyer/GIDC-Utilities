@@ -42,7 +42,7 @@ foreach ($a in $accounts) {
         $dep = (Cf "/accounts/$acc/workers/scripts/$name/deployments").result.deployments[0]
         $vid = $dep.versions[0].version_id
         $v = (Cf "/accounts/$acc/workers/scripts/$name/versions/$vid").result
-        $tag = [string]$v.metadata.annotations.'workers/tag'
+        $tag = [string]$v.annotations.'workers/tag'
         if ($tag) { $live[[string]$d.hostname] = $tag }
       } catch { Write-Host "  could not read Worker $name : $($_.Exception.Message)" }
     }
