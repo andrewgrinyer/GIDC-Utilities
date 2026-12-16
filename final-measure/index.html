@@ -131,6 +131,13 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .btn.danger{background:#C8102E;border-color:#C8102E;color:#fff}
 .kbhint{font-size:13px;font-weight:600;color:#2F6DB5;margin-top:4px}
 .three .padbox.used{border:2px solid #1E7B34;background:#EEF8F0;color:#1E7B34}
+.plan{position:relative;width:100%;max-width:600px;margin:6px auto 4px}
+.plan svg{display:block;width:100%;height:auto}
+.plan .padbox{position:absolute;display:flex;width:auto;min-width:58px;min-height:34px;padding:2px 6px;font-size:14px;transform:translate(-50%,-50%);justify-content:center;align-items:center;text-align:center;flex-direction:column;line-height:1.15;white-space:nowrap}
+.plan .padbox.ht{border-style:dotted}
+.plan .padbox.off{border:2px solid #B3261E;background:#FCECEC;color:#B3261E}
+.plan .padbox small{font-size:11px;color:var(--muted,#6B6F76);font-weight:400}
+.plan .padbox .wl{font-weight:700}
 .three-key{display:flex;justify-content:space-between;font-size:13px;color:var(--muted,#6B6F76);margin-top:2px}
 .padbox.need{border:2px solid #C8102E;color:#C8102E;font-weight:600;background:#FFF5F5}
 
@@ -236,7 +243,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.26 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.27 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -655,6 +662,7 @@ let calc = null;
 const calcJob = () => {}, persistBg = () => {}, rangeFor = () => undefined;
 const closetPadDone = () => { pad = null; drawPad(); };
 function padDoor(i){
+  if(i === 'cl') return clPadOp();   // 1.27: the open closet
   const r = state.order && state.order.form.rows[i]; if(!r) return null;
   const f = r.final || {};
   return {id:i, number:r.opening, location:r.location || '', openW:f.openW || '', openH:f.openH || '',
@@ -670,6 +678,8 @@ function doorPlan(op){
   return {blankW: s.slabW || '', blankH: s.height != null ? s.height : r.height};
 }
 function setOpeningSize(op, f, v){
+  if(op.id === 'cl'){ const c = curR() && curR().c; if(!c) return false; clSet(c, f, v);   // 1.27: a closet wall, then on to the next
+    const nx = v !== '' ? clOrder(c).find(k => !clGet(c, k)) : null; if(nx && !kbOn()) setTimeout(() => clOpenPad(nx), 0); return true; }
   const r = state.order.form.rows[op.id]; if(!r) return false;
   r.final = r.final || {};
   if(pad && pad.part){ r.final[pad.part] = v; threeToOpening(r);    // 1.6: one of the three widths or heights
@@ -778,12 +788,13 @@ const kbOn = () => { const v = localStorage.getItem('fm:kb');
   return v === null ? matchMedia('(min-width:740px) and (min-height:600px)').matches : v === '1'; };
 function kbOrder(r){
   if(!r) return [];
+  if(r.closet) return clOrder(r.c);   // 1.27: a closet's walls, then the ceiling
   return isThree(r) ? THREE_ALL().map(([k]) => 'openW:' + k).map((k, i) => i >= 3 && i < 6 ? 'openH:' + k.split(':')[1] : k) : ['openW', 'openH'];
 }
-function kbVal(r, key){ const f = r.final || {}, [f0, part] = key.split(':'); return part ? f[part] : f[PAD_KEYS[f0] || f0]; }
+function kbVal(r, key){ if(r.closet) return clGet(r.c, key); const f = r.final || {}, [f0, part] = key.split(':'); return part ? f[part] : f[PAD_KEYS[f0] || f0]; }
 function kbActive(){
-  if(state.view !== 'door' || !kbOn() || pad) return null;
-  const r = state.order && state.order.form.rows[state.i]; if(!r) return null;
+  if(!kbView() || !kbOn() || pad) return null;
+  const r = curR(); if(!r) return null;
   if(KB.sel && document.querySelector('[data-padof="' + KB.sel + '"],[data-kb="' + KB.sel + '"]')) return KB.sel;
   return kbFirst(r);
 }
@@ -804,10 +815,10 @@ function kbPaint(){
   const bar = document.getElementById('kbbar'), inp = document.getElementById('kbin');
   document.querySelectorAll('.padbox.kbon').forEach(b => b.classList.remove('kbon'));
   const k = kbActive();
-  if(bar) bar.hidden = !(state.view === 'door' && kbOn());
-  const r = state.order && state.order.form.rows[state.i];
+  if(bar) bar.hidden = !(kbView() && kbOn());
+  const r = curR();
   const w = document.getElementById('kbwhat');
-  if(w) w.textContent = k && r ? stepText(r, k, true) : (state.view === 'door' && r ? 'All measured' : '');
+  if(w) w.textContent = k && r ? stepText(r, k, true) : (kbView() && r ? 'All measured' : '');
   if(!k) return;
   const b = document.querySelector('[data-padof="' + k + '"]'); if(!b) return;
   b.classList.add('kbon');
@@ -821,6 +832,7 @@ const STEP_WAY = {wT:'left jamb to right jamb, at the top', wM:'left jamb to rig
   openW:'jamb to jamb', openH:'floor up to the head'};
 const STEP_NAME = {openW:'Opening width', openH:'Opening height'};
 function stepText(r, key, short){
+  if(r.closet) return clStepText(r.c, key, short);   // 1.27
   const o = kbOrder(r), n = o.indexOf(key) + 1, part = key.split(':')[1] || key;
   const name = (THREE_ALL().find(([k]) => k === part) || [0, STEP_NAME[part] || part])[1];
   return (n ? n + ' of ' + o.length + ': ' : '') + name + (short ? '' : '. ' + STEP_WAY[part].replace(/^./, c => c.toUpperCase()) + '.');
@@ -836,7 +848,7 @@ function kbPick(r, key){
   }
   return key;
 }
-function kbFocus(){ const i = document.getElementById('kbin'); if(i && kbOn() && state.view === 'door' && document.activeElement !== i){ try{ i.focus({preventScroll:true}); }catch(e){ i.focus(); } } }
+function kbFocus(){ const i = document.getElementById('kbin'); if(i && kbOn() && kbView() && document.activeElement !== i){ try{ i.focus({preventScroll:true}); }catch(e){ i.focus(); } } }
 function kbTake(){
   const inp = document.getElementById('kbin'); clearTimeout(KB.t);
   const raw = inp.value.trim(); inp.value = '';
@@ -860,7 +872,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 /* any tap on the door screen keeps the laser field ready (not a typing box or a list) */
 document.addEventListener('click', e => {
-  if(state.view !== 'door' || !kbOn() || pad) return;
+  if(!kbView() || !kbOn() || pad) return;
   if(e.target.closest('input,textarea,select,#pad,[data-padof]')) return;   // a size box decides for itself
   kbFocus();
 }, true);
@@ -869,6 +881,7 @@ function kbSet(key, raw){
   const n = parseLen(raw);
   if(n == null || n < 1 || n > 200){ toast('Could not read "' + raw + '" as a size'); return false; }
   const v = String(Math.round(n * 8) / 8);
+  if(state.view === 'closet'){ clSet(curR().c, key, v); return true; }   // 1.27
   const r = state.order.form.rows[state.i]; r.final = r.final || {};
   const [f0, part] = key.split(':');
   if(part){ r.final[part] = v; threeToOpening(r); } else r.final[PAD_KEYS[f0] || f0] = v;
@@ -876,7 +889,7 @@ function kbSet(key, raw){
 }
 /* after a reading: the next empty field after this one, else the first empty one */
 function kbNext(key){
-  const r = state.order.form.rows[state.i], o = kbOrder(r), i = o.indexOf(key);
+  const r = curR(), o = kbOrder(r), i = o.indexOf(key);
   return o.slice(i + 1).concat(o.slice(0, Math.max(0, i))).find(k => !kbVal(r, k)) || null;
 }
 function parseLen(s){
@@ -898,7 +911,7 @@ function parseLen(s){
 }
 /* readings arriving with nothing picked to type into go to the laser field */
 document.addEventListener('keydown', e => {
-  if(pad || state.view !== 'door' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if(pad || !kbView() || e.metaKey || e.ctrlKey || e.altKey) return;
   const a = document.activeElement;
   if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const inp = document.getElementById('kbin'); if(!inp) return;
@@ -1153,18 +1166,184 @@ function changes(r){
 }
 const dirName = (L, k) => (L.find(x => x[0] === k) || [k, k])[1];
 
+/* ================= closets (1.27) =================
+   Andrew, 16 Dec 2026: a closet organizer final measurement. Each closet on
+   the Quotation Utility job (its plan view drawing: Reach in, Walk in, Three
+   walls or one drawn by the rep) is shown with a box on every wall and one
+   for its height (floor to ceiling). The laser works as on the doors: the next box
+   flashes, Enter or Tab puts the reading in, and it moves on to the next
+   wall by itself (every wall's length in letter order, then every wall's height). Without the
+   laser a tap opens the number pad, and the next wall's pad opens after.
+   The job is only read: the final sizes go on the portal order, in
+   finalMeasure.closets[closet id] = {number, location, shape, pts, sold
+   {dims, ceiling}, dims, heights, ceiling (lowest height), marks, note, at, by}. */
+const CL_U = 40;
+const CL_SHAPES = {
+  reach: {name:'Reach in',    pts:[[3,6],[0,6],[0,0],[10,0],[10,6],[7,6]]},
+  walk:  {name:'Walk in',     pts:[[3.5,9],[0,9],[0,0],[10,0],[10,9],[6.5,9]], door:true},
+  open:  {name:'Three walls', pts:[[0,6],[0,0],[10,0],[10,6]]}
+};
+const clLetter = i => (i >= 26 ? clLetter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26);
+const clPts = c => c.shape === 'custom' ? (c.pts || []) : ((CL_SHAPES[c.shape] || {}).pts || []);
+function clSegs(c){
+  const p = clPts(c), s = [];
+  for(let i = 1; i < p.length; i++) s.push({k:clLetter(i - 1), a:p[i - 1], b:p[i]});
+  if(CL_SHAPES[c.shape] && CL_SHAPES[c.shape].door && p.length > 1) s.push({k:'Door', a:p[p.length - 1], b:p[0], door:true});
+  return s;
+}
+const clKey = 'fm:closets:';
+/* the closets of the job behind the order: read from the job (never written), kept on this phone for no signal */
+async function clLoad(o){
+  const id = o.form.fromJob && o.form.fromJob.id; if(!id) return;
+  try{
+    const r = await sb('/rest/v1/jobs?select=data&id=eq.' + encodeURIComponent(id), {headers: sbHeaders()});
+    if(!r.ok) return;
+    const j = await r.json(), data = (j && j[0] && j[0].data) || {};
+    const list = (Array.isArray(data.closets) ? data.closets : []).map(c => ({id: c.id, number: c.number, location: c.location || '',
+      shape: c.shape || '', pts: c.pts || [], sold: {dims: c.dims || {}, ceiling: c.ceiling || ''},
+      marks: Array.isArray(c.marks) ? c.marks : [], note: String(c.note || '').trim()}));
+    o.closets = list; try{ localStorage.setItem(clKey + o.id, JSON.stringify(list)); }catch(e){}
+  }catch(e){}
+}
+function clList(){
+  const o = state.order; if(!o) return [];
+  if(!o.closets){ try{ o.closets = JSON.parse(localStorage.getItem(clKey + o.id) || 'null'); }catch(e){} }
+  const L = (o.closets || []).slice(), fmc = (o.form.finalMeasure || {}).closets || {};
+  Object.keys(fmc).forEach(id => { if(!L.some(c => c.id === id)) L.push(Object.assign({id}, fmc[id])); });   // measured before, kept on the order
+  return L.filter(c => c.shape && clPts(c).length > 1);
+}
+const clFin = c => (((state.order.form.finalMeasure || {}).closets || {})[c.id]) || {};
+/* Andrew 16 Dec: the wall heights are confirmed too: every wall's length
+   in letter order, then every wall's height (floor to ceiling) the same way
+   round. The sales visit had one ceiling height; it is shown on each. */
+const clOrder = c => clSegs(c).map(g => 'cl:' + g.k).concat(clSegs(c).filter(g => !g.door).map(g => 'clh:' + g.k));
+function clGet(c, key){ const [t, k] = key.split(':'), f = clFin(c); return t === 'clh' ? ((f.heights || {})[k] || '') : ((f.dims || {})[k] || ''); }
+function clSold(c, key){ const [t, k] = key.split(':'), s = c.sold || {}; return t === 'clh' ? (s.ceiling || '') : ((s.dims || {})[k] || ''); }
+function clSet(c, key, v){
+  const o = state.order, fm = o.form.finalMeasure = Object.assign({}, o.form.finalMeasure);
+  const all = fm.closets = Object.assign({}, fm.closets), f = all[c.id] = Object.assign({dims: {}}, all[c.id]);
+  f.dims = Object.assign({}, f.dims); f.heights = Object.assign({}, f.heights);
+  Object.assign(f, {number: c.number, location: c.location, shape: c.shape, pts: c.pts, sold: c.sold, marks: c.marks || [], note: c.note || ''});
+  const [t, k] = key.split(':');
+  if(t === 'clh'){ f.heights[k] = v; const hs = Object.values(f.heights).map(num).filter(n => n != null); f.ceiling = hs.length ? String(Math.min(...hs)) : ''; }
+  else f.dims[k] = v;
+  f.at = Date.now(); f.by = (state.me || {}).name || '';
+  touch(null);
+}
+const curR = () => state.view === 'closet' ? (clList()[state.ci] ? {closet: true, c: clList()[state.ci]} : null) : (state.order && state.order.form.rows[state.i]);
+const kbView = () => state.view === 'door' || state.view === 'closet';
+const clWall = key => { const [t, k] = key.split(':'); return t === 'clh' ? 'Wall ' + k + ' height' : k === 'Door' ? 'Door opening' : 'Wall ' + k + ' length'; };
+function clStepText(c, key, short){
+  const o = clOrder(c), n = o.indexOf(key) + 1;
+  return (n ? n + ' of ' + o.length + ': ' : '') + clWall(key) + (short ? '' : '.');
+}
+function clPadOp(){ const r = curR(); if(!r || !r.closet) return null; const op = {id: 'cl'}; clOrder(r.c).forEach(k => { op[k] = clGet(r.c, k); }); return op; }
+function clOpenPad(key){
+  const op = clPadOp(); if(!op) return;
+  openPad(op, key); if(!pad) return;
+  const r = curR(); pad.mode = 'num'; pad.title = clStepText(r.c, key, true).replace(/^(\d+ of \d+): (.*)$/, '$2, $1'); drawPad();
+}
+/* Andrew 16 Dec: a final size more than 1/2" from the drawing is flagged */
+const CL_FLAG_IN = 0.5;
+const clOff = (c, k) => { const a = num(clSold(c, k)), b = num(clGet(c, k)); return a != null && b != null && Math.abs(b - a) > CL_FLAG_IN + 1e-6; };
+const clFlags = c => clOrder(c).filter(k => clOff(c, k)).map(k => { const a = num(clSold(c, k)), b = num(clGet(c, k));
+  return clWall(k) + ' ' + sizeText(b) + '" against ' + sizeText(a) + '" on the drawing (' + (b > a ? '+' : '') + r3(b - a) + '")'; });
+const clMissing = c => clOrder(c).filter(k => !clGet(c, k)).length;
+const clChanges = c => clOrder(c).map(k => { const a = num(clSold(c, k)), b = num(clGet(c, k));
+  return b != null && (a == null || Math.abs(a - b) > 0.001) ? clWall(k) + ' ' + (a == null ? 'set to ' : sizeText(a) + '" to ') + sizeText(b) + '"' : ''; }).filter(Boolean);
+/* the rep's windows and obstructions, as on the Quotation Utility drawing */
+const CL_MARK_F = [['from', 'from corner'], ['size', 'width'], ['off', 'off floor'], ['tall', 'height']];
+const clMarkText = (m, i) => (i + 1) + '. ' + (m.type || 'Mark') + ' on wall ' + (m.wall || '?') +
+  (CL_MARK_F.some(([k]) => m[k]) ? ': ' + CL_MARK_F.filter(([k]) => m[k]).map(([k, l]) => l + ' ' + sizeText(m[k]) + '"').join(', ') : '');
+function clPlan(c, ro){
+  const segs = clSegs(c), p = clPts(c), U = CL_U;
+  const x0 = Math.min(...p.map(q => q[0])), x1 = Math.max(...p.map(q => q[0])), y0 = Math.min(...p.map(q => q[1])), y1 = Math.max(...p.map(q => q[1]));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, m = 2.4;
+  const vb = [(x0 - m) * U, (y0 - m) * U, (x1 - x0 + 2 * m) * U, (y1 - y0 + 2 * m) * U];
+  const pct = (x, y) => [(x * U - vb[0]) / vb[2] * 100, (y * U - vb[1]) / vb[3] * 100];
+  const now = kbOn() ? kbActive() : null;
+  let svg = '<svg viewBox="' + vb.map(Math.round).join(' ') + '" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<polyline points="' + p.map(q => q[0] * U + ',' + q[1] * U).join(' ') + '" fill="none" stroke="#3A3D42" stroke-width="7" stroke-linecap="square" stroke-linejoin="miter"/>';
+  const door = segs.find(g => g.door);
+  if(door) svg += '<line x1="' + door.a[0] * U + '" y1="' + door.a[1] * U + '" x2="' + door.b[0] * U + '" y2="' + door.b[1] * U + '" stroke="#8A8A92" stroke-width="2" stroke-dasharray="8 7"/>';
+  if(now){ const g = segs.find(x => 'cl:' + x.k === now);
+    if(g) svg += '<line x1="' + g.a[0] * U + '" y1="' + g.a[1] * U + '" x2="' + g.b[0] * U + '" y2="' + g.b[1] * U + '" stroke="#2F6DB5" stroke-width="12" stroke-linecap="square"/>'; }
+  (c.marks || []).forEach((mk, i) => {
+    const g = segs.find(x => x.k === mk.wall); if(!g) return;
+    const dx = g.b[0] - g.a[0], dy = g.b[1] - g.a[1], len = Math.hypot(dx, dy) || 1;
+    const wl = parseFloat(clGet(c, 'cl:' + g.k) || clSold(c, 'cl:' + g.k)), fr = parseFloat(mk.from), sz = parseFloat(mk.size);
+    let t0 = 0.35, t1 = 0.65;
+    if(wl > 0 && !isNaN(fr) && sz > 0){ t0 = Math.max(0, Math.min(1, fr / wl)); t1 = Math.max(t0, Math.min(1, (fr + sz) / wl)); }
+    let nx = -dy / len, ny = dx / len; const mx = (g.a[0] + g.b[0]) / 2, my = (g.a[1] + g.b[1]) / 2;
+    if(nx * (mx - cx) + ny * (my - cy) > 0){ nx = -nx; ny = -ny; }
+    const P = t => [(g.a[0] + dx * t) * U, (g.a[1] + dy * t) * U], a = P(t0), b = P(t1), mm = P((t0 + t1) / 2);
+    svg += '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '" stroke="#C07A1E" stroke-width="13"/>' +
+      '<circle cx="' + (mm[0] + nx * 0.6 * U) + '" cy="' + (mm[1] + ny * 0.6 * U) + '" r="17" fill="#C07A1E"/>' +
+      '<text x="' + (mm[0] + nx * 0.6 * U) + '" y="' + (mm[1] + ny * 0.6 * U + 8) + '" text-anchor="middle" font-size="22" font-weight="700" fill="#fff">' + (i + 1) + '</text>';
+  });
+  svg += '</svg>';
+  const box = (key, x, y) => { const v = clGet(c, key), sold = clSold(c, key), k = key.split(':')[1];
+    return '<' + (ro ? 'span' : 'button type="button"') + ' class="padbox' + (key.indexOf('clh:') === 0 ? ' ht' : '') + (v ? ' set' : ' need') + (clOff(c, key) ? ' off' : '') + '"' + (ro ? '' : ' data-padof="' + key + '"') + ' style="left:' + x + '%;top:' + y + '%">' +
+      '<span><span class="wl">' + esc(key.indexOf('clh:') === 0 ? k + ' high' : k) + '</span> ' + (v ? esc(sizeText(v)) + '"' : 'tap') + '</span>' +
+      (sold ? '<small>sold ' + esc(sizeText(sold)) + '"</small>' : '') + '</' + (ro ? 'span' : 'button') + '>'; };
+  let h = '<div class="plan">' + svg;
+  segs.forEach(g => {
+    const mx = (g.a[0] + g.b[0]) / 2, my = (g.a[1] + g.b[1]) / 2, dx = g.b[0] - g.a[0], dy = g.b[1] - g.a[1], len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len, ny = dx / len;
+    if(g.door){ nx = 0; ny = 1; } else if(nx * (mx - cx) + ny * (my - cy) < 0){ nx = -nx; ny = -ny; }
+    if(!g.door && Math.abs(nx * (mx - cx) + ny * (my - cy)) < 1e-6){ if(Math.abs(nx) > Math.abs(ny)) nx = -Math.abs(nx); else ny = -Math.abs(ny); }
+    const [x, y] = pct(mx + nx * 1.25, my + ny * 1.25); h += box('cl:' + g.k, x, y);
+    if(!g.door){ const [hx, hy] = pct(mx - nx * 1.3, my - ny * 1.3); h += box('clh:' + g.k, hx, hy); }   // its height, inside the wall
+  });
+  h += '</div>';
+  /* Andrew 16 Dec: the full closet drawing for review: the rep's marks and notes with it */
+  if((c.marks || []).length) h += '<div class="sub" style="margin-top:6px"><b>Windows and obstructions</b><br>' + c.marks.map((m, i) => esc(clMarkText(m, i))).join('<br>') + '</div>';
+  if(c.note) h += '<div class="sub" style="margin-top:6px"><b>Rep\'s note:</b> ' + esc(c.note) + '</div>';
+  return h;
+}
+function viewCloset(){
+  const L = clList(), c = L[state.ci]; if(!c) return '<div class="card">This closet is not on the job any more.</div>';
+  const left = clMissing(c), ch = clChanges(c), nx = kbOn() ? kbActive() : null;
+  return '<div class="card"><div class="row" style="justify-content:space-between"><h2>Closet ' + esc(c.number) + (c.location ? ', ' + esc(c.location) : '') + '</h2>' +
+      '<span class="sub">' + (state.ci + 1) + ' of ' + L.length + '</span></div>' +
+      '<div class="sub">' + esc((CL_SHAPES[c.shape] || {name: 'Drawn by the rep'}).name) + ', plan view. Sizes from the sales visit are shown small.</div></div>' +
+    '<div class="card"><h3>Final measurement ' + KBT + '</h3>' + clPlan(c) +
+      '<div class="kbhint">' + (nx ? 'Next, ' + esc(clStepText(c, nx, true)) + '.' : (left ? 'Tap a wall to enter its size.' : 'All ' + clOrder(c).length + ' measured.')) + '</div></div>' +
+    '<div class="card loose">' + clFlags(c).map(t => '<div class="flag bad">' + esc(t) + '. More than 1/2" off the drawing, check it.</div>').join('') +
+      (left ? '<div class="flag warn">Still to do: ' + left + ' of ' + clOrder(c).length + ' sizes</div>' : '<div class="flag ok">This closet is done.</div>') +
+      (ch.length ? '<ul>' + ch.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '') +
+      '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
+}
+function clJobCard(){
+  const L = clList(); if(!L.length) return '';
+  return '<div class="card"><h3>Closets</h3><div class="steps">' + L.map((c, i) =>
+    '<button class="btn sm ' + (clFlags(c).length ? 'flagged' : clMissing(c) ? '' : 'done') + '" data-closet="' + i + '">' + esc(c.number) + (c.location ? ' ' + esc(c.location) : '') + '</button>').join('') + '</div>' +
+    '<p class="sub">Each closet\'s full plan view with the rep\'s windows, obstructions and notes, a length and a height for every wall. Green is done, red has a size more than 1/2\" off the drawing. Every drawing is also on Review and Confirm.</p>' +
+    '<button class="btn" data-go="confirm">Review All Closet Drawings</button></div>';
+}
+function clConfirmHtml(){
+  const L = clList(); if(!L.length) return '';
+  return L.map((c, i) => { const ch = clChanges(c), left = clMissing(c);
+    return '<div class="chg"><div class="row" style="justify-content:space-between"><b>Closet ' + esc(c.number) + (c.location ? ', ' + esc(c.location) : '') + '</b>' +
+      '<button class="btn sm" data-closet="' + i + '">Open</button></div>' +
+      clPlan(c, true) + clFlags(c).map(t => '<div class="bad-t">' + esc(t) + '</div>').join('') +
+      (ch.length ? '<ul>' + ch.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<div class="sub">No change to the closet sizes.</div>') +
+      (left ? '<div class="sub" style="color:var(--warn)">Still to do: ' + left + ' sizes</div>' : '') + '</div>'; }).join('');
+}
+
 /* ================= screens ================= */
 function render(){
   const a = $('app'); let h = '';
   $('hd').textContent = state.order && state.view !== 'list' ? (state.order.order_ref || 'Final Measure') : 'Final Measure';
   // 1.13: the way out, top right: All Jobs inside a job, Sign Out on the list
   $('hdbtn').innerHTML = state.view === 'list' ? '<button class="btn sm" data-signout="1">Sign Out</button>'
-    : (state.order && ['job', 'door', 'confirm', 'colours'].indexOf(state.view) >= 0 ? '<button class="btn sm" data-go="list">All Jobs</button>' : '');
+    : (state.order && ['job', 'door', 'closet', 'confirm', 'colours'].indexOf(state.view) >= 0 ? '<button class="btn sm" data-go="list">All Jobs</button>' : '');
   if(state.view === 'boot') h = '<div class="card">Loading</div>';
   else if(state.view === 'signin') h = viewSignin();
   else if(state.view === 'list') h = viewList();
   else if(state.view === 'job') h = viewJob();
   else if(state.view === 'door') h = viewDoor();
+  else if(state.view === 'closet') h = viewCloset();
   else if(state.view === 'confirm') h = viewConfirm();
   else if(state.view === 'colours') h = viewColours();
   a.innerHTML = h; a.className = 'v-' + state.view;   // 1.14: lets the tablet lay out the door screen
@@ -1231,6 +1410,9 @@ function dock(){
   if(state.view === 'job') h = '<button class="btn" data-go="list">All jobs</button><button class="btn primary" data-door="' + firstTodo() + '">' + (anyFinal() ? 'Carry on' : 'Start at door 1') + '</button>';
   if(state.view === 'door') h = '<button class="btn" data-door="' + (state.i - 1) + '"' + (state.i ? '' : ' disabled') + '>Back</button>' +
     (state.i < n - 1 ? '<button class="btn primary" data-door="' + (state.i + 1) + '">Next door</button>' : '<button class="btn primary" data-go="confirm">Review and Confirm</button>');
+  if(state.view === 'closet'){ const L = clList();
+    h = (state.ci ? '<button class="btn" data-closet="' + (state.ci - 1) + '">Back</button>' : '<button class="btn" data-go="job">Back</button>') +
+      (state.ci < L.length - 1 ? '<button class="btn primary" data-closet="' + (state.ci + 1) + '">Next closet</button>' : '<button class="btn primary" data-go="job">Done, Back to the Job</button>'); }
   if(state.view === 'confirm') h = '<button class="btn" data-door="' + (n - 1) + '">Back</button>' +
     '<button class="btn primary" data-go="colours">Door Colours, Sign Off</button>';
   if(state.view === 'colours') h = '<button class="btn" data-go="job">Back</button><button class="btn primary" data-csave="1">Customer Signed, Save</button>';
@@ -1314,6 +1496,7 @@ function viewJob(){
     const cls = bigDiffs(r).length ? 'flagged' : (r.final && !todo(r).length ? 'done' : '');
     return '<button class="btn sm ' + cls + '" data-door="' + i + '">' + esc(r.opening || i + 1) + '</button>'; }).join('') + '</div>' +
     '<p class="sub">Green is done, red has a size far from the first measurement.</p></div>';
+  h += clJobCard();
   return h;
 }
 /* 1.5, Andrew 10 Dec: the Proliner file. Pick the library the Proliner is
@@ -1630,6 +1813,7 @@ function viewConfirm(){
       (f.note ? '<div class="sub">Note: ' + esc(f.note) + '</div>' : '') +
       (left.length ? '<div class="sub" style="color:var(--warn)">Still to do: ' + esc(left.join(', ')) + '</div>' : '') + '</div>';
   });
+  h += clConfirmHtml();
   h += '</div><div class="card">';
   if(fm.confirmedAt) h += '<div class="flag ok">Confirmed by ' + esc(fm.confirmedBy || '') + ' on ' + esc(fmtDate(fm.confirmedAt)) + '. Change a door and confirm again if needed.</div>';
   h += '<label style="display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink);margin:6px 0 12px"><input type="checkbox" id="ck" style="width:24px;height:24px"' + (open.length ? ' disabled' : '') + '>' +
@@ -1641,9 +1825,14 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-closet],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear]');
   if(!t) return;
   const d = t.dataset;
+  if(d.padof && state.view === 'closet'){ const rr = curR(); if(!rr) return; const want = kbPick(rr, d.padof);   // 1.27
+    if(kbOn() && (kbActive() !== want || document.activeElement !== $('kbin'))){ KB.sel = want; $('kbin').value = ''; render(); return kbFocus(); }
+    return clOpenPad(want); }
+  if(d.closet !== undefined){ const i = +d.closet, L = clList(); if(i < 0 || i >= L.length) return;
+    state.ci = i; state.view = 'closet'; KB.sel = null; $('kbin').value = ''; window.scrollTo(0, 0); return render(); }
   if(d.padof){ const op = padDoor(state.i); if(!op) return;
     const rr = state.order.form.rows[state.i], want = kbPick(rr, d.padof);   // 1.24: the set order is kept
     if(kbOn() && (kbActive() !== want || document.activeElement !== $('kbin'))){ KB.sel = want; $('kbin').value = ''; render(); return kbFocus(); }   // laser on: a tap picks the flashing box (a second tap opens the picker)
@@ -1748,6 +1937,7 @@ async function openOrder(id){
     o.form = o.form || {rows:[]}; o.form.rows = o.form.rows || [];
     draftApply(o);
     state.order = o; state.view = 'job'; render();
+    clLoad(o).then(() => { if(state.order === o && ['job', 'confirm'].indexOf(state.view) >= 0) render(); });   // 1.27
     if(draftGet(o.id) && JSON.stringify(draftGet(o.id).rows) !== '{}') { state.dirty = true; push(); }
     ccamEnsure();
   }catch(err){ toast(err.message); }
