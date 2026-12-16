@@ -397,7 +397,9 @@ function Cf-List([string]$path) {
   $all = @(); $page = 1
   while ($page -le 50) {
     $sep = "?"; if ($path.Contains("?")) { $sep = "&" }
-    $r = Cf-Get ("{0}{1}page={2}&per_page=50" -f $path, $sep, $page)
+    # Pages lists refuse per_page (400), so they get the default page size
+    $pp = if ($path -match '/pages/projects$') { "" } else { "&per_page=50" }
+    $r = Cf-Get ("{0}{1}page={2}{3}" -f $path, $sep, $page, $pp)
     if (-not (Http-Ok $r)) {
       if ($page -eq 1) { return [pscustomobject]@{ Ok = $false; Status = $r.Status; Items = @() } }
       break
