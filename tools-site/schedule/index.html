@@ -103,8 +103,8 @@ h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:
 .r b{font-weight:500;overflow-wrap:anywhere}
 .r .p{text-align:right;font-weight:700}
 .r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
-/* Same day (Andrew 16 Dec): an order packaged the same day as its Paint and/or
-   Prime is circled in red on each of those steps. */
+/* Same day (Andrew 16 Dec): an order packaged the same day as its Cut, Prime
+   and/or Paint is circled in red on each of those steps. */
 .r.same{box-shadow:inset 0 0 0 .16em #C80000;border-radius:1em;padding:.12em .4em;margin:.1em -.4em}
 .sdl{margin:.1em 0 .05em}
 .sd{display:inline-block;color:#C80000;border:.14em solid #C80000;border-radius:1em;padding:0 .4em;font-size:.82em;font-weight:800;line-height:1.2}
@@ -166,7 +166,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Schedule Viewer 1.4 &middot; Tools 3.22 &middot; 16 Dec 2026</div>
+<div class="gidc-build">Schedule Viewer 1.5 &middot; Tools 3.22.1 &middot; 16 Dec 2026</div>
 
 <script>
 (function(){
@@ -195,12 +195,12 @@ function osTag(t, isHot, why){
   return '<span class="os' + (isHot ? ' k-hot' : m[1] ? ' k-' + m[1] : '') + '" title="' + esc((t || '') + (why ? ' · ' + why : '')) + '">' + esc(m[0]) + '</span>';
 }
 /* Same day (Andrew 16 Dec): only when an order is to be PACKAGED the same day as
-   its Paint and/or Prime, it is circled in red on Package and on whichever of
-   those share the day. Prime and Paint the same day without Package: no circle. ("For now": Cut and Paint the
+   its Cut, Prime and/or Paint, it is circled in red on Package and on whichever
+   of those share the day. Prime and Paint the same day without Package: no circle. ("For now": Cut and Paint the
    same day will be yellow, later.)
    Gives "day|order|step" -> what is on that day, for each of
    those steps. */
-var PAIRS = [['paint','package'],['prime','package']];
+var PAIRS = [['cut','package'],['prime','package'],['paint','package']];
 var NAME = {cut:'Cut',prime:'Prime',paint:'Paint',package:'Package'};
 function sameDay(ls){
   var at = {}, hit = {}, out = {};
@@ -210,7 +210,7 @@ function sameDay(ls){
     PAIRS.forEach(function(p){ if(at[b + p[0]] && at[b + p[1]]){ (hit[b] = hit[b] || {})[p[0]] = 1; hit[b][p[1]] = 1; } });
   });
   Object.keys(hit).forEach(function(b){
-    var st = ['prime','paint','package'].filter(function(x){ return hit[b][x]; });
+    var st = ['cut','prime','paint','package'].filter(function(x){ return hit[b][x]; });
     var why = st.map(function(x){ return NAME[x]; }).join(st.length > 2 ? ', ' : ' and ').replace(/, (\w+)$/, ' and $1') + ' on the same day';
     st.forEach(function(x){ out[b + x] = why; });
   });
@@ -411,7 +411,7 @@ function blockHtml(step, rows, sumOnly, same){
     var sd = {};
     rows.forEach(function(l){ if(same[l.day + '|' + l.access_order_id + '|' + l.step]) sd[l.access_order_id] = 1; });
     var ns = Object.keys(sd).length;
-    return h + (ns ? '<div class="sdl"><span class="sd" title="Orders packaged the same day as their Paint and/or Prime">' + ns + ' same day</span></div>' : '') + '</div>';
+    return h + (ns ? '<div class="sdl"><span class="sd" title="Orders packaged the same day as their Cut, Prime and/or Paint">' + ns + ' same day</span></div>' : '') + '</div>';
   }
   if(!rows.length) return h + '<div class="none">Nothing scheduled</div></div>';
   var lastCol = null;
