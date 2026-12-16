@@ -133,7 +133,14 @@ function Save-MultipartFiles($resp, [string]$dir) {
     if (-not $fname) { $fname = "part$n.txt" }
     $fname = $fname -replace '^file://', '' -replace '^/+', ''
     $fname = [regex]::Replace($fname, '^.*?/functions/', '')
-    $out = Join-Path $dir (Safe-RelPath $fname)
+    $fname = [regex]::Replace($fname, '^.*?/source/', '')
+    # 15 Dec 2026: some paths came back long enough to pass Windows' 260
+    # character limit. Keep the last few folders only when that happens.
+    $rel = Safe-RelPath $fname
+    $segs = @($rel -split '[\\/]' | Where-Object { $_ })
+    while (($dir.Length + $rel.Length) -gt 230 -and $segs.Count -gt 1) { $segs = @($segs | Select-Object -Skip 1); $rel = $segs -join '\' }
+    if (($dir.Length + $rel.Length) -gt 230) { $rel = "part$n" + [IO.Path]::GetExtension($rel) }
+    $out = Join-Path $dir $rel
     Ensure-Dir (Split-Path -Parent $out) | Out-Null
     [IO.File]::WriteAllBytes($out, $latin.GetBytes($body))
     $n++
@@ -262,13 +269,14 @@ function Get-StorageHeaders {
   if (-not (Http-Ok $r)) { throw ("Supabase would not give the storage key (answer {0})." -f $r.Status) }
   $list = @($r.Text | ConvertFrom-Json)
   $tries = @()
-  foreach ($k in $list) { if ([string]$k.type -eq "secret" -and [string]$k.api_key -like "sb_secret_*") { $tries += ,@{ apikey = [string]$k.api_key } } }
+  foreach ($k in $list) { if ([string]$k.type -eq "secret" -and [string]$k.api_key -like "sb_secret_*") { $tries += ,@{ apikey = [string]$k.api_key }; $tries += ,@{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } }
   foreach ($k in $list) { if ([string]$k.name -eq "service_role" -and [string]$k.api_key -like "eyJ*") { $tries += ,@{ apikey = [string]$k.api_key; Authorization = "Bearer " + [string]$k.api_key } } }
   foreach ($h in $tries) {
     $t = Invoke-Http -Url ($script:SupabaseUrl + "/storage/v1/bucket") -Headers $h
     if (Http-Ok $t) { return @{ Headers = $h; Buckets = $t.Text } }
   }
-  throw "Supabase Storage did not accept any of the project's secret keys."
+  $seen = @($list | ForEach-Object { "{0}/{1}/{2}" -f $_.name, $_.type, $(if ([string]$_.api_key -match '[^\x21-\x7e]|\*') { "hidden" } elseif ($_.api_key) { "given" } else { "empty" }) }) -join ", "
+  throw ("Supabase Storage did not accept any of the project's secret keys (" + $tries.Count + " tried; keys seen: " + $seen + ").")
 }
 
 function Backup-StorageFiles {
