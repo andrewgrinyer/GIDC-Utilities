@@ -26,6 +26,7 @@ add(bif, {id:'d-pk', opening:'9', location:'Ensuite', doorType:'Pocket', qty:1})
 add(bif, {id:'d-dpk', opening:'10', location:'Dining', doorType:'Pocket', qty:2});
 add(bif, {id:'d-pbf', opening:'11', location:'Hall Clst', doorType:'Premium Bifold', qty:2});
 add(sw, {id:'d-barn', opening:'8', location:'Laundry', doorType:'Barn Door', width:36, asRead:{width:36, height:84}}, {openW:'36', openH:'84'});
+add(bif, {id:'d-gdl', opening:'12', location:'Bed 2 Clst', doorType:'GDL ByPass', productType:'GDL', doorStyle:'Glissade Square Style 1', qty:2});   // 1.26
 const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
   customer_city:'Barrie', door_count:form.rows.length, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
 let fails = 0;
@@ -59,7 +60,7 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
   // the worst case of each door: every chip row answered, the handle changed
   const fill = async (page, i) => {
     await page.evaluate(i => { const r = state.order.form.rows[i]; if(isSlab(r)){ r.final = Object.assign(r.final || {}, {openW:'30.25', openH:'81'}); applySlab(r); render(); } }, i);
-    for(const sel of ['[data-set="handle"][data-v="changed"]', '[data-set="swing"]', '[data-set="hQty"]'])
+    for(const sel of ['[data-set="handle"][data-v="changed"]', '[data-set="swing"]', '[data-set="hQty"]', '[data-set="bumpStops"][data-v="yes"]', '[data-set="bifoldTrim"][data-v="yes"]', '[data-set="miniValance"][data-v="yes"]'])
       { const e = await page.$(sel); if(e) await e.click({timeout:3000}).catch(err => console.log('CLICK FAIL ' + sel + ' door ' + i)); }
   };
   const goto = async (page, i) => { await page.evaluate(i => { const btn = document.createElement('button'); btn.dataset.door = i; document.body.appendChild(btn); btn.click(); btn.remove(); }, i); await page.waitForTimeout(80); };
@@ -131,6 +132,47 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
       await page.evaluate(() => { const r = state.order.form.rows[0]; r.final = Object.assign(r.final || {}, {wT:'48', wM:'47.75', wB:'48.125', hL:'80.5', hM:'80.25', hR:'80.375', dgA:'93.5', dgB:'94.25'}); threeToOpening(r); render(); });
       check('out of square warning on the iPad screen', /Out of square/.test(await page.innerText('#square')), null);
       if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-landscape-out-of-square.png')});
+    }
+    if(name === 'landscape'){   // 1.26, Andrew 16 Dec: door type options
+      const idx = id => form.rows.findIndex(r => r.id === id), txt = () => page.innerText('#app');
+      const six = {wT:'48.25', wM:'48', wB:'48.125', hL:'80.5', hM:'80.25', hR:'80.75', dgA:'93.5', dgB:'93.625'};
+      const meas = async i => page.evaluate(([i, six]) => { const r = state.order.form.rows[i]; r.final = Object.assign({}, six); threeToOpening(r); touch(r); render(); }, [i, six]);
+      await goto(page, idx('d-bp')); await meas(idx('d-bp'));
+      let t = await txt();
+      check('bypass: bump stops off by default, valance width = width at the top 48 1/4', /Bump stops/.test(t) && !/Bump stop, left/.test(t) && /Valance width\s*48 1\/4"/.test(t), t.slice(0, 2000));
+      await page.click('[data-set="bumpStops"][data-v="yes"]'); t = await txt();
+      check('bypass bump stops on: left 79 3/4 and right 80 (heights less 3/4)', /Bump stop, left\s*79 3\/4"/.test(t) && /Bump stop, right\s*80"/.test(t), t.slice(0, 2000));
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-bypass-options.png')});
+      let f = await page.evaluate(i => state.order.form.rows[i].final, idx('d-bp'));
+      check('bypass options kept on the order line (bumpStops, bumpL, bumpR, valanceW)', f.bumpStops === 'yes' && f.bumpL === '79.75' && f.bumpR === '80' && f.valanceW === '48.25', f);
+      await goto(page, idx('d-gdl')); await meas(idx('d-gdl')); t = await txt();
+      check('GDL bypass: no valance width, bump stops asked', !/Valance width/.test(t) && /Bump stops/.test(t), t.slice(0, 2000));
+      await page.click('[data-set="bumpStops"][data-v="yes"]');
+      check('GDL bump stops on: a typed length, still to do until entered', !!(await page.$('[data-padof="bumpLen"]')) && /bump stop length/.test(await txt()), null);
+      await page.evaluate(() => { localStorage.setItem('fm:kb', '0'); render(); });
+      await page.click('[data-padof="bumpLen"]'); await page.waitForSelector('#pad');
+      check('GDL bump stop length opens the number pad, titled', /Bump stop length/.test(await page.innerText('#pad .pad-head b')) && !!(await page.$('#pad [data-pk="7"]')), await page.innerText('#pad'));
+      for(const k of ['7', '9']) await page.click('#pad [data-pk="' + k + '"]'); await page.click('#pad [data-pk="f4"]'); await page.click('#pad [data-pk="done"]');
+      await page.waitForTimeout(150); if(await page.$('#pad')) await page.click('#pad [data-pk="cancel"]');
+      f = await page.evaluate(i => state.order.form.rows[i].final, idx('d-gdl'));
+      check('GDL bump stop length 79 1/2 saved, no left/right worked out', f.bumpLen === '79.5' && f.bumpL === undefined && f.valanceW === undefined, f);
+      await goto(page, 0); await meas(0); t = await txt();
+      check('bifold: trim and top mini valance asked, both off', /Bifold trim/.test(t) && /Top mini valance/.test(t) && !/Trim, left/.test(t), t.slice(0, 2000));
+      await page.click('[data-set="bifoldTrim"][data-v="yes"]'); t = await txt();
+      check('bifold trim on: left 80 1/2, right 80 3/4 (the heights)', /Trim, left\s*80 1\/2"/.test(t) && /Trim, right\s*80 3\/4"/.test(t), t.slice(0, 2000));
+      await page.click('[data-set="miniValance"][data-v="yes"]');
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-bifold-options.png')});
+      f = await page.evaluate(() => state.order.form.rows[0].final);
+      check('top mini valance: opening height used 79 1/2 (shortest 80 1/4 less 3/4)', f.openH === '79.5' && f.miniValance === 'yes', f);
+      await page.click('[data-set="miniValance"][data-v="no"]');
+      f = await page.evaluate(() => state.order.form.rows[0].final);
+      check('mini valance off: back to 80 1/4', f.openH === '80.25', f);
+      await goto(page, idx('d-barn')); t = await txt();
+      if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-barn-ledger.png')});
+      check('barn: ledger board length 75 unless changed', /Ledger board length\s*75"/.test(t), t.slice(0, 2000));
+      const ch = await page.evaluate(() => changes(state.order.form.rows[0]).concat(changes(state.order.form.rows.find(r => r.id === 'd-bp'))).join('|'));
+      check('review lists the options', /Bifold trim left 80 1\/2", right 80 3\/4"/.test(ch) && /Bump stops left 79 3\/4", right 80"/.test(ch) && /Valance width 48 1\/4"/.test(ch), ch);
+      await page.evaluate(() => { localStorage.removeItem('fm:kb'); render(); });
     }
     if(name === 'landscape'){   // turned over: the columns are set again for the new shape
       await page.setViewportSize({width:768, height:950}); await page.waitForTimeout(400);

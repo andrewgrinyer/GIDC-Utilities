@@ -236,7 +236,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.25 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.26 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -659,7 +659,8 @@ function padDoor(i){
   const f = r.final || {};
   return {id:i, number:r.opening, location:r.location || '', openW:f.openW || '', openH:f.openH || '',
           doorH:f.doorH || '', doorW:f.slabW || '',
-          wT:f.wT || '', wM:f.wM || '', wB:f.wB || '', hL:f.hL || '', hM:f.hM || '', hR:f.hR || '', dgA:f.dgA || '', dgB:f.dgB || ''};
+          wT:f.wT || '', wM:f.wM || '', wB:f.wB || '', hL:f.hL || '', hM:f.hM || '', hR:f.hR || '', dgA:f.dgA || '', dgB:f.dgB || '',
+          bumpLen:f.bumpLen || '', ledgerLen:f.ledgerLen || (isBarn(r) ? LEDGER_DEF : '')};   // 1.26: typed lengths
 }
 const padOp = () => pad ? padDoor(pad.opId) : null;
 /* a door size not entered yet starts from the door already on the order,
@@ -753,7 +754,8 @@ function relabelPad(){
 function threeToOpening(r){
   const f = r.final, ws = THREE_W.map(([k]) => num(f[k])).filter(n => n != null), hs = THREE_H.map(([k]) => num(f[k])).filter(n => n != null);
   f.openW = ws.length ? String(isBypass(r) ? Math.max(...ws) : Math.min(...ws)) : '';
-  f.openH = hs.length ? String(Math.min(...hs)) : '';
+  f.openH = hs.length ? String(Math.min(...hs) - (isBifold(r) && f.miniValance === 'yes' ? MINI_VAL : 0)) : '';   // 1.26: top mini valance takes 3/4" off
+  applyOptions(r);
 }
 /* the Quotation Utility's boxes (openingFields): red until entered, a tap opens its picker */
 const padBox = (f, label, val, need, empty) => '<div class="field"><label>' + label +
@@ -936,7 +938,7 @@ function draftApply(o){
   if(d.fm && (!o.form.finalMeasure || (d.fm.at || 0) >= (o.form.finalMeasure.at || 0))) o.form.finalMeasure = d.fm;
 }
 let saveT = null;
-function touch(r){ if(r){ r.final = r.final || {}; r.final.at = Date.now(); r.final.by = (state.me || {}).name || ''; }
+function touch(r){ if(r){ r.final = r.final || {}; applyOptions(r); r.final.at = Date.now(); r.final.by = (state.me || {}).name || ''; }
   state.dirty = true; draftPut(state.order); clearTimeout(saveT); saveT = setTimeout(push, 1500); paintSave(); }
 async function push(apply){
   const o = state.order; if(!o || state.saving) return;
@@ -1024,6 +1026,36 @@ const astragals = () => plLib() === 'gidc' ? PROLINER.GIDC.astragals : PROLINER.
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
 const isPocket = r => /pocket/i.test(typeOf(r));
+/* 1.26, Andrew 16 Dec: options by door type.
+   Bypass (not GDL): Bump Stops yes or no; on, a Left and a Right length,
+   each the height of that side of the opening less 3/4". Valance width =
+   the width at the top of the opening. GDL (Glissade, bypass or bifold):
+   only Bump Stops, with a typed length. Bifold: Bifold Trim yes or no; on,
+   a Left and a Right length = the height of that side. Top Mini Valance:
+   the opening height used is 3/4" less. Barn: Ledger Board, typed length,
+   75" unless changed. All kept on the line's final (the portal order).
+   Access DoorOrders has DoorBumpStops, DoorBumpStopLength_L,
+   DoorBumpStopLength_R and DoorValanceLength; bifold trim, mini valance
+   and ledger board have no Access field (probe 16 Dec). */
+const isGdl = r => /^gdl/i.test(typeOf(r)) || String(r.productType || '') === 'GDL' || /glissade/i.test(String(r.doorStyle || ''));
+const isBarn = r => /barn/i.test(typeOf(r));
+const BUMP_LESS = 0.75, MINI_VAL = 0.75, LEDGER_DEF = '75';
+const OPT_KEYS = ['bumpStops', 'bifoldTrim', 'miniValance'];
+const YES_NO = [['yes', 'Yes'], ['no', 'No']];
+function applyOptions(r){
+  const f = r.final; if(!f) return;
+  const v = k => num(f[k]), less = (k, d) => v(k) != null ? String(v(k) - d) : '';
+  if(isBypass(r) && !isGdl(r)){
+    f.valanceW = v('wT') != null ? String(v('wT')) : '';
+    if(f.bumpStops === 'yes'){ f.bumpL = less('hL', BUMP_LESS); f.bumpR = less('hR', BUMP_LESS); }
+    else { delete f.bumpL; delete f.bumpR; }
+  }
+  if(isBifold(r) && !isGdl(r)){
+    if(f.bifoldTrim === 'yes'){ f.trimL = less('hL', 0); f.trimR = less('hR', 0); }
+    else { delete f.trimL; delete f.trimR; }
+  }
+  if(isBarn(r) && !f.ledgerLen) f.ledgerLen = LEDGER_DEF;
+}
 const soldOf = r => r.sold || {};
 /* the line's two portal cells, as the contract workbook fills them: the
    width is the measured door opening, the height is the door (2.86) */
@@ -1035,6 +1067,34 @@ function finalFields(r){
   if(isSwing(r) && f.hSize) out.hSize = f.hSize;
   if(f.paintColour) out.paintColour = f.paintColour;     // 1.7: changed at the customer sign off
   return out;
+}
+/* 1.26: the door type options, shown in the type's card */
+const LEN_TITLES = {bumpLen: 'Bump stop length', ledgerLen: 'Ledger board length'};
+function optionsHtml(r){
+  const f = r.final || {}, gap = '<div style="height:12px"></div>', yn = k => f[k] === 'yes' ? 'yes' : 'no';
+  const shown = (l, v, why) => '<div class="kv" style="margin-top:8px"><span>' + l + '</span><span><b>' + (num(v) != null ? esc(sizeText(v)) + '"' : 'measure first') + '</b>' + (why ? ' <span class="sub">' + why + '</span>' : '') + '</span></div>';
+  let h = '';
+  if(isGdl(r)){
+    if(isBypass(r) || isBifold(r)){
+      h += gap + '<label>Bump stops</label>' + chips(YES_NO, yn('bumpStops'), 'bumpStops');
+      if(f.bumpStops === 'yes') h += '<div class="grid2" style="margin-top:8px">' + padBox('bumpLen', 'Bump stop length', f.bumpLen, true, 'Tap to enter the length') + '</div>';
+    }
+    return h;
+  }
+  if(isBypass(r)){
+    h += gap + '<label>Bump stops</label>' + chips(YES_NO, yn('bumpStops'), 'bumpStops');
+    if(f.bumpStops === 'yes') h += shown('Bump stop, left', f.bumpL, 'left height less 3/4"') + shown('Bump stop, right', f.bumpR, 'right height less 3/4"');
+    h += shown('Valance width', f.valanceW, 'width at the top');
+  }
+  if(isBifold(r)){
+    h += gap + '<label>Bifold trim</label>' + chips(YES_NO, yn('bifoldTrim'), 'bifoldTrim');
+    if(f.bifoldTrim === 'yes') h += shown('Trim, left', f.trimL, 'left height') + shown('Trim, right', f.trimR, 'right height');
+    h += gap + '<label>Top mini valance</label>' + chips(YES_NO, yn('miniValance'), 'miniValance') +
+      (f.miniValance === 'yes' ? '<div class="was">The opening height used is 3/4" less than the shortest height.</div>' : '');
+  }
+  if(isBarn(r)) h += '<label>Ledger board</label><div class="grid2">' + padBox('ledgerLen', 'Ledger board length', f.ledgerLen || LEDGER_DEF, true, 'Tap to enter the length') + '</div>' +
+    '<div class="was">75" unless changed.</div>';
+  return h;
 }
 /* what is still to do on a door, in words */
 function todo(r){
@@ -1055,6 +1115,7 @@ function todo(r){
     if(!g.size) out.push('hinge size and radius'); }
   if(isBypass(r) && !f.front) out.push('which door is in front');
   if(isBifold(r) && !f.open) out.push('which way it folds');
+  if(isGdl(r) && f.bumpStops === 'yes' && num(f.bumpLen) == null) out.push('bump stop length');   // 1.26
   if(!f.handle) out.push('handle confirmed');
   return out;
 }
@@ -1077,6 +1138,13 @@ function changes(r){
   sz('slabW', 'Slab width', s.slabW);
   if(f.paintColour && f.paintColour !== r.paintColour) out.push('Colour ' + (r.paintColour ? r.paintColour + ' to ' : '') + f.paintColour);
   if(f.swing && f.swing !== s.swing) out.push('Swing ' + (s.swing ? dirName(SWING_DIRS, s.swing) + ' to ' : '') + dirName(SWING_DIRS, f.swing));
+  // 1.26: the door type options, for the review
+  const L = k => num(f[k]) != null ? sizeText(f[k]) + '"' : '?';
+  if(f.bumpStops === 'yes') out.push('Bump stops ' + (isGdl(r) ? L('bumpLen') : 'left ' + L('bumpL') + ', right ' + L('bumpR')));
+  if(isBypass(r) && !isGdl(r) && num(f.valanceW) != null) out.push('Valance width ' + L('valanceW'));
+  if(isBifold(r) && f.bifoldTrim === 'yes') out.push('Bifold trim left ' + L('trimL') + ', right ' + L('trimR'));
+  if(isBifold(r) && f.miniValance === 'yes') out.push('Top mini valance (opening height 3/4" less)');
+  if(isBarn(r)) out.push('Ledger board ' + sizeText(f.ledgerLen || LEDGER_DEF) + '"');
   if(f.handle === 'changed'){
     const h = f.newHandle || {};
     out.push('Handle changed to ' + [h.handleType, h.handleStyle, h.hwColour].filter(Boolean).join(', '));
@@ -1410,8 +1478,9 @@ function viewDoor(){
       gap + '<label>Hinge radius</label>' + chips(libLists(r).radii.map(n => [n, fracIn(n) + ' R']), libLists(r).radii.find(n => sameNum(n, g.rad)) || '', 'hinge', ' data-part="rad"') +
       gap + '<label>Hinge backset</label>' + chips(libLists(r).backsets.map(n => [n, n]), lockShown(libLists(r).backsets, f.hBackset, libLists(r).backset), 'hBackset') + '</div>';
   }
-  if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + '</div>';
-  if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + '</div>';
+  if(isBypass(r)) h += '<div class="card"><h3>Bypass</h3><label>Looking at the closet, which door is in front?</label>' + chips(BYPASS_FRONT, f.front || '', 'front') + optionsHtml(r) + '</div>';
+  if(isBifold(r)) h += '<div class="card"><h3>Bifold</h3><label>Looking at the closet, which way does it open? The shop sets the pins and drills the knobs to this.</label>' + chips(BIFOLD_OPEN, f.open || '', 'open') + optionsHtml(r) + '</div>';
+  if(isBarn(r)) h += '<div class="card"><h3>Barn</h3>' + optionsHtml(r) + '</div>';
 
   // handle
   const hd = [s.handleType, s.handleStyle, s.hwColour].filter(Boolean).join(', ') || 'No handle on the contract';
@@ -1581,13 +1650,14 @@ document.addEventListener('click', async e => {
     if(want !== d.padof){ const [w0, wp] = want.split(':'); if(wp) openPart(state.i, wp); else openPad(op, w0); return; }
     const [f0, part] = d.padof.split(':');                       // 1.6: "openW:wT" is one of the three widths
     if(part) openPart(state.i, part); else openPad(op, f0);
+    if(LEN_TITLES[f0] && pad){ pad.mode = 'num'; pad.title = LEN_TITLES[f0]; drawPad(); }   // 1.26: a length, typed
     return; }
   if(d.kbt){ localStorage.setItem('fm:kb', kbOn() ? '0' : '1'); KB.sel = null; $('kbin').value = ''; render(); return kbFocus(); }
   if(d.mclear){
     const r = state.order.form.rows[state.i], m = state.mclear;
     if(!(m && m.i === state.i && Date.now() - m.at < 5000)){ state.mclear = {i: state.i, at: Date.now()}; render(); setTimeout(() => { if(state.mclear && Date.now() - state.mclear.at >= 5000){ state.mclear = null; if(state.view === 'door') render(); } }, 5100); return; }
     state.mclear = null; r.final = r.final || {};
-    THREE_ALL().forEach(([k]) => { delete r.final[k]; }); r.final.openW = ''; r.final.openH = '';
+    THREE_ALL().forEach(([k]) => { delete r.final[k]; }); r.final.openW = ''; r.final.openH = ''; applyOptions(r);
     KB.sel = null; $('kbin').value = ''; touch(r); render(); kbFocus(); return toast('Measurements cleared, start again at 1');
   }
   if(d.plxml) return prolinerDownload();
@@ -1614,6 +1684,7 @@ document.addEventListener('click', async e => {
       touch(r); return render(); }
     r.final[d.set] = String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);
     if(d.set === 'floorReveal') applySlab(r);   // 1.22: the floor reveal changes the slab height
+    if(OPT_KEYS.indexOf(d.set) >= 0 && isThree(r)) threeToOpening(r);   // 1.26: mini valance changes the height used
     touch(r); return render();
   }
   if(d.confirm){
