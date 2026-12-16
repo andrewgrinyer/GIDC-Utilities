@@ -74,7 +74,7 @@ jobs:
       OVERRIDE: ${{ inputs.override_safety_check }}
     steps:
       - name: Get the branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.branch }}
           fetch-depth: 0
@@ -92,19 +92,23 @@ jobs:
           [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
           EOF
           chmod +x /tmp/q.sh
-          /tmp/q.sh "create schema if not exists gidc_ops;
+          if ! /tmp/q.sh "select current_database() as db;" > /tmp/ok.json; then echo "::error::Supabase refused the key:"; cat /tmp/ok.json; exit 1; fi
+          echo "Supabase key works."
+          if [ "$MODE" = install ]; then
+            /tmp/q.sh "create schema if not exists gidc_ops;
             revoke all on schema gidc_ops from anon, authenticated;
             create table if not exists gidc_ops.install_log (
               id bigserial primary key, kind text not null, name text not null,
               commit_hash text not null, branch text, note text, at timestamptz not null default now());
             revoke all on gidc_ops.install_log from anon, authenticated;
             select 'install log ready' as ok;" > /dev/null
+          fi
           echo "Branch $BRANCH is at $(git rev-parse HEAD): $(git log -1 --format=%s)"
 
       - name: SQL files
         if: inputs.sql != ''
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           fail=0
           IFS=',' read -ra files <<< "$SQL_FILES"
           for f in "${files[@]}"; do
@@ -133,7 +137,7 @@ jobs:
       - name: Edge functions
         if: inputs.functions != '' && inputs.mode != 'read-only'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           HEAD=$(git rev-parse HEAD)
           live=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
           fail=0
@@ -147,7 +151,7 @@ jobs:
             exists=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)] | length')
             vjwt=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)][0].verify_jwt // "new"')
             echo "Live: $([ "$exists" = 1 ] && echo "yes, version $(echo "$live" | jq -r --arg s "$fn" '.[] | select(.slug == $s) | .version'), verify JWT $vjwt" || echo "not yet created")"
-            rec=$(/tmp/q.sh "select commit_hash from gidc_ops.install_log where kind='function' and name='$fn' order by at desc limit 1;" | jq -r '.[0].commit_hash // empty')
+            rec=$(/tmp/q.sh "select commit_hash from gidc_ops.install_log where kind='function' and name='$fn' order by at desc limit 1;" | jq -r 'if type == "array" then (.[0].commit_hash // empty) else empty end')
             SAFE=no
             if [ "$exists" != 1 ]; then
               SAFE=yes; echo "New function, nothing live to lose."
@@ -164,7 +168,7 @@ jobs:
                 if [ -n "$livefile" ] && diff -q <(tr -d '\r' < "$livefile") <(tr -d '\r' < "$src/index.ts") >/dev/null; then
                   SAFE=yes; echo "Branch code matches the live code exactly."
                 else
-                  echo "Branch code differs from the live code:"; diff <(tr -d '\r' < "${livefile:-/dev/null}") <(tr -d '\r' < "$src/index.ts") | head -60
+                  echo "Branch code differs from the live code:"; diff <(tr -d '\r' < "${livefile:-/dev/null}") <(tr -d '\r' < "$src/index.ts") | head -800
                 fi
               else echo "Could not read the live code:"; tail -5 /tmp/dl.log; fi
             fi
