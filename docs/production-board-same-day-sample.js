@@ -13,8 +13,8 @@ function mk(){
   // same day: cut and paint Wed
   let o=mkO();o.name='Henderson Rush';add('2026-12-16','cut',o);add('2026-12-16','prime',o);add('2026-12-16','paint',o);add('2026-12-17','package',o);
   o=mkO();o.name='Kowalski';add('2026-12-15','cut',o);add('2026-12-16','prime',o);add('2026-12-17','paint',o);add('2026-12-17','package',o);
-  o=mkO();o.name='Tremblay';add('2026-12-14','cut',o);add('2026-12-14','paint',o);add('2026-12-15','package',o);
-  o=mkO();o.name='Murray';add('2026-12-22','cut',o);add('2026-12-22','paint',o);add('2026-12-23','package',o);
+  o=mkO();o.name='Tremblay';add('2026-12-14','cut',o);add('2026-12-15','prime',o);add('2026-12-15','paint',o);add('2026-12-15','package',o);
+  o=mkO();o.name='Murray';add('2026-12-21','cut',o);add('2026-12-22','prime',o);add('2026-12-22','paint',o);add('2026-12-23','package',o);
   const I=[];const trucks=['GMC 1','GMC 2','Ford','Muffin'];
   for(let k=0;k<16;k++){const d=days[k%8];I.push({starts_at:d+'T'+String(8+k%4*2).padStart(2,'0')+':00:00',truck:trucks[k%4],client:names[(k*7)%names.length],town:['Barrie','Innisfil','Orillia','Newmarket'][k%4],doors:3+k%5,what:'Install',kind:'Install',access_order_id:4000+k,order_status:'Install Booked',order_doors:3,doors_ready:3});}
   return {L,I};
