@@ -172,8 +172,19 @@ do {
       $q = Invoke-RobotApi $cfg @{ action = 'queue'; from = [string]$cfg.From }
       $jobs = @($q.jobs | ForEach-Object { $_ })
       if ($jobs.Count) { Log "$($jobs.Count) job(s) waiting" }
-      foreach ($j in $jobs) { Do-Job $j }
-      Set-Status ("OK, last look {0}, {1} job(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count)
+      # ONE DONGLE, ONE COPY (Andrew 16 Dec): Factory Door Pro can only run
+      # in one session at a time. When somebody else has it open the robot
+      # waits and tries again next minute; it never closes their copy.
+      $other = @(Get-Process -Name 'Prodim Factory Door Pro' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne (Get-MySession) })
+      if ($jobs.Count -and $other.Count -and -not $Preview) {
+        $who = ($other | ForEach-Object { $_.UserName }) -join ', '
+        if (-not $script:busySince) { $script:busySince = Get-Date; Log "Waiting: Factory Door Pro is open for $who" }
+        Set-Status ("Waiting since {0}: Factory Door Pro is open for {1}; {2} job(s) waiting" -f $script:busySince.ToString('HH:mm'), $who, $jobs.Count)
+      } else {
+        $script:busySince = $null
+        foreach ($j in $jobs) { Do-Job $j }
+        Set-Status ("OK, last look {0}, {1} job(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count)
+      }
     }
   } catch {
     Log "Could not ask the portal: $($_.Exception.Message)"
