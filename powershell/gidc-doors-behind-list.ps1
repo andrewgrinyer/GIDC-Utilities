@@ -39,6 +39,8 @@ try {
       $x = $byOrder[[int]$l["OrderID"]]
       $q = if (Blank $l["DoorQuantity"]) { 0.0 } else { [double]$l["DoorQuantity"] }
       $st = if (Blank $l["DoorProductionStatusID"]) { "(no status)" } else { $names[[int]$l["DoorProductionStatusID"]] }
+      if (-not $st) { $st = "(status id " + (Str $l["DoorProductionStatusID"]) + ")" }
+      if ($null -eq $x) { continue }
       $x.by[$st] = [double]$x.by[$st] + $q; $x.all += $q
       if ($st -eq "Ready for Install") { $x.ready += $q }
     }
