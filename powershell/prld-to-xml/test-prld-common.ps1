@@ -43,7 +43,7 @@ foreach ($m in $months) {
     try {
       $acc = Get-AccessOrder $Database $id
       $got = Find-OrderFolder $Root $acc -NoCreate
-      R ($got.Path -eq $d.FullName -and -not $got.Made) ("{0} -> order {1} sold {2:yyyy-MM-dd} -> {3}{4}" -f $d.Name, $id, $acc.SalesDate, $got.Path.Substring($Root.Length), $(if ($got.Made) { ' (WOULD MAKE NEW)' } else { '' }))
+      Check-It ($got.Path -eq $d.FullName -and -not $got.Made) ("{0} -> order {1} sold {2:yyyy-MM-dd} -> {3}{4}" -f $d.Name, $id, $acc.SalesDate, $got.Path.Substring($Root.Length), $(if ($got.Made) { ' (WOULD MAKE NEW)' } else { '' }))
     } catch { Check-It $false ("{0} -> order {1}: {2}" -f $d.Name, $id, $_.Exception.Message) }
   }
 }
