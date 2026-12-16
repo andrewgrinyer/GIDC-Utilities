@@ -264,7 +264,10 @@ function Get-DbTarget([hashtable]$keys, [hashtable]$settings) {
   } catch { }
   if (-not $hostName -and $settings["DbHost"]) { $hostName = [string]$settings["DbHost"] }
   if (-not $hostName) { throw "Could not work out the database address from Supabase. Check the Supabase access token." }
-  return [pscustomobject]@{ Host = $hostName; Port = "5432"; User = "postgres.$($script:ProjectRef)"; Db = "postgres" }
+  # DbUser: "postgres" (password typed at setup) or "gidc_backup", the read only
+  # backup login that gidc-backup-auto-setup.ps1 makes (15 Dec 2026).
+  $u = if ($settings["DbUser"]) { [string]$settings["DbUser"] } else { "postgres" }
+  return [pscustomobject]@{ Host = $hostName; Port = "5432"; User = "$u.$($script:ProjectRef)"; Db = "postgres" }
 }
 
 function Pg-Env([hashtable]$keys) {
