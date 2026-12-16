@@ -57,7 +57,7 @@ try {
     if ($closed -contains $st.ToLower()) { $closedN[$st] = [int]$closedN[$st] + 1; continue }
     $ship = $x.delivery; $how = "Delivery Date"
     if (-not $ship -and $x.packed) { $ship = ([datetime]$x.packed).AddDays(4).ToString("yyyy-MM-dd"); $how = "Packaging Date + 4" }
-    if (-not $ship) { $noDate++; continue }
+    if (-not $ship) { $noDate++; Write-Host ("NODATE|{0}|{1}|{2}|{3}|{4}" -f $x.no, $x.tag, $x.cust, $st, $x.sold); continue }
     if ($ship -ge $today) { $fut["$st|$how"] = [int]$fut["$st|$how"] + 1; continue }
     $count[$st] = [int]$count[$st] + 1; $n++
     Write-Host ("ROW|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}" -f $x.no, $x.tag, $x.cust, $ship, $how, $st, $x.packed, $x.sold)
