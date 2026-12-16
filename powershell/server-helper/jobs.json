@@ -15,6 +15,30 @@
       "oldTask": "GIDC measurement sync"
     },
     {
+      "name": "measurement sync changes",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-measurement-sync.ps1\" -Changes",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-measurement-sync.ps1",
+      "schedule": {
+        "everyMinutes": 1
+      },
+      "timeoutMinutes": 10
+    },
+    {
+      "name": "dealer sync changes",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-dealer-sync.ps1\" -OnlyIfChanged",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-dealer-sync.ps1",
+      "schedule": {
+        "everyMinutes": 1
+      },
+      "timeoutMinutes": 10
+    },
+    {
       "name": "materials sync",
       "group": "live",
       "execute": "powershell.exe",

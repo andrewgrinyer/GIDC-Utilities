@@ -34,3 +34,11 @@ GitHub Action **Server** (`.github/workflows/server.yml`), started from the Acti
 
 ## Alerts (15 Dec 2026)
 `gidc-alerts.ps1` runs as the GIDC live job "alerts" every 10 minutes and as "alerts nightly check" in GIDC nightly (which also checks GIDC live is still writing its status). It emails andrew@grinyer.ca (or the alert email saved by the nightly backup setup) through Resend when a moved job or a switched on "GIDC ..." task fails twice in a row or stops running, and once more when it works again. Never one email per run. The Resend key comes from `C:\GIDC\backup\keys.dat` (nightly backup setup); without it, nothing is sent and the news waits. State: `C:\GIDC\status\alerts.json`. Test: `gidc-alerts.ps1 -Test`.
+
+## Every minute syncs, changes only (15 Dec 2026)
+Two live jobs, each every minute, beside the hourly ones (which stay exactly as they were until these are proven):
+
+* `measurement sync changes` runs `gidc-measurement-sync.ps1 -Changes`. It reads Access read only, compares each customer with what it sent last time (`C:\GIDC\state\measurement-sync-sent.txt`, one fingerprint per estimate, no names) and sends only new, changed and removed customers. Once an hour it sends the whole list through the same merge, so it cannot drift, and the list on Supabase is never empty part way. Needs `sql/measurement-sync-changes.sql` and the new `measurement-sync` function. Nothing changed means nothing is sent.
+* `dealer sync changes` runs `gidc-dealer-sync.ps1 -OnlyIfChanged`. Same dealer list as the hourly run, sent only when it differs from the last send (`C:\GIDC\state\dealer-sync-sent.txt`) or an hour has passed. No Supabase change needed.
+
+To stop either: `gidc-job-switch.ps1 -Name "measurement sync changes" -To old` (or "dealer sync changes"). The hourly jobs keep running regardless. Delete the state file to force a whole send on the next run.

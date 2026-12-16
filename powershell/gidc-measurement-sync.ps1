@@ -26,6 +26,17 @@
 #      .\gidc-measurement-sync.ps1
 #          SEND. Does it. This is what the hourly task runs.
 #
+#      .\gidc-measurement-sync.ps1 -Changes
+#          CHANGES ONLY (15 Dec 2026, every minute from GIDC live). Reads
+#          Access the same way, but sends only the customers that are new
+#          or changed since its last run, and the ones that left the list.
+#          Nothing changed, nothing sent. Once an hour (-WholeListEveryMinutes)
+#          it sends the whole list so it can never drift, without the list
+#          ever being empty. Remembers what it sent in -StateFile (one
+#          fingerprint per estimate, no names). Needs
+#          sql/measurement-sync-changes.sql. With -WhatIf it says what it
+#          would send and sends nothing. The hourly SEND above is untouched.
+#
 #  WHAT IT NEEDS
 #    The same GIDC_KPI_KEY the KPI import and the dealer sync use.
 #
@@ -51,6 +62,12 @@ param(
   [string]   $Key  = $env:GIDC_KPI_KEY,
   [string]   $LogDir = "C:\GIDC\logs",
   [switch]   $Preview,
+  [switch]   $Changes,
+  [string]   $StateFile = "C:\GIDC\state\measurement-sync-sent.txt",
+  [int]      $WholeListEveryMinutes = 60,
+  # a run that would remove more customers than this is refused: Access
+  # most likely answered with part of the list
+  [int]      $MaxGone = 300,
   # how far back to send. Older customers are only there so a job can be
   # matched to them, and so a repeat customer's old estimate is seen as old
   [int]      $Years = 3,
@@ -76,6 +93,8 @@ function Stop-Badly($msg) { Say $msg "Red"; if (-not $WhatIfPreference) { Log-Li
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
 
 $mode = if ($WhatIfPreference) { "TRY" } elseif ($Preview) { "PREVIEW" } else { "SEND" }
+if ($Changes) { $mode = if ($WhatIfPreference) { "CHANGES TRY" } else { "CHANGES" } }
+if ($Changes -and $Preview) { Stop-Badly "-Changes has no preview. Use -Changes -WhatIf to see what it would send." }
 Say ("GIDC measurement app sync, {0}, {1}" -f $mode, (Get-Date -Format "yyyy-MM-dd HH:mm")) "Cyan"
 if ($mode -eq "TRY")     { Say "Reads Access only. Nothing is sent." }
 if ($mode -eq "PREVIEW") { Say "Sends the Access customer list up, then works out the links and undoes them. No job changes." }
@@ -270,6 +289,91 @@ while (-not $rs.EOF) {
   $rs.MoveNext()
 }
 $rs.Close(); $cn.Close()
+
+# ---- CHANGES ONLY: send what is new or different since the last run ----
+if ($Changes) {
+  if (-not $rows.Count) { Stop-Badly "Nothing read out of Access, so nothing was sent." }
+  $md5 = [System.Security.Cryptography.MD5]::Create()
+  $utf8 = [System.Text.Encoding]::UTF8
+  $fields = @("order_id", "order_no", "first_name", "last_name", "address", "city", "phone", "phone2", "email",
+              "rep", "created_on", "measure_on", "sold_on", "completed_on", "estimate_status_id", "estimate_status",
+              "estimate_status_sort", "order_status_id", "order_status", "order_status_sort", "sale_type_id")
+  $now = @{}
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($r in $rows) {
+    [void]$sb.Clear()
+    foreach ($f in $fields) {
+      $v = $r.$f
+      if ($v -eq $null) { [void]$sb.Append([char]0) } else { [void]$sb.Append([string]$v) }
+      [void]$sb.Append([char]31)
+    }
+    $now[[string]$r.estimate_id] = [BitConverter]::ToString($md5.ComputeHash($utf8.GetBytes($sb.ToString()))).Replace("-", "")
+  }
+
+  # what was sent last time: first line "whole <time>", then "<estimate id> <fingerprint>"
+  $was = @{}; $wholeAt = $null
+  if (Test-Path -LiteralPath $StateFile) {
+    foreach ($ln in [System.IO.File]::ReadAllLines($StateFile)) {
+      $p = $ln.Split(" ")
+      if ($p.Count -ne 2) { continue }
+      if ($p[0] -eq "whole") { try { $wholeAt = [datetime]::ParseExact($p[1], "yyyy-MM-ddTHH:mm:ss", $null) } catch { } }
+      else { $was[$p[0]] = $p[1] }
+    }
+  }
+  $whole = (-not $wholeAt) -or (-not $was.Count) -or
+           ($WholeListEveryMinutes -gt 0 -and ((Get-Date) - $wholeAt).TotalMinutes -ge $WholeListEveryMinutes)
+  if ($whole) {
+    $send = $rows.ToArray(); $gone = @()
+  } else {
+    $send = @($rows | Where-Object { $was[[string]$_.estimate_id] -ne $now[[string]$_.estimate_id] })
+    $gone = @($was.Keys | Where-Object { -not $now.ContainsKey($_) } | ForEach-Object { [int]$_ })
+  }
+  $removing = if ($whole) { @($was.Keys | Where-Object { -not $now.ContainsKey($_) }).Count } else { $gone.Count }
+  Say ("Read {0} customer(s). {1}: {2} to send, {3} left the list." -f $rows.Count,
+       $(if ($whole) { "Whole list this time" } else { "Changes only" }), $send.Count, $removing)
+  if ($removing -gt $MaxGone) {
+    Stop-Badly ("{0} customers would leave the list at once, more than {1}. Access probably answered with part of it. Nothing was sent." -f $removing, $MaxGone)
+  }
+  if ($WhatIfPreference) { Say "CHANGES TRY finished. Nothing was sent." "Green"; exit 0 }
+  if (-not $send.Count -and -not $gone.Count) { Say "Nothing changed, nothing sent." "Green"; exit 0 }
+  if (-not $Key) { Stop-Badly "No key. Set GIDC_KPI_KEY on this machine, or pass -Key." }
+
+  $body = @{ changes = $true; all = [bool]$whole; customers = $send; gone = $gone } | ConvertTo-Json -Depth 5 -Compress
+  $headers = @{ "apikey" = $Anon; "Authorization" = "Bearer $Anon"; "x-gidc-key" = $Key }
+  try {
+    $res = Invoke-RestMethod -Method Post -Uri "$Url/functions/v1/measurement-sync" -Headers $headers `
+             -Body $utf8.GetBytes($body) -ContentType "application/json; charset=utf-8" -TimeoutSec 180
+  } catch {
+    $detail = ""
+    try {
+      $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+      $detail = $reader.ReadToEnd(); $reader.Close()
+    } catch { }
+    if (-not $detail -and $_.ErrorDetails) { $detail = $_.ErrorDetails.Message }
+    Stop-Badly ("CHANGES: the measurement app would not take it: " + $_.Exception.Message + $(if ($detail) { "  " + $detail } else { "" }))
+  }
+  if (-not $res.changes) {
+    Stop-Badly "CHANGES: the measurement-sync function on Supabase does not know changes only yet (install the new copy). Nothing was remembered."
+  }
+
+  # remember what is there now, only after it went through
+  $dir = Split-Path -Parent $StateFile
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $stamp = if ($res.all) { (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss") } elseif ($wholeAt) { $wholeAt.ToString("yyyy-MM-ddTHH:mm:ss") } else { $null }
+  $lines = New-Object System.Collections.Generic.List[string]
+  if ($stamp) { $lines.Add("whole $stamp") }
+  foreach ($k in $now.Keys) { $lines.Add("$k $($now[$k])") }
+  [System.IO.File]::WriteAllLines("$StateFile.new", $lines)
+  Move-Item -LiteralPath "$StateFile.new" -Destination $StateFile -Force
+
+  $line = "changes  whole {0}  sent {1}  gone {2}  removed {3}  statuses {4}  linked {5}  flagged {6}  made {7}" -f
+          $(if ($res.all) { "yes" } else { "no" }), $send.Count, $gone.Count, $res.merge.removed,
+          $res.statuses_changed, $res.linked_count, $res.flagged_count, $res.made_count
+  Say $line "Green"
+  if ($res.dropped) { Say ("  {0} row(s) dropped as not making sense: {1}" -f @($res.dropped).Count, (@($res.dropped) -join "; ")) "Yellow" }
+  Log-Line $line
+  exit 0
+}
 
 # ---- what was found, as counts only ---------------------------------
 function CountOf($f) { return @($rows | Where-Object $f).Count }
