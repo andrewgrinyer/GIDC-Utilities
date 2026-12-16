@@ -175,9 +175,10 @@ do {
       # ONE DONGLE, ONE COPY (Andrew 16 Dec): Factory Door Pro can only run
       # in one session at a time. When somebody else has it open the robot
       # waits and tries again next minute; it never closes their copy.
-      $other = @(Get-Process -Name 'Prodim Factory Door Pro' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne (Get-MySession) })
+      $other = @(Get-Process -Name 'Prodim Factory Door Pro' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne (Get-MySession) })
       if ($jobs.Count -and $other.Count -and -not $Preview) {
-        $who = ($other | ForEach-Object { $_.UserName }) -join ', '
+        $who = ($other | ForEach-Object { 'session ' + $_.SessionId }) -join ', '
+        try { $who = (@(Get-Process -Id ($other | ForEach-Object { $_.Id }) -IncludeUserName -ErrorAction Stop) | ForEach-Object { $_.UserName }) -join ', ' } catch { }
         if (-not $script:busySince) { $script:busySince = Get-Date; Log "Waiting: Factory Door Pro is open for $who" }
         Set-Status ("Waiting since {0}: Factory Door Pro is open for {1}; {2} job(s) waiting" -f $script:busySince.ToString('HH:mm'), $who, $jobs.Count)
       } else {
