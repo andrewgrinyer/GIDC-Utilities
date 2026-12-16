@@ -79,6 +79,11 @@ h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:
 .r b{font-weight:500;overflow-wrap:anywhere}
 .r .p{text-align:right;font-weight:700}
 .r .s{text-align:center;font-size:.82em;line-height:1.25;font-weight:700;border-radius:.7em;background:#F1F1F3;color:#7a7a82;white-space:nowrap}
+/* Same day (Andrew 16 Dec): an order packaged the same day as its Cut, Prime
+   and/or Paint is circled in red on each of those steps. */
+.r.same{box-shadow:inset 0 0 0 .16em #C80000;border-radius:1em;padding:.12em .4em;margin:.1em -.4em}
+.sdl{margin:.1em 0 .05em}
+.sd{display:inline-block;color:#C80000;border:.14em solid #C80000;border-radius:1em;padding:0 .4em;font-size:.82em;font-weight:800;line-height:1.2}
 .part .s{background:#FFF4D6;color:#8A5A00}.full .s{background:#E3F4E6;color:#1F6E31}.full b{color:#1F6E31}
 /* Access order status on every order (Board 1.2, Andrew 14 Dec) */
 .os{font-size:.7em;font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;
@@ -131,7 +136,7 @@ html.tv.notfs #fs{display:block}
 </div>
 <div id="msg"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">Production Board 1.9 &middot; Tools 3.18 &middot; 14 Dec 2026</div>
+<div class="gidc-build">Production Board 1.11 &middot; Tools 3.22.1 &middot; 16 Dec 2026</div>
 
 <script>
 (function(){
@@ -158,6 +163,28 @@ function osTag(t, isHot, why){
   if(!t && !isHot) return '<span></span>';
   var m = t ? (OS[String(t).trim().toLowerCase()] || [t, '']) : ['Priority', ''];
   return '<span class="os' + (isHot ? ' k-hot' : m[1] ? ' k-' + m[1] : '') + '" title="' + esc((t || '') + (why ? ' · ' + why : '')) + '">' + esc(m[0]) + '</span>';
+}
+/* Same day (Andrew 16 Dec): only when an order is to be PACKAGED the same day as
+   its Cut, Prime and/or Paint, it is circled in red on Package and on whichever
+   of those share the day. Prime and Paint the same day without Package: no circle. ("For now": Cut and Paint the
+   same day will be yellow, later.)
+   Gives "day|order|step" -> what is on that day, for each of
+   those steps. */
+var PAIRS = [['cut','package'],['prime','package'],['paint','package']];
+var NAME = {cut:'Cut',prime:'Prime',paint:'Paint',package:'Package'};
+function sameDay(ls){
+  var at = {}, hit = {}, out = {};
+  ls.forEach(function(l){ at[l.day + '|' + l.access_order_id + '|' + l.step] = 1; });
+  Object.keys(at).forEach(function(k){
+    var b = k.slice(0, k.lastIndexOf('|') + 1);
+    PAIRS.forEach(function(p){ if(at[b + p[0]] && at[b + p[1]]){ (hit[b] = hit[b] || {})[p[0]] = 1; hit[b][p[1]] = 1; } });
+  });
+  Object.keys(hit).forEach(function(b){
+    var st = ['cut','prime','paint','package'].filter(function(x){ return hit[b][x]; });
+    var why = st.map(function(x){ return NAME[x]; }).join(st.length > 2 ? ', ' : ' and ').replace(/, (\w+)$/, ' and $1') + ' on the same day';
+    st.forEach(function(x){ out[b + x] = why; });
+  });
+  return out;
 }
 var SWATCH = {'extra white':'#F8F7F1','pure white':'#F1F1EC','alabaster':'#EDE4D0','decorator\'s white':'#EFEFEA',
               'pearly':'#EEE8DC','chantilly lace':'#F4EFE3'};
@@ -298,14 +325,20 @@ function dayCols(){
   var n = 4 + (extra[2] ? 3 : extra[1] ? 2 : extra[0] ? 1 : 0);
   return n;
 }
-function blockHtml(step, rows, sumOnly){
+function blockHtml(step, rows, sumOnly, same){
+  same = same || {};
   var P = 0, D = 0, X = 0, orders = {};
   rows.forEach(function(l){ P += l.panels; D += Number(l.doors); X += Number(l.doors_done); orders[l.access_order_id] = 1; });
   var n = Object.keys(orders).length;
   var h = '<div class="blk" data-rows="' + (rows.length + 2) + '"><div class="bh"><span class="st">' + step[1].toUpperCase() +
     '</span><span class="tt"><b>' + P + '</b> pnl · <b>' + n1(D) + '</b> drs · <b>' + n + '</b> ord</span></div>' +
     '<div class="bar"><i style="width:' + (D ? Math.round(100 * X / D) : 0) + '%"></i></div>';
-  if(sumOnly) return h + '</div>';            /* next week: the quantities only */
+  if(sumOnly){                                /* next week: the quantities only */
+    var sd = {};
+    rows.forEach(function(l){ if(same[l.day + '|' + l.access_order_id + '|' + l.step]) sd[l.access_order_id] = 1; });
+    var ns = Object.keys(sd).length;
+    return h + (ns ? '<div class="sdl"><span class="sd" title="Orders packaged the same day as their Cut, Prime and/or Paint">' + ns + ' same day</span></div>' : '') + '</div>';
+  }
   if(!rows.length) return h + '<div class="none">Nothing scheduled</div></div>';
   var lastCol = null;
   rows.forEach(function(l){
@@ -316,7 +349,8 @@ function blockHtml(step, rows, sumOnly){
     }
     var d = Number(l.doors), x = Number(l.doors_done);
     var cls = d && x >= d ? 'full' : x > 0 ? 'part' : '';
-    h += '<div class="r ' + cls + '"><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) + '</b>' +
+    var why = same[l.day + '|' + l.access_order_id + '|' + l.step];
+    h += '<div class="r ' + cls + (why ? ' same' : '') + '"' + (why ? ' title="' + esc(why) + '"' : '') + '><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) + '</b>' +
       osTag(l.order_status, hot(l.install_date, l.order_doors, l.doors_ready), l.install_date ? 'install ' + l.install_date + ', ' + n1(l.doors_ready || 0) + '/' + n1(l.order_doors) + ' ready' : '') +
       '<span class="p">' + l.panels + '</span><span class="s">' + (cls === 'full' ? '✓ ' : '') + n1(x) + '/' + n1(d) + '</span></div>';
   });
@@ -326,6 +360,7 @@ function draw(){
   var mon = monday(), today = iso(new Date()), cols = dayCols();
   var byDay = {};
   lines.forEach(function(l){ (byDay[l.day + '|' + l.step] = byDay[l.day + '|' + l.step] || []).push(l); });
+  var same = sameDay(lines);
 
   var prod = $('prod'), h = '';
   [0, 7].forEach(function(off, wi){
@@ -334,7 +369,7 @@ function draw(){
       var d = addDays(mon, off + i), k = iso(d);
       h += '<section class="' + (k === today ? 'today' : k < today ? 'past' : '') + (wi ? ' sum' : '') + '" data-week="' + wi + '">' +
         '<h2>' + DAYS[d.getDay()] + ' <span>' + MONTHS[d.getMonth()] + ' ' + d.getDate() + '</span>' + (k === today ? '<em>TODAY</em>' : '') + '</h2>';
-      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || [], wi === 1); });
+      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || [], wi === 1, same); });
       h += '</section>';
     }
   });
