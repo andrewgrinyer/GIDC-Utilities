@@ -117,6 +117,9 @@ input.big{font-size:24px;font-weight:700;text-align:center}
 .three svg{position:absolute;inset:0;width:100%;height:100%}
 .three .padbox{position:absolute;width:30%;min-height:40px;padding:4px 2px;font-size:15px;transform:translate(-50%,-50%);justify-content:center;text-align:center}
 .three .padbox.dg.set:not(.need){border:2px solid #2F6DB5;color:#2F6DB5;background:#F2F6FC}
+.padbox.kbin{font-family:inherit;text-align:center;-webkit-appearance:none;appearance:none;outline:none;width:100%;box-sizing:border-box}
+.three .padbox.kbin{width:30%}
+.padbox.kbin::placeholder{color:inherit;opacity:.85}
 .padbox.kbon{animation:kbflash 1.1s ease-in-out infinite;border:2px solid #2F6DB5!important;color:#2F6DB5!important}
 @keyframes kbflash{0%,100%{background:#DCE9F8;box-shadow:0 0 0 3px rgba(47,109,181,.45)}50%{background:#FFFFFF;box-shadow:0 0 0 0 rgba(47,109,181,0)}}
 .kbt{float:right;border:1px solid #C9CDD2;background:#fff;border-radius:14px;padding:1px 10px;font-size:12px;line-height:20px;font-weight:600;color:#2F6DB5;letter-spacing:0;text-transform:none}
@@ -226,7 +229,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.21 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.22 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -668,7 +671,7 @@ function setOpeningSize(op, f, v){
     if(v !== '' && nx) setTimeout(() => openPart(op.id, nx), 0);
   }
   else r.final[PAD_KEYS[f] || f] = v;
-  touch(r); return true;
+  applySlab(r); touch(r); return true;
 }
 /* 1.7, Andrew 10 Dec: the six sizes shown together on a little drawing of
    the opening. Widths across at the top, middle and bottom; heights down on
@@ -750,29 +753,89 @@ const padBox = (f, label, val, need, empty) => '<div class="field"><label>' + la
    flashes, a tap on the flashing box opens the picker. Laser off: as before.
    Readings may come as inches (47.375, 47 3/8, 47-3/8"), feet and inches
    (3' 11 3/8"), or millimetres (1203 mm, or a plain number over 250). */
-const KB = {sel:null, buf:'', t:0};
+const KB = {sel:null, buf:'', t:0, flow:0};
+const KBT = '<button type="button" class="kbt" id="kbt" data-kbt="1">Laser</button>';
 const kbOn = () => { const v = localStorage.getItem('fm:kb');
   return v === null ? matchMedia('(min-width:740px) and (min-height:600px)').matches : v === '1'; };
 function kbOrder(r){
-  if(!r || isSlab(r)) return [];
+  if(!r) return [];
   return isThree(r) ? THREE_ALL().map(([k]) => 'openW:' + k).map((k, i) => i >= 3 && i < 6 ? 'openH:' + k.split(':')[1] : k) : ['openW', 'openH'];
 }
 function kbVal(r, key){ const f = r.final || {}, [f0, part] = key.split(':'); return part ? f[part] : f[PAD_KEYS[f0] || f0]; }
 function kbActive(){
   if(state.view !== 'door' || !kbOn() || pad) return null;
   const r = state.order && state.order.form.rows[state.i]; if(!r) return null;
-  if(KB.sel && document.querySelector('[data-padof="' + KB.sel + '"]')) return KB.sel;
+  if(KB.sel && document.querySelector('[data-padof="' + KB.sel + '"],[data-kb="' + KB.sel + '"]')) return KB.sel;
   return kbOrder(r).find(k => !kbVal(r, k)) || null;
 }
+/* 1.22, Andrew 16 Dec: 1.21 listened for keys with no box selected, and the
+   laser's readings did not arrive that way. Now, with the laser on, every
+   size box is a real text field the laser (or the iPad keyboard) types into.
+   The field taking the reading flashes; Enter or Tab puts it in and moves
+   on to the next field in the app's order (not the browser's). */
 function kbPaint(){
-  document.querySelectorAll('.padbox.kbon').forEach(b => b.classList.remove('kbon'));
   const t = document.getElementById('kbt'); if(t) t.textContent = 'Laser ' + (kbOn() ? 'On' : 'Off');
+  if(state.view !== 'door') return;
+  if(kbOn()) document.querySelectorAll('button.padbox[data-padof]').forEach(b => {
+    const i = document.createElement('input');
+    i.type = 'text'; i.className = b.className + ' kbin'; i.setAttribute('style', b.getAttribute('style') || '');
+    i.dataset.kb = b.dataset.padof; i.setAttribute('inputmode', 'decimal'); i.setAttribute('enterkeyhint', 'next');
+    ['autocomplete', 'autocorrect', 'autocapitalize'].forEach(a => i.setAttribute(a, 'off')); i.spellcheck = false;
+    const r = state.order.form.rows[state.i], v = kbVal(r, b.dataset.padof);
+    i.value = v ? sizeText(v) + '"' : ''; i.placeholder = v ? '' : (b.getAttribute('aria-label') || ({openW:'Width', openH:'Height', doorW:'Slab width', doorH:'Door height'})[b.dataset.padof] || b.textContent);
+    i.setAttribute('aria-label', b.getAttribute('aria-label') || b.textContent);
+    b.replaceWith(i);
+  });
+  document.querySelectorAll('.padbox.kbon').forEach(b => b.classList.remove('kbon'));
   const k = kbActive(); if(!k) return;
-  const b = document.querySelector('[data-padof="' + k + '"]'); if(!b) return;
+  const b = document.querySelector('[data-kb="' + k + '"],[data-padof="' + k + '"]'); if(!b) return;
   b.classList.add('kbon');
-  if(KB.buf){ if(!b.dataset.was) b.dataset.was = b.innerHTML; b.textContent = KB.buf; }
-  else if(b.dataset.was){ b.innerHTML = b.dataset.was; delete b.dataset.was; }
+  if(b.tagName === 'BUTTON'){
+    if(KB.buf){ if(!b.dataset.was) b.dataset.was = b.innerHTML; b.textContent = KB.buf; }
+    else if(b.dataset.was){ b.innerHTML = b.dataset.was; delete b.dataset.was; }
+  }
 }
+/* put a reading into the box for key; false when it cannot be read */
+function kbSet(key, raw){
+  const n = parseLen(raw);
+  if(n == null || n < 1 || n > 200){ toast('Could not read "' + raw + '" as a size'); return false; }
+  const v = String(Math.round(n * 8) / 8);
+  const r = state.order.form.rows[state.i]; r.final = r.final || {};
+  const [f0, part] = key.split(':');
+  if(part){ r.final[part] = v; threeToOpening(r); } else r.final[PAD_KEYS[f0] || f0] = v;
+  applySlab(r); touch(r); return true;
+}
+/* after a reading: the next empty field after this one, else the first empty one */
+function kbNext(key){
+  const r = state.order.form.rows[state.i], o = kbOrder(r), i = o.indexOf(key);
+  return o.slice(i + 1).concat(o.slice(0, Math.max(0, i))).find(k => !kbVal(r, k)) || null;
+}
+function kbFocus(key){
+  const el = key && document.querySelector('input[data-kb="' + key + '"]'); if(!el) return;
+  el.focus(); try{ el.select(); }catch(e){}
+}
+document.addEventListener('focusin', e => {
+  const el = e.target; if(!el.dataset || !el.dataset.kb) return;
+  KB.sel = el.dataset.kb; KB.buf = '';
+  document.querySelectorAll('.padbox.kbon').forEach(b => b.classList.remove('kbon')); el.classList.add('kbon');
+  try{ el.select(); }catch(err){}
+});
+document.addEventListener('keydown', e => {
+  const el = e.target; if(!el.dataset || !el.dataset.kb) return;
+  if(e.key !== 'Enter' && e.key !== 'Tab') return;
+  e.preventDefault(); e.stopPropagation();
+  const key = el.dataset.kb, r = state.order.form.rows[state.i], shown = kbVal(r, key) ? sizeText(kbVal(r, key)) + '"' : '';
+  const raw = el.value.trim();
+  if(raw && raw !== shown && !kbSet(key, raw)){ try{ el.select(); }catch(err){} return; }
+  KB.flow = Date.now(); KB.sel = null;
+  const nx = e.shiftKey ? null : kbNext(key);
+  KB.sel = nx; render(); kbFocus(nx);
+}, true);
+document.addEventListener('change', e => {      // typed by hand and tapped away: keep it
+  const el = e.target; if(!el.dataset || !el.dataset.kb) return;
+  const raw = el.value.trim(); if(!raw) return;
+  if(kbSet(el.dataset.kb, raw)) setTimeout(() => { if(!document.activeElement || !document.activeElement.dataset || !document.activeElement.dataset.kb) render(); }, 0);
+});
 function parseLen(s){
   s = String(s).toLowerCase().replace(/[’′]/g, "'").replace(/[”″]|''/g, '"').replace(/,/g, '.').trim();
   if(!s) return null;
@@ -793,14 +856,8 @@ function parseLen(s){
 function kbCommit(){
   const k = kbActive(), raw = KB.buf; KB.buf = '';
   if(!k || !raw){ kbPaint(); return; }
-  const n = parseLen(raw);
-  if(n == null || n < 1 || n > 200){ toast('Could not read "' + raw + '" as a size'); kbPaint(); return; }
-  const v = String(Math.round(n * 8) / 8);
-  const r = state.order.form.rows[state.i]; r.final = r.final || {};
-  const [f0, part] = k.split(':');
-  if(part){ r.final[part] = v; threeToOpening(r); } else r.final[PAD_KEYS[f0] || f0] = v;
-  touch(r); KB.sel = null;
-  render();
+  if(!kbSet(k, raw)){ kbPaint(); return; }
+  KB.sel = null; KB.flow = Date.now(); render(); kbFocus(kbActive());
 }
 document.addEventListener('keydown', e => {
   if(pad || state.view !== 'door' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -889,6 +946,42 @@ const askSwing = r => isSwing(r) && !PROLINER.inFile(r);
    also pick the astragal (library list, 0 unless picked). Final Measure only. */
 const SLAB_W = Array.from({length: 13}, (_, i) => 12 + i * 2), SLAB_H = [80, 84, 90, 96];
 const isSlab = r => PROLINER.inFile(r);
+/* 1.22, Andrew 16 Dec: single and double swing doors take the measured
+   opening (jamb to jamb, floor to the head jamb), typed or from the laser,
+   and the slab is worked out with the Quotation Utility's own swing door
+   rules (openPlan, 2.31 to 2.34): the door is the opening less the reveal
+   each side and at the top (and one between a pair) and less the floor
+   reveal; the slab is the smallest stock width the opening is no more than
+   0.4" over (0.6" over the pair on a double); the height is the tallest stock
+   height under the door if it leaves no more than 3/4" extra floor gap,
+   otherwise the next one up (cut). 90" only on stile and rail styles. */
+const SL_TOL = 0.02, SL_GAP_EXTRA = 0.75, SL_OVER1 = 0.4, SL_OVER2 = 0.6;
+const SL_STILE_RAIL = /shaker|\blite\b|mirror|louver|ventilated|glissade/i;
+function slabPlan(r){
+  const f = r.final || {}, W = num(f.openW), H = num(f.openH);
+  const per = /double/i.test(typeOf(r)) ? 2 : 1, rv = plLib() === 'gidc' ? 0.094 : 0.0938;
+  const gap = num(f.floorReveal) != null ? num(f.floorReveal) : num(PROLINER.FLOOR_REVEAL);
+  const P = {per, rv, gap};
+  if(W != null){
+    P.finW = (W - 2 * rv - (per - 1) * rv) / per;
+    P.bW = SLAB_W.find(w => W <= w * per + (per > 1 ? SL_OVER2 : SL_OVER1) + 1e-6);
+    if(P.bW === undefined) P.soW = 'No stock slab is wide enough: the widest is ' + SLAB_W[SLAB_W.length - 1] + '"';
+  }
+  if(H != null){
+    const hs = SLAB_H.filter(h => h !== 90 || SL_STILE_RAIL.test(r.doorStyle || ''));
+    const finH = P.finH = H - rv - gap;
+    const under = hs.filter(h => h <= finH + SL_TOL).pop();
+    P.bH = under !== undefined && finH - under <= SL_GAP_EXTRA + SL_TOL ? under : hs.find(h => h >= finH - SL_TOL);
+    if(P.bH === undefined) P.soH = 'No stock slab is tall enough: the tallest is ' + hs[hs.length - 1] + '"';
+  }
+  return P;
+}
+function applySlab(r){
+  if(!r || !isSlab(r)) return;
+  const f = r.final = r.final || {}, P = slabPlan(r);
+  if(num(f.openW) != null) f.slabW = P.bW !== undefined ? String(P.bW) : '';
+  if(num(f.openH) != null) f.doorH = P.bH !== undefined ? String(P.bH) : '';
+}
 const astragals = () => plLib() === 'gidc' ? PROLINER.GIDC.astragals : PROLINER.ASTRAGALS;
 const isBypass = r => /bypass/i.test(typeOf(r));
 const isBifold = r => /bifold/i.test(typeOf(r));
@@ -909,8 +1002,8 @@ function finalFields(r){
 function todo(r){
   const f = r.final || {}, out = [];
   if(isSlab(r)){
-    if(num(f.slabW) == null) out.push('slab width');
-    if(num(f.doorH) == null) out.push('slab height');
+    if(num(f.slabW) == null) out.push(num(f.openW) == null ? 'opening width' : 'a slab that fits the width');
+    if(num(f.doorH) == null) out.push(num(f.openH) == null ? 'opening height' : 'a slab that fits the height');
   } else if(isThree(r)){
     const miss = THREE_W.concat(THREE_H).filter(([k]) => num(f[k]) == null);
     if(miss.length) out.push(miss.length + ' of the 6 sizes');
@@ -974,6 +1067,8 @@ function render(){
   if(state.view === 'colours') sigInit();
   tabletLayout();
   kbPaint();
+  // 1.22: while readings are coming in (the last one under 15 minutes ago), the next door's first empty field is ready
+  if(state.view === 'door' && kbOn() && Date.now() - KB.flow < 15 * 60e3 && !(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kb)) kbFocus(kbActive());
 }
 /* 1.14, Andrew 11 Dec: on a tablet (an iPad Air 2, 1024 x 768) everything for one
    door fits on the screen with no scrolling. The door screen's cards are set in
@@ -1217,25 +1312,28 @@ function viewDoor(){
      Slab, then Reveals (floor picks, around preset), Hinges, Handle, Astragal */
   const dbl = /double/i.test(typeOf(r));
   if(isSlab(r)){
-    h += '<div class="card"><h3>Slab</h3>' +
-      '<label>' + (dbl ? 'Slab width, each door' : 'Slab width') + (num(f.slabW) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
-      chips(SLAB_W.map(n => [String(n), n + '"']), f.slabW || '', 'slabW') +
-      (s.slabW ? '<div class="was">Sold as ' + esc(inch(s.slabW)) + '</div>' : '') +
-      '<div style="height:12px"></div><label>Slab height' + (num(f.doorH) == null ? ' <b class="req">needed</b>' : '') + '</label>' +
-      chips(SLAB_H.map(n => [String(n), n + '"']), f.doorH || '', 'doorH') +
-      '<div class="was">Sold as ' + esc(inch(s.height != null ? s.height : r.height)) + '. Whole inches only, the Proliner measures the rest.</div></div>';
+    const SP = slabPlan(r), bd = bigDiffs(r);
+    h += '<div class="card"><h3>Slab ' + KBT + '</h3><div class="grid2">' +
+      padBox('openW', 'Opening width, jamb to jamb', f.openW, num(f.slabW) == null, 'Tap to enter the width') +
+      padBox('openH', 'Opening height, floor to head', f.openH, num(f.doorH) == null, 'Tap to enter the height') + '</div>' +
+      (bd.length ? '<div id="diffs">' + bd.map(t => '<div class="flag bad">' + esc(t) + '. Check it, it may be a typing slip.</div>').join('') + '</div>' : '') +
+      '<div class="kv" style="margin-top:8px"><span>' + (dbl ? 'Slab, each door' : 'Slab') + '</span><span><b>' +
+        (num(f.slabW) != null || num(f.doorH) != null ? esc((num(f.slabW) != null ? inch(f.slabW) : '?') + ' x ' + (num(f.doorH) != null ? inch(f.doorH) : '?')) : 'measure the opening') + '</b>' +
+        ' <span class="sub">sold ' + esc(inch(s.slabW) + ' x ' + inch(s.height != null ? s.height : r.height)) + '</span></span></div>' +
+      (SP.soW || SP.soH ? '<div class="flag bad">' + esc([SP.soW, SP.soH].filter(Boolean).join('. ')) + '</div>' : '') +
+      '<div class="was">Worked out by the slab size rules with the reveals below. The Proliner measures the rest.</div></div>';
     /* 1.15: the floor reveal (gap under the door) as quick picks, into the Proliner file; 1/2" unless picked.
        1.19: the reveal around the door shown beside it, preset (what the Proliner file carries) */
     h += '<div class="card"><h3>Reveals</h3><label>Floor reveal (gap under the door)</label>' +
       chips(PROLINER.FLOOR_REVEALS.map(v => [v, fracIn(v) + '"']), PROLINER.FLOOR_REVEALS.find(v => sameNum(v, f.floorReveal)) || PROLINER.FLOOR_REVEAL, 'floorReveal') +
       '<div class="kv" style="margin-top:10px"><span>Around the door</span><span><b>' + (plLib() === 'gidc' ? '0.094' : '0.0938') + '"</b> preset, top and both sides</span></div></div>';
   } else if(isThree(r)){
-    h += '<div class="card"><h3>Final measurement ' + '<button type="button" class="kbt" id="kbt" data-kbt="1">Laser</button>' + '</h3>' + threeDiagram(r) +
+    h += '<div class="card"><h3>Final measurement ' + KBT + '</h3>' + threeDiagram(r) +
       '<div class="grp"><div class="kv" style="margin-top:6px"><span>Opening used</span><span>' +
       (num(f.openW) != null || num(f.openH) != null ? esc((f.openW ? inch(f.openW) : '?') + ' x ' + (f.openH ? inch(f.openH) : '?')) : 'not yet') + '</span></div>' +
       '<div class="was">' + (isBypass(r) ? 'Bypass uses the widest width and the shortest height.' : (isPocket(r) ? 'Pocket' : 'Bifold') + ' uses the narrowest width and the shortest height.') + '</div></div>';
   } else
-  h += '<div class="card"><h3>Final measurement ' + '<button type="button" class="kbt" id="kbt" data-kbt="1">Laser</button>' + '</h3><div class="grid2">' +
+  h += '<div class="card"><h3>Final measurement ' + KBT + '</h3><div class="grid2">' +
     padBox('openW', 'Door opening width (in)', f.openW, true, 'Tap to enter the width') +
     padBox('openH', 'Door opening height (in)', f.openH, true, 'Tap to enter the height') + '</div>';
   if(!isSlab(r)){
@@ -1430,7 +1528,7 @@ document.addEventListener('click', async e => {
     const [f0, part] = d.padof.split(':');                       // 1.6: "openW:wT" is one of the three widths
     if(part) openPart(state.i, part); else openPad(op, f0);
     return; }
-  if(d.kbt){ localStorage.setItem('fm:kb', kbOn() ? '0' : '1'); KB.buf = ''; KB.sel = null; return kbPaint(); }
+  if(d.kbt){ localStorage.setItem('fm:kb', kbOn() ? '0' : '1'); KB.buf = ''; KB.sel = null; return render(); }
   if(d.plxml) return prolinerDownload();
   if(d.fclear){ e.preventDefault(); state.q = ''; state.f = {st:'', rep:''}; return render(); }
   if(d.signin) return signIn();
@@ -1446,7 +1544,7 @@ document.addEventListener('click', async e => {
   if(d.go === 'confirm'){ state.view = 'confirm'; window.scrollTo(0, 0); return render(); }
   if(d.open) return openOrder(d.open);
   if(d.door !== undefined){ const i = +d.door; if(i < 0 || i >= state.order.form.rows.length) return;
-    state.i = i; state.view = 'door'; window.scrollTo(0, 0); return render(); }
+    state.i = i; state.view = 'door'; KB.sel = null; KB.buf = ''; window.scrollTo(0, 0); return render(); }
   if(d.set){
     const r = state.order.form.rows[state.i]; r.final = r.final || {};
     const v = d.v;
@@ -1454,6 +1552,7 @@ document.addEventListener('click', async e => {
       const L = libLists(r); g[d.part] = v; r.final.hSize = hingeText(g.size || (d.part === 'rad' ? L.sizes[0] : ''), g.rad || (d.part === 'size' ? L.radii[0] : ''));
       touch(r); return render(); }
     r.final[d.set] = String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);
+    if(d.set === 'floorReveal') applySlab(r);   // 1.22: the floor reveal changes the slab height
     touch(r); return render();
   }
   if(d.confirm){

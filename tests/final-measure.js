@@ -141,11 +141,15 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('door 1 done', /This door is done/.test(await page.innerText('#app')), await page.innerText('#app'));
   await page.click('#dock .primary');                            // Next door (3)
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
-  // 1.9: a single swing is asked only the slab width and height, whole inches
-  const sw = await page.$$eval('[data-set="slabW"]', b => b.map(x => x.dataset.v)), sh = await page.$$eval('[data-set="doorH"]', b => b.map(x => x.dataset.v));
-  check('single swing: slab widths 12 to 36 by 2, heights 80 84 90 96, no opening boxes', sw.join() === '12,14,16,18,20,22,24,26,28,30,32,34,36' && sh.join() === '80,84,90,96' &&
-    !(await page.$('[data-padof]')) && !(await page.$('[data-set="astragal"]')), [sw, sh]);
-  await page.click('[data-set="slabW"][data-v="32"]'); await page.click('[data-set="doorH"][data-v="84"]');
+  // 1.22: a single swing takes the measured opening; the slab is worked out by the slab size rules
+  check('single swing: opening width and height boxes, no slab chips', !!(await page.$('[data-padof="openW"]')) && !!(await page.$('[data-padof="openH"]')) &&
+    !(await page.$('[data-set="slabW"]')) && !(await page.$('[data-set="doorH"]')) && !(await page.$('[data-set="astragal"]')), null);
+  await size('openW', 32.25); await size('openH', 85);
+  const slabLine = await page.evaluate(() => [...document.querySelectorAll('.kv span')].map(x => x.textContent).join('|'));
+  check('opening 32 1/4 x 85 makes a 32 x 84 slab (0.4 over a stock width hangs uncut, up to 3/4 extra floor gap)', /32" x 84"/.test(slabLine), slabLine);
+  await page.click('[data-set="floorReveal"][data-v="0.2500"]');
+  check('a 1/4 floor reveal on 85 still 84 (84.66 door, 0.66 gap)', /32" x 84"/.test(await page.innerText('#app')), null);
+  await page.click('[data-set="floorReveal"][data-v="0.5000"]');
   check('a swing slab is now asked swing, hinges, backset and handle (1.6)', !!(await page.$('[data-set="hQty"]')) && !!(await page.$('[data-set="lock"]')), null);
   const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
   const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));
