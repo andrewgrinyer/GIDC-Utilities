@@ -52,7 +52,7 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
 #whoami.show{display:flex}
 /* People and logins. Employee accounts are managed here now, on the page
    everyone already starts from, rather than inside the measurement app. */
-#people{display:none;width:min(1120px, calc(100vw - 32px));position:relative;left:50%;
+#people{display:none;width:min(1320px, calc(100vw - 32px));position:relative;left:50%;
   transform:translateX(-50%);margin:0 0 28px;background:var(--card);
   border:1px solid var(--rule);border-radius:14px;padding:20px 22px}
 #people.show{display:block}
@@ -100,6 +100,31 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
   border:1px solid var(--rule);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.08)}
 #people details.more .menu .mini{margin:0;text-align:left;white-space:nowrap}
 #people select.needs{border-color:#C80000}
+/* Tools 3.20, Andrew 15 Dec: the buttons at the end of each row were cut
+   off, and the More menu was clipped inside the scrolling box. The box no
+   longer scrolls; on a screen too narrow for the table each person becomes
+   a card instead, with every part labelled. */
+#people .scroll{overflow:visible}
+#people td.seen{font-size:13px;min-width:120px;max-width:170px}
+#people td.tick .lbl{display:none}
+#people td.seen .sub{display:block;font-size:12px}
+#people .warn{color:#9A4A12}
+#people td[data-l]::before{content:none}
+@media (max-width:1180px){
+  #people table,#people tbody,#people tr,#people td{display:block;width:auto}
+  #people thead{display:none}
+  #people tr{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin:0 0 12px}
+  #people td{border:0;padding:5px 0}
+  #people td[data-l]::before{content:attr(data-l);display:block;font-size:12px;
+    color:var(--muted);font-weight:600;margin:0 0 3px}
+  #people td.acts{text-align:left;width:auto;padding-top:8px}
+  #people td.seen{max-width:none}
+  #people td.tick .lbl{display:inline}
+  #people td.acts .mini{margin:0 4px 0 0}
+  #people details.more .menu{left:0;right:auto}
+  #people .dealer{flex-wrap:wrap}
+  #people .dealer select[data-dealerof]{max-width:100%}
+}
 #whoami button{margin-left:auto;border:1px solid var(--rule);background:var(--card);
   border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer}
 #whoami button:hover{border-color:var(--brass-line);color:var(--brass-line)}
@@ -329,6 +354,18 @@ const APPS = [
     icon: 'globe'
   },
   {
+    /* Tools 3.19, Andrew 15 Dec: a copy of the Production Board with arrows
+       at the top to move a week back or forward. Project Management only;
+       the board itself has no arrows (Andrew). Same tables and the same
+       who: can_see_production_board(). */
+    name: 'Schedule Viewer',
+    group: 'Project Management',
+    desc: 'The Production Board for any week: Cut, Prime, Paint and Packaging schedules and installs by truck, with arrows to go back and forward a week at a time.',
+    url:  './schedule/',
+    icon: 'calendar',
+    who:  'team'
+  },
+  {
     name: 'Inventory Value',
     group: 'Accounting',
     desc: 'Everything on the shelf with a value: doors, paint and every supplies list, on hand times the price of one, with totals.',
@@ -375,6 +412,7 @@ const ICONS = {
   map:    '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
   phone:  '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
   present:'<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/><path d="M10 8l4 2-4 2z"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="1"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M10 14l-2 2 2 2M14 14l2 2-2 2"/>',
   cart:   '<path d="M3 4h2l2.4 11h11.2L21 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>'
 };
 
@@ -511,9 +549,21 @@ function loadPeople(){
     getJSON('/rest/v1/dealers?select=id,name,active&order=name').catch(function(){ return []; }),
     getJSON('/rest/v1/app_settings?select=value&key=eq.require_verified_email')
       .then(function(rows){ return rows.length ? rows[0].value === 'true' : null; })
+      .catch(function(){ return null; }),
+    /* Tools 3.20: last sign in and whether the password has been chosen,
+       from people-login-status.sql (administrators only, the database
+       decides). Before that file has run the column is simply left out. */
+    GIDCAuth.api('/rest/v1/rpc/people_login_status',
+        {method:'POST', headers: GIDCAuth.headers(true), body: '{}'})
+      .then(function(r){ return r.ok ? r.json() : null; })
       .catch(function(){ return null; })
   ]).then(function(got){
     PEOPLE.rows = got[0]; PEOPLE.dealers = got[1]; PEOPLE.verify = got[2];
+    PEOPLE.seen = null;
+    if(Array.isArray(got[3])){
+      PEOPLE.seen = {};
+      got[3].forEach(function(s){ PEOPLE.seen[s.id] = s; });
+    }
     /* dealer_role arrives with two-sided-access.sql. A list without it is
        the old shape, which this screen cannot change safely. */
     PEOPLE.twoSided = !PEOPLE.rows.length || 'dealer_role' in PEOPLE.rows[0];
@@ -560,6 +610,30 @@ function patchProfile(id, change){
     });
 }
 
+/* Tools 3.20, Andrew 15 Dec: when somebody last signed in, and whether
+   they have set up their account. An invitation makes a login with no
+   password; choosing one on the invitation link is setting it up. */
+function whenSeen(iso){
+  var d = new Date(iso), now = new Date();
+  var day = function(x){ return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+  var ago = Math.round((day(now) - day(d)) / 86400000);
+  var time = d.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
+  if(ago === 0) return 'Today ' + time;
+  if(ago === 1) return 'Yesterday ' + time;
+  return d.toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'});
+}
+function seenCell(s){
+  if(!s) return '<td class="seen" data-l="Last sign in"><span class="sub">Not known</span></td>';
+  var first = s.last_sign_in_at ? esc(whenSeen(s.last_sign_in_at))
+                                : '<span class="sub">Never</span>';
+  var second = s.has_password
+    ? '<span class="sub">Account set up</span>'
+    : '<span class="sub warn">Invitation not accepted' +
+        (s.invited_at || s.created_at ? ', sent ' + esc(whenSeen(s.invited_at || s.created_at)) : '') +
+        '</span>';
+  return '<td class="seen" data-l="Last sign in">' + first + second + '</td>';
+}
+
 function drawPeople(loading, err){
   var h = '<h2>People and logins</h2>' +
     '<p class="sub">Every login for this site, the dealer portal and the measurement app. ' +
@@ -602,8 +676,9 @@ function drawPeople(loading, err){
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
     (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
+    (PEOPLE.seen ? '<th title="When they last signed in, and whether they have chosen a password">Last sign in</th>' : '') +
     '<th></th></tr></thead><tbody>';
-  if(!PEOPLE.rows.length) h += '<tr><td colspan="6">Nobody yet.</td></tr>';
+  if(!PEOPLE.rows.length) h += '<tr><td colspan="7">Nobody yet.</td></tr>';
   PEOPLE.rows.forEach(function(u){
     var self = ME && u.id === ME.id;
     var editing = PEOPLE.editing === u.id;
@@ -620,21 +695,22 @@ function drawPeople(loading, err){
           '<span class="mail">' + esc(u.email || '—') + '</span></td>') +
       /* Your own team access is not yours to change here: one slip and the
          last administrator is gone. */
-      '<td>' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
+      '<td data-l="Team access">' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
         : '<select data-team="' + esc(u.id) + '">' +
           options(TEAM_PICK, TEAM_LABEL, u.role || '', 'None') + '</select>') + '</td>' +
-      (tech ? '<td class="tick"><label><input type="checkbox" data-mtech="' + esc(u.id) + '"' +
+      (tech ? '<td class="tick" data-l="Measure Tech"><label><input type="checkbox" data-mtech="' + esc(u.id) + '"' +
         (u.measure_tech ? ' checked' : '') + (self && u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
-        '> Final Measure</label></td>' : '') +
-      '<td><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
+        '><span class="lbl"> Final Measure</span></label></td>' : '') +
+      '<td data-l="Dealer access"><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
                 esc(u.id) + '">' + dealerOptions(u.dealer_id || '') + '</select>' : '') +
       '</div></td>' +
       (PEOPLE.verify !== null
-        ? '<td>' + (u.email_verified ? '<span class="ok">Confirmed</span>'
+        ? '<td data-l="Address">' + (u.email_verified ? '<span class="ok">Confirmed</span>'
                                      : '<span class="sub">Not yet</span>') + '</td>'
         : '') +
+      (PEOPLE.seen ? seenCell(PEOPLE.seen[u.id]) : '') +
       '<td class="acts">' +
       (editing
         ? '<button class="mini go" data-usave="' + esc(u.id) + '">Save</button>' +
@@ -892,6 +968,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.18 · 14 Dec 2026</div>
+<div class="gidc-build">Tools 3.21 · 16 Dec 2026</div>
 </body>
 </html>

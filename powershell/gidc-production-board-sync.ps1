@@ -1,5 +1,5 @@
 # =====================================================================
-#  GIDC  ·  live production board sync   (Tools 3.18, 14 Dec 2026)
+#  GIDC  ·  live production board sync   (Tools 3.18, 14 Dec 2026; wider window Tools 3.19)
 #
 #  Andrew, 14 Dec 2026: the paper Cut, Prime, Paint and Packaging
 #  schedules on the shop board become a TV page on the tools site that
@@ -8,7 +8,8 @@
 #
 #  Access cannot tell anybody it changed, so this runs all the time and
 #  reads Access every 20 seconds. When anything is different from the
-#  last look it sends the whole two weeks to Supabase in one go, and the
+#  last look it sends the whole window (4 weeks back to 8 weeks ahead
+#  since Tools 3.19) to Supabase in one go, and the
 #  TV redraws within a few seconds of that. When nothing changed it only
 #  says "still here" every few minutes, so the TV can warn if this stops.
 #
@@ -65,6 +66,11 @@ param(
   [string] $LogDir = "C:\GIDC\logs",
   [int]    $Seconds = 20,
   [int]    $HeartbeatMinutes = 3,
+  # Tools 3.19 (Andrew 15 Dec): the Schedule Viewer pages back and forward a
+  # week at a time, so more than the board's two weeks is sent. The board
+  # itself still shows only this week and next.
+  [int]    $WeeksBack = 4,
+  [int]    $WeeksAhead = 8,
   [switch] $Once,
   [switch] $NoRun      # load the functions only (used by the tests)
 )
@@ -147,12 +153,14 @@ function InChunks($ids, [scriptblock] $each) {
   }
 }
 
-# ---- the window: Monday this week to Sunday next week -------------------------
+# ---- the window: Monday $WeeksBack weeks ago to the Sunday $WeeksAhead weeks
+#      after this week (Tools 3.19; it was this week and next only) -------------
 function Window {
   $today = (Get-Date).Date
   $back = ([int]$today.DayOfWeek + 6) % 7          # Monday = 0
-  $from = $today.AddDays(-$back)
-  return @{ from = $from; to = $from.AddDays(13) }
+  $monday = $today.AddDays(-$back)
+  $ahead = [Math]::Max(1, $WeeksAhead)             # the board always needs next week
+  return @{ from = $monday.AddDays(-7 * [Math]::Max(0, $WeeksBack)); to = $monday.AddDays(7 * ($ahead + 1) - 1) }
 }
 
 # ---- one look at Access, as one snapshot ---------------------------------------

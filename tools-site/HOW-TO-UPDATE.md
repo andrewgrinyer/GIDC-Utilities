@@ -1,6 +1,6 @@
 # GIDC Tools, all in one
 
-One Cloudflare Pages project serves the landing page and fifteen tools. Upload this
+One Cloudflare Pages project serves the landing page and sixteen tools. Upload this
 zip to the project that already answers on tools.gidc.ca and everything goes
 live together.
 
@@ -8,6 +8,7 @@ live together.
     tools.gidc.ca/dashboard/     Company Dashboard
     tools.gidc.ca/production/    Daily Production
     tools.gidc.ca/board/         Production Board, the live TV page (everybody who works here)
+    tools.gidc.ca/schedule/      Schedule Viewer, the board with week arrows (everybody who works here)
     tools.gidc.ca/goback/        Go Back Required
     tools.gidc.ca/gobacks/       Go Backs
     tools.gidc.ca/estimate/      Summary Estimate
