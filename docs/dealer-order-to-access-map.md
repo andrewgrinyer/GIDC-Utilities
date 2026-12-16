@@ -6,10 +6,24 @@ Final draft for approval, 11 Dec 2026. Nothing is built. Every value is written 
 
 1. A Grinyer admin opens the order on the dealer portal and presses **Write To Access**.
 2. The portal shows exactly what will be written (and, on a split part, which doors will be taken off the original job). Nothing happens until the admin presses **Yes, Write It**.
-3. A small program that runs all the time on SVR-GDDC hears about it within seconds and writes everything into Grinyer_be.accdb (the back end only) in one go: all of it or none of it.
+3. A small program that runs all the time on SVR-GDDC hears about it within seconds, first copies the whole order down to the server, and only then writes it into Grinyer_be.accdb (the back end only) locally, in one go: all of it or none of it. See Protecting Access From Corruption.
 4. The portal is linked to the new job straight away and shows "Written to Access, Job 5292".
 
 **Outside dealer orders** (SFD, CIN, CDC, PIT) get all three parts below. **Grinyer orders** already have their customer and job in Access, so only Part 3 (the doors) is written into that job.
+
+## Protecting Access From Corruption (Andrew, 16 Dec)
+
+Nothing is ever written into Access over the internet. The work is done in two separate steps on SVR-GDDC:
+
+1. **Move.** The program on the server downloads the whole order from Supabase in one piece and saves it as a file in a local folder (C:\GIDC\access-write\incoming). It checks the file is complete (every door line there, a checksum matching what Supabase sent). An incomplete or damaged download is thrown away and fetched again. Access is not touched in this step.
+2. **Write.** Only then does it open the database, on the server's own disk by its local path (D:\ServerFolders\GIDC Database\Grinyer_be.accdb, not the network share), and write the order from that local file in one transaction: every row goes in, or none do. No internet connection is open while Access is being written.
+
+Also:
+- Before each write, a copy of Grinyer_be.accdb is taken (the last 20 kept), as well as the nightly backup and Datto.
+- One order at a time, never two writes at once.
+- If Access is busy or locked, the write waits and tries again; it never forces its way in.
+- The local order file and a log of every row written are kept, so any order can be traced or taken back out.
+- After writing, the program reads the rows back from Access and checks them against the file before it tells the portal "written".
 
 ---
 
