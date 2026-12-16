@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'gidc-prld-common.ps1')
 $pass = 0; $fail = 0
-function R($ok, $msg) { if ($ok) { $script:pass++; Write-Host "PASS $msg" } else { $script:fail++; Write-Host "FAIL $msg" } }
+function Check-It($ok, $msg) { if ($ok) { $script:pass++; Write-Host "PASS $msg" } else { $script:fail++; Write-Host "FAIL $msg" } }
 
 Write-Host '== 1. PRLD files against their XML'
 foreach ($f in Get-ChildItem (Join-Path $Root '2026') -Recurse -Filter *.prld -ErrorAction SilentlyContinue) {
@@ -20,10 +20,10 @@ foreach ($f in Get-ChildItem (Join-Path $Root '2026') -Recurse -Filter *.prld -E
     $p = Read-Prld ([IO.File]::ReadAllBytes($f.FullName))
     $xmlF = Join-Path $f.DirectoryName ($f.BaseName + '.xml')
     if (Test-Path -LiteralPath $xmlF) {
-      try { $n = Test-FdpXml $xmlF $p; R $true ("{0}: '{1}' {2} openings match its XML" -f $f.Name, $p.Project, $n) }
-      catch { R $false ("{0}: '{1}' [{2}] vs XML: {3}" -f $f.Name, $p.Project, ($p.Openings -join ' '), $_.Exception.Message) }
+      try { $n = Test-FdpXml $xmlF $p; Check-It $true ("{0}: '{1}' {2} openings match its XML" -f $f.Name, $p.Project, $n) }
+      catch { Check-It $false ("{0}: '{1}' [{2}] vs XML: {3}" -f $f.Name, $p.Project, ($p.Openings -join ' '), $_.Exception.Message) }
     } else { Write-Host ("INFO {0}: '{1}' openings {2} (no XML beside it)" -f $f.Name, $p.Project, ($p.Openings -join ' ')) }
-  } catch { R $false ("{0}: {1}" -f $f.FullName, $_.Exception.Message) }
+  } catch { Check-It $false ("{0}: {1}" -f $f.FullName, $_.Exception.Message) }
 }
 
 Write-Host '== 2. Access lookup and folder finder'
@@ -37,14 +37,14 @@ foreach ($m in $months) {
     if ($parts.Count -lt 2) { Write-Host "SKIP $($d.Name) (no 'Last, First')"; continue }
     $last = $parts[0].Trim(); $first = $parts[1].Trim()
     $sql = "select top 3 o.OrderID from Estimates as e inner join Orders as o on o.OrderID = e.OrderID where e.LastName = '" + ($last -replace "'", "''") + "' and e.FirstName = '" + ($first -replace "'", "''") + "' order by o.SalesDate desc"
-    try { $rs = $cn.Execute($sql) } catch { R $false "$($d.Name): Access query failed $($_.Exception.Message)"; continue }
+    try { $rs = $cn.Execute($sql) } catch { Check-It $false "$($d.Name): Access query failed $($_.Exception.Message)"; continue }
     if ($rs.EOF) { Write-Host "SKIP $($d.Name) (no Access order for '$last, $first')"; $rs.Close(); continue }
     $id = $rs.Fields.Item(0).Value; $rs.Close()
     try {
       $acc = Get-AccessOrder $Database $id
       $got = Find-OrderFolder $Root $acc -NoCreate
       R ($got.Path -eq $d.FullName -and -not $got.Made) ("{0} -> order {1} sold {2:yyyy-MM-dd} -> {3}{4}" -f $d.Name, $id, $acc.SalesDate, $got.Path.Substring($Root.Length), $(if ($got.Made) { ' (WOULD MAKE NEW)' } else { '' }))
-    } catch { R $false ("{0} -> order {1}: {2}" -f $d.Name, $id, $_.Exception.Message) }
+    } catch { Check-It $false ("{0} -> order {1}: {2}" -f $d.Name, $id, $_.Exception.Message) }
   }
 }
 $cn.Close()
