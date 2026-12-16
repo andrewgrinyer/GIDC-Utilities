@@ -23,6 +23,12 @@ begin
        set email = regexp_replace(email, '\morder@grinyer\.ca\M', 'orders@grinyer.ca', 'gi')
      where email ~* '\morder@grinyer\.ca\M';
   end if;
+  -- 16 Dec 2026: Grinyer's own dealer row (Grinyer Interior Doors & Closets) still had order@.
+  if to_regclass('public.dealers') is not null then
+    update public.dealers
+       set email = regexp_replace(email, '\morder@grinyer\.ca\M', 'orders@grinyer.ca', 'gi')
+     where email ~* '\morder@grinyer\.ca\M';
+  end if;
 end $$;
 
 -- Every place order@grinyer.ca is still written. No rows = all clear.
