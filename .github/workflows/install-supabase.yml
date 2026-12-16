@@ -72,6 +72,7 @@ jobs:
       SQL_FILES: ${{ inputs.sql }}
       FUNCTIONS: ${{ inputs.functions }}
       OVERRIDE: ${{ inputs.override_safety_check }}
+      RESEND_API_KEY: ${{ inputs.mode == 'logs' && secrets.RESEND_API_KEY || '' }}
     steps:
       - name: Get the branch
         uses: actions/checkout@v5
@@ -118,13 +119,19 @@ jobs:
             fid=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions/$fn" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '.id')
             echo "=== $fn ($fid) calls, last 36 hours"
             q="select timestamp, m.function_id, r.method, resp.status_code from function_edge_logs cross join unnest(metadata) as m cross join unnest(m.request) as r cross join unnest(m.response) as resp where m.function_id = '$fid' order by timestamp desc limit 50"
-            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
               --data-urlencode "sql=$q" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // . | .[]?' | head -60
             echo "=== $fn console lines, last 36 hours"
             q="select timestamp, event_message, m.level from function_logs cross join unnest(metadata) as m where m.function_id = '$fid' order by timestamp desc limit 80"
-            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
               --data-urlencode "sql=$q" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // . | .[]?' | cut -c1-600 | head -90
           done
+          if [ -n "${RESEND_API_KEY:-}" ]; then
+            echo "=== Resend: last 25 emails (to, subject, time, last event)"
+            curl -sS "https://api.resend.com/emails?limit=25" -H "Authorization: Bearer $RESEND_API_KEY" | jq -c '.data[]? | {to, from, subject, created_at, last_event}'
+            echo "=== Resend: sending domains"
+            curl -sS "https://api.resend.com/domains" -H "Authorization: Bearer $RESEND_API_KEY" | jq -c '.data[]? | {name, status}'
+          fi
 
       - name: SQL files
         if: inputs.sql != ''
