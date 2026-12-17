@@ -742,7 +742,7 @@ function drawPallets(){
   if(!on) return;
   var from = addDays(TODAY, -27);
   var list = PALLETS.filter(function(p){ return p.day >= from; }).slice().reverse();
-  $('palsub').textContent = 'The last four weeks from the dealer portal, by the day each pallet was packed (the latest Packaging Date in Access of the orders on it). ' +
+  $('palsub').textContent = 'The last four weeks from the dealer portal, by the day each pallet was packed (the first Packaging Date in Access of the orders on it). ' +
     'Foam is each door\u2019s height on the order plus 12".';
   if(!list.length){ $('pals').innerHTML = '<tr><td><div class="empty">No pallets in the last four weeks.</div></td></tr>'; drawAhead(); return; }
   var doors = sum(list, function(p){ return p.doors; }), foam = sum(list, function(p){ return p.foam_in; });

@@ -9,13 +9,13 @@ with lines as (
              * (coalesce(substring(r->>'height' from '^\s*(\d+(?:\.\d+)?)')::numeric, 80) + 12) end) as foam
     from lines group by pid
 ), packs as (
-  select po.pallet_id::text as pid, max(s.packed_on) filter (where s.packed_on <= current_date) as last_packed,
+  select po.pallet_id::text as pid, min(s.packed_on) filter (where s.packed_on <= current_date) as first_packed,
          bool_and(s.packed_on > current_date) as waiting
     from pallet_orders po join dealer_orders o on o.id::text = po.order_id::text
     left join access_dealer_orders s on s.order_id = o.access_order_id group by po.pallet_id::text
 ), days as (
   select p.id::text as pid, p.name, p.built_on,
-         case when k.last_packed is not null then greatest(p.built_on, k.last_packed) when k.waiting then null else p.built_on end as day
+         case when k.first_packed is not null then greatest(p.built_on, k.first_packed) when k.waiting then null else p.built_on end as day
     from pallets p left join packs k on k.pid = p.id::text
 )
 select jsonb_build_object('today', current_date,

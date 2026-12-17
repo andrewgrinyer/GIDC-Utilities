@@ -19,9 +19,12 @@
 -- 17 December: three skids packed, stock still showed 6). A pallet made
 -- in the portal on 26 November for Chicago had its orders packed on 17
 -- December, so going by the day it was made it fell before the 27
--- November count and never came off stock. The day is now the latest
--- Packaging Date in Access of the orders on it, up to today; before that
--- the day it was made. A pallet with no order packed yet is not used.
+-- November count and never came off stock. The day is now the first
+-- Packaging Date in Access of the orders on it (the day the skid was
+-- started on the floor; an order added to it later does not move it),
+-- never before the day it was made. A pallet whose orders have no
+-- Packaging Date keeps the day it was made. A pallet whose orders are
+-- all still to be packed is not used yet.
 create or replace function public.supply_pallet_use(p_from date)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare out jsonb; packed boolean;
@@ -52,8 +55,8 @@ begin
     ), packs as (
       %s
     ), days as (
-      select p.id::text as pid, p.name, p.built_on, k.last_packed, k.waiting,
-             case when k.last_packed is not null then greatest(p.built_on, k.last_packed)
+      select p.id::text as pid, p.name, p.built_on, k.first_packed, k.waiting,
+             case when k.first_packed is not null then greatest(p.built_on, k.first_packed)
                   when k.waiting then null
                   else p.built_on end as day
         from pallets p left join packs k on k.pid = p.id::text
@@ -65,17 +68,17 @@ begin
      where y.day is not null and y.day >= $1
   $q$,
   case when packed then
-    -- the latest Packaging Date of its orders up to today; waiting = orders on
+    -- the first Packaging Date of its orders up to today; waiting = orders on
     -- it but none packed yet (every date still to come)
     $p$select po.pallet_id::text as pid,
-              max(s.packed_on) filter (where s.packed_on <= current_date) as last_packed,
+              min(s.packed_on) filter (where s.packed_on <= current_date) as first_packed,
               bool_and(s.packed_on > current_date) as waiting
          from pallet_orders po
          join dealer_orders o on o.id::text = po.order_id::text
          left join access_dealer_orders s on s.order_id = o.access_order_id
         group by po.pallet_id::text$p$
   else
-    $p$select null::text as pid, null::date as last_packed, null::boolean as waiting where false$p$
+    $p$select null::text as pid, null::date as first_packed, null::boolean as waiting where false$p$
   end) into out using p_from;
   return out;
 end $$;

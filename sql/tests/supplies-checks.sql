@@ -236,5 +236,15 @@ set role authenticated;
 select (select jsonb_agg(x->>'name') from jsonb_array_elements(supply_pallet_use('2026-01-01')) x) as names;
 reset role;
 
+\echo -- an order packed later added to SFD 1 does not move it (want SFD 1 day still TODAY, not next week)
+insert into access_dealer_orders values (7, '7', current_date + 5) on conflict do nothing;
+insert into dealer_orders(id, dealer_id, status, access_order_id, form) values
+  (md5('o4')::uuid, md5('d1')::uuid, 'in_production', 7, '{"rows":[{"doorType":"Single Swing","qty":"1","height":"80"}]}') on conflict (id) do nothing;
+insert into pallet_orders values (md5('o4')::uuid, md5('pa')::uuid, 3) on conflict do nothing;
+select pg_temp.as_who('admin');
+set role authenticated;
+select (select jsonb_agg(replace(x->>'day', current_date::text, 'TODAY')) from jsonb_array_elements(supply_pallet_use('2026-01-01')) x) as days;
+reset role;
+
 \echo -- packaging list seeded (want 7 items, Uline packs, tape counted only)
 select shop_name, unit, uses, per_unit, order_step, pack_name from supply_items where category = 'packaging' order by sort;
