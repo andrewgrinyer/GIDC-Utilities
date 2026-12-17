@@ -227,7 +227,7 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
     <div id="setbody"></div>
   </details>
 </div>
-<div class="gidc-build">Order Supplies 1.6 &middot; 30 Nov 2026</div>
+<div class="gidc-build">Order Supplies 1.7 &middot; 17 Dec 2026</div>
 
 <script>
 (function(){
@@ -421,8 +421,13 @@ function pack(cuts, len){
 }
 function rowsFor(it, from, to){
   return SCHED.filter(function(s){ return s.uses === it.uses && (s.spec || '') === (it.spec || '') &&
-                                         (!from || s.need_on >= from) && (!to || s.need_on <= to); });
+                                         (!from || s.need_on >= from) && (!to || s.need_on <= to) &&
+                                         !(from === TODAY && packedToday(s)); });
 }
+/* A pallet packed today is already gone from the floor (Andrew, 17
+   December: two skids packed today should be off stock today), so it
+   comes off stock now and is not counted again as need to come. */
+function packedToday(s){ return !!s.pallet && !s.ahead && s.need_on === TODAY; }
 function unitsFor(it, rows){
   if(!it.uses || !rows.length) return 0;
   var waste = 1 + (Number(it.waste_pct) || 0) / 100, per = Number(it.per_unit) || 0;
@@ -547,7 +552,8 @@ function stockOf(it){
   if(!last) ins.forEach(function(r){ if(!firstIn || r.received_on < firstIn) firstIn = r.received_on; });
   if(!last && firstIn) since = addDays(firstIn, -1);
   var got = sum(ins.filter(function(r){ return !since || r.received_on > since; }), function(r){ return r.qty; });
-  var used = since ? unitsFor(it, realRows(rowsFor(it, addDays(since, 1), addDays(TODAY, -1)))) : 0;
+  var today = since && since < TODAY ? SCHED.filter(function(s){ return packedToday(s) && s.uses === it.uses && (s.spec || '') === (it.spec || ''); }) : [];
+  var used = since ? unitsFor(it, realRows(rowsFor(it, addDays(since, 1), addDays(TODAY, -1))).concat(today)) : 0;
   var onOrder = sum(linesFor(it, function(o){ return o.status === 'requested'; }), function(x){ return toCome(x.o, x.l); });
   var now = last ? Number(last.qty) + got - used : firstIn ? got - used : null;
 
@@ -736,7 +742,7 @@ function drawPallets(){
   if(!on) return;
   var from = addDays(TODAY, -27);
   var list = PALLETS.filter(function(p){ return p.day >= from; }).slice().reverse();
-  $('palsub').textContent = 'The last four weeks from the dealer portal, by the day each pallet was started. ' +
+  $('palsub').textContent = 'The last four weeks from the dealer portal, by the day each pallet was packed (the latest Packaging Date in Access of the orders on it). ' +
     'Foam is each door\u2019s height on the order plus 12".';
   if(!list.length){ $('pals').innerHTML = '<tr><td><div class="empty">No pallets in the last four weeks.</div></td></tr>'; drawAhead(); return; }
   var doors = sum(list, function(p){ return p.doors; }), foam = sum(list, function(p){ return p.foam_in; });
