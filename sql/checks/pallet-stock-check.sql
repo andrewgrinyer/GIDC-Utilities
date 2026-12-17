@@ -7,7 +7,7 @@ select jsonb_build_object(
                    from (select * from supply_counts c where c.item_id = i.id order by counted_on desc, created_at desc limit 4) c),
       'receipts', (select jsonb_agg(jsonb_build_object('qty', r.qty, 'on', r.received_on)) from supply_receipts r
                      join supply_order_lines l on l.id = r.line_id where l.item_id = i.id)))
-      from supply_items i where i.category = 'PKG'),
+      from supply_items i where i.category = 'packaging'),
   'pallets', (select jsonb_agg(x order by x->>'built_on', x->>'name') from (
       select to_jsonb(p) || jsonb_build_object(
              'orders', (select count(*) from pallet_orders po where po.pallet_id = p.id),
