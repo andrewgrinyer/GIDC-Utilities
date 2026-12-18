@@ -11,7 +11,7 @@
 .sched{width:300px;background:#fff;border-right:1px solid #cfd6df;padding:12px;overflow:hidden}
 .sched h3{margin:2px 0 10px;font-size:17px}.o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:9px;font-size:14px}
 .o .n{font-weight:700;font-size:16px}.o .m{color:#555;margin-top:2px}.bar{height:8px;background:#e5e7eb;border-radius:4px;margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
-.o.L{border:3px solid #2563eb;background:#eff6ff}.o.R{border:3px solid #9333ea;background:#faf5ff}
+.o.R{border:3px solid #2563eb;background:#eff6ff}.o.L{border:3px solid #9333ea;background:#faf5ff}
 .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;margin-top:6px;color:#fff}
 .btns{display:flex;gap:6px;margin-top:7px}.btns span{flex:1;text-align:center;border:1px solid #9aa5b4;border-radius:7px;padding:4px 0;font-size:13px}
 .pane{flex:1;display:flex;flex-direction:column;padding:10px 12px;min-width:0}
@@ -42,8 +42,8 @@ tr.sel td{background:#fff7d6}tr.done td{color:#6b7280;text-decoration:line-throu
 <div class="scan"><div class="box">&#9646; Ready to scan</div><div class="toast">&#10003; Door 1 Passive cut · Job 5046 NEWman · Access updated</div></div></div>
 <div class="main">
 <div class="sched"><h3>Cut Schedule · Thu 18 Dec</h3>
-<div class="o L"><div class="n">5046 NEWman, 4235</div><div class="m">Pure White · 2 doors · 2 panels</div><div class="bar"><i style="width:50%"></i></div><div class="m">1 of 2 cut</div><span class="tag" style="background:#2563eb">OPEN LEFT · CNC</span></div>
-<div class="o R"><div class="n">5102 Patel, Raj</div><div class="m">Extra White · 9 doors · 13 panels</div><div class="bar"><i style="width:31%"></i></div><div class="m">4 of 13 cut</div><span class="tag" style="background:#9333ea">OPEN RIGHT · MANUAL</span></div>
+<div class="o R"><div class="n">5046 NEWman, 4235</div><div class="m">Pure White · 2 doors · 2 panels</div><div class="bar"><i style="width:50%"></i></div><div class="m">1 of 2 cut</div><span class="tag" style="background:#2563eb">OPEN RIGHT · CNC</span></div>
+<div class="o L"><div class="n">5102 Patel, Raj</div><div class="m">Extra White · 9 doors · 13 panels</div><div class="bar"><i style="width:31%"></i></div><div class="m">4 of 13 cut</div><span class="tag" style="background:#9333ea">OPEN LEFT · MANUAL</span></div>
 <div class="o"><div class="n">5088 SFD Benech, 6860</div><div class="m">Pure White · 12 doors · 12 panels</div><div class="bar"><i style="width:0"></i></div><div class="m">0 of 12 cut</div><div class="btns"><span>Open Left</span><span>Open Right</span></div></div>
 <div class="o"><div class="n">5091 Morrison, Kate</div><div class="m">Alabaster · 6 doors · 8 panels</div><div class="bar"><i style="width:0"></i></div><div class="m">0 of 8 cut</div><div class="btns"><span>Open Left</span><span>Open Right</span></div></div>
 <div class="o" style="opacity:.6"><div class="n">5079 CIN Byers, 5625</div><div class="m">Pure White · 4 doors · 4 panels</div><div class="bar"><i style="width:100%"></i></div><div class="m">All cut</div></div>
@@ -51,21 +51,7 @@ tr.sel td{background:#fff7d6}tr.done td{color:#6b7280;text-decoration:line-throu
 </div>
 
 <div class="pane">
-<div class="ph"><span class="side" style="background:#2563eb">LEFT · CNC</span><div><div class="t">5046 NEWman, 4235</div><div class="s">Pure White · Cut Thu 18 Dec · Dealer CIN</div></div><div class="p">1 / 2 cut</div></div>
-<div class="warn" style="background:#c00000">DOUBLE DOORS WITH ASTRAGAL: see note on drawing 1</div>
-<table><tr><th class="ck"></th><th>#</th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Scans</th></tr>
-<tr class="done"><td class="ck"><span class="cbx on">&#10003;</span></td><td>1</td><td>Door 1 Passive (B)</td><td>Double Swing AST</td><td>35 5/16 x 94 9/16</td><td>Solid 1 3/8" · 15 Lite Clear</td><td>1/1</td></tr>
-<tr class="sel"><td class="ck"><span class="cbx"></span></td><td>2</td><td><b>Door 1 Active (A)</b></td><td>Double Swing AST</td><td>35 5/16 x 94 7/16</td><td>Solid 1 3/8" · 15 Lite Clear</td><td>0/1</td></tr>
-</table>
-<div class="draw"><div class="col"><div class="ban2">DOUBLE SWING AST · SOLID CORE 1 3/8" · 15 LITE CLEAR</div><div class="ast2">FLAT ASTRAGAL</div><div class="img"><img src="page-1.png"></div></div>
-<div class="info"><div class="big">Door 1 Active</div><div><span class="chip">Double Swing AST</span><span class="chip">Solid Core</span><span class="chip">1 3/8"</span><span class="chip">15 Lite Clear</span><span class="chip">Kitchen</span></div>
-<div class="pg"><span>Passive (B)</span><span class="on">Active (A)</span></div>
-<div class="note">Prodim drawing from the job folder (1.pdf holds both doors). Passive is listed and shown first, then Active. The black banner and the astragal note sit above the drawing, never on top of it.</div>
-<div class="note">Astragal from the drawing: 0.000, so Flat Astragal. A number such as 0.375 shows as 3/8" T-Astragal Required.</div></div></div>
-</div>
-
-<div class="pane" style="padding-left:0">
-<div class="ph"><span class="side" style="background:#9333ea">RIGHT · MANUAL</span><div><div class="t">5102 Patel, Raj</div><div class="s">Extra White · Cut Thu 18 Dec · Retail</div></div><div class="p">4 / 13 cut</div></div>
+<div class="ph"><span class="side" style="background:#9333ea">LEFT · MANUAL</span><div><div class="t">5102 Patel, Raj</div><div class="s">Extra White · Cut Thu 18 Dec · Retail</div></div><div class="p">4 / 13 cut</div></div>
 <div class="warn" style="background:#b45309">THIS ORDER HAS DOUBLE STILED (RE-STILE) DOORS: 4 Master Closet</div>
 <div class="warn" style="background:#c00000">MIX OF HOLLOW AND SOLID CORE DOORS ON THIS ORDER</div>
 <table><tr><th class="ck"></th><th>#</th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Scans</th></tr>
@@ -82,4 +68,18 @@ tr.sel td{background:#fff7d6}tr.done td{color:#6b7280;text-decoration:line-throu
 <div class="note">Our own drawing, made from Access: finished panel width and height, Finger Pull Round hole on the right edge of B.</div>
 <div class="note">Bump stops and the valance share one barcode: three scans of it = valance and both bump stops cut.</div></div></div>
 </div>
+<div class="pane" style="padding-left:0">
+<div class="ph"><span class="side" style="background:#2563eb">RIGHT · CNC</span><div><div class="t">5046 NEWman, 4235</div><div class="s">Pure White · Cut Thu 18 Dec · Dealer CIN</div></div><div class="p">1 / 2 cut</div></div>
+<div class="warn" style="background:#c00000">DOUBLE DOORS WITH ASTRAGAL: see note on drawing 1</div>
+<table><tr><th class="ck"></th><th>#</th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Scans</th></tr>
+<tr class="done"><td class="ck"><span class="cbx on">&#10003;</span></td><td>1</td><td>Door 1 Passive (B)</td><td>Double Swing AST</td><td>35 5/16 x 94 9/16</td><td>Solid 1 3/8" · 15 Lite Clear</td><td>1/1</td></tr>
+<tr class="sel"><td class="ck"><span class="cbx"></span></td><td>2</td><td><b>Door 1 Active (A)</b></td><td>Double Swing AST</td><td>35 5/16 x 94 7/16</td><td>Solid 1 3/8" · 15 Lite Clear</td><td>0/1</td></tr>
+</table>
+<div class="draw"><div class="col"><div class="ban2">DOUBLE SWING AST · SOLID CORE 1 3/8" · 15 LITE CLEAR</div><div class="ast2">FLAT ASTRAGAL</div><div class="img"><img src="page-1.png"></div></div>
+<div class="info"><div class="big">Door 1 Active</div><div><span class="chip">Double Swing AST</span><span class="chip">Solid Core</span><span class="chip">1 3/8"</span><span class="chip">15 Lite Clear</span><span class="chip">Kitchen</span></div>
+<div class="pg"><span>Passive (B)</span><span class="on">Active (A)</span></div>
+<div class="note">Prodim drawing from the job folder (1.pdf holds both doors). Passive is listed and shown first, then Active. The black banner and the astragal note sit above the drawing, never on top of it.</div>
+<div class="note">Astragal from the drawing: 0.000, so Flat Astragal. A number such as 0.375 shows as 3/8" T-Astragal Required.</div></div></div>
+</div>
+
 </div></body></html>
