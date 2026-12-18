@@ -59,6 +59,7 @@ param(
   [int] $ReadSeconds = 30,
   [int] $ScanSeconds = 5,
   [int] $KeepBackups = 5,
+  [int] $FolderMinutes = 10,
   [switch] $Once,
   [switch] $NoWrite,
   [switch] $NoRun
@@ -165,6 +166,7 @@ function Find-Drawings($folder) {
 }
 
 # ---- one read of Access --------------------------------------------------------
+$script:folderCache = @{}
 function Read-Snapshot {
   $w = Window
   $cn = Open-Db $Database
@@ -211,8 +213,20 @@ function Read-Snapshot {
     $o = $orders[$oid]; if (-not $o) { continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
     $folder = $null
-    try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
-    $pdfs = Find-Drawings $folder
+    # Looking through the job folders is the slow part of a read (about a
+    # minute and a half for 78 orders on the first dry run, 18 Dec), so each
+    # order's folder and drawings are looked up again only every
+    # $FolderMinutes minutes. A new drawing shows up within that time.
+    $ck = "$oid|$last|$first|$($o['SalesDate'])"
+    $c = $script:folderCache[$ck]
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    else {
+      $tf = Get-Date
+      try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
+      $pdfs = Find-Drawings $folder
+      $script:folderCache[$ck] = @{ at = Get-Date; folder = $folder; pdfs = $pdfs }
+      $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+    }
     $files[$oid] = $pdfs
     $ls = New-Object System.Collections.ArrayList
     foreach ($l in @($lines[$oid] | Sort-Object { [int]$_["DoorOpeningNumber"] })) {
@@ -260,6 +274,7 @@ function Read-Snapshot {
 
 # ---- drawings up to Storage ------------------------------------------------------
 $script:known = $null
+$script:shaCache = @{}
 function Send-Drawings($files) {
   if ($null -eq $script:known) {
     $script:known = @{}
@@ -269,7 +284,9 @@ function Send-Drawings($files) {
   foreach ($oid in $files.Keys) {
     foreach ($f in $files[$oid]) {
       $path = "$oid/$($f.Name)"
-      $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+      $hk = "$($f.FullName)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"   # read the file again only when it changed
+      if ($script:shaCache.ContainsKey($hk)) { $sha = $script:shaCache[$hk] }
+      else { $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); $script:shaCache[$hk] = $sha }
       if ($script:known[$path] -eq $sha) { continue }
       if ($sent -ge 25) { return $sent }        # the rest next time round, so scans are never kept waiting
       $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
@@ -379,11 +396,14 @@ function Run {
     try {
       if (((Get-Date) - $lastRead).TotalSeconds -ge $ReadSeconds) {
         $lastRead = Get-Date
+        $t0 = Get-Date; $script:folderSeconds = 0
         $snap = Read-Snapshot
+        $readSecs = [int]((Get-Date) - $t0).TotalSeconds
+        if ($readSecs -ge 20) { Log "slow read: $readSecs s, of which job folders $([int]$script:folderSeconds) s" }
         $json = ($snap.orders | ConvertTo-Json -Depth 12 -Compress)
         $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes("$json"))) -replace '-', ''
         if ($dry) {
-          Say ("{0} orders on the cut schedule {1} to {2}" -f $snap.orders.Count, $snap.from, $snap.to) "Green"
+          Say ("{0} orders on the cut schedule {1} to {2}, read in {3} s (job folders {4} s)" -f $snap.orders.Count, $snap.from, $snap.to, $readSecs, [int]$script:folderSeconds) "Green"
           foreach ($o in $snap.orders) {
             $d = @($o.lines | ForEach-Object { $_.panels.Count } | Measure-Object -Sum).Sum
             Say ("  {0}  job {1,-6} {2,3} lines {3,3} doors  folder {4}  drawings: {5}" -f $o.cut_date, $o.order_no, $o.lines.Count, $d, $(if ($o.folder_found) { "found" } else { "NOT found" }), ($o.drawings -join " "))
