@@ -56,6 +56,7 @@ body.fs .sched{display:none}
 .empty{color:#666;font-size:14px;padding:8px 2px}
 .pane{flex:1;display:flex;flex-direction:column;padding:8px 10px;min-width:0;min-height:0}
 .pane+.pane{padding-left:0}
+.ptop{display:contents}
 .ph{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:7px 10px}
 .side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
 .ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
@@ -109,7 +110,7 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-worker-3.11
 var SIDES = { L: { name: 'LEFT · MANUAL', colour: '#9333ea' }, R: { name: 'RIGHT · CNC', colour: '#2563eb' } };
 var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], BYPASS = [4], PIVOT = [9, 10];
 var state = { orders: [], scans: [], files: {}, day: null, open: { L: null, R: null }, sel: { L: null, R: null },
-              rev: -1, lastSeen: null, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
+              rev: -1, lastSeen: null, dsig: { L: null, R: null }, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
 try { var saved = JSON.parse(localStorage.getItem('gidc:cutting') || '{}'); state.open = saved.open || state.open; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:cutting', JSON.stringify({ open: state.open })); } catch (e) {} }
 
@@ -214,6 +215,12 @@ function load(){
     api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
     api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; })
   ]).then(function(res){
+    /* Andrew 18 Dec: the screen flickered. The server pulls Access every
+       minute and that always bumps the revision; nothing is redrawn unless
+       something really changed. */
+    var sig = JSON.stringify(res, function(k, v){ return k === 'pulled_at' ? undefined : v; });
+    if (sig === state.dataSig && state.day) return;
+    state.dataSig = sig;
     state.orders = res[0]; state.scans = res[1]; state.files = {};
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
@@ -280,7 +287,7 @@ function render(){
                : '<div class="btns"><button data-open="L" data-id="' + o.access_order_id + '">Open Left (manual)</button><button data-open="R" data-id="' + o.access_order_id + '">Open Right (CNC)</button></div>') +
          '</div>';
   });
-  document.getElementById('orders').innerHTML = h;
+  var ol = document.getElementById('orders'); if (ol._h !== h) { ol._h = h; ol.innerHTML = h; }
   renderPane('L'); renderPane('R');
 }
 function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
@@ -288,7 +295,7 @@ function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.
 
 function renderPane(side){
   var el = document.getElementById('pane' + side), o = orderById(state.open[side]);
-  if (!o) { el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
+  if (!o) { el._order = null; el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
   var items = itemsOf(o), p = progress(o);
   /* Andrew 18 Dec: cut items drop out of the list; a button shows them all. */
   var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of; }).length;
@@ -311,17 +318,28 @@ function renderPane(side){
          '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
          '<td>' + d.n + '/' + d.of + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
   });
-  h += '</table></div><div class="draw" id="draw' + side + '"></div>';
-  el.innerHTML = h;
-  var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
-  if (sel) renderDrawing(side, o, sel);
+  h += '</table></div>';
+  /* only the parts that changed are redrawn, so the drawing never blinks */
+  var top = document.getElementById('ptop' + side);
+  if (el._order !== o.access_order_id || !top) {
+    el._order = o.access_order_id;
+    el.innerHTML = '<div class="ptop" id="ptop' + side + '">' + h + '</div><div class="draw" id="draw' + side + '"></div>';
+    top = document.getElementById('ptop' + side); top._h = h; state.dsig[side] = null;
+    var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
+  } else if (top._h !== h) {
+    var keep = (top.querySelector('.list') || {}).scrollTop || 0;
+    top._h = h; top.innerHTML = h;
+    var ls = top.querySelector('.list'); if (ls) ls.scrollTop = keep;
+    var row2 = el.querySelector('tr.sel'); if (row2) row2.scrollIntoView({ block: 'nearest' });
+  }
+  if (sel) renderDrawing(side, o, sel); else { document.getElementById('draw' + side).innerHTML = ''; state.dsig[side] = null; }
 }
 
 function banner(l, o){
   var bits = [String(l.type || 'DOOR').toUpperCase() + (l.qty > 1 && inList(BYPASS, l.type_id) ? ' ' + l.qty + ' DOORS' : ''), coreWord(l.core) + ' ' + thick(l.thick), styleOf(l).toUpperCase()];
   if (l.restile) bits.push('RE-STILE');
   if (inList(BYPASS, l.type_id) && finger(l)) bits.push('FINGER PULL ' + finger(l).toUpperCase());
-  if (inList(BYPASS, l.type_id) && o && (state.mid || {})[o.access_order_id + "|" + String(l.opening).trim()]) bits.push('MIDDLE DOOR FINGER PULLS');
+  if (inList(BYPASS, l.type_id) && Number((l.panels || []).length || l.qty) === 3 && o && (state.mid || {})[o.access_order_id + "|" + String(l.opening).trim()]) bits.push('MIDDLE DOOR FINGER PULLS');
   return bits.join('  ·  ');
 }
 function sheetOpts(o, l){
@@ -351,6 +369,11 @@ function ourSheet(o, l){
 
 function renderDrawing(side, o, it){
   var box = document.getElementById('draw' + side), l = it.line;
+  var sig = [it.key, o.order_no, o.client, o.cut_date, JSON.stringify(l), JSON.stringify(state.page[side] || null),
+             it.kind === 'trim' ? JSON.stringify(doneOf(it).n) : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
+             (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : ''].join('#');
+  if (state.dsig[side] === sig && box.firstChild) return;
+  state.dsig[side] = sig;
   var info = '<div class="info"><div class="big">' + esc(it.label) + '</div><div>' +
     [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
       .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
@@ -612,7 +635,7 @@ function fullScreen(on){
     if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
   } catch (e) {}
-  setTimeout(function(){ renderPane('L'); renderPane('R'); box.focus(); }, 250);
+  setTimeout(function(){ state.dsig = { L: null, R: null }; renderPane('L'); renderPane('R'); box.focus(); }, 250);
 }
 document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
 function tick(side, key){
