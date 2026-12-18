@@ -26,6 +26,7 @@
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="drawings.js"></script>
+<script src="door-photos.js"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -75,6 +76,7 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 .ast{background:#c00000;color:#fff;font-weight:800;text-align:center;font-size:19px;padding:6px;border-radius:6px}
 .sheet{flex:1;min-height:0;border:1px solid #ddd;aspect-ratio:850/1100;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}
 .sheet svg,.sheet canvas{width:100%;height:100%;display:block;object-fit:contain}
+.photo{margin-top:6px;text-align:center;font-weight:700;font-size:14px}.photo img{display:block;max-width:100%;max-height:340px;margin:0 auto 4px;border:1px solid #ddd;border-radius:6px;background:#fff}.photo.none{color:#888;font-weight:400}
 .info{flex:1;font-size:14.5px;display:flex;flex-direction:column;gap:7px;min-width:180px;overflow:auto}
 .info .big{font-size:21px;font-weight:800}.chip{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:700;margin:2px 4px 2px 0;background:#eef2f7}
 .pg{display:flex;gap:6px;flex-wrap:wrap}.pg button{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer}.pg button.on{background:#111;color:#fff}
@@ -335,13 +337,27 @@ function renderDrawing(side, o, it){
     var path = filePath(o, l);
     var top = '<div class="ban">' + esc(banner(l)) + '</div>' + astragalBar(l, null);
     box.innerHTML = '<div class="col">' + top + '<div class="sheet" id="sheet' + side + '"><div class="blank">' + (path ? 'Opening the drawing…' : 'No drawing for door ' + esc(l.opening) + ' in the job folder.') + '</div></div></div>' +
-      info + '<div class="pg" id="pg' + side + '"></div><div class="note">Prodim drawing from the job folder (' + esc(l.opening) + '.pdf). The banner and the astragal note sit above it, never on it.</div></div>';
+      info + '<div class="pg" id="pg' + side + '"></div>' + stylePhoto(l) + '</div>';
     if (path) showPdf(side, path, l, it);
     return;
   }
   var svg = ourSheet(o, l);
-  box.innerHTML = '<div class="col"><div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info +
+  box.innerHTML = '<div class="col"><div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) +
     '<div class="note">Drawn by this screen from Access: finished panel sizes' + (inList(BYPASS, l.type_id) ? (finger(l) ? ', Finger Pull ' + finger(l) + ' holes' : ', no handle holes (handle is not a finger pull)') : '') + '.</div></div>';
+}
+
+/* Andrew 18 Dec: a photo of the door style beside the drawing, so the
+   right door goes on the machine. Same pictures as the Quotation Utility. */
+var PHOTO_KEYS = null;
+function photoKey(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function stylePhoto(l){
+  if (!PHOTO_KEYS) { PHOTO_KEYS = {}; var m = window.GIDC_DOOR_PHOTOS || {}; Object.keys(m).forEach(function(k){ PHOTO_KEYS[photoKey(k)] = m[k]; }); }
+  var names = [styleOf(l)].concat(String(l.style_list || '').split(/[;,]/));
+  for (var i = 0; i < names.length; i++) {
+    var f = PHOTO_KEYS[photoKey(names[i])];
+    if (f) return '<div class="photo"><img src="doors/' + encodeURIComponent(f) + '" alt=""><div>' + esc(names[i]) + '</div></div>';
+  }
+  return '<div class="photo none">No photo for ' + esc(styleOf(l)) + '</div>';
 }
 
 function astragalBar(l, value){
