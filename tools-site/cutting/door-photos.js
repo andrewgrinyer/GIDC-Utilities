@@ -4,7 +4,7 @@
    punctuation ignored. */
 window.GIDC_DOOR_PHOTOS = {
 "1 Lite Clear": "1-lite-clear.jpg",
-"1 Lite Mirror": "1-lite-mirror.jpg",
+"1 Lite Mirror": "1-lite-double-sided-mirror.jpg",
 "1 Lite Reed": "1-lite-reed.jpg",
 "1 Lite Rain": "1-lite-rain.jpg",
 "1 Lite Pantry": "1-lite-pantry.jpg",
@@ -103,3 +103,6 @@ window.GIDC_DOOR_PHOTOS = {
 "Awamori": "gdl-awamori.jpg",
 "Soba": "gdl-soba.jpg"
 };
+/* Andrew 18 Dec: 1 Lite Mirror shows the double sided mirror picture, with a
+   note that this door is mirrored on one side only. */
+window.GIDC_DOOR_PHOTO_NOTES = { "1 Lite Mirror": "ONE SIDED" };
