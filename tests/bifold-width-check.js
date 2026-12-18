@@ -92,6 +92,18 @@ const CASES = [
   check('review shows Not available and the N/A note', /Not available/.test(html) && /N\/A means not available/.test(html), null);
   const so = await page.evaluate(() => specialOrders(state.job).map(x => x.n));
   check('not available doors are not listed as special orders on the contract', so.indexOf(1) < 0 && so.indexOf(4) >= 0, so);
+  // 2.99.18, Andrew 18 Dec: a rough opening bifold 58 1/4 x 100 said "96 x 56"
+  const rough = await page.evaluate(() => [['58.25', '100'], ['58.25', '82']].map(([W, H]) => {
+    const j = newJob(), op = j.openings[0];
+    Object.assign(op, {existingType:'Bifold', cond:'Rough Opening', openW:W, openH:H, qty:2});
+    Object.assign(op.options[0].v, {productType:'1.375 Hollow', doorStyle:'Whitman', doorType:'Bifold'});
+    op.options[0].include = true; applyQtyRule(op);
+    const P = openPlan(op, op.options[0]), z = sizeCheck(op, op.options[0]), ls = lineSize(op, op.options[0]);
+    return {so:P.so || '', blankW:P.blankW, exportW:ls.width, status:z.status, why:z.why.join(' ')};
+  }));
+  check('rough 58 1/4 x 100 bifold: too tall, special order, no 96 door', !!rough[0].so && /tall enough/.test(rough[0].why) &&
+    rough[0].status === 'so' && rough[0].exportW === '', rough[0]);
+  check('rough 58 1/4 x 82 bifold: two 30s, 60 on the workbook', rough[1].blankW === 30 && rough[1].exportW === 60, rough[1]);
   if(process.env.SHOT) await page.screenshot({path:process.env.SHOT, fullPage:true});
   check('no page errors', errors.length === 0, errors);
   await browser.close(); server.close();

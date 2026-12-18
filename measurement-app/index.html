@@ -3440,7 +3440,11 @@ function openPlan(op, o){
   const under = (swing || rough || realBi || /pocket/i.test(t)) && !P.typedH ? hs.filter(h => real(h) <= finH + CUT_TOL).pop() : undefined;
   /* 2.51, Andrew 19 Nov: less slack on a bifold (a 79 is made for an 80 1/2
      opening): up to 1/4" extra gap, not the swing door's 3/4" */
-  const fits = under !== undefined && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
+  /* 2.99.18, Andrew 18 Dec (a 100 high rough opening was given a 96 bifold):
+     a bifold in a rough opening taller than the tallest bifold can fill is an
+     error, not the tallest door hung short */
+  const roughTall = rough && bifold && hs.length > 0 && finH - real(hs[hs.length - 1]) > BIFOLD_GAP_EXTRA + CUT_TOL;
+  const fits = under !== undefined && !roughTall && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
   if(fits) finH = real(under);
   P.finH = r4(finH);
   if(P.valance){
@@ -3464,7 +3468,10 @@ function openPlan(op, o){
      door width (0.600" over the pair on a double) and still take that door;
      the door is then hung uncut on width and the reveal is a little wider. */
   const over = per > 1 ? SWING_OVER_DOUBLE : SWING_OVER_SINGLE;
-  const roughW = rough ? (ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
+  /* 2.99.18, Andrew 18 Dec (a 58 1/4 rough opening must take a 60, not two 28s):
+     a bifold in a rough opening takes the next width up, cut down, like any bifold */
+  const roughW = rough ? (bifold ? ws.find(w => w >= finW - CUT_TOL)
+    : ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
   const bW = P.typedW ? tW : rough ? roughW : swing ? ws.find(w => W <= w * per + over + 1e-6)
                                    : P.pocket ? ws.find(w => w >= finW - 1e-6)
                                    : ws.find(w => w >= finW - CUT_TOL);
@@ -10212,6 +10219,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.17 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.18 · 18 Dec 2026</div>
 </body>
 </html>
