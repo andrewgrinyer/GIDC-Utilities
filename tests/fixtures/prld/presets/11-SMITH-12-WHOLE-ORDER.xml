@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProlinerDoor Version="1.0" Unit="inch">
+  <Project Name="SMITH 12">
+    <Measurements>
+      <Measurement Name="3">
+        <CornerPoints>No</CornerPoints>
+        <Interior>
+          <TemplateName></TemplateName>
+          <OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>
+          <OpeningBottomTolerance>1.0000</OpeningBottomTolerance>
+          <OpeningTopTolerance>0.5000</OpeningTopTolerance>
+          <DoorTolerance Approved="Yes">1.0000</DoorTolerance>
+          <DoorBottomTolerance>1.0000</DoorBottomTolerance>
+          <DoorTopTolerance>1.0000</DoorTopTolerance>
+          <ProlinerPosition>Outside</ProlinerPosition>
+          <SwingDirection>Inside</SwingDirection>
+          <Handing>Left</Handing>
+          <Style>SC</Style>
+          <Thickness>1.375</Thickness>
+          <Reveal>0.0940</Reveal>
+          <TopReveal>0.0940</TopReveal>
+          <FloorReveal>0.5000</FloorReveal>
+          <FloorOffset>0.0000</FloorOffset>
+          <FloorReference>Tile</FloorReference>
+          <Hinges>
+            <Measure>Yes</Measure>
+            <Side>Right</Side>
+            <Quantity>2</Quantity>
+            <Backset>0.2500</Backset>
+            <Type>3.0_R0.2500</Type>
+          </Hinges>
+          <Locks>
+            <Measure>Yes</Measure>
+            <Quantity>1</Quantity>
+            <Type>Standard_lock</Type>
+          </Locks>
+          <BlankDoor Name="30x80" Type="Active" Width="30.0000" Height="80.0000"/>
+        </Interior>
+        <Location>Bed 1</Location>
+        <ProductionProfile>Production1</ProductionProfile>
+        <BlankDoor>30x80</BlankDoor>
+      </Measurement>
+      <Measurement Name="4">
+        <CornerPoints>No</CornerPoints>
+        <InteriorDouble>
+          <TemplateName></TemplateName>
+          <OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>
+          <OpeningBottomTolerance>1.0000</OpeningBottomTolerance>
+          <OpeningTopTolerance>0.5000</OpeningTopTolerance>
+          <DoorTolerance ActiveApproved="Yes" PassiveApproved="Yes">1.0000</DoorTolerance>
+          <DoorBottomTolerance>1.0000</DoorBottomTolerance>
+          <DoorTopTolerance>1.0000</DoorTopTolerance>
+          <ProlinerPosition>Outside</ProlinerPosition>
+          <SwingDirection>Outside</SwingDirection>
+          <Handing>Left</Handing>
+          <Style>HC</Style>
+          <Thickness>1.375</Thickness>
+          <Reveal>0.0940</Reveal>
+          <TopReveal>0.0940</TopReveal>
+          <FloorReveal>0.5000</FloorReveal>
+          <FloorOffset>0.0000</FloorOffset>
+          <FloorReference>Tile</FloorReference>
+          <Hinges>
+            <Measure>Yes</Measure>
+            <Quantity>2</Quantity>
+            <Backset>0.2500</Backset>
+            <Type>3.0_R0.2500</Type>
+          </Hinges>
+          <Locks>
+            <Quantity>1</Quantity>
+            <Type>Standard_lock</Type>
+          </Locks>
+          <ActiveSide>Left</ActiveSide>
+          <Type>Symmetrical</Type>
+          <Split>0.0000</Split>
+          <Astragal>0.0000</Astragal>
+          <BlankDoor Name="24x80" Type="Active" Width="24.0000" Height="80.0000"/>
+          <BlankDoor Name="24x80" Type="Passive" Width="24.0000" Height="80.0000"/>
+        </InteriorDouble>
+        <Location>Den</Location>
+        <ProductionProfile>Production1</ProductionProfile>
+        <BlankDoor>24x80 24x80</BlankDoor>
+      </Measurement>
+      <Measurement Name="5">
+        <CornerPoints>No</CornerPoints>
+        <Interior>
+          <TemplateName></TemplateName>
+          <OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>
+          <OpeningBottomTolerance>1.0000</OpeningBottomTolerance>
+          <OpeningTopTolerance>0.5000</OpeningTopTolerance>
+          <DoorTolerance Approved="Yes">1.0000</DoorTolerance>
+          <DoorBottomTolerance>1.0000</DoorBottomTolerance>
+          <DoorTopTolerance>1.0000</DoorTopTolerance>
+          <ProlinerPosition>Outside</ProlinerPosition>
+          <SwingDirection>Inside</SwingDirection>
+          <Handing>Right</Handing>
+          <Style>HC</Style>
+          <Thickness>1.375</Thickness>
+          <Reveal>0.0940</Reveal>
+          <TopReveal>0.0940</TopReveal>
+          <FloorReveal>0.5000</FloorReveal>
+          <FloorOffset>0.0000</FloorOffset>
+          <FloorReference>Tile</FloorReference>
+          <Hinges>
+            <Measure>Yes</Measure>
+            <Side>Left</Side>
+            <Quantity>3</Quantity>
+            <Backset>0.2500</Backset>
+            <Type>3.5_R0.6250</Type>
+          </Hinges>
+          <Locks>
+            <Measure>Yes</Measure>
+            <Quantity>1</Quantity>
+            <Type>Standard_lock</Type>
+          </Locks>
+          <BlankDoor Name="32x80" Type="Active" Width="32.0000" Height="80.0000"/>
+        </Interior>
+        <Location>Bath</Location>
+        <ProductionProfile>Production1</ProductionProfile>
+        <BlankDoor>32x80</BlankDoor>
+      </Measurement>
+    </Measurements>
+  </Project>
+</ProlinerDoor>

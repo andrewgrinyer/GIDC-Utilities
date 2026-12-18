@@ -280,6 +280,11 @@ DISANTI order. Still open: whether the measurer numbers to match the
 contract's opening numbers or counts sequentially over what they
 measured. The DISANTI widths fit the sequential reading perfectly.
 
+**Proliner PRLD files (18 Dec 2026).** The newer Proliner on the GIDC
+Options 5.0 library takes and gives only PRLD. The format is worked out in
+`docs/prld-format.md`; `tools-site/prld/` converts PRLD to XML (identical to
+Factory Door Pro's export) and XML to PRLD, swing doors only.
+
 **Astragals.** A double swing dummy gets none. A double swing gets an
 astragal. A double swing with a value above zero in the astragal field
 gets a T astragal. Doors with no price in the hollow section of the list
