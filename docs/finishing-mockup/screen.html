@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finishing mockup · GIDC</title>
+<!-- Mockup only (18 Dec 2026): sample data, nothing live. Open with #sand, #paint or #qc. -->
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
+.tabs{display:flex;gap:6px}
+.tabs a{display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-radius:10px;background:#2b323d;color:#cbd5e1;text-decoration:none;font-weight:700;font-size:17px}
+.tabs a b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
+.tabs a.on{background:#fff;color:#111}.tabs a.on b{background:#111}
+.scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+#scanbox{flex:0 0 200px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px}
+#toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#16a34a;color:#fff}
+.main{flex:1;display:flex;min-height:0}
+.sched{width:270px;flex:0 0 270px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
+.sched h3{margin:2px 0 8px;font-size:16px}
+#find{width:100%;font-size:15px;padding:8px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px}
+.o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
+.o.on{border:3px solid #2563eb;background:#eff6ff}
+.bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #999;vertical-align:-1px;margin-right:4px}
+.pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
+.ph{display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;padding:9px 12px}
+.ph .t{font-size:20px;font-weight:800}.ph .s{color:#555;font-size:14px}.ph .p{margin-left:auto;font-size:18px;font-weight:800;white-space:nowrap}
+.big{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;color:#fff;background:#16a34a}
+.hint{color:#555;font-size:14px;padding:0 4px}
+.grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;padding:2px}
+.d{background:#fff;border:2px solid #cfd6df;border-radius:12px;padding:10px;min-height:112px;display:flex;flex-direction:column;gap:3px;position:relative}
+.d .no{font-size:26px;font-weight:800;line-height:1}.d .sz{font-size:15px;font-weight:700}.d .st{font-size:13px;color:#555}
+.d .ck{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:8px;border:2px solid #9aa5b4}
+.d.done{background:#dcfce7;border-color:#16a34a}.d.done .ck{background:#16a34a;border-color:#16a34a;color:#fff;font-size:21px;text-align:center;line-height:26px}
+.d.just{box-shadow:0 0 0 4px #86efac}
+.d.fail{background:#fee2e2;border-color:#dc2626}.d.fail .ck{background:#dc2626;border-color:#dc2626;color:#fff;font-size:20px;text-align:center;line-height:26px}
+.d .why{font-size:12.5px;font-weight:800;color:#b91c1c}
+.d .qb{display:flex;gap:6px;margin-top:auto}.d .qb span{flex:1;text-align:center;border-radius:8px;padding:6px 0;font-weight:800;font-size:14px}
+.qb .ok{background:#16a34a;color:#fff}.qb .no2{background:#fff;color:#b91c1c;border:2px solid #dc2626}
+/* prime and paint */
+.wrap{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+.sec{background:#fff;border-radius:12px;padding:10px 12px}
+.sec h2{margin:2px 0 8px;font-size:18px}
+.row{display:flex;align-items:center;gap:14px;border-top:1px solid #edf0f4;padding:10px 2px;font-size:15px}
+.row:first-of-type{border-top:0}
+.row .who{flex:1;min-width:0}.row .who b{font-size:16.5px}.row .who div{color:#555;font-size:13.5px;margin-top:2px}
+.row .cnt{width:150px;font-size:14px}.row .cnt b{font-size:17px}
+.row .day{width:120px;font-size:14px;color:#333}
+.row .go{width:210px;text-align:right}
+.row .go span{display:inline-block;border-radius:10px;font-weight:800;font-size:16px;padding:12px 14px;color:#fff;background:#2563eb;min-width:190px;text-align:center}
+.row .go span.paint{background:#7c3aed}.row .go span.grey{background:#e5e7eb;color:#6b7280}
+.warn{background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:3px 8px;font-size:13px;font-weight:700;color:#92400e;display:inline-block;margin-top:4px}
+.tip{position:absolute;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center}
+.card{background:#fff;border-radius:14px;padding:18px;width:420px}
+.card h3{margin:0 0 4px;font-size:20px}.card p{margin:0 0 12px;color:#555}
+.card .opt{display:block;border:2px solid #cfd6df;border-radius:10px;padding:12px;margin-bottom:8px;font-weight:800;font-size:16px}
+.card .opt small{display:block;font-weight:400;color:#555;font-size:13px}
+.card .row2{display:flex;gap:8px;margin-top:6px}.card .row2 span{flex:1;text-align:center;border-radius:10px;padding:11px;font-weight:800}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="../../tools-site/cutting/grinyer-logo.png" alt="Grinyer">Finishing</div>
+  <div class="tabs">
+    <a href="#sand" id="t-sand">Sanding <b>23</b></a>
+    <a href="#paint" id="t-paint">Prime &amp; Paint <b>5</b></a>
+    <a href="#qc" id="t-qc">QC <b>14</b></a>
+  </div>
+  <div class="scan"><input id="scanbox" placeholder="Ready to scan" readonly><div id="toast"></div></div>
+</div>
+<div class="main" id="main"></div>
+<script>
+var tab = (location.hash || '#sand').slice(1);
+document.getElementById('t-' + tab).className = 'on';
+var M = document.getElementById('main'), T = document.getElementById('toast');
+
+function orders(head, list, on){
+  return '<div class="sched"><input id="find" placeholder="Search job no or name"><h3>' + head + '</h3>' +
+    list.map(function(o, i){
+      return '<div class="o' + (i === on ? ' on' : '') + '"><div class="n">' + o[0] + '</div><div class="m"><span class="sw" style="background:' + o[3] + '"></span>' + o[1] + '</div>' +
+        '<div class="m">' + o[2] + '</div><div class="bar"><i style="width:' + o[4] + '%"></i></div></div>';
+    }).join('') + '</div>';
+}
+function tiles(ds, qc){
+  return ds.map(function(d){
+    var cls = d[4] === 1 ? ' done' : d[4] === 2 ? ' fail' : '', mark = d[4] === 1 ? '&#10003;' : d[4] === 2 ? '&#10007;' : '';
+    return '<div class="d' + cls + (d[5] ? ' just' : '') + '"><div class="ck">' + mark + '</div><div class="no">' + d[0] + '</div>' +
+      '<div class="sz">' + d[1] + '</div><div class="st">' + d[2] + '</div><div class="st">' + d[3] + '</div>' +
+      (d[6] ? '<div class="why">' + d[6] + '</div>' : '') +
+      (qc && !d[4] ? '<div class="qb"><span class="ok">Pass</span><span class="no2">Fail</span></div>' : '') + '</div>';
+  }).join('');
+}
+
+if (tab === 'sand') {
+  T.textContent = 'SANDED: 12045 Smith, door 4B';
+  M.innerHTML = orders('Doors To Sand', [
+    ['12045 Smith', 'Simply White OC-117', 'Prime Fri 19 Dec · 9 of 14 sanded', '#f4f3ee', 64],
+    ['SFD 1123 Benech', 'Chantilly Lace OC-65', 'Prime Fri 19 Dec · 0 of 22', '#f5f4ef', 0],
+    ['12051 Patel', 'Iron Mountain 2134-30', 'Prime Mon 22 Dec · 0 of 6', '#3f3d3a', 0],
+    ['12039 Gardiner', 'Simply White OC-117', 'Prime Mon 22 Dec · 3 of 8', '#f4f3ee', 37]
+  ], 0) +
+  '<div class="pane"><div class="ph"><div><div class="t">12045 Smith</div><div class="s">Simply White OC-117 · Prime Fri 19 Dec · Paint Mon 22 Dec</div></div>' +
+  '<div class="p">9 of 14 sanded</div></div>' +
+  '<div class="hint">Scan a door sticker, or tap a door to mark it sanded. Tap a green door again to take it back.</div>' +
+  '<div class="grid">' + tiles([
+    ['1A', '29 3/4 x 79', 'Single swing', '2 Panel Shaker', 1], ['2A', '35 3/4 x 79', 'Single swing', '2 Panel Shaker', 1],
+    ['3A', '23 3/4 x 79', 'Double swing · Passive', '2 Panel Shaker', 1], ['3B', '23 3/4 x 79', 'Double swing · Active', '2 Panel Shaker', 1],
+    ['4A', '14 3/4 x 79', 'Bifold', '2 Panel Shaker', 1], ['4B', '14 3/4 x 79', 'Bifold', '2 Panel Shaker', 1, 1],
+    ['4C', '14 3/4 x 79', 'Bifold', '2 Panel Shaker', 0], ['4D', '14 3/4 x 79', 'Bifold', '2 Panel Shaker', 0],
+    ['5A', '36 x 80', 'Bypass', '2 Panel Shaker', 1], ['5B', '36 x 80', 'Bypass', '2 Panel Shaker', 1],
+    ['6A', '27 3/4 x 79', 'Pocket', '2 Panel Shaker', 1], ['7A', '31 3/4 x 79', 'Single swing', 'Flat Slab', 0],
+    ['8A', '17 3/4 x 79', 'Double swing · Passive', 'Flat Slab', 0], ['8B', '17 3/4 x 79', 'Double swing · Active', 'Flat Slab', 0]
+  ]) + '</div></div>';
+}
+
+if (tab === 'paint') {
+  T.textContent = 'PRIMED: SFD 1119 Mancini, 18 doors';
+  function row(o){
+    return '<div class="row"><div class="who"><b>' + o[0] + '</b><div><span class="sw" style="background:' + o[2] + '"></span>' + o[1] + '</div>' +
+      (o[6] ? '<span class="warn">' + o[6] + '</span>' : '') + '</div>' +
+      '<div class="cnt"><b>' + o[3] + '</b></div><div class="day">' + o[4] + '</div><div class="go">' + o[5] + '</div></div>';
+  }
+  M.innerHTML = '<div class="wrap">' +
+    '<div class="sec"><h2>Ready To Prime</h2>' + [
+      ['12045 Smith', 'Simply White OC-117', '#f4f3ee', '9 of 14 sanded', 'Prime Fri 19 Dec', '<span>Mark 9 Doors Primed</span>', '5 doors not sanded yet: they stay behind'],
+      ['12033 Lee', 'Simply White OC-117', '#f4f3ee', '12 of 12 sanded', 'Prime Fri 19 Dec', '<span>Mark 12 Doors Primed</span>'],
+      ['12039 Gardiner', 'Simply White OC-117', '#f4f3ee', '3 of 8 sanded', 'Prime Mon 22 Dec', '<span>Mark 3 Doors Primed</span>', '5 doors not sanded yet: they stay behind']
+    ].map(row).join('') + '</div>' +
+    '<div class="sec"><h2>Ready To Paint</h2>' + [
+      ['SFD 1119 Mancini', 'Chantilly Lace OC-65', '#f5f4ef', '18 of 18 primed', 'Paint Fri 19 Dec', '<span class="paint">Mark 18 Doors Painted</span>'],
+      ['12028 Wong', 'Hale Navy HC-154', '#2f3a4b', '7 of 7 primed', 'Paint Fri 19 Dec', '<span class="paint">Mark 7 Doors Painted</span>']
+    ].map(row).join('') + '</div>' +
+    '<div class="sec"><h2>Done Today</h2>' + [
+      ['12030 Roy', 'Simply White OC-117', '#f4f3ee', '10 painted 9:42 AM', 'by Kevin', '<span class="grey">Undo</span>']
+    ].map(row).join('') + '</div>' +
+    '<div class="hint">Each button moves the whole order at once, only the doors that are ready. Doors that are not sanded yet stay on the Sanding tab.</div></div>';
+}
+
+if (tab === 'qc') {
+  T.textContent = 'PASSED QC: 12028 Wong, door 2A';
+  M.innerHTML = orders('Doors To QC', [
+    ['12028 Wong', 'Hale Navy HC-154', 'Painted Thu 18 Dec · 4 of 7 checked', '#2f3a4b', 57],
+    ['SFD 1119 Mancini', 'Chantilly Lace OC-65', 'Painted Thu 18 Dec · 0 of 18', '#f5f4ef', 0],
+    ['12022 Novak', 'Simply White OC-117', 'Painted Wed 17 Dec · 11 of 12', '#f4f3ee', 92]
+  ], 0) +
+  '<div class="pane" style="position:relative"><div class="ph"><div><div class="t">12028 Wong</div><div class="s">Hale Navy HC-154 · Install Tue 23 Dec</div></div>' +
+  '<div class="p">3 passed · 1 failed · 3 to check</div></div>' +
+  '<div class="hint">Scan a door sticker to PASS it, or tap Pass or Fail on the door.</div>' +
+  '<div class="grid">' + tiles([
+    ['1A', '29 3/4 x 79', 'Single swing', '5 Panel Shaker', 1], ['2A', '35 3/4 x 79', 'Single swing', '5 Panel Shaker', 1, 1],
+    ['3A', '23 3/4 x 79', 'Double swing · Passive', '5 Panel Shaker', 2, 0, 'REPAINT: run on edge'], ['3B', '23 3/4 x 79', 'Double swing · Active', '5 Panel Shaker', 1],
+    ['4A', '14 3/4 x 79', 'Bifold', '5 Panel Shaker', 0], ['4B', '14 3/4 x 79', 'Bifold', '5 Panel Shaker', 0],
+    ['5A', '27 3/4 x 79', 'Pocket', '5 Panel Shaker', 0]
+  ], true) + '</div>' +
+  '<div class="tip"><div class="card"><h3>Door 4A Failed</h3><p>12028 Wong · 14 3/4 x 79 Bifold</p>' +
+  '<span class="opt" style="border-color:#dc2626;background:#fef2f2">Repaint<small>Goes back to Prime &amp; Paint (Access: Repaint, Doors Rejected)</small></span>' +
+  '<span class="opt">Quality Hold<small>Held for a closer look (Access: Quality Hold)</small></span>' +
+  '<input placeholder="What is wrong (optional): run, chip, dust..." style="width:100%;font-size:15px;padding:10px;border:1px solid #9aa5b4;border-radius:8px">' +
+  '<div class="row2"><span style="background:#e5e7eb">Cancel</span><span style="background:#dc2626;color:#fff">Fail Door 4A</span></div></div></div></div>';
+}
+</script>
+</body>
+</html>
