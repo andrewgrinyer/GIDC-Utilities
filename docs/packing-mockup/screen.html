@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packing mockup · GIDC</title>
+<!-- Mockup only (18 Dec 2026): sample data, nothing live. Open with #load, #check or #wrong. -->
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
+.scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+#scanbox{flex:0 0 200px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px}
+#toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#toast.ok{background:#16a34a;color:#fff}#toast.bad{background:#dc2626;color:#fff}#toast.warn{background:#d97706;color:#fff}
+.main{flex:1;display:flex;min-height:0}
+.side{width:280px;flex:0 0 280px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
+.side h3{margin:2px 0 8px;font-size:16px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px}
+.o .n{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center}.o .m{color:#555;margin-top:2px}
+.o.on{border:3px solid #2563eb;background:#eff6ff}
+.chip{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff}
+.c1{background:#64748b}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
+.bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden;display:flex}.bar i{display:block;height:100%;background:#16a34a}.bar i.p{background:#7c3aed}
+.pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
+.ph{display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;padding:9px 12px}
+.ph .t{font-size:20px;font-weight:800}.ph .s{color:#555;font-size:14px}
+.steps{margin-left:auto;display:flex;gap:6px}
+.steps span{border-radius:10px;padding:8px 12px;font-weight:800;font-size:15px;background:#e5e7eb;color:#6b7280}
+.steps span.on{background:#2563eb;color:#fff}.steps span.done{background:#dcfce7;color:#166534}
+.next{background:#fff;border:4px solid #2563eb;border-radius:14px;padding:12px 16px;display:flex;gap:18px;align-items:center}
+.next.chk{border-color:#7c3aed}
+.next .big{font-size:15px;font-weight:800;color:#2563eb;text-transform:uppercase;letter-spacing:.5px}
+.next.chk .big{color:#7c3aed}
+.next .pk{font-size:54px;font-weight:900;line-height:1;min-width:84px;text-align:center}
+.next .who{font-size:26px;font-weight:800}.next .det{font-size:17px;color:#333;margin-top:3px}
+.next .sc{margin-left:auto;text-align:right}
+.badge{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:800;font-size:15px}
+.b-sc{background:#111;color:#fff}.b-hc{background:#e5e7eb;color:#111}.b-n{background:#fef3c7;color:#92400e;border:1px solid #f59e0b}
+.list{flex:1;overflow:auto;background:#fff;border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{position:sticky;top:0;background:#17171A;color:#fff;text-align:left;padding:8px;font-size:13px;font-weight:700}
+td{padding:7px 8px;border-top:1px solid #edf0f4}
+tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:13px;padding:5px 8px}
+tr.done td{background:#f0fdf4;color:#4b5563}
+tr.cur td{background:#dbeafe;font-weight:700}
+tr.chkcur td{background:#ede9fe}
+tr.miss td{background:#fee2e2}
+.tk{display:inline-block;width:26px;height:26px;border-radius:7px;border:2px solid #9aa5b4;text-align:center;line-height:22px;font-weight:900;color:#fff}
+.tk.g{background:#16a34a;border-color:#16a34a}.tk.p{background:#7c3aed;border-color:#7c3aed}.tk.r{background:#fff;border-color:#dc2626;color:#dc2626}
+.foot{display:flex;gap:10px;align-items:center}
+.foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit}
+.blue{background:#2563eb;color:#fff}.grey{background:#e5e7eb;color:#374151}.green{background:#16a34a;color:#fff}
+.foot .hint{color:#555;font-size:14px}
+.alert{background:#fee2e2;border:3px solid #dc2626;border-radius:12px;padding:12px 16px;font-size:17px}
+.alert b{color:#991b1b}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Packing</div>
+  <div class="scan"><input id="scanbox" value="" placeholder="Ready to scan"><div id="toast"></div></div>
+</div>
+<div class="main">
+  <div class="side" id="side"></div>
+  <div class="pane" id="pane"></div>
+</div>
+<script>
+var mode = (location.hash || '#load').slice(1);
+var pallets = [
+  {n:'SFD 1218-1', d:'Sliding & Folding Doors', o:'3 orders', doors:17, st:'load'},
+  {n:'SFD 1218-2', d:'Sliding & Folding Doors', o:'2 orders', doors:11, st:'new'},
+  {n:'CBW 1217-1', d:'Canadian Bifold Wholesale', o:'4 orders', doors:22, st:'check'},
+  {n:'DDI 1216-1', d:'Door Depot Inc', o:'1 order', doors:9, st:'done'}
+];
+// sample packing list (same order and columns as the portal packing list PDF)
+var rows = [
+ ['90-96'],
+ [1,'Benech','4','A','Master Closet','Bypass','Bowery 5 Panel Shaker','36','95 1/8','SC','SC to bottom of width',15372],
+ [2,'Benech','4','B','Master Closet','Bypass','Bowery 5 Panel Shaker','36','95 1/8','HC','',15373],
+ [3,'Benech','4','C','Master Closet','Bypass','Bowery 5 Panel Shaker','36','95 1/8','SC','SC to top of width',15374],
+ ['84-90'],
+ [4,'Mason','2','a/b','Front Hall','Bifold','Latitude 1 Panel Shaker','35 1/2','86 1/2','HC','',15390],
+ [5,'Mason','7','','Laundry','Bifold','Latitude 1 Panel Shaker','23 1/2','86 1/2','HC','',15391],
+ ['84 & under'],
+ [6,'Benech','1','A','Primary Bed','Double Swing','Bowery 5 Panel Shaker','30','80','SC','SC to bottom of width',15380],
+ [7,'Benech','1','P','Primary Bed','Double Swing','Bowery 5 Panel Shaker','30','80','HC','',15381],
+ [8,'Mason','3','','Bath','Single Swing','Latitude 1 Panel Shaker','30','80','HC','',15392],
+ [9,'Benech','2','','Bed 2','Single Swing','Bowery 5 Panel Shaker','30','80','SC','SC to top of width',15382],
+ [10,'Pattani','1','a/b','Linen','Bifold','Bowery 2 Panel Shaker','29 1/2','79','HC','',15401],
+ [11,'Pattani','2','','Pantry','Pivot','Bowery 2 Panel Shaker','28 1/2','78 1/2','HC','',15402],
+ [12,'Mason','5','','Powder','Single Swing','Latitude 1 Panel Shaker','28','80','HC','',15393],
+ [13,'Benech','5','A','Bed 2 Closet','Bypass','Bowery 5 Panel Shaker','24','80','HC','',15383],
+ [14,'Benech','5','B','Bed 2 Closet','Bypass','Bowery 5 Panel Shaker','24','80','HC','',15384],
+ [15,'Mason','6','','Furnace','Single Swing','Latitude 1 Panel Shaker','24','80','HC','',15394],
+ [16,'Pattani','3','','Laundry','Single Swing','Bowery 2 Panel Shaker','24','80','HC','',15403],
+ [17,'Pattani','4','a/b','Hall Closet','Bifold','Bowery 2 Panel Shaker','17 1/2','79','HC','',15404]
+];
+var loaded = mode === 'load' ? 8 : 17, checked = mode === 'check' ? 11 : 0;
+var cur = mode === 'load' ? 9 : null;
+var palOn = 0;
+var side = '<h3>Pallets to pack</h3>';
+pallets.forEach(function(p, i){
+  var l = i === 0 ? loaded : p.st === 'done' || p.st === 'check' ? p.doors : 0;
+  var c = i === 0 ? checked : p.st === 'done' ? p.doors : p.st === 'check' ? 6 : 0;
+  var st = i === 0 ? (mode === 'load' ? 'load' : 'check') : p.st;
+  var chip = {new:'<span class="chip c1">Not started</span>', load:'<span class="chip c2">Loading</span>',
+              check:'<span class="chip c3">Check scan</span>', done:'<span class="chip c4">Packed ✓</span>'}[st];
+  side += '<div class="o' + (i === palOn ? ' on' : '') + '"><div class="n">' + p.n + chip + '</div>' +
+    '<div class="m">' + p.d + '</div><div class="m">' + p.o + ' · ' + p.doors + ' levels · on ' + l + ', checked ' + c + '</div>' +
+    '<div class="bar"><i style="width:' + (l / p.doors * 50) + '%"></i><i class="p" style="width:' + (c / p.doors * 50) + '%"></i></div></div>';
+});
+side += '<div class="m" style="color:#666;font-size:13px;padding:4px">Open pallets from the dealer portal. Shipped pallets drop off.</div>';
+document.getElementById('side').innerHTML = side;
+
+var n = 0, t = '<table><tr><th>#</th><th>Customer</th><th>Opening</th><th>Location</th><th>Type</th><th>Style</th><th>W</th><th>H</th><th>Core</th><th>Note</th><th>On</th><th>Check</th></tr>';
+var missing = mode === 'wrong' ? [] : [];
+rows.forEach(function(r){
+  if (r.length === 1) { t += '<tr class="band"><td colspan="12">' + r[0] + '</td></tr>'; return; }
+  var k = r[0], isL = k <= loaded, isC = mode === 'check' ? [1,2,3,4,5,6,7,8,10,11,12].indexOf(k) >= 0 : false;
+  var cls = '';
+  if (mode === 'load') cls = k === cur ? 'cur' : isL ? 'done' : '';
+  if (mode === 'check') cls = isC ? 'done' : '';
+  if (mode === 'wrong') cls = isL ? 'done' : '';
+  t += '<tr class="' + cls + '"><td><b>' + k + '</b></td><td>' + r[1] + '</td><td><b>' + r[2] + r[3] + '</b></td><td>' + r[4] + '</td><td>' + r[5] + '</td><td>' + r[6] + '</td><td>' + r[7] + '</td><td>' + r[8] + '</td><td>' + r[9] + '</td><td>' + r[10] + '</td>' +
+    '<td><span class="tk' + (isL ? ' g' : '') + '">' + (isL ? '✓' : '') + '</span></td>' +
+    '<td><span class="tk' + (isC ? ' p' : '') + '">' + (isC ? '✓' : '') + '</span></td></tr>';
+});
+t += '</table>';
+var toast = document.getElementById('toast');
+var pane = '<div class="ph"><div><div class="t">Pallet SFD 1218-1</div><div class="s">Sliding &amp; Folding Doors · Benech, Mason, Pattani · 17 levels, 21 doors</div></div>' +
+  '<div class="steps"><span class="' + (mode === 'load' ? 'on' : 'done') + '">1 Load ' + loaded + '/17</span><span class="' + (mode === 'load' ? '' : 'on') + '">2 Check ' + checked + '/17</span><span>Packed</span></div></div>';
+if (mode === 'load') {
+  toast.className = 'ok'; toast.textContent = '✓ 8 · Mason 3 · Single Swing 30 x 80 on the pallet. Next: 9';
+  pane += '<div class="next"><div><div class="big">Next door</div><div class="pk">9</div></div>' +
+    '<div><div class="who">Benech · Opening 2 · Bed 2</div><div class="det">Single Swing · Bowery 5 Panel Shaker · 30 x 80 · Paint: Chantilly Lace</div></div>' +
+    '<div class="sc"><span class="badge b-sc">SOLID CORE</span><br><br><span class="badge b-n">SC to top of width</span></div></div>';
+  pane += '<div class="list">' + t + '</div>';
+  pane += '<div class="foot"><button class="grey">Undo last</button><span class="hint">Scan the door sticker as it goes on the pallet. Out of order scans are allowed but flagged.</span></div>';
+}
+if (mode === 'check') {
+  toast.className = 'ok'; toast.textContent = '✓ Checked 12 · Mason 5 · 11 of 17 checked';
+  pane += '<div class="next chk"><div><div class="big">Check scan</div><div class="pk">6</div><div class="big" style="text-align:center">left</div></div>' +
+    '<div><div class="who">Every door is on. Scan each sticker again.</div><div class="det">Any order. Still to check: 9 Benech 2, 13 Benech 5A, 14 Benech 5B, 15 Mason 6, 16 Pattani 3, 17 Pattani 4a/b</div></div></div>';
+  pane += '<div class="list">' + t + '</div>';
+  pane += '<div class="foot"><button class="grey">Undo last</button><button class="grey">Back to loading</button><span class="hint">When all 17 are checked the pallet shows Packed ✓ and the dealer portal pallet gets a Packed time.</span></div>';
+}
+if (mode === 'wrong') {
+  toast.className = 'bad'; toast.textContent = '✗ 15410 is NOT on this pallet. It belongs to SFD 1218-2 (Pattani, opening 6)';
+  pane = pane.replace('1 Load 17/17', '1 Load 17/17');
+  pane += '<div class="alert"><b>Wrong pallet.</b> Door 15410 (Pattani, opening 6, Single Swing 30 x 80) is on pallet <b>SFD 1218-2</b>. Take it off this pallet. Nothing was ticked.</div>';
+  pane += '<div class="alert" style="background:#fef3c7;border-color:#d97706"><b style="color:#92400e">Other checks the screen makes:</b> a door scanned twice says "already on"; a door out of order is ticked but flagged amber ("Not next: 9 should go before 10"); a door not cut yet in Access is flagged; the check scan cannot start until every level is on.</div>';
+  pane += '<div class="list">' + t + '</div>';
+}
+document.getElementById('pane').innerHTML = pane; var c = document.querySelector('tr.cur'); if (c) c.scrollIntoView({block:'center'});
+</script>
+</body>
+</html>
