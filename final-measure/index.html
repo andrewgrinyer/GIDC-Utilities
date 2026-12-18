@@ -243,7 +243,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.28 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.27 · 16 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1516,62 +1516,9 @@ function prolinerCard(){
       '<input type="file" id="pl-in" accept=".xml,text/xml,application/xml" style="display:none"></label></div>' +
     '<p class="sub">After measuring: tap Load Measured Proliner File, then Browse, the USB drive, and the file the Proliner saved. ' +
       'Each door\'s blank door size goes onto its door by door number, for the review and the customer sign off.</p>' +
-    plLoaded() + prldBlock() +
+    plLoaded() +
     '<p class="sub">' + (n ? n + ' swing door' + (n > 1 ? 's go' : ' goes') + ' in as ' + esc(PROLINER.stockName(state.order)) +
       '. Only single and double swing doors go in; pre hung, bifold, bypass, pocket and barn doors do not.' : 'No single or double swing doors on this order.') + '</p></div>';
-}
-/* 1.28, Andrew 16 Dec: the measured PRLD goes to the office. The XML this
-   app makes is only for loading into the Proliner and never goes on the
-   order. The Proliner adds the measurements and saves a .prld; that is sent
-   here, onto the portal order. The robot on the server then files it in
-   the customer's order folder, opens it in Factory Door Pro and puts the
-   XML that program makes on the order. */
-const prldState = {};   // order id -> {busy, st, err}
-function prldBlock(){
-  const o = state.order, ps = prldState[o.id] || (prldState[o.id] = {});
-  if(!ps.st && !ps.loading && !ps.err){ ps.loading = true; prldStatus(o.id); }
-  const st = ps.st || {}, f = st.prld, s1 = st.stage1;
-  let h = '<div class="row" style="margin-top:14px"><label class="btn primary' + (ps.busy ? ' disabled' : '') + '" style="margin:0">' +
-    (ps.busy ? 'Sending PRLD File...' : 'Send PRLD File to the Office') +
-    '<input type="file" id="prld-in" accept=".prld" style="display:none"' + (ps.busy ? ' disabled' : '') + '></label></div>' +
-    '<p class="sub">After measuring: tap Send PRLD File to the Office, then Browse, the USB drive, and the .prld the Proliner saved. ' +
-    'The server files it with the order and makes the XML for the order from it.</p>';
-  if(f) h += '<div class="flag ok">Sent ' + esc(f.name) + ' on ' + esc(fmtDate(f.at)) + '</div>';
-  if(f && s1 && s1.prld_path === f.path)
-    h += s1.ok ? '<div class="flag ok">XML made by Factory Door Pro and on the order' + (s1.project ? ' (' + esc(s1.project) + ')' : '') + '</div>'
-               : '<div class="flag warn">The server could not make the XML yet: ' + esc(s1.message || 'no reason given') + '</div>';
-  else if(f) h += '<div class="flag">Waiting for the server to make the XML.</div>';
-  if(ps.err) h += '<div class="flag warn">' + esc(ps.err) + '</div>';
-  return h;
-}
-async function prldStatus(id){
-  const ps = prldState[id] || (prldState[id] = {});
-  try{ ps.st = await rpc('gidc_prld_robot_status', {p_order: id}); ps.err = ''; }
-  catch(e){ ps.err = /gidc_prld_robot_status|function/i.test(e.message || '') ? '' : (e.message || ''); ps.st = ps.st || {}; }
-  ps.loading = false;
-  if(state.order && state.order.id === id && state.view === 'job') render();
-}
-function prldSend(file){
-  const o = state.order, ps = prldState[o.id] || (prldState[o.id] = {});
-  if(!/\.prld$/i.test(file.name)) return toast('That is not a .prld file');
-  if(!navigator.onLine) return toast('No signal here. Send the PRLD file once you have a connection.');
-  ps.busy = true; ps.err = ''; render();
-  const rd = new FileReader();
-  rd.onload = async () => {
-    try{
-      const bytes = new Uint8Array(rd.result); let bin = '';
-      for(let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-      const r = await sb('/functions/v1/prld-robot', {method:'POST', headers: sbHeaders(true),
-        body: JSON.stringify({action: 'upload_prld', order_id: o.id, name: file.name, data: btoa(bin)})});
-      const j = await r.json().catch(() => null);
-      if(!r.ok) throw new Error((j && j.error) || ('The portal answered ' + r.status));
-      toast('Sent ' + file.name + ' to the office');
-      ps.st = null;
-    }catch(e){ ps.err = 'Not sent: ' + (e.message || 'try again'); toast(ps.err); }
-    ps.busy = false; render();
-  };
-  rd.onerror = () => { ps.busy = false; ps.err = 'Could not read that file'; render(); };
-  rd.readAsArrayBuffer(file);
 }
 /* 1.7, Andrew 10 Dec: the measured file comes back from the USB drive. Each
    Measurement is a door by its number; its blank door (BlankDoorWxH_WxH in
@@ -1963,7 +1910,6 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if(t.id === 'pl-in'){ if(t.files && t.files[0]) plLoad(t.files[0]); t.value = ''; return; }
-  if(t.id === 'prld-in'){ if(t.files && t.files[0]) prldSend(t.files[0]); t.value = ''; return; }   // 1.28
   if(t.id === 'pl-lib'){ try{ localStorage.setItem(LIB_KEY, t.value); }catch(err){} return render(); }   // 1.7
   if(t.dataset.fst !== undefined){ state.f.st = t.value; return render(); }      // 1.13
   if(t.dataset.frep !== undefined){ state.f.rep = t.value; return render(); }
