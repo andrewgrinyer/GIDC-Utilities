@@ -686,7 +686,7 @@ function tick(side, key){
    a replacement, the door shows REORDER REQUIRED here and SHORT 1 DOOR on the
    order's install on the Production Board and Schedule Viewer until it is
    remade. Splitting it into its own Access job comes with the Access writes. */
-var MIS_REASONS = ['Wrong Size', 'Damaged', 'Machine Fault', 'Wrong Door', 'Other'];
+var MIS_REASONS = ['Wrong Size', 'Damaged', 'Wrong Style', 'Miscut'];   // Andrew 18 Dec
 var MIS = null;
 function misBox(side, it){
   if (it.kind !== 'door') return '';
