@@ -1,5 +1,5 @@
 -- =====================================================================
---  GIDC · Packing screen (Tools 3.28, 18 Dec 2026)
+--  GIDC · Packing screen (Tools 3.30, 18 Dec 2026)
 --
 --  SAFE TO RUN TWICE. Every table, function and policy is created with
 --  "if not exists" or "create or replace", or dropped first. The one change

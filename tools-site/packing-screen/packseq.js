@@ -1,4 +1,4 @@
-/* GIDC Packing screen: the packing sequence (Tools 3.28, 18 Dec 2026)
+/* GIDC Packing screen: the packing sequence (Tools 3.30, 18 Dec 2026)
  *
  * COPIED WORD FOR WORD from the dealer portal (dealer-portal/index.html,
  * portal 2.31), so the screen and the printed packing list put the doors

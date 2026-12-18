@@ -283,19 +283,20 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
-    /* Tools 3.27, Andrew 18 Dec: the finishing screen for the iPad. Sanding
-       (scan or tap each door), Prime & Paint (one button per order), QC
-       (scan to pass, tap Pass or Fail). can_use_finishing() in the database.
+    /* Tools 3.27, Andrew 18 Dec: the finishing screen for the iPad. Initial
+       Sand and Final Sand (scan or tap each door; 3.29 added Final Sand),
+       Prime & Paint (one button per order), QC (scan to pass, tap Pass or
+       Fail). Only orders marked cut. can_use_finishing() in the database.
        Access is not written yet: Andrew tests first. */
     name: 'Finishing',
     group: 'Production',
-    desc: 'Sanding, Prime & Paint and QC for the iPad. Scan or tap each door as it is sanded and checked; move whole orders to primed and painted.',
+    desc: 'Initial Sand, Prime & Paint, Final Sand and QC for the iPad. Scan or tap each door as it is sanded and checked; move whole orders to primed and painted.',
     url:  './finishing/',
     icon: 'doors',
     who:  ['admin', 'user', 'manufacturing']
   },
   {
-    /* Tools 3.28, Andrew 18 Dec: pack the dealer pallets. The packing list
+    /* Tools 3.30, Andrew 18 Dec: pack the dealer pallets. The packing list
        shows the next door; each sticker is scanned as it goes on, then every
        door is scanned again once all are on. A fully checked pallet gets a
        Packed time on the dealer portal pallet. can_use_packing() in the
@@ -1015,6 +1016,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.28 · 18 Dec 2026</div>
+<div class="gidc-build">Tools 3.30 · 18 Dec 2026</div>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Packing screen (Tools 3.28) end to end: the real page, driven in Chromium
+// Packing screen (Tools 3.30) end to end: the real page, driven in Chromium
 // at iPad size, talking to the REAL sql/packing.sql on the throwaway local
 // Postgres (socket /tmp/pg, port 5499; run sql/tests/packing.sh first so the
 // database "t" has the portal tables, cutting.sql and packing.sql). Never
