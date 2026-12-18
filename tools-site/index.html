@@ -296,6 +296,19 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
+    /* Tools 3.30, Andrew 18 Dec: pack the dealer pallets. The packing list
+       shows the next door; each sticker is scanned as it goes on, then every
+       door is scanned again once all are on. A fully checked pallet gets a
+       Packed time on the dealer portal pallet. can_use_packing() in the
+       database (sql/packing.sql). Access is not written. */
+    name: 'Packing',
+    group: 'Production',
+    desc: 'Pack the dealer pallets. Scan each door as it goes on in packing list order, then scan them all again to check every door made it.',
+    url:  './packing-screen/',
+    icon: 'receipt',
+    who:  ['admin', 'user', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1003,6 +1016,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.29 · 18 Dec 2026</div>
+<div class="gidc-build">Tools 3.30 · 18 Dec 2026</div>
 </body>
 </html>

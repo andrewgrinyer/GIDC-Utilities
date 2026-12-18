@@ -1,0 +1,250 @@
+-- =====================================================================
+--  GIDC · Packing screen (Tools 3.30, 18 Dec 2026)
+--
+--  SAFE TO RUN TWICE. Every table, function and policy is created with
+--  "if not exists" or "create or replace", or dropped first. The one change
+--  to an existing table adds two columns with "if not exists".
+--
+--  Andrew, 18 Dec 2026: a Production screen to pack the dealer pallets.
+--  Every door is scanned twice:
+--    1  On     the packing list shows the next door; its sticker is scanned
+--              as it goes on the pallet and it is ticked off.
+--    2  Check  once every door is on, each one is scanned again to make
+--              sure they all made it.
+--  Andrew OK'd (18 Dec): a door scanned out of order is ticked but flagged;
+--  a bifold pair is one row and needs both panel stickers; a door from
+--  another pallet is refused; a fully checked pallet gets a Packed time on
+--  the dealer portal pallet (pallets.packed_at). Access is not written.
+--
+--  The pallets and their orders are the dealer portal's (pallets,
+--  pallet_orders, dealer_orders). The stickers are the Access
+--  DoorOrderPanelID, the same sticker Cutting and Finishing scan, found
+--  through cut_orders (sql/cutting.sql) by dealer_orders.access_order_id.
+--  The packing order itself is worked out on the page, with the portal's
+--  own packing list rules (tools-site/packing-screen/packseq.js).
+--
+--  WHAT IS HERE
+--    can_use_packing()  who may: admin, user, manufacturing (an allowlist,
+--                       the same people as Cutting and Finishing).
+--    pallets.packed_at, pallets.packed_by   when the check scan finished.
+--    pack_marks         every tick: pass on or check, one row per sticker
+--                       (or per packing list row ticked by hand).
+--    pack_state         one row: revision, so the screens reload on change.
+--    pack_pallets()     the open pallets with their orders, stickers and ticks.
+--    pack_mark()        a scan or a tap.
+--    pack_undo()        take back a tick.
+--    pack_done()        stamp the pallet Packed once every row is checked.
+-- =====================================================================
+
+-- ---------- 1. who may ------------------------------------------------
+do $$
+declare act text := '';
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'profiles'
+                and column_name = 'active')
+  then act := 'and coalesce(p.active, true)';
+  end if;
+  if exists (select 1 from pg_proc f join pg_namespace n on n.oid = f.pronamespace
+              where n.nspname = 'public' and f.proname = 'email_ok')
+  then act := act || ' and public.email_ok()';
+  end if;
+
+  execute format($f$
+    create or replace function public.can_use_packing()
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select exists (select 1 from public.profiles p
+                      where p.id = auth.uid() %s
+                        and p.role in ('admin','user','manufacturing'));
+    $b$ $f$, act);
+end $$;
+comment on function public.can_use_packing is
+  'Who may use the Packing screen: admin, user (office) and manufacturing. '
+  'An allowlist, so dealers, installers and any role added later are shut out.';
+revoke all on function public.can_use_packing() from public, anon;
+grant execute on function public.can_use_packing() to authenticated;
+
+-- ---------- 2. tables -------------------------------------------------
+alter table public.pallets add column if not exists packed_at timestamptz;
+alter table public.pallets add column if not exists packed_by text;
+
+create table if not exists public.pack_marks (
+  id              bigserial primary key,
+  pallet_id       uuid not null,
+  pass            text not null,                  -- on (loading) or check (second scan)
+  row_key         text not null,                  -- <order id>:<line>:<letters>, the packing list row
+  order_id        uuid,
+  panel_id        integer,                        -- the Access DoorOrderPanelID; empty on a row ticked by hand
+  code            text,
+  how             text not null default 'scan',   -- scan or hand
+  out_of_order    boolean not null default false,
+  by_id           uuid default auth.uid(),
+  by_name         text,
+  made_at         timestamptz not null default now(),
+  state           text not null default 'ok',     -- ok or undone
+  undone_at       timestamptz
+);
+alter table public.pack_marks drop constraint if exists pack_marks_pass_ok;
+alter table public.pack_marks add constraint pack_marks_pass_ok check (pass in ('on','check'));
+alter table public.pack_marks drop constraint if exists pack_marks_how_ok;
+alter table public.pack_marks add constraint pack_marks_how_ok check (how in ('scan','hand'));
+alter table public.pack_marks drop constraint if exists pack_marks_state_ok;
+alter table public.pack_marks add constraint pack_marks_state_ok check (state in ('ok','undone'));
+create index if not exists pack_marks_pallet on public.pack_marks (pallet_id);
+-- one live tick per sticker (or per hand ticked row) on each pass
+drop index if exists pack_marks_one;
+create unique index pack_marks_one on public.pack_marks
+  (pallet_id, pass, row_key, coalesce(panel_id, 0)) where state = 'ok';
+
+create table if not exists public.pack_state (
+  id          integer primary key default 1,
+  revision    bigint not null default 0,
+  changed_at  timestamptz
+);
+alter table public.pack_state drop constraint if exists pack_state_one;
+alter table public.pack_state add constraint pack_state_one check (id = 1);
+insert into public.pack_state (id) values (1) on conflict (id) do nothing;
+
+alter table public.pack_marks enable row level security;
+alter table public.pack_state enable row level security;
+drop policy if exists pack_marks_read on public.pack_marks;
+drop policy if exists pack_state_read on public.pack_state;
+create policy pack_marks_read on public.pack_marks for select to authenticated using (public.can_use_packing());
+create policy pack_state_read on public.pack_state for select to authenticated using (public.can_use_packing());
+revoke insert, update, delete on public.pack_marks, public.pack_state from anon, authenticated;
+grant select on public.pack_marks, public.pack_state to authenticated;
+
+-- ---------- 3. the open pallets -----------------------------------------
+-- A pallet is open until it is closed or every order on it has shipped,
+-- the same rule the portal's pallet screen uses (palletShipped). Each order
+-- brings only the parts of its form the packing list reads, and the Access
+-- lines and stickers cut_orders holds for it.
+create or replace function public.pack_pallets()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare out jsonb;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  with open_p as (
+    select p.* from pallets p
+     where p.closed_at is null
+       and exists (select 1 from pallet_orders po where po.pallet_id = p.id)
+       and exists (select 1 from pallet_orders po join dealer_orders d on d.id = po.order_id
+                    where po.pallet_id = p.id and d.status::text <> 'shipped')
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', p.id, 'name', p.name, 'built_on', p.built_on,
+           'packed_at', p.packed_at, 'packed_by', p.packed_by,
+           'dealer', (select x.name from dealers x where x.id = p.dealer_id),
+           'orders', (select coalesce(jsonb_agg(jsonb_build_object(
+                         'id', d.id, 'order_ref', d.order_ref, 'customer_name', d.customer_name,
+                         'status', d.status::text, 'access_order_id', d.access_order_id,
+                         'form', jsonb_build_object('rows', coalesce(d.form->'rows', '[]'::jsonb),
+                                                    'custom', d.form->'custom'),
+                         'access', (select jsonb_build_object('order_no', c.order_no, 'lines',
+                                      (select coalesce(jsonb_agg(jsonb_build_object(
+                                                'id', l->'id', 'opening', l->'opening', 'type_id', l->'type_id',
+                                                'status', l->'status', 'panels', l->'panels')), '[]'::jsonb)
+                                         from jsonb_array_elements(c.lines) l))
+                                      from cut_orders c where c.access_order_id = d.access_order_id)
+                       ) order by po.position nulls last, d.id), '[]'::jsonb)
+                        from pallet_orders po join dealer_orders d on d.id = po.order_id
+                       where po.pallet_id = p.id),
+           'marks', (select coalesce(jsonb_agg(jsonb_build_object(
+                         'id', m.id, 'pass', m.pass, 'row_key', m.row_key, 'panel_id', m.panel_id,
+                         'how', m.how, 'out_of_order', m.out_of_order, 'by_name', m.by_name,
+                         'made_at', m.made_at) order by m.made_at, m.id), '[]'::jsonb)
+                       from pack_marks m where m.pallet_id = p.id and m.state = 'ok')
+         ) order by p.built_on, p.name), '[]'::jsonb)
+    into out
+    from open_p p;
+  return jsonb_build_object('pallets', out,
+    'revision', (select revision from pack_state where id = 1),
+    'cut_seen', (select last_seen from cut_state where id = 1));
+end $$;
+revoke all on function public.pack_pallets() from public, anon;
+grant execute on function public.pack_pallets() to authenticated;
+
+-- ---------- 4. a scan or a tap ------------------------------------------
+-- The page has matched the sticker to a packing list row; this keeps the
+-- tick. A second tick of the same sticker on the same pass is refused as
+-- already done. A check tick needs the door to be on first.
+create or replace function public.pack_mark(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
+  p_panel integer default null, p_code text default null, p_out_of_order boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; pal pallets; new_id bigint;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  if p_pass not in ('on','check') then return jsonb_build_object('ok', false, 'message', 'Unknown pass'); end if;
+  select * into pal from pallets where id = p_pallet;
+  if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
+  if pal.packed_at is not null then
+    return jsonb_build_object('ok', false, 'message', 'Pallet ' || coalesce(pal.name, '') || ' is already packed. Undo its last check to open it again');
+  end if;
+  if p_order is not null and not exists (select 1 from pallet_orders where pallet_id = p_pallet and order_id = p_order) then
+    return jsonb_build_object('ok', false, 'message', 'That order is no longer on pallet ' || coalesce(pal.name, ''));
+  end if;
+  if exists (select 1 from pack_marks where pallet_id = p_pallet and pass = p_pass and row_key = p_row
+                and coalesce(panel_id, 0) = coalesce(p_panel, 0) and state = 'ok') then
+    return jsonb_build_object('ok', false, 'already', true,
+      'message', case p_pass when 'on' then 'Already on the pallet' else 'Already checked' end);
+  end if;
+  if p_pass = 'check' and not exists (select 1 from pack_marks where pallet_id = p_pallet and pass = 'on'
+                                         and row_key = p_row and state = 'ok') then
+    return jsonb_build_object('ok', false, 'message', 'That door was never put on. Load it first');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  insert into pack_marks (pallet_id, pass, row_key, order_id, panel_id, code, how, out_of_order, by_name)
+    values (p_pallet, p_pass, p_row, p_order, p_panel, left(p_code, 40),
+            case when p_code is null then 'hand' else 'scan' end, coalesce(p_out_of_order, false), who)
+    returning id into new_id;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'id', new_id);
+end $$;
+revoke all on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) from public, anon;
+grant execute on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) to authenticated;
+
+-- ---------- 5. take back ------------------------------------------------------
+-- A door cannot come off while its check tick stands: take the check back
+-- first. Taking anything back on a packed pallet opens it again.
+create or replace function public.pack_undo(p_mark bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare m pack_marks;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  select * into m from pack_marks where id = p_mark;
+  if not found then return jsonb_build_object('ok', false, 'message', 'No such tick'); end if;
+  if m.state = 'undone' then return jsonb_build_object('ok', true, 'message', 'Already taken back'); end if;
+  if m.pass = 'on' and exists (select 1 from pack_marks where pallet_id = m.pallet_id and pass = 'check'
+                                  and row_key = m.row_key and state = 'ok') then
+    return jsonb_build_object('ok', false, 'message', 'That door has been checked. Take the check back first');
+  end if;
+  update pack_marks set state = 'undone', undone_at = now() where id = p_mark;
+  update pallets set packed_at = null, packed_by = null where id = m.pallet_id and packed_at is not null;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'message', 'Taken back');
+end $$;
+revoke all on function public.pack_undo(bigint) from public, anon;
+grant execute on function public.pack_undo(bigint) to authenticated;
+
+-- ---------- 6. packed ----------------------------------------------------------
+-- The page calls this when its last row is checked. p_rows is how many
+-- packing list rows it counted; every one of them must have a check tick.
+create or replace function public.pack_done(p_pallet uuid, p_rows integer)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; k int;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  select count(distinct row_key) into k from pack_marks where pallet_id = p_pallet and pass = 'check' and state = 'ok';
+  if coalesce(p_rows, 0) < 1 or k < p_rows then
+    return jsonb_build_object('ok', false, 'message', k || ' of ' || coalesce(p_rows, 0) || ' checked');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  update pallets set packed_at = coalesce(packed_at, now()), packed_by = coalesce(packed_by, who) where id = p_pallet;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'message', 'Packed');
+end $$;
+revoke all on function public.pack_done(uuid, integer) from public, anon;
+grant execute on function public.pack_done(uuid, integer) to authenticated;
+
+notify pgrst, 'reload schema';
