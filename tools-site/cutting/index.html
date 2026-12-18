@@ -418,17 +418,59 @@ function showPdf(side, path, l, it){
    "Door Name" (ProjectNumber, Customer, Street, City, Phone, SiteContact)
    so the door drawing gets the room. Nothing else on the page is touched;
    if either line is not found the page is shown whole. */
-function cropProject(c, vp, items){
-  var prj = null, door = null;
+function cropProject(c, vp, items){ return cutProjectBand(moveFootInfo(c, vp, items), vp, items); }
+function textAt(vp){
+  return {
+    y: function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[1]; },
+    x: function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[0]; },
+    h: function(t){ return Math.abs((t.height || Math.abs(t.transform[3]) || 10) * vp.scale); },
+    w: function(t){ return Math.abs((t.width || 0) * vp.scale); }
+  };
+}
+function findText(items, re){ for (var i = 0; i < items.length; i++) if (re.test(String(items[i].str || ''))) return items[i]; return null; }
+/* Andrew 18 Dec: the details under the door (Measure date, Reveals, Floor
+   Offset, Astragal, Max/Min Door Size, Ordered Blank, Signature) move up into
+   the empty space beside Door Name, and the page is cut off above where they
+   were, so the door drawing is bigger. Shown whole if anything is not found
+   or would not fit without touching the drawing. */
+function moveFootInfo(c, vp, items){
+  var T = textAt(vp);
+  var first = findText(items, /^\s*Measure\s*date/i), door = findText(items, /^\s*Door\s*Name/i);
+  if (!first || !door) return c;
+  var top = T.y(first) - T.h(first) * 1.3, bottom = 0, right = 0, drawTop = c.height, infoRight = 0, doorTop = T.y(door) - T.h(door) * 1.2;
   items.forEach(function(t){
-    var s = String(t.str || '');
-    if (!prj && /^\s*Prj\.?\s*Name/i.test(s)) prj = t;
-    if (!door && /^\s*Door\s*Name/i.test(s)) door = t;
+    if (!String(t.str || '').trim()) return;
+    var y = T.y(t);
+    if (y >= top) { bottom = Math.max(bottom, y + T.h(t) * 0.4); right = Math.max(right, T.x(t) + T.w(t)); }
+    else if (y > doorTop + T.h(door) * 5) drawTop = Math.min(drawTop, y - T.h(t) * 1.2);   // Locks, Hinges, dimensions
+    else if (y > doorTop) infoRight = Math.max(infoRight, T.x(t) + T.w(t));              // Door Name block
   });
+  if (!(bottom > top) || !(right > 0)) return c;
+  var bw = right + 12, bh = bottom - top;
+  var dx = Math.max(infoRight + 30, c.width * 0.42), dy = doorTop;
+  var room = drawTop - dy - 6, roomW = c.width - dx - 10;
+  // the drawing's own lines could reach higher than its text: look at the pixels
+  var px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (var y = Math.round(dy); y < Math.round(dy + room); y++) {
+    var ink = false;
+    for (var x = Math.round(dx); x < c.width - 4; x += 2) { var k = (y * c.width + x) * 4; if (px[k] < 200 || px[k + 1] < 200 || px[k + 2] < 200) { ink = true; break; } }
+    if (ink) { room = y - dy - 6; break; }
+  }
+  var k2 = Math.min(1, room / bh, roomW / bw);
+  if (!(k2 > 0.55)) return c;
+  var o = document.createElement('canvas'); o.width = c.width; o.height = Math.round(top);
+  var g = o.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height);
+  g.drawImage(c, 0, 0, c.width, top, 0, 0, c.width, top);
+  g.drawImage(c, 0, top, bw, bh, dx, dy, bw * k2, bh * k2);
+  return o;
+}
+/* Andrew 18 Dec: cut out the project details between "Prj. Name" and
+   "Door Name" (ProjectNumber, Customer, Street, City, Phone, SiteContact). */
+function cutProjectBand(c, vp, items){
+  var T = textAt(vp), prj = findText(items, /^\s*Prj\.?\s*Name/i), door = findText(items, /^\s*Door\s*Name/i);
   if (!prj || !door) return c;
-  var yOf = function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[1]; };
-  var hOf = function(t){ return Math.abs((t.height || Math.abs(t.transform[3]) || 10) * vp.scale); };
-  var top = yOf(prj) + hOf(prj) * 0.3, bottom = yOf(door) - hOf(door) * 1.6;
+  var top = T.y(prj) + T.h(prj) * 0.3, bottom = T.y(door) - T.h(door) * 1.6;
   if (!(bottom - top > 10)) return c;
   var o = document.createElement('canvas'); o.width = c.width; o.height = Math.round(c.height - (bottom - top));
   var g = o.getContext('2d');
