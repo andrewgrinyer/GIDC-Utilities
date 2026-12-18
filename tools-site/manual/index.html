@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIDC Quotation Utility User Manual</title>
+<meta name="claude:search" content="A complete user manual for the GIDC Quotation Utility, the app sales reps use to measure doors and closets in the home, price them, send estimates and have customers sign. Step by step sections with app screenshots cover entering doors, Mix Door Types, options A and B, partial quotes, special order (S/O) lines, signing, revisions, change orders and the AI Before And After photos. White and red house styling with the Grinyer logo.">
+<!-- gidc-guard
+     who: staff. Andrew, 18 Dec: the GIDC Quotation Utility user manual in the
+     Sales section of the tools site. Same page as the Claude artifact, with
+     its screenshots (a staged Sample Customer job, not a real customer) and
+     the PDF beside it. -->
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#F6F6F7,#121214);--card:light-dark(#FFFFFF,#1C1C20);--ink:light-dark(#17171A,#F1F1F3);
+  --muted:light-dark(#6E6E76,#A3A3AC);--rule:light-dark(#E2E2E6,#2E2E34);--red:light-dark(#C80000,#FF4D4D);
+  --redsoft:light-dark(#FCECEC,#3A1A1C);--band:#17171A;--okbg:light-dark(#EEF6EF,#16261A);--ok:light-dark(#22703A,#7FD394)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:110px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
+a{color:var(--red)}
+img{max-width:100%;display:block}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+header.top{background:var(--card);border-bottom:1px solid var(--rule)}
+.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px;align-items:center;padding:40px 0 0}
+.hero .logo{width:220px;height:auto;margin-bottom:28px;background:#fff;border-radius:8px}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 16px;font-weight:700;letter-spacing:-.01em}
+.lead{font-size:19px;color:var(--muted);max-width:34em;margin:0 0 22px}
+.facts{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 30px;padding:0;list-style:none}
+.facts li{background:var(--bg);border:1px solid var(--rule);border-radius:999px;padding:6px 14px;font-size:15px}
+.facts b{color:var(--red)}.facts a{text-decoration:none}
+.hero .phone{justify-self:center;width:min(330px,100%);border-radius:34px 34px 0 0;border:10px solid var(--band);border-bottom:0;overflow:hidden;
+  box-shadow:0 20px 50px rgba(0,0,0,.18);max-height:560px}
+nav.toc{position:sticky;top:31px;z-index:5;background:var(--band);color:#fff}
+nav.toc .scroll{display:flex;gap:4px;overflow-x:auto;padding:10px 0;scrollbar-width:thin}
+nav.toc a{flex:none;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:8px 12px;border-radius:8px;white-space:nowrap}
+nav.toc a:hover,nav.toc a:focus-visible{background:#C80000;outline:none}
+@media(min-width:901px){nav.toc .scroll{flex-wrap:wrap;overflow:visible}}
+@media(max-width:900px){nav.toc{position:static}.hero{grid-template-columns:1fr}.hero .phone{max-height:380px}}
+main{padding:30px 0 60px}
+section{background:var(--card);border:1px solid var(--rule);border-radius:18px;padding:34px clamp(18px,4vw,44px);margin:0 0 26px}
+section > h2{font-size:clamp(28px,3.6vw,38px);line-height:1.1;margin:0 0 6px;display:flex;align-items:baseline;gap:14px}
+section > h2 .n{font-size:15px;font-weight:700;color:#fff;background:var(--red);border-radius:8px;padding:3px 9px;flex:none;position:relative;top:-6px}
+.sub{color:var(--muted);margin:0 0 22px;font-size:18px}
+h3{font-size:22px;margin:30px 0 8px;line-height:1.25}
+p{margin:0 0 14px;max-width:48em}
+ul,ol{padding-left:24px;margin:0 0 16px;max-width:48em}
+li{margin:0 0 7px}
+ol.steps{list-style:none;padding:0;counter-reset:s}
+ol.steps > li{counter-increment:s;position:relative;padding-left:46px;margin:0 0 14px}
+ol.steps > li::before{content:counter(s);position:absolute;left:0;top:-1px;width:32px;height:32px;border-radius:50%;background:var(--red);color:#fff;
+  font-weight:700;font-size:15px;display:grid;place-items:center}
+ol.steps ul{margin-top:6px}
+b.k{font-weight:700;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:0 6px;white-space:nowrap}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:34px;align-items:start}
+.cols.narrow{grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr)}
+@media(max-width:820px){.cols,.cols.narrow{grid-template-columns:1fr}}
+figure{margin:18px 0 24px}
+figure img{border:1px solid var(--rule);border-radius:12px;background:#fff}
+figure.ph img{max-width:min(360px,100%);margin:0 auto;border-radius:22px}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px;text-align:center}
+.note,.warn,.good{border-radius:12px;padding:14px 18px;margin:16px 0 20px;max-width:52em}
+.note{background:var(--bg);border:1px solid var(--rule)}
+.warn{background:var(--redsoft);border:1px solid var(--red)}
+.good{background:var(--okbg);border:1px solid var(--ok)}
+.note b:first-child,.warn b:first-child,.good b:first-child{display:block;margin-bottom:2px}
+table{border-collapse:collapse;width:100%;margin:10px 0 22px;font-size:16px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--muted);font-weight:600;background:var(--bg)}
+td:first-child{font-weight:600}
+.scroll{overflow-x:auto}
+.bands{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 24px}
+.bands div{border-radius:12px;padding:14px;background:var(--bg);border:1px solid var(--rule)}
+.bands b{display:block;font-size:22px;color:var(--red);line-height:1.1}
+.bands span{font-size:14px;color:var(--muted)}
+@media(max-width:700px){.bands{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 22px;padding:0;list-style:none}
+.flow li{background:var(--band);color:#fff;border-radius:10px;padding:9px 14px;font-weight:600;font-size:15px;margin:0}
+.flow li.a{background:var(--red)}
+.flow i{color:var(--muted);font-style:normal;font-size:20px}
+footer{color:var(--muted);font-size:14px;text-align:center;padding:10px 0 40px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}
+  .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
+  .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-weight:600}.stack td:empty{display:none}}
+@media print{nav.toc{display:none}section{break-inside:auto;border:0;padding:10px 0}body{background:#fff}h2,h3{break-after:avoid}figure{break-inside:avoid}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap hero">
+    <div>
+      <img class="logo" src="grinyer-logo.png" alt="Grinyer Interior Doors and Closets">
+      <h1>GIDC Quotation Utility User Manual</h1>
+      <p class="lead">Everything a sales rep needs to measure a home, quote it, send the estimate, get it signed and handle every change after. Follow it top to bottom for your first job, then use the menu to jump to what you need.</p>
+      <ul class="facts">
+        <li>App <b>measurement.gidc.ca</b></li>
+        <li>Version <b>2.99.14</b></li>
+        <li>Updated <b>18 Dec 2026</b></li>
+        <li><a href="GIDC-Quotation-Utility-User-Manual.pdf" target="_blank" rel="noopener"><b>Download The PDF</b></a></li>
+      </ul>
+    </div>
+    <img class="phone" src="02-job-folded.jpg" alt="A job open on a phone, with its doors listed">
+  </div>
+</header>
+<nav class="toc" aria-label="Sections"><div class="wrap scroll">
+  <a href="#start">Getting Started</a><a href="#jobs">Jobs</a><a href="#doors">Entering Doors</a><a href="#multi">Multi Door Openings</a>
+  <a href="#closets">Closets</a><a href="#review">The Review</a><a href="#so">What S/O Means</a><a href="#options">Options And Partial Quotes</a>
+  <a href="#estimate">Send Estimate</a><a href="#sign">Signing</a><a href="#changes">Revisions And Change Orders</a>
+  <a href="#ai">AI Before And After</a><a href="#after">After The Sale</a><a href="#help">Troubleshooting</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="start">
+  <h2><span class="n">1</span>Getting Started</h2>
+  <p class="sub">One job, from the first knock on the door to the signed contract.</p>
+  <ol class="flow">
+    <li>New Job</li><i>›</i><li>Measure Doors</li><i>›</i><li>Measure Closets</li><i>›</i><li>Review Order</li><i>›</i><li class="a">Send Estimate</li><i>›</i><li class="a">Sign</li><i>›</i><li>Sold In Access</li><i>›</i><li>Dealer Portal</li>
+  </ol>
+  <h3>Who Can Do What</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Account</th><th>Sees And Does</th></tr></thead>
+    <tbody>
+      <tr><td>Sales</td><td>Measures, sees prices, reviews, sends estimates, signs and sends to sign. Takes CompanyCam photos.</td></tr>
+      <tr><td>Office (User)</td><td>Everything Sales does, plus <b>Link</b> jobs to Access.</td></tr>
+      <tr><td>Administrator</td><td>Everything, plus <b>Send To Dealer Portal</b>, <b>Before And After</b> AI pictures, <b>Check Rep Emails</b>, Salesperson filter, and deleting any job.</td></tr>
+      <tr><td>Other Accounts</td><td>Doors and sizes only. No prices, no signing.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Accounts are made, changed and cut off on the Tools site, on the People screen. Nobody makes accounts inside the Quotation Utility.</p>
+  <h3>Signing In</h3>
+  <ol class="steps">
+    <li>Open <b>measurement.gidc.ca</b>.</li>
+    <li>Type your work email and password and tap <b class="k">Sign In</b>.</li>
+    <li>Forgotten it? Tap <b class="k">Forgotten Your Password?</b>. It opens the account page at dealers.gidc.ca/account to set a new one.</li>
+    <li>Sign in will not go through? Tap <b class="k">Test Connection</b> to check the app can reach the database.</li>
+  </ol>
+  <h3>Putting It On Your Phone Or Tablet</h3>
+  <p>iPhone or iPad: open the site in Safari, tap Share, then <b>Add To Home Screen</b>. Android: open it in Chrome and tap <b>Install App</b> or <b>Add To Home Screen</b>. It then opens full screen like any other app.</p>
+  <div class="note"><b>Updates</b>The version shows at the bottom right of every screen. After an update, swipe the app away and open it again, sometimes twice, until the new number shows.</div>
+  <h3>Saving</h3>
+  <p>There is no Save button. Every tap saves the job, and everyone signed in can see every job. If a save fails a message says so; keep working and the next save carries everything once the connection is back.</p>
+</section>
+
+<section id="jobs">
+  <h2><span class="n">2</span>Jobs</h2>
+  <p class="sub">A job is one customer: their doors, closets, quotes and contracts.</p>
+  <div class="cols narrow">
+    <div>
+      <h3>The Door Orders List</h3>
+      <ul>
+        <li><b>Search</b> finds a job by customer name, address, city, phone, email, quote number or salesperson.</li>
+        <li><b>Filters</b> opens Status (from Access), Kind (Has Doors, Has Closets, Closets Only), From and To dates and <b>Hide Completed Jobs</b>. Administrators also get Salesperson and Sort By.</li>
+        <li>Each job shows its Access status, address, phone, how many openings and closets, the date and the salesperson. Tap it to open it.</li>
+        <li><b class="k">Save File</b> saves a copy of a job to your device; <b class="k">Import</b> brings one back in.</li>
+        <li><b class="k">New Job</b> starts a new customer.</li>
+      </ul>
+      <p>You can delete your own job until it is linked to Access, its contract is downloaded, or it is closed. After that only an administrator can.</p>
+    </div>
+    <figure class="ph"><img src="01-job-list.jpg" alt="The Door Orders list"><figcaption>The Door Orders list</figcaption></figure>
+  </div>
+  <h3>Starting A Job</h3>
+  <ol class="steps">
+    <li>Tap <b class="k">New Job</b>.</li>
+    <li>Leave <b>In Home Measurement</b> ticked in the home. The screen then shows only what you fill in on site: location, quantity, door type, product type and size. Untick it at the office to set paint, hardware, lead time, document type and sales rep. Nothing is lost either way, and the app remembers your choice for the next job.</li>
+    <li>Fill in the customer: name (the only required field), address, city, phone, email and date. Get the email: you need it to send the estimate and the contract.</li>
+    <li>Tick <b>Condo Building</b> for a condo. It adds the Condominium Installation Details And Agreement (and the Standard Wall Spaces form for closets) to sign.</li>
+    <li>Once doors are on, <b class="k">Fold Away</b> shrinks the customer to one line. <b class="k">Edit Customer</b> opens it again.</li>
+  </ol>
+  <h3>Set Defaults (Office)</h3>
+  <p>With In Home Measurement off, <b>Set Defaults</b> holds Product Type, Door Style, Paint Colour, Handle Type, Handle Style and Hardware Finish. Every opening added after that starts with them. <b class="k">Fill Blanks On Openings Already Added</b> copies them into doors with nothing chosen. On the review, <b class="k">Select Defaults</b> then <b class="k">Apply To Every Door</b> writes them over every door after a warning.</p>
+  <h3>Linking To Access</h3>
+  <p>The <b>Status, From Access</b> line shows where the customer is in Access, for example Estimate or Sold. The server links most jobs by itself. When it cannot, Office and Administrator accounts see <b class="k">Link</b> on the job and a count at the top of the list.</p>
+  <ol class="steps">
+    <li>Tap <b class="k">Link</b>.</li>
+    <li>Type the Access estimate number and tap <b class="k">Link</b>, or tap a match under <b>Suggested From Access</b>, or use <b>Search Access</b>.</li>
+    <li><b class="k">Not In Access</b> is for a test, a duplicate or a customer who will never be in Access. <b class="k">Unlink</b> takes off a wrong link.</li>
+  </ol>
+</section>
+
+<section id="doors">
+  <h2><span class="n">3</span>Entering Doors</h2>
+  <p class="sub">Each door opening is one numbered card. Tap <b class="k">Add Opening</b> (or <b class="k">Add A Door Opening</b> on an empty job) and work down the card.</p>
+  <figure><img src="03-opening.jpg" alt="An opening card on a tablet"><figcaption>An opening on a tablet: the door on the left, its sizes on the right</figcaption></figure>
+  <h3>Step By Step</h3>
+  <ol class="steps">
+    <li><b>Location</b>: pick from the list (Foyer 1, Master Bed, Bed 2 Clst and so on) or type your own.</li>
+    <li><b>Opening Has</b>: Jamb, Drywall or Rough Opening.
+      <ul>
+        <li><b>Jamb</b> asks for the Jamb Width: 4 5/8, 6 5/8 or Other.</li>
+        <li>For a swing door, pick the <b>Swing Direction, Looking Into The Room</b>: Left Out, Left In, Right In or Right Out. Tap <b>Match The Hinges Already In The Home</b> when the hinges must match.</li>
+        <li><b>Drywall</b> means no jamb and no router and stop.</li>
+        <li>Changing a bifold or bypass to a swing door charges router and stop.</li>
+      </ul></li>
+    <li><b>Quantity</b>: the number of door leaves. A single swing is always 1; bypass, bifold and GDL show the right choices as buttons.</li>
+    <li><b>Door Type</b>: Single Swing, Double Swing Dummy, Double Swing AST, Bifold, Bypass, Barn, GDL ByPass, GDL BiFold, Pocket, Premium Bifold, Single Pivot or Double Pivot.
+      <ul>
+        <li>The first tap is the door you are quoting and also the door there now (it shows <b>NOW</b>).</li>
+        <li>Tap another type to quote that instead. Tap the picked type again to clear it.</li>
+        <li>Double tap a type to mark it as the door there now.</li>
+      </ul></li>
+    <li><b>Product Type</b> (required): 1.375 Hollow, 1.375 Solid, 1.375 Stile And Rail, GDL, 1.375 Glass or 1.75 Thick.</li>
+    <li><b>Door Opening Width</b> and <b>Door Opening Height</b>: side jamb to side jamb, and floor to the underside of the head jamb. Empty size boxes are red until filled.</li>
+    <li>Add a note or photos if you need them (below), then tap <b class="k">Add Opening</b> for the next door.</li>
+  </ol>
+  <div class="cols narrow">
+    <div>
+      <h3>Entering A Size</h3>
+      <p>Tap a size box. Tap the whole inches, then the eighths (<b>Exact</b> for none). A tablet shows both at once. <b class="k">Manual Entry</b> opens a number pad for anything else.</p>
+      <p>Once the opening and door type are in, the app works out the door to order, re rail and re stile, and the estimated floor gap under a swing door (the green box). You never type a door slab size.</p>
+      <h3>Bypass Door Heights</h3>
+      <p>The app picks the bypass door from the opening height:</p>
+      <div class="bands">
+        <div><b>80"</b><span>Opening up to 83 1/2"</span></div>
+        <div><b>84"</b><span>83 1/2" to 87 1/2", no build down</span></div>
+        <div><b>84" + Build Down</b><span>87 1/2" to 91", Oversized Valance Build Down</span></div>
+        <div><b>96"</b><span>Over 91"</span></div>
+      </div>
+      <h3>Warnings On An Opening</h3>
+      <ul>
+        <li>A bifold wider than 72 1/2" is not available. Change the width or door type before the workbook can be written.</li>
+        <li>A glass door under 24" wide needs checking with the office.</li>
+        <li>GDL doors are bypass or bifold only. A GDL set is priced as one set and the door count comes from the price list. <b class="k">Override Door Count</b> changes it and flags the order for production.</li>
+      </ul>
+    </div>
+    <figure class="ph"><img src="04-size-picker.jpg" alt="The size picker"><figcaption>The size picker: inches first, then eighths</figcaption></figure>
+  </div>
+  <h3>Notes And Photos</h3>
+  <ul>
+    <li><b class="k">+ Add Note</b> puts a note on the door. It prints on the contract in red.</li>
+    <li><b class="k">Photo To CompanyCam</b> takes one photo, named with the opening number and location. <b class="k">More Photos</b> takes several.</li>
+    <li>At the top of the job: <b class="k">Exterior Photo</b>, <b class="k">More Exterior Photos</b> and <b class="k">Notable Photos</b>. <b class="k">Open In CompanyCam</b> opens the customer's project, which the app makes for you.</li>
+    <li>No signal? Photos wait on the phone (a dark badge counts them) and send when the signal comes back with the app open. Allow location so photos carry the GPS position.</li>
+  </ul>
+  <h3>Door Numbers, Removing And Adding Back</h3>
+  <div class="warn"><b>Door numbers never change</b>To take a door off, open its card on the job and tap <b class="k">Remove Opening</b>. It moves to <b>Removed Openings</b> at the bottom of the job with its number and measurements kept, and <b class="k">Add Back</b> returns it. Do not use the <b>×</b> beside a door number on the review to take a door off a one door opening: in this version it deletes the measurements and renumbers the doors after it.</div>
+  <figure><img src="14-removed.jpg" alt="The Removed Openings box"><figcaption>Removed Openings: nothing here is lost</figcaption></figure>
+  <h3>Original Measurements Lock</h3>
+  <p>The in home measurements lock for good after 45 minutes with no changes, when the first estimate is made, or when you tap <b class="k">Lock Original Measurements</b>. <b class="k">View Original</b> shows exactly what was measured in the home. Doors added later are marked <b>Added After Original</b>.</p>
+  <h3>At The Office: Edit</h3>
+  <p>With In Home Measurement off, <b class="k">Edit</b> on a door opens Product Type, Door Style, Paint Colour, Hardware (Handle Type, Handle Style, Hardware Finish) and Install. <b class="k">Skip</b> leaves a section off that door. <b class="k">Done</b> closes it.</p>
+  <figure><img src="05-edit.jpg" alt="The Edit panel"><figcaption>Edit, with In Home Measurement off</figcaption></figure>
+</section>
+
+<section id="multi">
+  <h2><span class="n">4</span>Multi Door Openings</h2>
+  <p class="sub">Different door styles in one bypass, middle door pulls, the valance build down, and a second door choice for one opening.</p>
+  <h3>Mix Door Types</h3>
+  <p>Use it when one bypass opening (plain or GDL) has 2 to 4 doors that are not all the same, for example two shaker panels with a mirror in the middle.</p>
+  <ol class="steps">
+    <li>Enter the opening as a <b>Bypass</b> or <b>GDL ByPass</b> with a Quantity of 2, 3 or 4.</li>
+    <li>Open <b class="k">Review Order</b> (or <b class="k">Edit</b> on the door at the office).</li>
+    <li>Tick <b>Mix Door Types</b> on the tick line under the door.</li>
+    <li>A row shows for each door, lettered A, B, C, D from the left. Pick each door's <b>Product Type</b> and <b>Style</b>. On a GDL set pick each door's <b>Style</b> and <b>Insert</b>.</li>
+  </ol>
+  <figure><img src="08-mix.jpg" alt="Mix Door Types on a three door bypass"><figcaption>A three door bypass with a mirror in the middle</figcaption></figure>
+  <ul>
+    <li>Each door is priced on its own; the line's Door MSRP is their average, and each door's price shows beside its row.</li>
+    <li>A GDL set keeps its set price.</li>
+    <li>1.75 Thick cannot be mixed with other thicknesses: door A on 1.75 puts every door on 1.75.</li>
+    <li>The contract prints each letter with its style. The workbook gets Custom See Notes for the office to set up in Access.</li>
+  </ul>
+  <h3>Install Double Middle Door Finger Pulls</h3>
+  <p>A three door plain bypass has this tick. Ticked, the middle door's finger pulls are added to the Finger Pull line of the Hardware box. Unticked, the order says no middle door finger pulls.</p>
+  <h3>Oversized Valance Build Down</h3>
+  <p>Offered on a bypass opening over 87 1/2" up to 91" high. Ticked, the doors are 84", <b>Oversized Bulk Head</b> at $150 goes on the next empty Special Materials And Rework line, and the build down form goes with the order to sign. If all three lines are full, clear one.</p>
+  <h3>Two Door Choices For One Opening</h3>
+  <p>At the office, <b class="k">Add Another Option</b> on an opening adds a second door choice for that same opening. Tick the one to quote; when more than one is ticked, <b class="k">Quote This</b> picks it. For a whole second quote, use Options A and B instead (section 8).</p>
+</section>
+
+<section id="closets">
+  <h2><span class="n">5</span>Measuring Closets</h2>
+  <p class="sub">Closets have their own screen. Tap <b class="k">Closets</b> at the top of a job, or <b class="k">Add A Closet</b> on an empty job. A job can be doors only, closets only, or both.</p>
+  <div class="cols narrow">
+    <div>
+      <ol class="steps">
+        <li>Tap <b class="k">Add Closet</b>. Closets are numbered C1, C2 and so on.</li>
+        <li>Pick the <b>Location</b>.</li>
+        <li>Pick the shape: <b>Reach In</b>, <b>Walk In</b> or <b>Three Walls</b>.</li>
+        <li>Any other shape: tap <b>Draw Your Own</b> and drag your finger along the walls, or tap each corner. Lift and drag again to carry on from the end. A nearly straight line is squared up; a line on an angle stays on its angle. Tap <b class="k">Done Drawing</b>. <b class="k">Undo</b>, <b class="k">Start Over</b> and <b class="k">Change The Drawing</b> fix mistakes.</li>
+        <li>Tap each wall (Wall A, Wall B and so on), the <b>Door Opening</b> on a walk in, and the <b>Ceiling Height</b>, and enter the sizes.</li>
+        <li><b class="k">+ Window Or Obstruction</b> marks a window, door, outlet, switch, bulkhead, pipe or vent, attic hatch or other. Pick the wall and enter its sizes, measured from the corner the app names.</li>
+        <li>Add <b>Notes</b> (baseboard height, outlets, shelves to remove) and a <b class="k">Photo To CompanyCam</b>.</li>
+        <li>Repeat for each closet. The card heading says which sizes are still needed.</li>
+      </ol>
+      <div class="note"><b>For the designer, not the contract</b>The drawings, sizes, marks and notes are for the closet designer and sales. They do not print on the contract.</div>
+    </div>
+    <figure class="ph"><img src="10-closet.jpg" alt="A reach in closet with its sizes"><figcaption>A reach in closet, every wall sized</figcaption></figure>
+  </div>
+  <h3>The Closet Order</h3>
+  <div class="cols narrow">
+    <div>
+      <p>The <b>Closet Order</b> box at the top of the Closets screen holds what does go on the contract:</p>
+      <ul>
+        <li><b>Selling Price Before Tax, All Closets</b>: one price for every closet on the job. It goes on the order as Organizer; tax is added there.</li>
+        <li><b>Tear Out</b>: No Charge Tear Out And Rough Patch, or Customer To Tear Out And Paint Prior To Install. Each brings its own Closet Installation Details form to sign.</li>
+        <li><b>Condo Building</b> adds the Standard Wall Spaces form.</li>
+        <li><b>Closet Design PDF</b>: one PDF for every closet on the job. Tap <b class="k">Upload Closet Design PDF</b> or drag the PDF onto the box. <b class="k">View</b>, <b class="k">Replace</b> and <b class="k">Remove</b> manage it. When signing, the customer looks over every page and initials once.</li>
+      </ul>
+      <p><b class="k">Print</b> prints the closet drawings. <b class="k">Review</b> goes to the review with the doors.</p>
+    </div>
+    <figure class="ph"><img src="11-closet-order.jpg" alt="The Closet Order box"><figcaption>The Closet Order box</figcaption></figure>
+  </div>
+</section>
+
+<section id="review">
+  <h2><span class="n">6</span>The Review</h2>
+  <p class="sub"><b class="k">Review Order</b> at the bottom of the job shows the contract as the customer will see it, priced from the contract workbook. Everything can still be changed here.</p>
+  <figure><img src="06-review-top.jpg" alt="The review on a tablet"><figcaption>The review: quote bar, document, customer, Status Card and the first doors</figcaption></figure>
+  <h3>The Top</h3>
+  <ul>
+    <li><b>Quote Bar</b>: the quote number with option and revision (for example QP8NPXI Option A Rev 2), where it is up to (Not Sent Yet, Same As Estimate Sent, Changed Since Rev 1), and <b class="k">Revise Quote</b>, <b class="k">+ Option</b> and <b class="k">History</b>.</li>
+    <li><b>Document</b>: the price list. Sales Contract Financing, Cash Web Pricing, Cash Save The Tax, Cash BOGO, Credit Web Pricing, Credit Save The Tax or Credit BOGO. Credit adds the card fee.</li>
+    <li><b>Status Card Holder</b>: charges HST 5% only, no Ontario 8%. Type the 10 digit <b>Registration Number</b> and <b>Band Name Or Number</b> and tap <b class="k">Take Photo Of Status Card</b>. Check the card in person: the photo must be the customer. Band cards and Métis cards do not qualify. For delivery and install on a reserve, ask the office.</li>
+  </ul>
+  <h3>Each Door Line</h3>
+  <ul>
+    <li>Two rows per door: location, quantity, product, type, style, supplier size, height, width and prices on the first; jamb, router and stop, re rail, re stile, handle, hardware finish, paint, install and handle cost on the second.</li>
+    <li><b>Supplier Size</b> says Stock, Check, Special Order or Not Checked (section 7).</li>
+    <li><b>Door MSRP</b> and <b>Handle Cost</b> show the price list price in grey. Type a price to use instead; clear it to go back.</li>
+    <li>The tick line holds Mix Door Types, Install Double Middle Door Finger Pulls and Oversized Valance Build Down when they apply.</li>
+    <li>Each door has a note box that prints in red. <b>Notes For The Whole Order</b> sit under the doors.</li>
+    <li><b class="k">+ Add Door</b> adds a door without leaving the review.</li>
+  </ul>
+  <h3>Pricing Summary</h3>
+  <figure><img src="12-pricing.jpg" alt="The pricing summary boxes"><figcaption>Installation, Special Materials And Rework, Hardware and Order Total</figcaption></figure>
+  <ul>
+    <li>Service Fee and Disposal work themselves out (grey). Type a number to set one; 0 removes it.</li>
+    <li><b>Special Materials And Rework</b> has three free lines: description, price, quantity. The <b>−</b> button beside a price makes it a discount.</li>
+    <li>With Save The Tax, the Order Total shows Sub Total, Sales Tax, Original Total, the Save The Tax discount, New Sales Tax, You Save, Credit Card Fee (credit only) and Final Price.</li>
+    <li>The deposit is 50% of the final price; the balance is due at installation.</li>
+  </ul>
+  <h3>Documents For This Order</h3>
+  <p>The review lists the forms this order needs, and the customer signs each one: Handle Hardware Selection (customer supplied handles), Bypass Door Overlap Guide, Bifold Door Fit Guide, Oversized Valance Build Down, Condominium Installation Details And Agreement, Closet Installation Details and Standard Wall Spaces.</p>
+  <h3>The Bottom Bar</h3>
+  <p>It shows the grand total, or what is still missing, with <b class="k">Print</b>, <b class="k">Sign</b>, <b class="k">Send To Sign</b>, <b class="k">Send Estimate</b> and <b class="k">Download Workbook</b>. Each one asks you first: <i>Have you fully reviewed this order?</i> Check every opening, size, style, handle, option and price and the customer's details. The salesperson is responsible for any errors or omissions.</p>
+</section>
+
+<section id="so">
+  <h2><span class="n">7</span>What S/O Means</h2>
+  <p class="sub">S/O means Special Order: the door is not a stock item at the supplier, or the price list has no price for it.</p>
+  <figure><img src="09b-so-line.jpg" alt="A special order door line"><figcaption>A special order line: Door MSRP shows S/O and the prices show #VALUE!</figcaption></figure>
+  <h3>Where You See It</h3>
+  <ul>
+    <li><b>Supplier Size</b> on the door line says <b>Special Order</b> in red.</li>
+    <li><b>Door MSRP</b> shows <b>S/O</b>, and the door price and totals show <b>#VALUE!</b>.</li>
+    <li>The bottom bar says how many lines are special order, and there is no grand total until every door has a price.</li>
+    <li>The <b>Supplier Sizes</b> box under the doors gives the reason for each one.</li>
+  </ul>
+  <figure><img src="09-supplier-sizes.jpg" alt="The Supplier Sizes box"><figcaption>The Supplier Sizes box says why</figcaption></figure>
+  <h3>Common Reasons</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Reason</th><th>What To Do</th></tr></thead>
+    <tbody>
+      <tr><td>The style comes solid core only</td><td>Change Product to 1.375 Solid and it prices.</td></tr>
+      <tr><td>Too tall, or not stocked at that height</td><td>Check the opening height, or price it as a special order.</td></tr>
+      <tr><td>Bifold between the stock bifold sizes</td><td>Confirm with the office on options and availability.</td></tr>
+      <tr><td>Bypass panel too wide, or opening over the bypass maximum</td><td>Change the quantity or door type, or ask the office.</td></tr>
+      <tr><td>GDL size not in the price list</td><td>That GDL size is not available.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Pricing A Special Order Door</h3>
+  <ol class="steps">
+    <li>Get the price from the office.</li>
+    <li>Type it in the line's <b>Door MSRP</b> box on the review.</li>
+    <li>Set <b>Lead Time</b> to <b>S/O 10+ Weeks</b> on the job (In Home Measurement off).</li>
+    <li>When signing, the customer initials the special order items: they are made for this order and cannot be returned or refunded.</li>
+  </ol>
+  <div class="note"><b>Check is not S/O</b>A line marked <b>Check</b> needs confirming with the supplier first. Tap <b class="k">Confirmed Stock</b> or <b class="k">Special Order</b> beside it in Supplier Sizes; the app records who confirmed it and when. Lines marked Check stop Sign and Send To Sign. <b>Not Checked</b> means the style is not on the supplier size list yet.</div>
+</section>
+
+<section id="options">
+  <h2><span class="n">8</span>Options A And B, And Partial Quotes</h2>
+  <p class="sub">One set of measurements, several quotes on top: good, better, best, or the whole house against just the bedrooms.</p>
+  <figure><img src="13-options.jpg" alt="The quote bar with Option A and Option B"><figcaption>Two options on one job. Tap a chip to switch.</figcaption></figure>
+  <h3>Making Option B</h3>
+  <ol class="steps">
+    <li>Finish Option A on the review.</li>
+    <li>Tap <b class="k">+ Option</b>. Option B starts as a copy of A.</li>
+    <li>Change what B needs: styles, handles, paint, prices, document type, doors added or removed.</li>
+    <li>Tap <b>Option A</b> or <b>Option B</b> to switch. <b>×</b> beside an option chip removes that option.</li>
+  </ol>
+  <div class="good"><b>Option A never changes when you work on Option B</b>Signed or not. A door added on B stays on B; the other options list it under Removed Openings with Add Back. The measurements of an opening are shared, so a corrected size is corrected for every option.</div>
+  <h3>Partial Quotes</h3>
+  <p>To quote only some of the doors you measured, keep A as the full house and make B the partial one:</p>
+  <ol class="steps">
+    <li>Tap <b class="k">+ Option</b> to make Option B.</li>
+    <li>On the job, open each door that is not in this quote and tap <b class="k">Remove Opening</b>. It stays measured, and stays on Option A.</li>
+    <li>Back on the review, B now prices only the doors left. Send it, or sign it, like any quote.</li>
+  </ol>
+  <p>For a single quote, you can also untick a door's tick (beside <b>exports</b> on the opening card). It stays on the job but is left off the contract and workbook; the card says <b>None Ticked</b>.</p>
+  <h3>Which Option Was Signed</h3>
+  <p>Signing one option makes it the contract and marks the others <b>Superseded</b>. Signing a different option later makes a change order (section 11).</p>
+</section>
+
+<section id="estimate">
+  <h2><span class="n">9</span>Send Estimate</h2>
+  <p class="sub">A short sales presentation that ends with the price. It shows category totals only, never line prices.</p>
+  <div class="cols">
+    <div>
+      <h3>What The Customer Gets</h3>
+      <ol class="steps">
+        <li>Thank You And About Grinyer.</li>
+        <li>Digital Measurement In Your Home, and Robotic Cutting In Our Factory.</li>
+        <li>Pre Painted And Oven Cured, and Single Day Install.</li>
+        <li>Your Door And Handle Selections.</li>
+        <li>Before And After pictures, when any are ticked (section 12).</li>
+        <li>The price page, last, with the quote number, the date and Valid Until.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Sending It</h3>
+      <ol class="steps">
+        <li>On the review tap <b class="k">Send Estimate</b> and confirm <b class="k">Yes, I Have Reviewed It</b>.</li>
+        <li>With a customer email and a connection: tap <b class="k">Email It</b>. A copy also saves on your device.</li>
+        <li>No email or no signal: tap <b class="k">Save It</b>. The PDF saves on your device only.</li>
+      </ol>
+      <p>Every door needs a price first (no S/O lines). Sending locks that revision of the quote (section 11).</p>
+    </div>
+  </div>
+</section>
+
+<section id="sign">
+  <h2><span class="n">10</span>Signing</h2>
+  <p class="sub">In person with <b class="k">Sign</b>, or on the customer's own phone or computer with <b class="k">Send To Sign</b>.</p>
+  <h3>Before Anyone Can Sign</h3>
+  <ul>
+    <li>Every required field is filled in. The bottom bar names the first thing missing and how many more.</li>
+    <li>Every line marked Check is confirmed with the supplier.</li>
+    <li>Every door has a price (no S/O lines left).</li>
+    <li>Send To Sign also needs the customer email on the job.</li>
+  </ul>
+  <h3>Sign In Person</h3>
+  <ol class="steps">
+    <li>Tap <b class="k">Sign</b>, confirm you have reviewed it, check the <b>Name Of The Person Signing</b> and tap <b class="k">Start</b>.</li>
+    <li>Hand over the device. Each page shows on screen as they sign, with <b class="k">Larger</b> to read it, <b class="k">Clear</b> to sign again and <b class="k">Next</b>:
+      <ul>
+        <li>Sign the order.</li>
+        <li>Initial the special order items (only when there are any).</li>
+        <li>Read each term, one at a time, then sign the Install Instructions And Contract Amendment once.</li>
+        <li>Sign the door and handle selections.</li>
+        <li>Sign the door jamb take off sheet (only when a door needs jambs).</li>
+        <li>With closets: sign the closet organizer order, look over each closet design page, and initial once.</li>
+        <li>Sign each form the order needs.</li>
+      </ul></li>
+    <li>The signed contract saves on the device and is emailed to the customer and to you. If the email fails, <b class="k">Email It</b> on the review sends it again. <b class="k">Download Signed PDF</b> gets it any time.</li>
+  </ol>
+  <div class="cols">
+    <figure><img src="16-sign-pad.jpg" alt="Starting to sign"><figcaption>Start: the name of the person signing</figcaption></figure>
+    <figure><img src="17-sign-step.jpg" alt="Signing the order"><figcaption>Step 1 of the signing: the order and its signature box</figcaption></figure>
+  </div>
+  <h3>Send To Sign</h3>
+  <ol class="steps">
+    <li>On the review tap <b class="k">Send To Sign</b>, confirm, then <b class="k">Send</b>. A private link goes to the customer email. Any link sent before for this job stops working.</li>
+    <li>The review shows when it was sent and whether it was opened. <b class="k">Check</b> asks for the latest; <b class="k">Stop The Link</b> cancels it.</li>
+    <li>The customer reads and signs on their own device. The signatures and the signed PDF come back to the job by themselves.</li>
+  </ol>
+</section>
+
+<section id="changes">
+  <h2><span class="n">11</span>Revisions And Change Orders</h2>
+  <p class="sub">A revision is a new version of a quote. A change order is a new version of a signed contract.</p>
+  <h3>Quote Revisions</h3>
+  <ul>
+    <li>Whatever goes to the customer is locked as that revision: an estimate sent, a contract sent to sign, or a signature.</li>
+    <li>Change anything after that and the quote becomes the next revision: Rev 1, Rev 2, Rev 3. The quote bar says <b>Changed Since Rev 1</b>.</li>
+    <li><b class="k">Revise Quote</b> locks the current revision by hand and starts the next, for example before you rework a quote the customer has seen.</li>
+    <li><b class="k">History</b> lists every revision of every option with its date, where it went and its total. <b class="k">Estimate PDF</b> beside each makes that revision's estimate again, exactly as it was.</li>
+    <li>The quote number, option and revision print on every estimate and contract.</li>
+  </ul>
+  <h3>Doing A Change Order</h3>
+  <ol class="steps">
+    <li>Open the signed job and tap <b class="k">Review Order</b>.</li>
+    <li>Make the change: add or remove a door, change a style, handle, size or price. A red box says the order was signed and has changed, and the old signatures no longer show.</li>
+    <li>Check the new totals.</li>
+    <li>Have the customer sign again with <b class="k">Sign</b>, or send it with <b class="k">Send To Sign</b>.</li>
+    <li>The new contract is <b>Change Order 001</b> (then 002, 003). The contract it replaces is kept, stamped <b>Superseded</b>, under <b>Earlier Contracts</b> on the review.</li>
+  </ol>
+  <figure><img src="15-change-order.jpg" alt="The changed since signed warning"><figcaption>What the review shows when a signed order is changed</figcaption></figure>
+  <div class="note"><b>Changed it by mistake?</b><b class="k">Put Back What Was Signed</b> in that red box puts the order back exactly as signed, and the signatures show again.</div>
+  <h3>Signing A Different Option</h3>
+  <p>If Option A was signed and the customer now wants Option B, switch to B and sign it. B becomes the contract as the next change order, and A is kept, superseded.</p>
+</section>
+
+<section id="ai">
+  <h2><span class="n">12</span>AI Before And After Photos</h2>
+  <p class="sub">Three pictures of the customer's own doorway with the door and handle they chose, for the estimate. Administrators only for now, and still being tested.</p>
+  <h3>Before You Start</h3>
+  <ul>
+    <li>Take a straight on photo of the whole doorway with <b class="k">Photo To CompanyCam</b> on that opening.</li>
+    <li>Choose the door style and handle on that opening first. The app will not make pictures for an opening with no door chosen.</li>
+  </ul>
+  <h3>Making The Pictures</h3>
+  <ol class="steps">
+    <li>Open <b class="k">Review Order</b>. The <b>Before And After</b> card is at the top.</li>
+    <li>Tap <b class="k">Make Before And After</b>.</li>
+    <li>Tap a CompanyCam photo of the opening, or <b class="k">Take Or Upload A Photo</b> to use one from your device.</li>
+    <li>If asked <b>Which Opening Is This?</b>, pick the opening. The card names the door and handle it will show.</li>
+    <li>Tap <b class="k">Make 3 Pictures</b> and keep the screen open. It takes about a minute and costs well under a dollar.</li>
+    <li>Look at all three. Tick <b>Put In The Estimate</b> only on pictures that look right and show what the customer chose. Tap <b class="k">Done</b>.</li>
+  </ol>
+  <div class="warn"><b>You are responsible for every picture that goes out</b>Never send a picture that looks wrong, odd or fake. If none is good, tick none: the estimate then has no Before And After page.</div>
+  <ul>
+    <li><b class="k">View Pictures</b> shows them full screen with <b class="k">Previous</b> and <b class="k">Next</b>, and the tick on each.</li>
+    <li>If the door, colour or handle on that opening changes, the pictures are left out of the estimate until you tap <b class="k">Make New Pictures</b>.</li>
+    <li>The ticked pictures go in the estimate before the price page.</li>
+  </ul>
+</section>
+
+<section id="after">
+  <h2><span class="n">13</span>After The Sale</h2>
+  <ul>
+    <li><b class="k">Download Workbook</b> writes the Excel contract workbook for Access. Its Opening Width column is always the measured opening.</li>
+    <li><b class="k">Print</b> prints the order, terms, selections, jamb sheet, closets and forms.</li>
+    <li>When Access marks the customer <b>Sold</b>, the job goes to the dealer portal as a Grinyer order by itself. Administrators can send it sooner with <b class="k">Send To Dealer Portal</b> on the job.</li>
+    <li>Final measurements are taken in the separate Final Measure app and recorded on the dealer portal order. They never change this job.</li>
+  </ul>
+</section>
+
+<section id="help">
+  <h2><span class="n">14</span>Troubleshooting</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Problem</th><th>What To Do</th></tr></thead>
+    <tbody>
+      <tr><td>A button is greyed out, or Sign will not start</td><td>Read the bottom bar. It names the first thing missing and how many more.</td></tr>
+      <tr><td>A save failed message</td><td>Keep working. The next save carries everything once the connection is back.</td></tr>
+      <tr><td>#VALUE! or no grand total</td><td>A door is S/O with no price. See section 7.</td></tr>
+      <tr><td>Photos are not in CompanyCam</td><td>The badge counts photos still on the phone. Open the app with signal and leave it open until the badge goes.</td></tr>
+      <tr><td>Photos have no location</td><td>Allow location for the app in your phone settings.</td></tr>
+      <tr><td>The new version is not showing</td><td>Swipe the app away and open it again, sometimes twice. Check the version at the bottom.</td></tr>
+      <tr><td>The keyboard covers the bottom bar on an iPhone</td><td>Swipe the app away and open it again.</td></tr>
+      <tr><td>The customer never got the signing link</td><td>Check the email on the job, then Send To Sign again. The old link stops working.</td></tr>
+      <tr><td>A job will not delete</td><td>Linked, downloaded or closed jobs, and other people's jobs, only an administrator can delete.</td></tr>
+      <tr><td>A job is not linked to Access</td><td>Ask the office or an administrator to tap Link on the job.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Prices, special orders and supplier sizes: ask the office.</p>
+</section>
+
+</main>
+<footer>Grinyer Interior Doors &amp; Closets · GIDC Quotation Utility 2.99.14 · Screens show a sample job, not a real customer.</footer>
+</body>
+</html>
