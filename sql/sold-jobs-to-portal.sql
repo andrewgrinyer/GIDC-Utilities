@@ -159,7 +159,12 @@ returns jsonb language sql immutable as $$
       'jamb',        l -> 'jamb',
       'swing',       l -> 'swing',
       'cond',        l -> 'cond',
-      'existing',    l -> 'existing')))
+      'existing',    l -> 'existing',
+      -- Andrew 18 Dec: finger pulls on the middle door of a 3 door bypass,
+      -- ticked on the Quotation Utility. Kept with the sold values only:
+      -- the dealer portal shows nothing of it (Andrew). Final Measure and
+      -- the Cutting screen read it.
+      'midPulls',    case when (l ->> 'midPulls') = 'true' then to_jsonb(true) end)))
 $$;
 
 -- The lines: the signed contract if the app kept it, else every opening's
@@ -196,7 +201,9 @@ begin
            'openH',       op -> 'openH',
            'swing',       op ->> 'swingDir',
            'cond',        op ->> 'cond',
-           'existing',    op ->> 'existingType')
+           'existing',    op ->> 'existingType',
+           'midPulls',    coalesce((o -> 'v' ->> 'midPulls')::boolean, false)
+                          and o -> 'v' ->> 'doorType' = 'Bypass' and (op ->> 'qty') = '3')
          order by i, k), '[]'::jsonb)
     into lines
     from jsonb_array_elements(coalesce(d -> 'openings', '[]'::jsonb)) with ordinality a(op, i),

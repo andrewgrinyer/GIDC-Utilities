@@ -218,5 +218,33 @@ set role authenticated;
 select replace(supply_pallet_ahead(current_date + 13)::text, current_date::text, 'TODAY') as ahead;
 reset role;
 
+\echo -- packed day (Andrew 17 Dec): pallet SFD 1 made 2026-11-20 now holds an order packed today, so its day is today (want SFD 1 day TODAY, built_on 2026-11-20)
+select pg_temp.as_who('admin');
+set role authenticated;
+select replace(supply_pallet_use('2026-01-01')::text, current_date::text, 'TODAY') as used;
+\echo -- and it counts from after a count on 2026-11-27 (want 1 pallet)
+select jsonb_array_length(supply_pallet_use('2026-11-28')) as pallets_after_count;
+reset role;
+\echo -- a pallet whose only order is packed next month is not used yet (want still only SFD 1)
+insert into pallets(id, name, built_on) values (md5('pc')::uuid, 'Later', '2026-11-22');
+insert into dealer_orders(id, dealer_id, status, access_order_id, form) values
+  (md5('o3')::uuid, md5('d1')::uuid, 'in_production', 5, '{"rows":[{"doorType":"Single Swing","qty":"1","height":"80"}]}')
+  on conflict (id) do nothing;
+insert into pallet_orders values (md5('o3')::uuid, md5('pc')::uuid, 1) on conflict do nothing;
+select pg_temp.as_who('admin');
+set role authenticated;
+select (select jsonb_agg(x->>'name') from jsonb_array_elements(supply_pallet_use('2026-01-01')) x) as names;
+reset role;
+
+\echo -- an order packed later added to SFD 1 does not move it (want SFD 1 day still TODAY, not next week)
+insert into access_dealer_orders values (7, '7', current_date + 5) on conflict do nothing;
+insert into dealer_orders(id, dealer_id, status, access_order_id, form) values
+  (md5('o4')::uuid, md5('d1')::uuid, 'in_production', 7, '{"rows":[{"doorType":"Single Swing","qty":"1","height":"80"}]}') on conflict (id) do nothing;
+insert into pallet_orders values (md5('o4')::uuid, md5('pa')::uuid, 3) on conflict do nothing;
+select pg_temp.as_who('admin');
+set role authenticated;
+select (select jsonb_agg(replace(x->>'day', current_date::text, 'TODAY')) from jsonb_array_elements(supply_pallet_use('2026-01-01')) x) as days;
+reset role;
+
 \echo -- packaging list seeded (want 7 items, Uline packs, tape counted only)
 select shop_name, unit, uses, per_unit, order_step, pack_name from supply_items where category = 'packaging' order by sort;

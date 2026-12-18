@@ -1,0 +1,440 @@
+# =====================================================================
+#  GIDC  ·  Cutting screen server program   (Tools 3.26, 18 Dec 2026)
+#
+#  Andrew, 18 Dec 2026: a Cutting screen in the shop shows each day's cut
+#  schedule from Access, every door, valance and bump stop to cut, and the
+#  door drawing from the job folder. Scanning a sticker marks it cut, and
+#  that is what tells Access the door is cut.
+#
+#  This program runs all the time on SVR-GDDC and does three things:
+#
+#   1. READS Access (Mode=Read) every 30 seconds: every order with a
+#      Schedule Cut Date from 2 weeks back to 4 weeks ahead, its door lines
+#      and panels. Sends the lot to Supabase when anything changed.
+#   2. COPIES each door drawing PDF (the Prodim / Factory Door Pro "1.pdf",
+#      "2.pdf" in the job folder) up to Supabase Storage, once, and again
+#      only when the file changes.
+#   3. WRITES scans into Access, every 5 seconds. The way Andrew asked on
+#      16 Dec: the scans are first downloaded in one move and saved to a
+#      file on this server (C:\GIDC\cutting\incoming), and only then is
+#      Access opened, by its LOCAL path on this server's own disk, and
+#      written in one transaction. No internet connection is open while
+#      Access is written. Before the first write of each day a copy of
+#      Grinyer_be.accdb is kept (C:\GIDC\cutting\backups, last 5 days).
+#      Every change is logged (C:\GIDC\cutting\access-writes.csv) with the
+#      old value, so it can be put back.
+#
+#  WHAT IT WRITES, AND ONLY THIS
+#    DoorOrders.DoorProductionStatusID of one door line becomes Cut, when
+#    every door (panel) on that line has been scanned, and only if the line
+#    is still before Cut (Order Pending, Ordered, Received, QC Failed,
+#    Reordered). A line already further on is never moved back.
+#    An undo on the screen puts the line back to what it was, if it is
+#    still at Cut. Valance and bump stops have no field in Access, so their
+#    scans are kept on the screen only.
+#
+#  START HERE. See what it would send and write, without doing either:
+#      .\gidc-cutting-sync.ps1 -WhatIf -Once
+#  Send to Supabase but never write Access:
+#      .\gidc-cutting-sync.ps1 -NoWrite
+#  Run for ever (the server task):
+#      .\gidc-cutting-sync.ps1
+#
+#  Needs the same GIDC_KPI_KEY as the other syncs, sql/cutting.sql and the
+#  cutting-sync edge function.
+# =====================================================================
+
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+  [string] $Database      = "\\SVR-GDDC\GIDC Database\Grinyer_be.accdb",        # read
+  [string] $WriteDatabase = "D:\ServerFolders\GIDC Database\Grinyer_be.accdb",   # write, local disk only
+  [string] $OrdersRoot    = "D:\ServerFolders\Customer Quotations and Designs\Customer Orders",
+  [string] $Url  = "https://baakegbtuygtldksmant.supabase.co",
+  [string] $Anon = "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj",
+  [string] $Key  = $env:GIDC_KPI_KEY,
+  [string] $WorkDir = "C:\GIDC\cutting",
+  [string] $LogDir  = "C:\GIDC\logs",
+  [int] $WeeksBack = 12,   # Andrew 18 Dec: search older orders (was 2)
+  [int] $WeeksAhead = 4,
+  [int] $ReadSeconds = 30,
+  [int] $ScanSeconds = 5,
+  [int] $KeepBackups = 5,
+  [int] $FolderMinutes = 10,
+  [switch] $Once,
+  [switch] $NoWrite,
+  [switch] $NoRun
+)
+
+$ErrorActionPreference = "Stop"
+$inv = [Globalization.CultureInfo]::InvariantCulture
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+$dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
+
+# Door production statuses (names, product type 1). A line in one of the
+# BEFORE ones may become Cut; anything else is left alone.
+$CutName = "Cut"
+$Before  = @("Order Pending", "Ordered", "Received", "QC Failed", "Reordered")
+
+function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
+function Log($m) {
+  try {
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    $f = Join-Path $LogDir "cutting-sync.log"
+    if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 2MB) { Remove-Item -LiteralPath $f -Force }
+    Add-Content -LiteralPath $f -Value ((Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "  " + $m)
+  } catch { }
+}
+function Blank($v) { return ($null -eq $v -or $v -is [DBNull] -or "$v".Trim() -eq "") }
+function Str($v) { if (Blank $v) { return "" }; return ([string]$v).Trim() }
+function Num($v) { if (Blank $v) { return $null }; try { return [double]$v } catch { return $null } }
+function Bool($v) { if (Blank $v) { return $false }; return [bool]$v }
+function Day($v) { if (Blank $v) { return $null }; try { return ([datetime]$v).ToString("yyyy-MM-dd") } catch { return $null } }
+function Lit($d) { return "#" + $d.ToString("MM/dd/yyyy", $inv) + "#" }
+
+# ---- Access ------------------------------------------------------------------
+function Open-Db([string] $path, [switch] $Write) {
+  if (-not (Test-Path -LiteralPath $path)) { throw "Cannot see the database at $path" }
+  $c = New-Object -ComObject ADODB.Connection
+  $mode = if ($Write) { "" } else { ";Mode=Read" }
+  foreach ($ver in @("16.0", "12.0")) {
+    try { $c.Open("Provider=Microsoft.ACE.OLEDB.$ver;Data Source=$path$mode"); return $c } catch { $last = $_ }
+  }
+  throw "Could not open $path ($($last.Exception.Message))"
+}
+function Rows($cn, $sql) {
+  $out = New-Object System.Collections.Generic.List[object]
+  $rs = $cn.Execute($sql)
+  while (-not $rs.EOF) {
+    $h = @{}
+    for ($i = 0; $i -lt $rs.Fields.Count; $i++) { $h[$rs.Fields.Item($i).Name] = $rs.Fields.Item($i).Value }
+    $out.Add($h); $rs.MoveNext()
+  }
+  $rs.Close()
+  return , $out
+}
+function InChunks($ids, [scriptblock] $each) {
+  $ids = @($ids)
+  for ($i = 0; $i -lt $ids.Count; $i += 200) { & $each (($ids[$i..([Math]::Min($i + 199, $ids.Count - 1))]) -join ",") }
+}
+
+# ---- Supabase ----------------------------------------------------------------
+function Api([hashtable] $body, [int] $timeout = 60) {
+  $json = $body | ConvertTo-Json -Depth 12 -Compress
+  $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+  $h = @{ apikey = $Anon; Authorization = "Bearer $Anon"; "x-gidc-key" = $Key }
+  return Invoke-RestMethod -Method Post -Uri "$Url/functions/v1/cutting-sync" -Headers $h -ContentType "application/json; charset=utf-8" -Body $bytes -TimeoutSec $timeout
+}
+
+# ---- the window --------------------------------------------------------------
+function Window {
+  $today = (Get-Date).Date
+  $monday = $today.AddDays(-(([int]$today.DayOfWeek + 6) % 7))
+  return @{ from = $monday.AddDays(-7 * $WeeksBack); to = $monday.AddDays(7 * ($WeeksAhead + 1) - 1) }
+}
+
+# ---- the job folder ----------------------------------------------------------
+# D:\...\Customer Orders\<year>\<month number> <Month>\<Lastname, First - address>\
+#   <project>\1.pdf   (Factory Door Pro export: one PDF per opening; a double
+#   holds both doors). Found by "Lastname, First" in the sale month, then the
+#   months either side, as the PRLD robot does. Never made, never changed.
+function Find-Folder($last, $first, $sold) {
+  if (-not $last -or -not $sold) { return $null }
+  $key = (('{0}, {1}' -f $last, $first) -replace '\s+', ' ').Trim().ToLowerInvariant()
+  foreach ($m in 0, -1, 1, -2, 2) {
+    $d = ([datetime]$sold).AddMonths($m)
+    $dir = Join-Path (Join-Path $OrdersRoot $d.Year) ('{0} {1}' -f $d.Month, $d.ToString('MMMM', [Globalization.CultureInfo]::GetCultureInfo('en-US')))
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $hits = @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object {
+      $n = ($_.Name -replace '\s+', ' ').Trim().ToLowerInvariant(); $n -eq $key -or $n.StartsWith($key + ' ') })
+    if ($hits.Count -eq 1) { return $hits[0].FullName }
+    if ($hits.Count -gt 1) { return $null }       # two folders fit: show none rather than the wrong one
+  }
+  return $null
+}
+function Find-Drawings($folder) {
+  if (-not $folder) { return @() }
+  $out = @{}
+  $dirs = @($folder) + @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+  foreach ($d in $dirs) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Filter *.pdf -ErrorAction SilentlyContinue)) {
+      if ($f.Name -notmatch '^\d{1,4}[A-Za-z]?\.pdf$') { continue }
+      $k = $f.Name.ToUpperInvariant()
+      if (-not $out.ContainsKey($k) -or $f.LastWriteTime -gt $out[$k].LastWriteTime) { $out[$k] = $f }   # newest wins
+    }
+  }
+  return @($out.Values)
+}
+
+# ---- one read of Access --------------------------------------------------------
+$script:folderCache = @{}
+function Read-Snapshot {
+  $w = Window
+  $cn = Open-Db $Database
+  try {
+    $lo = Lit $w.from; $hi = Lit $w.to.AddDays(1)
+    $cutIds = @(); foreach ($r in (Rows $cn "select ProductTypeDetailID from def_ProductTypeDetails where ProductTypeDetailName = 'Schedule Cut Date'")) { $cutIds += [int]$r["ProductTypeDetailID"] }
+    if (-not $cutIds.Count) { throw "No Schedule Cut Date in def_ProductTypeDetails" }
+    $cut = @{}
+    foreach ($r in (Rows $cn "select ps.OrderID, d.ProductTypeDetailValue_DateTime as Dt from ProductsSelected as ps
+                              inner join ProductsSelectedDetails as d on d.ProductSelectedID = ps.ProductSelectedID
+                              where ps.ProductTypeID = 1 and d.ProductTypeDetailID in ($($cutIds -join ','))
+                                and d.ProductTypeDetailValue_Text <> '' and d.ProductTypeDetailValue_DateTime >= $lo and d.ProductTypeDetailValue_DateTime < $hi")) {
+      if (Blank $r["OrderID"]) { continue }
+      $cut[[int]$r["OrderID"]] = Day $r["Dt"]
+    }
+    $types = @{};  foreach ($r in (Rows $cn "select DoorTypeID, DoorType from def_DoorTypes")) { $types[[int]$r["DoorTypeID"]] = Str $r["DoorType"] }
+    # Some styles have no marketing name (45 = Lynden Bonneville, CIN Byers, 18 Dec): fall back to the maker's name.
+    $styles = @{}; foreach ($r in (Rows $cn "select DoorStyleID, DoorStyleMktgName, DoorStyleMfgName, DoorMfgDoorName from def_DoorStyles")) {
+      $nm = Str $r["DoorStyleMktgName"]; if (-not $nm) { $nm = Str $r["DoorStyleMfgName"] }; if (-not $nm) { $nm = Str $r["DoorMfgDoorName"] }
+      $styles[[int]$r["DoorStyleID"]] = $nm }
+    $handles = @{}; foreach ($r in (Rows $cn "select DoorHandleTypeID, DoorHandleType from def_DoorHandleTypes")) { $handles[[int]$r["DoorHandleTypeID"]] = Str $r["DoorHandleType"] }
+    $dstat = @{};  foreach ($r in (Rows $cn "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) { $dstat[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"] }
+    $ostat = @{};  foreach ($r in (Rows $cn "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $ostat[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"] }
+
+    $orders = @{}; $lines = @{}; $panels = @{}
+    InChunks ($cut.Keys | Sort-Object) {
+      param($chunk)
+      foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.SalesDate, o.OrderStatusID, e.LastName, e.FirstName
+                                from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
+        $orders[[int]$r["OrderID"]] = $r
+      }
+      foreach ($r in (Rows $cn "select * from DoorOrders where DoorProductTypeID = 1 and OrderID in ($chunk)")) {
+        $oid = [int]$r["OrderID"]; if (-not $lines.ContainsKey($oid)) { $lines[$oid] = New-Object System.Collections.Generic.List[object] }
+        $lines[$oid].Add($r)
+      }
+      foreach ($r in (Rows $cn "select p.* from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID
+                                where d.DoorProductTypeID = 1 and d.OrderID in ($chunk)")) {
+        $lid = [int]$r["DoorOrderID"]; if (-not $panels.ContainsKey($lid)) { $panels[$lid] = New-Object System.Collections.Generic.List[object] }
+        $panels[$lid].Add($r)
+      }
+    }
+  } finally { $cn.Close() }
+
+  $out = New-Object System.Collections.ArrayList
+  $files = @{}
+  foreach ($oid in ($cut.Keys | Sort-Object)) {
+    $o = $orders[$oid]; if (-not $o) { continue }
+    $last = Str $o["LastName"]; $first = Str $o["FirstName"]
+    $folder = $null
+    # Looking through the job folders is the slow part of a read (about a
+    # minute and a half for 78 orders on the first dry run, 18 Dec), so each
+    # order's folder and drawings are looked up again only every
+    # $FolderMinutes minutes. A new drawing shows up within that time.
+    $ck = "$oid|$last|$first|$($o['SalesDate'])"
+    $c = $script:folderCache[$ck]
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    else {
+      $tf = Get-Date
+      try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
+      $pdfs = Find-Drawings $folder
+      $script:folderCache[$ck] = @{ at = Get-Date; folder = $folder; pdfs = $pdfs }
+      $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+    }
+    $files[$oid] = $pdfs
+    $ls = New-Object System.Collections.ArrayList
+    foreach ($l in @($lines[$oid] | Sort-Object { [int]$_["DoorOpeningNumber"] })) {
+      $lid = [int]$l["DoorOrderID"]
+      $ps = @($panels[$lid] | Sort-Object { [int](Num $_["DoorNumber"]) }, { Str $_["DoorPosition"] } | ForEach-Object {
+        [ordered]@{ id = [int]$_["DoorOrderPanelID"]; number = Num $_["DoorNumber"]; position = Str $_["DoorPosition"]
+                    active = Bool $_["DoorActive"]; pin = Bool $_["DoorPin"]; style = $(if (Blank $_["DoorStyleID"]) { "" } else { $styles[[int]$_["DoorStyleID"]] })
+                    model = Str $_["DoorModel"] } })
+      $tid = if (Blank $l["DoorTypeID"]) { 0 } else { [int]$l["DoorTypeID"] }
+      $hid = if (Blank $l["DoorHandleTypeID"]) { 0 } else { [int]$l["DoorHandleTypeID"] }
+      $sid = if (Blank $l["DoorProductionStatusID"]) { 0 } else { [int]$l["DoorProductionStatusID"] }
+      [void]$ls.Add([ordered]@{
+        id = $lid; opening = Str $l["DoorOpeningNumber"]; location = Str $l["DoorLocation"]
+        type_id = $tid; type = $types[$tid]; qty = Num $l["DoorQuantity"]
+        core = Str $l["DoorCore"]; thick = Str $l["DoorOrderThickness"]; style_list = Str $l["DoorStyleModelList"]
+        colour = Str $l["DoorPaintColourName"]
+        open_w = Num $l["DoorOpeningWidth"]; open_h = Num $l["DoorOpeningHeight"]
+        order_w = Num $l["DoorOrderWidth"]; order_h = Num $l["DoorOrderHeight"]
+        resized_w = Num $l["DoorResizedWidth"]; resized_h = Num $l["DoorResizedHeight"]
+        manual_w = Num $l["DoorWidthManual"]; manual_h = Num $l["DoorHeightManual"]
+        cut_w = Num $l["DoorPanelCutWidth"]; cut_h = Num $l["DoorPanelCutHeight"]
+        overlap = Num $l["DoorOrderOverlap"]
+        restile = Bool $l["DoorReStile"]; rerail = Bool $l["DoorReRail"]
+        astragal = Bool $l["DoorAstragal"]; flush_bolt = Bool $l["DoorFlushBolt"]; mag_catch = Bool $l["DoorMagCatch"]
+        bump_stops = Bool $l["DoorBumpStops"]; bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
+        valance = Num $l["DoorValanceLength"]
+        handle_type_id = $hid; handle_type = $handles[$hid]; bore = Bool $l["DoorBoreHandleHole"]
+        router = Bool $l["DoorCutOnRouter"]; router_stop = Bool $l["DoorRouterStop"]
+        jamb = Bool $l["DoorJamb"]; jamb_thick = Str $l["DoorJambThickness"]
+        note = Str $l["DoorNote"]; status_id = $sid; status = $dstat[$sid]
+        panels = @($ps)
+      })
+    }
+    [void]$out.Add([ordered]@{
+      order_id = $oid; order_no = Str $o["OrderNo"]
+      client = if ($last -and $first) { "$last, $first" } elseif ($last) { $last } else { $first }
+      cut_date = $cut[$oid]; order_status = $(if (Blank $o["OrderStatusID"]) { "" } else { $ostat[[int]$o["OrderStatusID"]] })
+      folder_found = [bool]$folder
+      drawings = @($pdfs | ForEach-Object { $_.Name })
+      lines = @($ls)
+    })
+  }
+  return @{ from = $w.from.ToString("yyyy-MM-dd"); to = $w.to.ToString("yyyy-MM-dd"); orders = @($out); files = $files }
+}
+
+# ---- drawings up to Storage ------------------------------------------------------
+$script:known = $null
+$script:shaCache = @{}
+function Send-Drawings($files) {
+  if ($null -eq $script:known) {
+    $script:known = @{}
+    foreach ($f in @((Api @{ action = "files" }).files)) { $script:known[$f.path] = $f.sha }
+  }
+  $sent = 0
+  foreach ($oid in $files.Keys) {
+    foreach ($f in $files[$oid]) {
+      $path = "$oid/$($f.Name)"
+      $hk = "$($f.FullName)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"   # read the file again only when it changed
+      if ($script:shaCache.ContainsKey($hk)) { $sha = $script:shaCache[$hk] }
+      else { $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); $script:shaCache[$hk] = $sha }
+      if ($script:known[$path] -eq $sha) { continue }
+      if ($sent -ge 25) { return $sent }        # the rest next time round, so scans are never kept waiting
+      $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+      [void](Api @{ action = "file"; order_id = $oid; name = $f.Name; sha = $sha; data = $data } 120)
+      $script:known[$path] = $sha; $sent++
+      Log "drawing sent: order $oid $($f.Name)"
+    }
+  }
+  return $sent
+}
+
+# ---- scans into Access ---------------------------------------------------------------
+function Backup-Today {
+  $dir = Join-Path $WorkDir "backups"
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd") + ".accdb"
+  $to = Join-Path $dir $name
+  if (Test-Path -LiteralPath $to) { return }
+  Copy-Item -LiteralPath $WriteDatabase -Destination $to
+  Log "backup copy: $to"
+  Get-ChildItem -LiteralPath $dir -Filter "Grinyer_be-*.accdb" | Sort-Object Name -Descending | Select-Object -Skip $KeepBackups |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+}
+function Write-Scans($scans) {
+  # 1. the move: everything to a file on this server first
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
+  $file = Join-Path $in ("scans-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
+  [IO.File]::WriteAllText($file, ($scans | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+  $scans = @(Get-Content -LiteralPath $file -Raw | ConvertFrom-Json | ForEach-Object { $_ })   # work from the file, not the download
+
+  # trim scans and doors on a line not yet complete need no write at all
+  $results = New-Object System.Collections.ArrayList
+  $needDb = @($scans | Where-Object { $_.kind -eq "door" -and ($_.state -eq "undo" -or [int]$_.line_cut -ge [int]$_.line_panels) })
+  foreach ($s in $scans) {
+    if ($needDb -contains $s) { continue }
+    if ($s.state -eq "undo") { [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Taken back" }); continue }
+    if ($s.kind -eq "trim") { [void]$results.Add(@{ id = $s.id; state = "nothing"; note = "Valance and bump stops have no field in Access" }); continue }
+    [void]$results.Add(@{ id = $s.id; state = "nothing"; note = ("{0} of {1} doors on this line cut; Access changes when all are cut" -f $s.line_cut, $s.line_panels) })
+  }
+  if ($needDb.Count -and $NoWrite) {
+    foreach ($s in $needDb) { [void]$results.Add(@{ id = $s.id; state = "nothing"; note = "Not written: the server program runs with -NoWrite" }) }
+    $needDb = @()
+  }
+
+  if ($needDb.Count) {
+    # 2. the write: the local file, Access by its local path, one transaction
+    if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
+    Backup-Today
+    $cn = Open-Db $WriteDatabase -Write
+    $csv = Join-Path $WorkDir "access-writes.csv"
+    $logRows = @()
+    try {
+      $ids = @{}; foreach ($r in (Rows $cn "select DoorProductionStatusID as I, DoorProductionStatusName as N, ProductTypeID as P from def_DoorProductionStatus")) { if ([int]$r["P"] -eq 1) { $ids[(Str $r["N"])] = [int]$r["I"] } }
+      $cutId = $ids[$CutName]; if (-not $cutId) { throw "No door production status called $CutName" }
+      $beforeIds = @($Before | ForEach-Object { $ids[$_] } | Where-Object { $_ })
+      $cn.BeginTrans() | Out-Null
+      try {
+        foreach ($s in $needDb) {
+          $lid = [int]$s.line
+          $cur = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+          if (-not $cur.Count) { [void]$results.Add(@{ id = $s.id; state = "error"; note = "Door line $lid is not in Access" }); continue }
+          $now = if (Blank $cur[0]["S"]) { 0 } else { [int]$cur[0]["S"] }
+          if ($s.state -eq "undo") {
+            $back = $s.line_old_status
+            if ($null -ne $back -and "$back" -ne "" -and $now -eq $cutId) {
+              [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$back) where DoorOrderID = $lid and DoorProductionStatusID = $cutId")
+              $logRows += ('{0},{1},{2},{3},{4},undo' -f (Get-Date).ToString("s"), $s.id, $lid, $now, [int]$back)
+              [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Access put back to what it was" })
+            } else {
+              [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Taken back; nothing to put back in Access" })
+            }
+            continue
+          }
+          if ($now -eq 0 -or $beforeIds -contains $now) {
+            [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $cutId where DoorOrderID = $lid")
+            $logRows += ('{0},{1},{2},{3},{4},cut' -f (Get-Date).ToString("s"), $s.id, $lid, $now, $cutId)
+            [void]$results.Add(@{ id = $s.id; state = "written"; note = "Access: door line set to Cut"; old_status = $(if ($now) { $now } else { $null }) })
+          } else {
+            [void]$results.Add(@{ id = $s.id; state = "nothing"; note = "Access already shows this line past Cut" })
+          }
+        }
+        $cn.CommitTrans() | Out-Null
+      } catch {
+        try { $cn.RollbackTrans() | Out-Null } catch { }
+        throw
+      }
+    } finally { $cn.Close() }
+    if ($logRows.Count) {
+      if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
+      Add-Content -LiteralPath $csv -Value $logRows
+    }
+  }
+  [void](Api @{ action = "report"; results = @($results) })
+  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
+  return $results.Count
+}
+
+# ---- the loop ----------------------------------------------------------------------------
+function Run {
+  if (-not $Key -and -not $dry) { throw "No GIDC_KPI_KEY on this machine." }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $lastHash = ""; $lastRead = [datetime]::MinValue; $lastBeat = Get-Date
+  Say "Cutting sync started. Reads Access every $ReadSeconds s, scans every $ScanSeconds s. $(if ($NoWrite) { 'NOT writing Access (-NoWrite).' })" "Cyan"
+  Log "started (NoWrite=$NoWrite, dry=$dry)"
+  while ($true) {
+    try {
+      if (((Get-Date) - $lastRead).TotalSeconds -ge $ReadSeconds) {
+        $lastRead = Get-Date
+        $t0 = Get-Date; $script:folderSeconds = 0
+        $snap = Read-Snapshot
+        $readSecs = [int]((Get-Date) - $t0).TotalSeconds
+        if ($readSecs -ge 20) { Log "slow read: $readSecs s, of which job folders $([int]$script:folderSeconds) s" }
+        $json = ($snap.orders | ConvertTo-Json -Depth 12 -Compress)
+        $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes("$json"))) -replace '-', ''
+        if ($dry) {
+          Say ("{0} orders on the cut schedule {1} to {2}, read in {3} s (job folders {4} s)" -f $snap.orders.Count, $snap.from, $snap.to, $readSecs, [int]$script:folderSeconds) "Green"
+          foreach ($o in $snap.orders) {
+            $d = @($o.lines | ForEach-Object { $_.panels.Count } | Measure-Object -Sum).Sum
+            Say ("  {0}  job {1,-6} {2,3} lines {3,3} doors  folder {4}  drawings: {5}" -f $o.cut_date, $o.order_no, $o.lines.Count, $d, $(if ($o.folder_found) { "found" } else { "NOT found" }), ($o.drawings -join " "))
+          }
+        } elseif ($hash -ne $lastHash) {
+          $r = Api @{ action = "load"; from = $snap.from; to = $snap.to; orders = @($snap.orders) } 120
+          $lastHash = $hash; $lastBeat = Get-Date
+          Log "sent $($snap.orders.Count) orders $(if ($r.dropped) { 'dropped: ' + ($r.dropped -join '; ') })"
+          $n = Send-Drawings $snap.files
+          if ($n) { Say "$n drawings sent" }
+        } else {
+          $n = Send-Drawings $snap.files
+        }
+      }
+      if (-not $dry) {
+        $p = Api @{ action = "pending" }
+        $scans = @($p.scans | Where-Object { $_ })
+        if ($scans.Count) { $n = Write-Scans $scans; Log "scans dealt with: $n" }
+        if (((Get-Date) - $lastBeat).TotalMinutes -ge 3) { [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date }
+      }
+    } catch {
+      Say "Problem: $($_.Exception.Message)" "Red"; Log "problem: $($_.Exception.Message)"
+      if ($Once) { throw }
+      Start-Sleep -Seconds 20
+    }
+    if ($Once) { break }
+    Start-Sleep -Seconds $ScanSeconds
+  }
+}
+
+if (-not $NoRun) { Run }
