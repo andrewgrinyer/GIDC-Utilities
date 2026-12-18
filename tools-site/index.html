@@ -337,6 +337,15 @@ const APPS = [
     icon: 'ruler'
   },
   {
+    name: 'Quotation Utility User Manual',
+    group: 'Sales',
+    desc: 'How to use the GIDC Quotation Utility, step by step with pictures: doors, closets, options, estimates, signing and change orders.',
+    url:  './manual/',
+    icon: 'book'
+    /* Andrew, 18 December: the user manual beside the app, for everyone
+       who uses it. The page is staff only, as guard.js does by default. */
+  },
+  {
     name: 'Final Measure',
     group: 'Project Management',
     desc: 'The final measure at the house on a sold job: door by door on a phone or tablet, photos to CompanyCam, recorded on the dealer portal order.',
@@ -411,6 +420,7 @@ const ICONS = {
   paint:  '<rect x="3" y="3" width="15" height="6" rx="1"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/>',
   map:    '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
   phone:  '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+  book:   '<path d="M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 6v14"/>',
   present:'<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/><path d="M10 8l4 2-4 2z"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="1"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M10 14l-2 2 2 2M14 14l2 2-2 2"/>',
   cart:   '<path d="M3 4h2l2.4 11h11.2L21 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>'
@@ -968,6 +978,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.23 · 17 Dec 2026</div>
+<div class="gidc-build">Tools 3.25 · 18 Dec 2026</div>
 </body>
 </html>
