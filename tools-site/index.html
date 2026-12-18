@@ -283,6 +283,18 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
+    /* Tools 3.27, Andrew 18 Dec: the finishing screen for the iPad. Sanding
+       (scan or tap each door), Prime & Paint (one button per order), QC
+       (scan to pass, tap Pass or Fail). can_use_finishing() in the database.
+       Access is not written yet: Andrew tests first. */
+    name: 'Finishing',
+    group: 'Production',
+    desc: 'Sanding, Prime & Paint and QC for the iPad. Scan or tap each door as it is sanded and checked; move whole orders to primed and painted.',
+    url:  './finishing/',
+    icon: 'doors',
+    who:  ['admin', 'user', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -990,6 +1002,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.26 · 18 Dec 2026</div>
+<div class="gidc-build">Tools 3.27 · 18 Dec 2026</div>
 </body>
 </html>
