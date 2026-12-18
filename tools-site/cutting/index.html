@@ -83,6 +83,18 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 .info{flex:1;font-size:14.5px;display:flex;flex-direction:column;gap:7px;min-width:180px;overflow:hidden}
 .info .big{font-size:21px;font-weight:800}.chip{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:700;margin:2px 4px 2px 0;background:#eef2f7}
 .pg{display:flex;gap:6px;flex-wrap:wrap}.pg button{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer}.pg button.on{background:#111;color:#fff}
+.misbtn{align-self:flex-start;background:#fff;color:#C80000;border:2px solid #C80000;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer}
+.misbox{background:#C80000;color:#fff;border-radius:8px;padding:8px 10px;font-weight:600}.misbox b{font-size:17px}.misbox .s{font-size:12.5px;opacity:.9}
+.misbox .mb{display:flex;gap:6px;margin-top:6px}.misbox button{background:#fff;color:#C80000;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer}
+tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#C80000;color:#fff}tr.mis .acc{background:#C80000;color:#fff}
+#mis{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+#mis .mcard{background:#fff;border-radius:14px;padding:22px 24px;width:min(560px,92vw);display:flex;flex-direction:column;gap:12px}
+#mis h2{margin:0;color:#C80000}#mis .s{color:#555;font-size:14px}
+#mis .rs{display:flex;flex-wrap:wrap;gap:8px}#mis .rs button{border:2px solid #ccc;background:#fff;border-radius:9px;padding:9px 14px;font-size:16px;font-weight:700;cursor:pointer}
+#mis .rs button.on{border-color:#C80000;background:#C80000;color:#fff}
+#mis input{font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px}
+#mis .mb{display:flex;justify-content:flex-end;gap:10px}#mis .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
+#mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
 .note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
 </style>
@@ -180,6 +192,8 @@ function cutInAccess(l){ var s = String(l.status || '').trim().toLowerCase(); re
 function doneOf(it){
   var live = liveScans();
   if (cutInAccess(it.line)) return { n: it.kind === 'door' ? 1 : it.need, of: it.kind === 'door' ? 1 : it.need, scans: [], access: it.line.status };
+  /* Andrew 18 Dec: a mis-cut door leaves this order (it is remade as a Part 2) */
+  if (it.kind === 'door' && state.mis && state.mis[it.panel.id]) return { n: 0, of: 0, scans: [], miscut: state.mis[it.panel.id] };
   if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
   var t = live.filter(function(x){ return x.kind === 'trim' && x.door_order_id === it.line.id; });
   return { n: Math.min(t.length, it.need), of: it.need, scans: t };
@@ -213,7 +227,8 @@ function load(){
   return Promise.all([
     api('/rest/v1/cut_orders?select=*&order=cut_date,order_no').then(function(r){ return r.ok ? r.json() : []; }),
     api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
-    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; })
+    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_miscuts?select=*&state=eq.open').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; })
   ]).then(function(res){
     /* Andrew 18 Dec: the screen flickered. The server pulls Access every
        minute and that always bumps the revision; nothing is redrawn unless
@@ -222,6 +237,7 @@ function load(){
     if (sig === state.dataSig && state.day) return;
     state.dataSig = sig;
     state.orders = res[0]; state.scans = res[1]; state.files = {};
+    state.mis = {}; (res[3] || []).forEach(function(m){ state.mis[m.panel_id] = m; });
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
@@ -298,7 +314,8 @@ function renderPane(side){
   if (!o) { el._order = null; el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
   var items = itemsOf(o), p = progress(o);
   /* Andrew 18 Dec: cut items drop out of the list; a button shows them all. */
-  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of; }).length;
+  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of && !d.miscut; }).length;
+  var misN = items.filter(function(it){ return doneOf(it).miscut; }).length;
   var shown = state.all[side] ? items : items.filter(function(it){ var d = doneOf(it); return d.n < d.of; });
   var sel = shown.filter(function(it){ return it.key === state.sel[side]; })[0];
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
@@ -307,16 +324,16 @@ function renderPane(side){
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div><button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
-       (cutN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + cutN + ' cut' : 'Show all (' + cutN + ' cut)') + '</button>' : '') + '</div>';
+       (cutN + misN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(' and ') : 'Show all (' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(', ') + ')') + '</button>' : '') + '</div>';
   h += '<div class="list"><table><colgroup><col style="width:34px"><col style="width:22%"><col style="width:17%"><col style="width:22%"><col><col style="width:92px"></colgroup><tr><th class="ck"></th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Cut</th></tr>';
   shown.forEach(function(it){
     var d = doneOf(it), l = it.line, full = d.n >= d.of;
-    var acc = d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
-    h += '<tr class="' + (full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
-         '<td class="ck"><span class="cbx' + (full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (full ? '&#10003;' : '') + '</span></td>' +
+    var acc = d.miscut ? 'REORDER' : d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
+    h += '<tr class="' + (d.miscut ? 'mis ' : full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
+         '<td class="ck"><span class="cbx' + (d.miscut ? ' x' : full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (d.miscut ? '&#10007;' : full ? '&#10003;' : '') + '</span></td>' +
          '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
          '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
-         '<td>' + d.n + '/' + d.of + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
+         '<td>' + (d.miscut ? '' : d.n + '/' + d.of) + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
   });
   h += '</table></div>';
   /* only the parts that changed are redrawn, so the drawing never blinks */
@@ -371,13 +388,15 @@ function renderDrawing(side, o, it){
   var box = document.getElementById('draw' + side), l = it.line;
   var sig = [it.key, o.order_no, o.client, o.cut_date, JSON.stringify(l), JSON.stringify(state.page[side] || null),
              it.kind === 'trim' ? JSON.stringify(doneOf(it).n) : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
-             (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : ''].join('#');
+             (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : '',
+             it.kind === 'door' && state.mis && state.mis[it.panel.id] ? 'x' + state.mis[it.panel.id].id : ''].join('#');
   if (state.dsig[side] === sig && box.firstChild) return;
   state.dsig[side] = sig;
   var info = '<div class="info"><div class="big">' + esc(it.label) + '</div><div>' +
     [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
       .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
   if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
+  info += misBox(side, it);
   if (it.kind === 'trim') {
     var d = doneOf(it);
     box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
@@ -611,8 +630,13 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
+  if (t.dataset.miscut) return misOpen(t.dataset.miscut, t.dataset.key);
+  if (t.dataset.mreason) { MIS.reason = t.dataset.mreason; return misDraw(); }
+  if (t.id === 'missend') return misSend();
+  if (t.id === 'misclose') return misClose();
+  if (t.dataset.mdone || t.dataset.mcancel) return misSettle(t.dataset.mdone ? 'done' : 'cancel', Number(t.dataset.mdone || t.dataset.mcancel));
   if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
   if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
@@ -642,6 +666,7 @@ function tick(side, key){
   var o = orderById(state.open[side]); if (!o) return;
   var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
   var d = doneOf(it);
+  if (d.miscut) { toast('info', it.label + ' is reported as a mis-cut. Use Remade or Take Back beside the drawing.'); return; }
   modal = true;
   if (d.access) { modal = false; toast('info', it.label + ' is already at ' + d.access + ' in Access.'); return; }
   if (d.n >= d.of) {
@@ -654,6 +679,61 @@ function tick(side, key){
   var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
   modal = false;
   if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null);
+}
+
+/* ---------- mis-cut, reorder required (Andrew 18 Dec) ---------------------------
+   A door cut wrong: say why, the office (Ashley and Andrew) is emailed to order
+   a replacement, the door shows REORDER REQUIRED here and SHORT 1 DOOR on the
+   order's install on the Production Board and Schedule Viewer until it is
+   remade. Splitting it into its own Access job comes with the Access writes. */
+var MIS_REASONS = ['Wrong Size', 'Damaged', 'Wrong Style', 'Miscut'];   // Andrew 18 Dec
+var MIS = null;
+function misBox(side, it){
+  if (it.kind !== 'door') return '';
+  var m = state.mis && state.mis[it.panel.id];
+  if (!m) return '<button class="misbtn" data-miscut="' + side + '" data-key="' + it.key + '">Mis-Cut, Reorder</button>';
+  return '<div class="misbox"><b>REORDER REQUIRED</b><div>' + esc(m.reason) + (m.note ? ': ' + esc(m.note) : '') + '</div>' +
+    '<div class="s">' + esc(m.reported_name || '') + ' · ' + esc(new Date(m.reported_at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
+    (m.emailed_at ? ' · office emailed' : ' · email not sent') + '</div>' +
+    '<div class="mb"><button data-mdone="' + m.id + '">Remade</button><button data-mcancel="' + m.id + '">Take Back</button></div></div>';
+}
+function misOpen(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it || it.kind !== 'door') return;
+  modal = true; MIS = { it: it, o: o, reason: '', busy: false };
+  misDraw();
+}
+function misDraw(){
+  var el = document.getElementById('mis');
+  if (!el) { el = document.createElement('div'); el.id = 'mis'; document.body.appendChild(el); }
+  var note = (document.getElementById('misnote') || {}).value || '';
+  el.innerHTML = '<div class="mcard"><h2>Mis-Cut: ' + esc(MIS.it.label) + '</h2><div class="s">' + esc(MIS.o.order_no + ' ' + MIS.o.client) +
+    '. Ashley and Andrew are emailed to order a replacement, and the install shows the order is short this door.</div>' +
+    '<div class="rs">' + MIS_REASONS.map(function(r){ return '<button data-mreason="' + esc(r) + '"' + (MIS.reason === r ? ' class="on"' : '') + '>' + esc(r) + '</button>'; }).join('') + '</div>' +
+    '<input id="misnote" maxlength="500" placeholder="Note (optional): what went wrong" value="' + esc(note) + '">' +
+    '<div class="mb"><button id="misclose">Cancel</button><button id="missend" class="go"' + (MIS.reason && !MIS.busy ? '' : ' disabled') + '>' + (MIS.busy ? 'Sending…' : 'Report Mis-Cut') + '</button></div></div>';
+}
+function misClose(){ var el = document.getElementById('mis'); if (el) el.remove(); MIS = null; modal = false; box.focus(); }
+function misSend(){
+  if (!MIS || !MIS.reason || MIS.busy) return;
+  var note = document.getElementById('misnote').value, it = MIS.it;
+  MIS.busy = true; misDraw();
+  rpc('cut_miscut', { p_panel: it.panel.id, p_reason: MIS.reason, p_note: note }).then(function(r){
+    if (!r.ok) throw new Error(r.message);
+    misClose(); beep(true); toast('ok', r.message + '. Emailing the office…');
+    load();
+    return api('/functions/v1/cut-miscut-alert', { method: 'POST', body: JSON.stringify({ id: r.id }) })
+      .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){
+        if (!x.ok) throw new Error(j.error || 'The email would not send');
+        toast('ok', it.label + ': reported. Ashley and Andrew have been emailed.'); load(); }); })
+      .catch(function(e){ toast('bad', it.label + ' is reported, but ' + e.message + '. Tell Ashley directly.'); });
+  }).catch(function(e){ if (MIS) { MIS.busy = false; misDraw(); } toast('bad', e.message); });
+}
+function misSettle(how, id){
+  var go = confirm(how === 'done' ? 'The new door is made? The SHORT tag comes off the install.' : 'Take back this mis-cut? It was reported by mistake.');
+  box.focus(); if (!go) return;
+  rpc(how === 'done' ? 'cut_miscut_done' : 'cut_miscut_cancel', { p_id: id })
+    .then(function(r){ toast(r.ok ? 'ok' : 'bad', r.message); load(); }).catch(function(e){ toast('bad', e.message); });
 }
 
 /* ---------- start ---------------------------------------------------------------- */
