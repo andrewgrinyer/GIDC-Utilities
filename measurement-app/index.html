@@ -8491,21 +8491,26 @@ document.addEventListener('click', async e => {
     const op = job.openings.find(x => x.id === d.op), o = op && op.options.find(x => x.id === d.revrm);
     if(!op || !o) return;
     const whole = op.options.length === 1;
+    /* 2.99.16, Andrew 18 Dec ("yes no deleting"): the x on the review deleted a
+       one door opening and renumbered the doors after it, against the rule that
+       door numbers never change. It now does exactly what Remove opening does
+       (2.85): the opening moves to Removed openings with its number and every
+       measurement, and Add back returns it. On an opening with more than one
+       door choice it still takes off only that choice. */
     const ok = await sure({
-      title: 'Remove this door?',
+      title: whole ? 'Remove this opening?' : 'Remove this door choice?',
       what: 'Door ' + op.number + (op.location ? ', ' + op.location : '') +
             (o.v.doorStyle ? ', ' + o.v.doorStyle : o.v.doorType ? ', ' + o.v.doorType : '') + '.',
-      why: whole ? 'Its measurements go too, and the doors after it move up a number.'
-                 : 'The other options on this opening stay.',
-      go: 'Remove the door'
+      why: whole ? 'It moves to Removed openings at the bottom of this job, with its number and every measurement, and can be added back.'
+                 : 'The other door choices on this opening stay.',
+      final: whole ? 'Door numbers never change: the other openings keep theirs.' : 'This cannot be undone.',
+      go: whole ? 'Remove the opening' : 'Remove the door'
     });
     if(!ok) return;
-    if(whole){
-      job.openings = job.openings.filter(x => x.id !== op.id);
-      job.openings.forEach((x, i) => x.number = i + 1);
-    } else op.options = op.options.filter(x => x.id !== o.id);
+    if(whole) removeOpening(job, op);             // 2.85: kept, never deleted, never renumbered
+    else op.options = op.options.filter(x => x.id !== o.id);
     calcJob(job); render(); persistBg();
-    return toast('Door removed');
+    return toast(whole ? 'Opening ' + op.number + ' moved to Removed openings' : 'Door removed');
   }
   if(d.sizeok !== undefined){
     const op = job.openings.find(x => x.id === d.op), o = op && op.options.find(x => x.id === d.o);
@@ -9946,6 +9951,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.15 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.16 · 18 Dec 2026</div>
 </body>
 </html>
