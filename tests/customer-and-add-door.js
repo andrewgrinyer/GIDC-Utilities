@@ -114,9 +114,11 @@ const check = (name, ok, got) => {
   await page.waitForTimeout(150);
   await page.click('[data-sure="yes"]');
   await page.waitForTimeout(250);
-  const rm = await page.evaluate(() => [state.view, state.job.openings.length, state.job.openings.map(o => [o.number, o.location])]);
-  check('Remove takes the door off and renumbers', rm[0] === 'review' && rm[1] === 1 &&
-        JSON.stringify(rm[2]) === JSON.stringify([[1, 'Den']]), rm);
+  // 2.99.16 (Andrew 18 Dec, "yes no deleting"): the opening moves to Removed openings and no door is renumbered
+  const rm = await page.evaluate(() => [state.view, state.job.openings.length, state.job.openings.map(o => [o.number, o.location]),
+    Object.values(state.job.removed || {}).map(o => o.number)]);
+  check('Remove takes the door off and keeps the numbers', rm[0] === 'review' && rm[1] === 1 &&
+        JSON.stringify(rm[2]) === JSON.stringify([[2, 'Den']]) && JSON.stringify(rm[3]) === '[1]', rm);
   check('the review shows one door line', await page.$$eval('table.rv-two tbody tr.rv-l1', t => t.length) === 1, null);
   // an opening with two options loses only the one
   await page.evaluate(() => { const op = state.job.openings[0]; const o = newOption(state.job.defaults);
