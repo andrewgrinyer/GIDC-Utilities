@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Finishing · GIDC</title>
+<!--
+  GIDC Finishing screen: Sanding, Prime & Paint, QC (Tools 3.27, Andrew 18 Dec 2026)
+
+  Made for an iPad in the shop, with a barcode scanner (a scanner is a
+  keyboard: it types the sticker number and Enter). Three tabs:
+
+    Sanding        pick an order; scan a door sticker or tap a door to mark it
+                   sanded. Tap a green door again to take it back.
+    Prime & Paint  one button per order: every sanded door becomes Primed,
+                   every primed door becomes Painted. Doors not sanded yet
+                   stay behind. Today's moves can be undone.
+    QC             scan a door to pass it, or tap Pass or Fail. A fail goes to
+                   Repaint (back to Prime & Paint) or Quality Hold, with a note.
+
+  The orders are the ones the Cutting screen holds (cut_orders, read from
+  Access by the cutting server program); the sticker is the same Access
+  DoorOrderPanelID the Cutting screen scans. Marks go to Supabase
+  (sql/finishing.sql). ACCESS IS NOT WRITTEN YET (Andrew 18 Dec: he tests
+  first); the server step that moves DoorProductionStatusID forward comes
+  next and reads finish_marks where state = 'new'.
+
+  The page shows an order when it was cut in the last 14 days, or anything
+  on it was scanned or marked; the search box finds any order the screen
+  holds (Access statuses are not kept up to date on older orders, so they
+  would flood the lists).
+-->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="/cutting/drawings.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{flex:0 0 auto;min-height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
+.tabs{display:flex;gap:6px}
+.tabs button{display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
+.tabs button b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
+.tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
+.scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+#scanbox{flex:0 0 200px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
+#scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
+#toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
+#toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
+#stale{display:none;background:#dc2626;color:#fff;font-weight:700;padding:8px 16px}
+.main{flex:1;display:flex;min-height:0}
+.sched{width:270px;flex:0 0 270px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto;-webkit-overflow-scrolling:touch}
+.sched h3{margin:2px 0 8px;font-size:16px}
+#find{width:100%;font-size:16px;padding:8px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px;cursor:pointer}
+.o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
+.o.on{border:3px solid #2563eb;background:#eff6ff}
+.bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #999;vertical-align:-1px;margin-right:4px;background:#fff}
+.empty{color:#666;font-size:15px;padding:10px 4px}
+.pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
+.ph{display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;padding:9px 12px}
+.ph .t{font-size:20px;font-weight:800}.ph .s{color:#555;font-size:14px}.ph .p{margin-left:auto;font-size:18px;font-weight:800;white-space:nowrap}
+.hint{color:#555;font-size:14px;padding:0 4px}
+.grid{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;padding:2px}
+.d{background:#fff;border:2px solid #cfd6df;border-radius:12px;padding:10px;min-height:112px;display:flex;flex-direction:column;gap:3px;position:relative;cursor:pointer;user-select:none;-webkit-user-select:none}
+.d .no{font-size:26px;font-weight:800;line-height:1}.d .sz{font-size:15px;font-weight:700}.d .st{font-size:13px;color:#555}
+.d .ck{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:8px;border:2px solid #9aa5b4;text-align:center;line-height:26px;font-size:21px;color:#fff}
+.d.done{background:#dcfce7;border-color:#16a34a}.d.done .ck{background:#16a34a;border-color:#16a34a}
+.d.just{box-shadow:0 0 0 4px #86efac}
+.d.fail{background:#fee2e2;border-color:#dc2626}.d.fail .ck{background:#dc2626;border-color:#dc2626}
+.d.hold{background:#fef3c7;border-color:#d97706}.d.hold .ck{background:#d97706;border-color:#d97706}
+.d.off{background:#f3f4f6;border-style:dashed;cursor:default}.d.off .no,.d.off .sz{color:#6b7280}
+.d .why{font-size:12.5px;font-weight:800;color:#b91c1c}.d.hold .why{color:#92400e}
+.d .tag{font-size:12px;font-weight:700;color:#6b7280}
+.d .qb{display:flex;gap:6px;margin-top:auto;padding-top:4px}.d .qb button{flex:1;border-radius:8px;padding:8px 0;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}
+.qb .ok{background:#16a34a;color:#fff;border:2px solid #16a34a}.qb .no2{background:#fff;color:#b91c1c;border:2px solid #dc2626}
+.wrap{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px;display:flex;flex-direction:column;gap:10px}
+.sec{background:#fff;border-radius:12px;padding:10px 12px}
+.sec h2{margin:2px 0 8px;font-size:18px}
+.row{display:flex;align-items:center;gap:14px;border-top:1px solid #edf0f4;padding:10px 2px;font-size:15px}
+.sec h2+.row{border-top:0}
+.row .who{flex:1;min-width:0}.row .who b{font-size:16.5px}.row .who div{color:#555;font-size:13.5px;margin-top:2px}
+.row .cnt{width:150px;font-size:14px}.row .cnt b{font-size:17px}
+.row .day{width:130px;font-size:14px;color:#333}
+.row .go{width:220px;text-align:right}
+.go button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 14px;color:#fff;background:#2563eb;min-width:200px;cursor:pointer;font-family:inherit}
+.go button.paint{background:#7c3aed}.go button.grey{background:#e5e7eb;color:#374151}
+.go button:disabled{opacity:.5}
+.warn{background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:3px 8px;font-size:13px;font-weight:700;color:#92400e;display:inline-block;margin-top:4px}
+.warn.red{background:#fee2e2;border-color:#dc2626;color:#991b1b}
+.foot{color:#666;font-size:13px;padding:0 4px}
+.tip{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+.card{background:#fff;border-radius:14px;padding:18px;width:440px;max-width:94vw}
+.card h3{margin:0 0 4px;font-size:20px}.card p{margin:0 0 12px;color:#555}
+.card .opt{display:block;width:100%;text-align:left;background:#fff;border:2px solid #cfd6df;border-radius:10px;padding:12px;margin-bottom:8px;font-weight:800;font-size:16px;cursor:pointer;font-family:inherit}
+.card .opt.on{border-color:#dc2626;background:#fef2f2}
+.card .opt small{display:block;font-weight:400;color:#555;font-size:13px}
+.card input{width:100%;font-size:16px;padding:10px;border:1px solid #9aa5b4;border-radius:8px}
+.card .row2{display:flex;gap:8px;margin-top:10px}.card .row2 button{flex:1;border:0;border-radius:10px;padding:12px;font-weight:800;font-size:16px;cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="/cutting/grinyer-logo.png" alt="Grinyer">Finishing</div>
+  <div class="tabs">
+    <button data-tab="sand">Sanding <b id="n-sand">0</b></button>
+    <button data-tab="paint">Prime &amp; Paint <b id="n-paint">0</b></button>
+    <button data-tab="qc">QC <b id="n-qc">0</b></button>
+  </div>
+  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
+</div>
+<div id="stale"></div>
+<div class="main" id="main"></div>
+<script>
+(function(){
+'use strict';
+var D = window.GidcDrawings || null;
+function F(v){ return D ? D.frac(v) : String(Math.round((v || 0) * 1000) / 1000); }
+
+var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], PIVOT = [9, 10];
+var RECENT_DAYS = 14;
+var state = { tab: 'sand', orders: [], scans: [], marks: [], sched: {}, open: { sand: null, qc: null }, q: '',
+              rev: null, lastSeen: null, just: null, busy: false };
+try { var saved = JSON.parse(localStorage.getItem('gidc:finishing') || '{}'); if (saved.tab) state.tab = saved.tab; if (saved.open) state.open = saved.open; } catch (e) {}
+function remember(){ try { localStorage.setItem('gidc:finishing', JSON.stringify({ tab: state.tab, open: state.open })); } catch (e) {} }
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+function get(path){ return api(path).then(function(r){ return r.ok ? r.json() : []; }); }
+function rpc(fn, args){
+  return api('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); });
+}
+function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+var WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function nice(day){ if (!day) return ''; var d = new Date(String(day).slice(0, 10) + 'T12:00:00'); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()]; }
+function clock(ts){ var d = new Date(ts), h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0'); return (h % 12 || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+function inList(a, v){ return a.indexOf(v) !== -1; }
+function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+/* ---------- where a door is ------------------------------------------------
+   The same rules as finish_stage() in sql/finishing.sql:
+   0 not cut, 1 cut, 2 sanded, 3 primed (or back for repaint), 4 painted,
+   5 QC passed, 6 Quality Hold. */
+var ACCESS = { 'cut': 1, 'initial sanded': 2, 'primed': 3, 'final sanded': 3, 'repaint (doors rejected)': 3,
+               'painted': 4, 'final qc completed': 5, 'hardware installed': 5, 'ready for install': 5, 'quality hold': 6 };
+var MARK = { sand: 2, prime: 3, paint: 4, qc_pass: 5, qc_repaint: 3, qc_hold: 6 };
+var WORD = ['Not Cut', 'Cut', 'Sanded', 'Primed', 'Painted', 'QC Passed', 'Quality Hold'];
+var idx = { cut: {}, last: {} };
+function index(){
+  idx = { cut: {}, last: {} };
+  state.scans.forEach(function(s){ if (s.kind === 'door' && s.panel_id && s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error') idx.cut[s.panel_id] = true; });
+  state.marks.forEach(function(m){   // newest first
+    if (m.state === 'undone') return;
+    if (!idx.last[m.panel_id]) idx.last[m.panel_id] = m;
+  });
+}
+function stageOf(line, panel){
+  var acc = ACCESS[String(line.status || '').trim().toLowerCase()] || 0;
+  var m = idx.last[panel.id];
+  if (!m) return Math.max(acc, idx.cut[panel.id] ? 1 : 0);
+  if (m.step === 'qc_repaint' || m.step === 'qc_hold') return MARK[m.step];
+  return Math.max(acc, MARK[m.step] || 0);
+}
+
+/* ---------- doors of an order -------------------------------------------------- */
+function sizeOf(l){
+  var t = l.type_id;
+  if (inList(BIFOLD, t) && D && D.bifoldFromLine) { var b = D.bifoldFromLine(l); if (b) return F(b.panelW[0]) + ' x ' + F(b.height); }
+  if (inList(PIVOT, t)) { var pw = l.resized_w > 0 ? l.resized_w : l.order_w, ph = l.resized_h > 0 ? l.resized_h : l.order_h; return F(pw || 0) + ' x ' + F(ph || 0); }
+  var w = l.cut_w > 0 && !inList(SWING, t) ? l.cut_w : l.order_w, h = l.cut_h > 0 && !inList(SWING, t) ? l.cut_h : l.order_h;
+  return F(w || 0) + ' x ' + F(h || 0);
+}
+function styleOf(l, p){ return (p && p.style) || l.style_list || ''; }
+function typeWord(l, p){
+  var t = l.type || '';
+  if (inList(DOUBLE, l.type_id)) t = 'Double Swing \u00b7 ' + (p.active ? 'Active' : 'Passive');
+  return t;
+}
+function doorsOf(o){
+  var out = [];
+  (o.lines || []).forEach(function(l){
+    var ps = (l.panels || []).slice();
+    if (inList(DOUBLE, l.type_id)) ps.sort(function(a, b){ return (a.active ? 1 : 0) - (b.active ? 1 : 0); });
+    ps.forEach(function(p, i){
+      var lab = String(l.opening || '?') + (p.position || (ps.length > 1 ? String.fromCharCode(65 + i) : ''));
+      out.push({ order: o, line: l, panel: p, label: lab, size: sizeOf(l), type: typeWord(l, p), style: styleOf(l, p),
+                 stage: stageOf(l, p), last: idx.last[p.id] || null, seq: i });
+    });
+  });
+  out.sort(function(a, b){
+    var na = parseFloat(a.line.opening), nb = parseFloat(b.line.opening);
+    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+    if (String(a.line.opening) !== String(b.line.opening)) return String(a.line.opening).localeCompare(String(b.line.opening));
+    return a.seq - b.seq;
+  });
+  return out;
+}
+function colourOf(o){
+  var c = {}; (o.lines || []).forEach(function(l){ if (l.colour) c[l.colour] = 1; });
+  return Object.keys(c).join(', ') || 'Colour not set';
+}
+function schedOf(o, step){ return (state.sched[o.access_order_id] || {})[step] || null; }
+function touched(o){ return doorsOf(o).some(function(d){ return d.last || idx.cut[d.panel.id]; }); }
+function inView(o){
+  if (/cancel/i.test(o.order_status || '')) return false;
+  if (touched(o)) return true;
+  var from = new Date(); from.setDate(from.getDate() - RECENT_DAYS);
+  return o.cut_date && o.cut_date >= iso(from) && o.cut_date <= iso(new Date());
+}
+function matches(o){
+  var words = String(state.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  var hay = [o.order_no, o.client, colourOf(o)].concat((o.lines || []).map(function(l){ return l.location; })).join(' ').toLowerCase();
+  return words.every(function(w){ return hay.indexOf(w) >= 0; });
+}
+function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.orders[i].access_order_id === id) return state.orders[i]; return null; }
+function name(o){ return (o.order_no || '?') + ' ' + String(o.client || '').split(',')[0]; }
+function byPrime(a, b){
+  var x = schedOf(a, 'prime') || a.cut_date || '', y = schedOf(b, 'prime') || b.cut_date || '';
+  return String(x).localeCompare(String(y)) || String(a.order_no).localeCompare(String(b.order_no));
+}
+
+/* ---------- loading ------------------------------------------------------------- */
+function load(){
+  var since = new Date(Date.now() - 120 * 864e5).toISOString();
+  var from = new Date(); from.setDate(from.getDate() - 70);
+  return Promise.all([
+    get('/rest/v1/cut_orders?select=access_order_id,order_no,client,cut_date,order_status,lines&order=cut_date,order_no'),
+    get('/rest/v1/cut_scans?select=id,kind,panel_id,state&kind=eq.door&scanned_at=gte.' + since),
+    get('/rest/v1/finish_marks?select=id,step,how,batch,access_order_id,panel_id,note,by_name,made_at,state&made_at=gte.' + since + '&order=made_at.desc,id.desc'),
+    get('/rest/v1/production_board_lines?select=access_order_id,step,day&step=in.(prime,paint)&day=gte.' + iso(from)).catch(function(){ return []; })
+  ]).then(function(res){
+    state.orders = res[0] || []; state.scans = res[1] || []; state.marks = res[2] || [];
+    var s = {}; (res[3] || []).forEach(function(r){ var k = s[r.access_order_id] = s[r.access_order_id] || {}; if (!k[r.step] || r.day < k[r.step]) k[r.step] = r.day; });
+    state.sched = s;
+    index(); render();
+  });
+}
+function poll(){
+  Promise.all([
+    get('/rest/v1/cut_state?select=revision,last_seen&id=eq.1'),
+    get('/rest/v1/finish_state?select=revision&id=eq.1')
+  ]).then(function(res){
+    var c = res[0][0] || {}, f = res[1][0] || {};
+    var mins = c.last_seen ? (Date.now() - new Date(c.last_seen).getTime()) / 60000 : 999;
+    var st = document.getElementById('stale');
+    if (mins > 10) { st.style.display = 'block'; st.textContent = 'The server program that reads Access has not checked in for ' + (mins > 900 ? 'a long time' : Math.round(mins) + ' minutes') + '. New orders may be missing. Marks are still saved.'; }
+    else st.style.display = 'none';
+    var rev = c.revision + '|' + f.revision;
+    if (rev !== state.rev) { state.rev = rev; return load(); }
+  }).catch(function(){});
+}
+
+/* ---------- drawing the page ------------------------------------------------------- */
+function lists(){
+  var all = state.orders.filter(function(o){ var m = matches(o); return m === null ? inView(o) : m; });
+  var sand = [], prime = [], paint = [], qc = [], nSand = 0, nQc = 0;
+  all.forEach(function(o){
+    var ds = doorsOf(o), c = [0, 0, 0, 0, 0, 0, 0];
+    ds.forEach(function(d){ c[d.stage]++; });
+    o._c = c; o._n = ds.length;
+    if (!ds.length) return;
+    if (c[0] + c[1]) { sand.push(o); nSand += c[0] + c[1]; }
+    if (c[2]) prime.push(o);
+    if (c[3]) paint.push(o);
+    if (c[4] + c[6] || ds.some(function(d){ return d.last && /^qc_/.test(d.last.step) && d.stage === 3; })) { qc.push(o); nQc += c[4] + c[6]; }
+  });
+  sand.sort(byPrime); prime.sort(byPrime);
+  paint.sort(function(a, b){ return String(schedOf(a, 'paint') || a.cut_date).localeCompare(String(schedOf(b, 'paint') || b.cut_date)); });
+  qc.sort(function(a, b){ return String(schedOf(a, 'paint') || a.cut_date).localeCompare(String(schedOf(b, 'paint') || b.cut_date)); });
+  return { sand: sand, prime: prime, paint: paint, qc: qc, nSand: nSand, nQc: nQc };
+}
+function render(){
+  var L = lists();
+  document.getElementById('n-sand').textContent = L.nSand;
+  document.getElementById('n-paint').textContent = L.prime.length + L.paint.length;
+  document.getElementById('n-qc').textContent = L.nQc;
+  [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
+  var keepFind = document.activeElement && document.activeElement.id === 'find', pos = keepFind ? document.activeElement.selectionStart : 0;
+  var keepScroll = {}; [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ keepScroll[e.className] = e.scrollTop; });
+  var M = document.getElementById('main');
+  if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
+  else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
+  else M.innerHTML = paintTab(L);
+  [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
+  var f = document.getElementById('find');
+  if (f) { f.value = state.q; if (keepFind) { f.focus(); try { f.setSelectionRange(pos, pos); } catch (e) {} } }
+}
+function searchBox(){ return '<input id="find" type="search" autocomplete="off" placeholder="Search job no or name">'; }
+function doorTab(tab, list){
+  var open = orderById(state.open[tab]);
+  if (open && list.indexOf(open) < 0 && !state.q) {
+    // keep an order open while it is being worked, even once it is done; else the first
+    var keep = open && doorsOf(open).length && (Date.now() - (state.openedAt || 0) < 30 * 60000);
+    if (!keep) open = null;
+  }
+  if (open && list.indexOf(open) < 0 && open._c) list = [open].concat(list);   // just finished: stays in view a while
+  if (!open && list.length) { open = list[0]; state.open[tab] = open.access_order_id; }
+  var head = tab === 'sand' ? 'Doors To Sand' : 'Doors To QC';
+  var h = '<div class="sched">' + searchBox() + '<h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
+  if (!list.length) h += '<div class="empty">' + (state.q ? 'No order matches.' : tab === 'sand' ? 'Nothing waiting to be sanded.' : 'Nothing waiting for QC.') + '</div>';
+  list.forEach(function(o){
+    var c = o._c, n = o._n, done, of, sub;
+    if (tab === 'sand') { of = n; done = n - c[0] - c[1]; sub = (schedOf(o, 'prime') ? 'Prime ' + nice(schedOf(o, 'prime')) : 'Cut ' + nice(o.cut_date)) + ' \u00b7 ' + done + ' of ' + of + ' sanded'; }
+    else { of = c[4] + c[5] + c[6]; done = c[5]; sub = (schedOf(o, 'paint') ? 'Paint ' + nice(schedOf(o, 'paint')) + ' \u00b7 ' : '') + done + ' of ' + of + ' checked'; }
+    h += '<div class="o' + (open === o ? ' on' : '') + '" data-open="' + o.access_order_id + '"><div class="n">' + esc(name(o)) + '</div>' +
+         '<div class="m">' + esc(colourOf(o)) + '</div><div class="m">' + esc(sub) + '</div>' +
+         '<div class="bar"><i style="width:' + (of ? Math.round(100 * done / of) : 0) + '%"></i></div></div>';
+  });
+  h += '</div><div class="pane">';
+  if (!open) return h + '<div class="empty">Scan a door sticker, or pick an order on the left.</div></div>';
+  var ds = doorsOf(open), c = [0, 0, 0, 0, 0, 0, 0]; ds.forEach(function(d){ c[d.stage]++; });
+  var top, sub2 = [colourOf(open)];
+  if (schedOf(open, 'prime')) sub2.push('Prime ' + nice(schedOf(open, 'prime')));
+  if (schedOf(open, 'paint')) sub2.push('Paint ' + nice(schedOf(open, 'paint')));
+  if (tab === 'sand') top = (ds.length - c[0] - c[1]) + ' of ' + ds.length + ' sanded';
+  else {
+    var failed = ds.filter(function(d){ return d.stage === 6 || (d.stage === 3 && d.last && d.last.step === 'qc_repaint'); }).length;
+    top = c[5] + ' passed \u00b7 ' + failed + ' failed \u00b7 ' + c[4] + ' to check';
+  }
+  h += '<div class="ph"><div><div class="t">' + esc(name(open)) + '</div><div class="s">' + esc(sub2.join(' \u00b7 ')) + '</div></div><div class="p">' + top + '</div></div>';
+  h += '<div class="hint">' + (tab === 'sand' ? 'Scan a door sticker, or tap a door to mark it sanded. Tap a green door again to take it back.'
+                                             : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
+  h += '<div class="grid">' + ds.map(function(d){ return tab === 'sand' ? sandTile(d) : qcTile(d); }).join('') + '</div>';
+  h += '<div class="foot">Saved here as you go. Access is not updated from this screen yet: that is switched on after testing.</div>';
+  return h + '</div>';
+}
+function tileHead(d, cls, mark){
+  return '<div class="d' + cls + (state.just === d.panel.id ? ' just' : '') + '" data-door="' + d.panel.id + '"><div class="ck">' + mark + '</div>' +
+    '<div class="no">' + esc(d.label) + '</div><div class="sz">' + esc(d.size) + '</div><div class="st">' + esc(d.type) + '</div><div class="st">' + esc(d.style) + '</div>';
+}
+function sandTile(d){
+  if (d.stage >= 2) return tileHead(d, ' done', '&#10003;') + (d.stage > 2 ? '<div class="tag">' + WORD[d.stage] + '</div>' : '') + '</div>';
+  return tileHead(d, '', '') + (d.stage === 0 ? '<div class="tag">Not scanned as cut</div>' : '') + '</div>';
+}
+function qcTile(d){
+  var id = d.panel.id;
+  if (d.stage === 5) return tileHead(d, ' done', '&#10003;') + '</div>';
+  if (d.stage === 6) return tileHead(d, ' hold', '!') + '<div class="why">QUALITY HOLD' + (d.last && d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' +
+    '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Repaint</button></div></div>';
+  if (d.stage === 3 && d.last && d.last.step === 'qc_repaint') return tileHead(d, ' fail', '&#10007;') + '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div></div>';
+  if (d.stage === 4) return tileHead(d, '', '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
+  return tileHead(d, ' off', '') + '<div class="tag">' + WORD[d.stage] + ', not painted yet</div></div>';
+}
+function paintTab(L){
+  function row(o, step){
+    var c = o._c, n = o._n, ready = step === 'prime' ? c[2] : c[3];
+    var behind = step === 'prime' ? c[0] + c[1] : c[0] + c[1] + c[2];
+    var rep = step === 'paint' ? doorsOf(o).filter(function(d){ return d.stage === 3 && d.last && d.last.step === 'qc_repaint'; }).length : 0;
+    var day = schedOf(o, step);
+    var warn = '';
+    if (rep) warn += '<span class="warn red">' + plural(rep, 'door') + ' back for repaint</span> ';
+    if (behind) warn += '<span class="warn">' + plural(behind, 'door') + ' not ' + (step === 'prime' ? 'sanded' : 'primed') + ' yet: ' + (behind === 1 ? 'it stays' : 'they stay') + ' behind</span>';
+    return '<div class="row"><div class="who"><b>' + esc(name(o)) + '</b><div>' + esc(colourOf(o)) + '</div>' + warn + '</div>' +
+      '<div class="cnt"><b>' + ready + ' of ' + n + '</b> ' + (step === 'prime' ? 'sanded' : 'primed') + '</div>' +
+      '<div class="day">' + (day ? (step === 'prime' ? 'Prime ' : 'Paint ') + nice(day) : '') + '</div>' +
+      '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
+  }
+  var h = '<div class="wrap"><div>' + searchBox() + '</div>';
+  h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No sanded doors waiting.</div>') + '</div>';
+  h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No primed doors waiting.</div>') + '</div>';
+  // today's order moves, newest first, with Undo
+  var today = iso(new Date()), b = {}, order = [];
+  state.marks.forEach(function(m){
+    if (m.how !== 'order' || m.state === 'undone' || iso(new Date(m.made_at)) !== today) return;
+    if (!b[m.batch]) { b[m.batch] = { first: m, n: 0 }; order.push(m.batch); }
+    b[m.batch].n++;
+  });
+  h += '<div class="sec"><h2>Done Today</h2>' + (order.length ? order.map(function(k){
+    var x = b[k], m = x.first, o = orderById(m.access_order_id);
+    return '<div class="row"><div class="who"><b>' + esc(o ? name(o) : 'Order ' + m.access_order_id) + '</b><div>' + esc(o ? colourOf(o) : '') + '</div></div>' +
+      '<div class="cnt"><b>' + x.n + '</b> ' + (m.step === 'prime' ? 'primed' : 'painted') + ' ' + clock(m.made_at) + '</div>' +
+      '<div class="day">' + (m.by_name ? 'by ' + esc(String(m.by_name).split(' ')[0]) : '') + '</div>' +
+      '<div class="go"><button class="grey" data-undo="' + m.id + '">Undo</button></div></div>';
+  }).join('') : '<div class="empty">Nothing moved yet today.</div>') + '</div>';
+  h += '<div class="foot">Each button moves the whole order at once, only the doors that are ready. Doors not sanded yet stay on the Sanding tab. ' +
+       'Access is not updated from this screen yet: that is switched on after testing.</div></div>';
+  return h;
+}
+
+/* ---------- actions --------------------------------------------------------------- */
+var box = document.getElementById('scanbox'), toastT = null, modal = false;
+function toast(kind, msg){ var t = document.getElementById('toast'); t.className = kind; t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(function(){ t.className = ''; }, 12000); }
+var actx = null;
+function beep(ok){
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+    o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
+}
+function after(r){
+  beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
+  if (r.order_id && (state.tab === 'sand' || state.tab === 'qc')) { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
+  if (r.panel) state.just = r.panel;
+  return load();
+}
+function oops(e){ beep(false); toast('bad', e.message); }
+function scan(code){
+  if (state.tab === 'paint') { beep(false); toast('bad', 'Prime & Paint moves whole orders with the buttons. Scan doors on the Sanding or QC tab.'); return; }
+  rpc('finish_mark', { p_step: state.tab === 'sand' ? 'sand' : 'qc_pass', p_code: code }).then(after).catch(oops);
+}
+function doorById(id){
+  for (var i = 0; i < state.orders.length; i++) {
+    var ds = doorsOf(state.orders[i]);
+    for (var j = 0; j < ds.length; j++) if (ds[j].panel.id === id) return ds[j];
+  }
+  return null;
+}
+function tapSand(id){
+  var d = doorById(id); if (!d) return;
+  if (d.stage <= 1) return rpc('finish_mark', { p_step: 'sand', p_panel: id }).then(after).catch(oops);
+  if (d.stage === 2 && d.last && d.last.step === 'sand') {
+    return rpc('finish_undo', { p_mark: d.last.id }).then(function(r){ state.just = id; toast(r.ok ? 'info' : 'bad', 'Door ' + d.label + ': ' + r.message); return load(); }).catch(oops);
+  }
+  toast('info', 'Door ' + d.label + ' is ' + WORD[d.stage] + (d.last ? '. Take back the later step first.' : ' in Access.'));
+}
+function tapQcDone(id){
+  var d = doorById(id); if (!d) return;
+  if (d.last && (d.last.step === 'qc_pass' || d.last.step === 'qc_repaint')) {
+    return rpc('finish_undo', { p_mark: d.last.id }).then(function(r){ state.just = id; toast(r.ok ? 'info' : 'bad', 'Door ' + d.label + ': ' + r.message); return load(); }).catch(oops);
+  }
+  if (d.stage === 5) toast('info', 'Door ' + d.label + ' shows QC passed in Access.');
+}
+function failCard(id){
+  var d = doorById(id); if (!d) return;
+  modal = true;
+  var pick = 'qc_repaint', hold = d.stage === 6;
+  var tip = document.createElement('div'); tip.className = 'tip';
+  tip.innerHTML = '<div class="card"><h3>Door ' + esc(d.label) + (hold ? ' Off Hold' : ' Failed') + '</h3><p>' + esc(name(d.order)) + ' \u00b7 ' + esc(d.size) + ' ' + esc(d.type) + '</p>' +
+    '<button class="opt on" data-pick="qc_repaint">Repaint<small>Goes back to Prime &amp; Paint, ready to paint again (Access: Repaint, Doors Rejected)</small></button>' +
+    (hold ? '' : '<button class="opt" data-pick="qc_hold">Quality Hold<small>Held for a closer look (Access: Quality Hold)</small></button>') +
+    '<input id="why" autocomplete="off" placeholder="What is wrong (optional): run, chip, dust..." value="' + esc(hold && d.last ? d.last.note || '' : '') + '">' +
+    '<div class="row2"><button data-x style="background:#e5e7eb">Cancel</button><button data-go style="background:#dc2626;color:#fff">' + (hold ? 'Send To Repaint' : 'Fail Door ' + esc(d.label)) + '</button></div></div>';
+  document.body.appendChild(tip);
+  function close(){ modal = false; tip.remove(); box.focus(); }
+  tip.addEventListener('click', function(e){
+    var p = e.target.closest('[data-pick]');
+    if (p) { pick = p.dataset.pick; [].forEach.call(tip.querySelectorAll('[data-pick]'), function(b){ b.classList.toggle('on', b === p); });
+             tip.querySelector('[data-go]').textContent = pick === 'qc_hold' ? 'Hold Door ' + d.label : (hold ? 'Send To Repaint' : 'Fail Door ' + d.label); return; }
+    if (e.target.closest('[data-x]') || e.target === tip) return close();
+    if (e.target.closest('[data-go]')) {
+      var note = tip.querySelector('#why').value; close();
+      rpc('finish_mark', { p_step: pick, p_panel: id, p_note: note }).then(after).catch(oops);
+    }
+  });
+}
+
+box.addEventListener('keydown', function(e){
+  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
+});
+// keystrokes anywhere go to the scan box (a scanner is a keyboard)
+document.addEventListener('keydown', function(e){
+  var t = e.target;
+  if (modal || t === box || (t && t.id === 'find') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
+});
+// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
+var findAt = 0;
+document.addEventListener('input', function(e){ if (e.target.id === 'find') { state.q = e.target.value; findAt = Date.now(); render(); } });
+document.addEventListener('keydown', function(e){
+  if (!e.target || e.target.id !== 'find') return;
+  findAt = Date.now();
+  if (e.key === 'Escape') { state.q = ''; render(); box.focus(); }
+  if (e.key === 'Enter') { e.preventDefault(); box.focus(); }
+}, true);
+document.addEventListener('focusin', function(e){ if (e.target.id === 'find') findAt = Date.now(); });
+function keepFocus(){
+  var a = document.activeElement;
+  if (a && a.id === 'find' && Date.now() - findAt < 20000) return;
+  if (!modal && a !== box) box.focus({ preventScroll: true });
+  box.classList.toggle('lost', !document.hasFocus());
+}
+setInterval(keepFocus, 700);
+window.addEventListener('blur', function(){ box.classList.add('lost'); });
+window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
+
+document.addEventListener('click', function(e){
+  if (modal) return;
+  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo]');
+  if (!t) return;
+  if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); return render(); }
+  if (t.dataset.open) { var oid = Number(t.dataset.open); if (state.open[state.tab] !== oid) state.openedAt = Date.now(); state.open[state.tab] = oid; state.just = null; remember(); return render(); }
+  if (state.busy) return;
+  function go(p){ state.busy = true; var done = function(){ state.busy = false; }; p.then(done, done); }
+  if (t.dataset.pass) { e.stopPropagation(); return go(rpc('finish_mark', { p_step: 'qc_pass', p_panel: Number(t.dataset.pass) }).then(after).catch(oops)); }
+  if (t.dataset.fail) { e.stopPropagation(); return failCard(Number(t.dataset.fail)); }
+  if (t.dataset.door) { var id = Number(t.dataset.door); if (state.tab === 'sand') return go(tapSand(id) || Promise.resolve()); return go(tapQcDone(id) || Promise.resolve()); }
+  if (t.dataset.move) {
+    t.disabled = true;
+    return go(rpc('finish_order', { p_order: Number(t.dataset.order), p_step: t.dataset.move }).then(after).catch(oops));
+  }
+  if (t.dataset.undo) {
+    t.disabled = true;
+    return go(rpc('finish_undo', { p_mark: Number(t.dataset.undo) }).then(function(r){ toast(r.ok ? 'info' : 'bad', r.message); return load(); }).catch(oops));
+  }
+});
+
+/* ---------- start --------------------------------------------------------------------- */
+function start(){
+  if (!window.GIDCAuth) return;
+  GIDCAuth.load();
+  render();
+  load().then(function(){ poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
+  box.focus();
+}
+start();
+})();
+</script>
+</body>
+</html>
