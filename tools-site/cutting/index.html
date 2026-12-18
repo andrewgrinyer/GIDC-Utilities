@@ -42,6 +42,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 #toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
 #stale{display:none;background:#dc2626;color:#fff;font-weight:700;padding:8px 16px}
 .main{flex:1;display:flex;min-height:0}
+body.fs .sched{display:none}
 .sched{width:290px;flex:0 0 290px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
 .sched h3{margin:2px 0 8px;font-size:16px}
 .o{border:1px solid #d5dbe3;border-radius:10px;padding:9px;margin-bottom:8px;font-size:14px}
@@ -59,7 +60,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
 .warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
 .warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
-.list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:212px}
+.list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:130px}
 .lbar{margin-top:6px;background:#fff;border-radius:10px 10px 0 0;padding:5px 10px;font-size:13px;color:#555;display:flex;align-items:center;gap:10px;border-bottom:1px solid #e3e7ec}.lbar button{margin-left:auto;border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:3px 10px;font-weight:700;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
 th{position:sticky;top:0;background:#f1f4f8;text-align:left;padding:5px 6px;font-size:12px;color:#444;text-transform:uppercase}
@@ -85,6 +86,7 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 <div class="top">
   <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Cutting</div>
   <div class="day"><button id="prev" title="Earlier day">&#9664;</button><div class="d" id="dayname"></div><button id="next" title="Later day">&#9654;</button><button class="today" id="today">Today</button></div>
+  <button class="today" id="fs" title="Full screen: hides the cut schedule and the browser bars">Full Screen</button>
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="numeric"><div id="toast"></div></div>
 </div>
 <div id="stale"></div>
@@ -359,7 +361,7 @@ function getPdf(path){
     .then(function(doc){
       var pages = [];
       for (var i = 1; i <= doc.numPages; i++) pages.push(i);
-      return Promise.all(pages.map(function(i){ return doc.getPage(i).then(function(pg){ return pg.getTextContent().then(function(tc){ return { n: i, text: tc.items.map(function(t){ return t.str; }).join(' ') }; }); }); }))
+      return Promise.all(pages.map(function(i){ return doc.getPage(i).then(function(pg){ return pg.getTextContent().then(function(tc){ return { n: i, items: tc.items, text: tc.items.map(function(t){ return t.str; }).join(' ') }; }); }); }))
         .then(function(texts){
           var ast = null;
           texts.forEach(function(t){ var m = /Astragal:\s*(-?\d+(?:\.\d+)?)/i.exec(t.text); if (m) { var v = parseFloat(m[1]); if (ast == null || v > ast) ast = v; } });
@@ -389,9 +391,35 @@ function showPdf(side, path, l, it){
       var vp = page.getViewport({ scale: 1 }), scale = Math.min(3, Math.max(1.2, (holder.clientHeight * 2) / vp.height));
       var v2 = page.getViewport({ scale: scale }), c = document.createElement('canvas');
       c.width = v2.width; c.height = v2.height;
-      return page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function(){ holder.innerHTML = ''; holder.appendChild(c); });
+      return page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function(){
+        var out = cropProject(c, v2, (p.texts[pick - 1] || {}).items || []);
+        holder.innerHTML = ''; holder.style.aspectRatio = out.width + ' / ' + out.height; holder.appendChild(out); });
     });
   }).catch(function(e){ var holder = document.getElementById('sheet' + side); if (holder) holder.innerHTML = '<div class="blank">' + esc(e.message) + '</div>'; });
+}
+
+/* Andrew 18 Dec: cut out the project details between "Prj. Name" and
+   "Door Name" (ProjectNumber, Customer, Street, City, Phone, SiteContact)
+   so the door drawing gets the room. Nothing else on the page is touched;
+   if either line is not found the page is shown whole. */
+function cropProject(c, vp, items){
+  var prj = null, door = null;
+  items.forEach(function(t){
+    var s = String(t.str || '');
+    if (!prj && /^\s*Prj\.?\s*Name/i.test(s)) prj = t;
+    if (!door && /^\s*Door\s*Name/i.test(s)) door = t;
+  });
+  if (!prj || !door) return c;
+  var yOf = function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[1]; };
+  var hOf = function(t){ return Math.abs((t.height || Math.abs(t.transform[3]) || 10) * vp.scale); };
+  var top = yOf(prj) + hOf(prj) * 0.3, bottom = yOf(door) - hOf(door) * 1.6;
+  if (!(bottom - top > 10)) return c;
+  var o = document.createElement('canvas'); o.width = c.width; o.height = Math.round(c.height - (bottom - top));
+  var g = o.getContext('2d');
+  g.drawImage(c, 0, 0, c.width, top, 0, 0, c.width, top);
+  g.drawImage(c, 0, bottom, c.width, c.height - bottom, 0, top, c.width, c.height - bottom);
+  g.strokeStyle = '#bbb'; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(0, top + 0.5); g.lineTo(c.width, top + 0.5); g.stroke();
+  return o;
 }
 
 /* ---------- scanning ---------------------------------------------------------- */
@@ -433,10 +461,11 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
   if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
+  if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
   if (t.id === 'today') { state.day = iso(new Date()); return render(); }
   if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open, other = s === 'L' ? 'R' : 'L';
     if (state.open[other] === id) state.open[other] = null; state.open[s] = id; state.sel[s] = null; remember(); return render(); }
@@ -446,6 +475,19 @@ document.addEventListener('click', function(e){
   if (t.dataset.tick) { e.stopPropagation(); return tick(t.dataset.tick, t.dataset.key); }
   if (t.dataset.sel) { state.sel[t.dataset.sel] = t.dataset.key; state.page[t.dataset.sel] = null; return renderPane(t.dataset.sel); }
 });
+/* Andrew 18 Dec: full screen mode for a bigger drawing area. Hides the cut
+   schedule column and asks the browser for full screen; Esc or the button
+   brings both back. */
+function fullScreen(on){
+  document.body.classList.toggle('fs', on);
+  var b = document.getElementById('fs'); if (b) b.textContent = on ? 'Exit Full Screen' : 'Full Screen';
+  try {
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+  } catch (e) {}
+  setTimeout(function(){ renderPane('L'); renderPane('R'); box.focus(); }, 250);
+}
+document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
 function tick(side, key){
   var o = orderById(state.open[side]); if (!o) return;
   var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
