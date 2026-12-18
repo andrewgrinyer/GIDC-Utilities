@@ -191,6 +191,11 @@ function warnings(o){
   if (rs.length) w.push(['amber', 'THIS ORDER HAS DOUBLE STILED (RE-STILE) DOORS: ' + rs.map(function(l){ return 'Door ' + l.opening + (l.location ? ' ' + l.location : ''); }).join(', ')]);
   var kinds = {}; ls.forEach(function(l){ var k = coreKind(l.core); if (k) kinds[k] = 1; });
   if (kinds.hollow && kinds.solid) w.push(['red', 'MIX OF HOLLOW AND SOLID CORE DOORS ON THIS ORDER']);
+  /* Andrew 18 Dec: 80 and 84 inch high swing doors on one order may need a double re-stile. */
+  var h80 = [], h84 = [];
+  ls.forEach(function(l){ if (!inList(SWING, l.type_id)) return; var h = Math.round(Number(l.order_h) || 0);
+    if (h === 80) h80.push(l.opening); else if (h === 84) h84.push(l.opening); });
+  if (h80.length && h84.length) w.push(['amber', 'MIX OF 80" AND 84" HIGH SWING DOORS: DOUBLE RE-STILE MAY BE REQUIRED (80": door ' + h80.join(', ') + '; 84": door ' + h84.join(', ') + ')']);
   var ast = ls.filter(function(l){ return l.type_id === 2 || l.type_id === 8; });
   if (ast.length) w.push(['red', 'DOUBLE DOORS WITH ASTRAGAL: see the note on door ' + ast.map(function(l){ return l.opening; }).join(', ')]);
   var noDraw = ls.filter(function(l){ return inList(SWING, l.type_id) && !hasFile(o, l); });
