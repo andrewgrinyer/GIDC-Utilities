@@ -63,10 +63,11 @@ if ($have -and $have.arguments -eq $args2) {
   ConvertTo-Json -InputObject $o -Depth 6 | Set-Content -LiteralPath $p -Encoding UTF8
 }
 
-# A running copy keeps its old arguments: stop it so GIDC live starts the new one.
-if ($have -and $have.arguments -ne $args2) {
+# A running copy keeps its old code and arguments: stop it so GIDC live
+# starts the new one (within a minute).
+if ($have) {
   Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*gidc-cutting-sync.ps1*' } |
-    ForEach-Object { Write-Host "Stopping the running copy (pid $($_.ProcessId)) so it restarts with the new arguments."; Stop-Process -Id $_.ProcessId -Force }
+    ForEach-Object { Write-Host "Stopping the running copy (pid $($_.ProcessId)) so it restarts with the new copy."; Stop-Process -Id $_.ProcessId -Force }
 }
 
 # 3. switch it on (does nothing if it is already on)

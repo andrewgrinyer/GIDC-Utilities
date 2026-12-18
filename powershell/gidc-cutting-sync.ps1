@@ -183,7 +183,10 @@ function Read-Snapshot {
       $cut[[int]$r["OrderID"]] = Day $r["Dt"]
     }
     $types = @{};  foreach ($r in (Rows $cn "select DoorTypeID, DoorType from def_DoorTypes")) { $types[[int]$r["DoorTypeID"]] = Str $r["DoorType"] }
-    $styles = @{}; foreach ($r in (Rows $cn "select DoorStyleID, DoorStyleMktgName from def_DoorStyles")) { $styles[[int]$r["DoorStyleID"]] = Str $r["DoorStyleMktgName"] }
+    # Some styles have no marketing name (45 = Lynden Bonneville, CIN Byers, 18 Dec): fall back to the maker's name.
+    $styles = @{}; foreach ($r in (Rows $cn "select DoorStyleID, DoorStyleMktgName, DoorStyleMfgName, DoorMfgDoorName from def_DoorStyles")) {
+      $nm = Str $r["DoorStyleMktgName"]; if (-not $nm) { $nm = Str $r["DoorStyleMfgName"] }; if (-not $nm) { $nm = Str $r["DoorMfgDoorName"] }
+      $styles[[int]$r["DoorStyleID"]] = $nm }
     $handles = @{}; foreach ($r in (Rows $cn "select DoorHandleTypeID, DoorHandleType from def_DoorHandleTypes")) { $handles[[int]$r["DoorHandleTypeID"]] = Str $r["DoorHandleType"] }
     $dstat = @{};  foreach ($r in (Rows $cn "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) { $dstat[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"] }
     $ostat = @{};  foreach ($r in (Rows $cn "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $ostat[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"] }
