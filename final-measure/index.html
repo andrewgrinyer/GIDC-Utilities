@@ -243,7 +243,7 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.27 · 16 Dec 2026';
+const VERSION = 'Final Measure 1.27.1 · 18 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1054,6 +1054,12 @@ const isGdl = r => /^gdl/i.test(typeOf(r)) || String(r.productType || '') === 'G
 const isBarn = r => /barn/i.test(typeOf(r));
 const BUMP_LESS = 0.75, MINI_VAL = 0.75, LEDGER_DEF = '75';
 const OPT_KEYS = ['bumpStops', 'bifoldTrim', 'miniValance'];
+/* 1.27.1, Andrew 18 Dec: finger pulls on the middle door of a 3 door bypass.
+   Shown ticked when the Quotation Utility ticked it (sold.midPulls), else
+   off. The tech's answer is final.midPulls 'yes' / 'no' (blank = as sold).
+   The Cutting screen draws the holes from it. Never shown on the portal. */
+const canMidPull = r => isBypass(r) && !isGdl(r) && Number(r.qty) === 3;
+const midPulls = r => { const v = (r.final || {}).midPulls; return v === 'yes' || (v !== 'no' && !!soldOf(r).midPulls); };
 const YES_NO = [['yes', 'Yes'], ['no', 'No']];
 function applyOptions(r){
   const f = r.final; if(!f) return;
@@ -1098,6 +1104,8 @@ function optionsHtml(r){
     h += gap + '<label>Bump stops</label>' + chips(YES_NO, yn('bumpStops'), 'bumpStops');
     if(f.bumpStops === 'yes') h += shown('Bump stop, left', f.bumpL, 'left height less 3/4"') + shown('Bump stop, right', f.bumpR, 'right height less 3/4"');
     h += shown('Valance width', f.valanceW, 'width at the top');
+    if(canMidPull(r)) h += gap + '<label>Finger pulls on the middle door</label>' + chips(YES_NO, midPulls(r) ? 'yes' : 'no', 'midPulls') +
+      '<div class="was">' + (soldOf(r).midPulls ? 'Ticked on the Quotation Utility.' : 'Not on the Quotation Utility. Off unless the customer wants them.') + '</div>';
   }
   if(isBifold(r)){
     h += gap + '<label>Bifold trim</label>' + chips(YES_NO, yn('bifoldTrim'), 'bifoldTrim');
@@ -1155,6 +1163,7 @@ function changes(r){
   const L = k => num(f[k]) != null ? sizeText(f[k]) + '"' : '?';
   if(f.bumpStops === 'yes') out.push('Bump stops ' + (isGdl(r) ? L('bumpLen') : 'left ' + L('bumpL') + ', right ' + L('bumpR')));
   if(isBypass(r) && !isGdl(r) && num(f.valanceW) != null) out.push('Valance width ' + L('valanceW'));
+  if(canMidPull(r) && midPulls(r) !== !!soldOf(r).midPulls) out.push('Middle door finger pulls ' + (midPulls(r) ? 'added' : 'taken off'));   // 1.27.1
   if(isBifold(r) && f.bifoldTrim === 'yes') out.push('Bifold trim left ' + L('trimL') + ', right ' + L('trimR'));
   if(isBifold(r) && f.miniValance === 'yes') out.push('Top mini valance (opening height 3/4" less)');
   if(isBarn(r)) out.push('Ledger board ' + sizeText(f.ledgerLen || LEDGER_DEF) + '"');

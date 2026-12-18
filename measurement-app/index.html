@@ -4626,7 +4626,10 @@ function portalLines(job){
         handleType: f('handleType'), handleStyle: f('handleStyle'), hwColour: f('hwColour'),
         openW: op.openW == null ? '' : op.openW, openH: op.openH == null ? '' : op.openH,
         slabW: P && P.blankW || '', slabH: P && P.blankH || '',
-        swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || ''
+        swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || '',
+        // 2.99.19, Andrew 18 Dec: middle door finger pulls go on to Final Measure and the Cutting screen
+        // (default off; never shown on the dealer portal)
+        midPulls: !!(o.v.midPulls && canMidPull(op, o))
       });
     }));
     return out;
@@ -10219,6 +10222,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.18 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.19 · 18 Dec 2026</div>
 </body>
 </html>
