@@ -3730,7 +3730,10 @@ const lineNote = op => [specialText(op), opMixText(op), opPullText(op), opValanc
 function gdlQtyRule(op, o){
   const auto = gdlPanels(op, o);
   const all = []; for(let n = 1; n <= GDL_PANEL_MAX; n++) all.push(n);
-  if(op.qtyOverride) return {choices:all, auto:auto || [], over:true, must:true,
+  // 2.99.15, Andrew 18 Dec: a count set by hand is still a real GDL count (bypass 2, 3, 4; bifold 1 or 2);
+  // only an opening wider than the price list can go up to 8
+  const real = o.v.doorType === 'GDL BiFold' ? [1, 2] : [2, 3, 4];
+  if(op.qtyOverride) return {choices:auto === null ? all : real, auto:auto || [], over:true, must:true,
     why:'Special case: door count set by hand' + (auto && auto.length ? ' (price list: ' + auto.join(' or ') + ')' : '') + '. Production will see the flag.'};
   if(auto === null) return {choices:all, auto:[], must:true, why:'This width is past the GDL price list. Pick the door count; it will be flagged as a special case.', past:true};
   if(!auto.length) return {choices:[2, 3, 4], auto:[], must:true, why:'GDL is priced per set. The width sets the door count once it is in.'};
@@ -4814,6 +4817,18 @@ function missing(job){
     });
   });
   return out;
+}
+/* 2.99.15, Andrew 18 Dec: the quantity is required before the review opens.
+   The first opening with a door to quote whose quantity is blank or not one
+   its door type allows, else null. */
+function qtyMissing(job){
+  return job.openings.find(op => {
+    if(!op.options.some(o => o.include)) return false;
+    const r = qtyRule(op), q = Number(op.qty);
+    if(!r) return !(q >= 1);
+    if(r.fixed) return false;                  // the door type sets it
+    return r.choices.indexOf(q) < 0;
+  }) || null;
 }
 const included = job => job.openings.reduce((a,o) => a + o.options.filter(x => x.include).length, 0);
 
@@ -8353,7 +8368,17 @@ document.addEventListener('click', async e => {
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
-  if(d.review !== undefined) return openReview();
+  if(d.review !== undefined){
+    // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
+    const op = job && qtyMissing(job);
+    if(op){
+      state.view = 'job'; document.body.classList.remove('reviewing');
+      state.openOpening = op.id; state.editOption = null; state.scrollTo = op.id;
+      render();
+      return toast('Opening ' + op.number + ': enter the quantity before Review order');
+    }
+    return openReview();
+  }
   if(d.padof){ const o = job && job.openings.find(x => x.id === d.op); if(o) openPad(o, d.padof); return; }
   if(d.doorauto){ const o = job && job.openings.find(x => x.id === d.doorauto);
     if(o){ delete o.doorW; delete o.doorH; if(calc && state.view === 'review') calcJob(job); render(); persistBg(); } return; }
@@ -8678,6 +8703,8 @@ document.addEventListener('click', async e => {
     });
     if(!ok) return;
     job.openings.forEach(o2 => o2.options.forEach(o3 => set.forEach(f => { o3.v[f.k] = dv[f.k]; })));
+    // 2.99.15, Andrew 18 Dec: the prices follow the new styles straight away
+    if(calc && state.view === 'review') calcJob(job);
     render(); persistBg();
     return toast('Defaults applied to every door');
   }
@@ -9919,6 +9946,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.14 · 15 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.15 · 18 Dec 2026</div>
 </body>
 </html>

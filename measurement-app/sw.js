@@ -6,7 +6,7 @@
    file cached whatever came back, so a single 403 from the edge could be kept
    and handed out afterwards, which is exactly what happened on 23 Sep 2026.
    A response already in the cache from that version is ignored and refetched. */
-const CACHE = 'gidc-16.2';  // 2.99.14, Option A never changes when Option B is worked on (Andrew 15 Dec)
+const CACHE = 'gidc-16.3';  // 2.99.15, quantity required before review, prices follow Select defaults (Andrew 18 Dec)
 const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.png', './icon-512.png',
                './apple-touch-icon.png', './manifest.webmanifest',
                './handle-hardware-selection.pdf', './bypass-door-overlap-guide.pdf',
