@@ -118,15 +118,20 @@ function rest(url, body) {
   await shot('4-initial-sand-built.png');
 
   // prime
-  await page.click('[data-tab="paint"]'); await page.waitForTimeout(300);
+  await page.click('[data-tab="prime"]'); await page.waitForTimeout(300);
   ok((await page.$$('[data-move="prime"]')).length === 2, 'Ready To Prime lists the 2 orders');
   ok(/2 doors not initial sanded yet/.test(await page.textContent('.wrap')), 'warns that 2 Smith doors stay behind');
   await scan(s[9]);
-  ok(/Initial Sand, Final Sand or QC/.test(await toast()), 'a scan on Prime & Paint explains where to scan');
+  ok(/Prime moves whole orders/.test(await toast()), 'a scan on Prime explains where to scan');
   await page.click('[data-move="prime"][data-order="7103"]'); await page.waitForTimeout(800);
   ok(/2 doors on job 12028 primed/.test(await toast()), 'prime button: ' + await toast());
   await page.click('[data-move="prime"][data-order="7101"]'); await page.waitForTimeout(800);
+  ok((await page.$$('[data-move="paint"]')).length === 0, 'the Prime tab has no paint buttons');
+  ok((await page.$$('[data-undo]')).length === 2, 'Prime Done Today shows the 2 prime moves');
+  await shot('5-prime-tab.png');
+  await page.click('[data-tab="paint"]'); await page.waitForTimeout(300);
   ok((await page.$$('[data-move="paint"]')).length === 0, 'nothing on Ready To Paint before Final Sand');
+  ok((await page.$$('[data-move="prime"]')).length === 0, 'the Paint tab has no prime buttons');
 
   // final sand
   await page.click('[data-tab="final"]'); await page.waitForTimeout(300);
@@ -138,15 +143,15 @@ function rest(url, body) {
   await page.click('[data-open="7101"]'); await page.waitForTimeout(300);
   for (const id of s.slice(0, 4)) { await page.click(`[data-door="${id}"]`); await page.waitForTimeout(600); }
   ok(/4 of 10 final sanded/.test(await page.textContent('.ph .p')), 'taps: 4 of 10 final sanded');
-  await shot('5-final-sand-built.png');
+  await shot('6-final-sand-built.png');
 
   // paint
   await page.click('[data-tab="paint"]'); await page.waitForTimeout(300);
   await page.click('[data-move="paint"][data-order="7103"]'); await page.waitForTimeout(800);
   ok(/2 doors on job 12028 painted/.test(await toast()), 'paint button: ' + await toast());
   ok(/6 doors not final sanded yet/.test(await page.textContent('.wrap')), 'paint warns 6 Smith doors stay behind');
-  await shot('6-prime-and-paint-built.png');
-  ok((await page.$$('[data-undo]')).length === 3, 'Done Today shows 3 moves with Undo');
+  await shot('7-paint-tab.png');
+  ok((await page.$$('[data-undo]')).length === 1, 'Paint Done Today shows only the paint move, with Undo');
   await page.click('[data-undo]'); await page.waitForTimeout(800);
   ok((await page.$$('[data-move="paint"][data-order="7103"]')).length === 1, 'Undo puts 12028 back to Ready To Paint');
   await page.click('[data-move="paint"][data-order="7103"]'); await page.waitForTimeout(800);
@@ -162,11 +167,11 @@ function rest(url, body) {
   await page.click('[data-open="7103"]'); await page.waitForTimeout(300);
   await page.click(`[data-fail="${w[1]}"]`); await page.waitForTimeout(200);
   await page.fill('#why', 'run on edge');
-  await shot('7-qc-fail-card.png');
+  await shot('8-qc-fail-card.png');
   await page.click('[data-go]'); await page.waitForTimeout(800);
   ok(/sent back to repaint/.test(await toast()), 'fail to repaint: ' + await toast());
   ok(/REPAINT: run on edge/.test(await page.textContent('.grid')), 'tile shows REPAINT with the note');
-  await shot('8-qc-built.png');
+  await shot('9-qc-built.png');
   await page.click('[data-tab="final"]'); await page.waitForTimeout(300);
   await page.click('[data-open="7103"]'); await page.waitForTimeout(300);
   ok(/REPAINT: run on edge/.test(await page.textContent('.grid')), 'repaint door is back on Final Sand, flagged');

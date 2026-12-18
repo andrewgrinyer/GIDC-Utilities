@@ -6,17 +6,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Finishing · GIDC</title>
 <!--
-  GIDC Finishing screen: Initial Sand, Prime & Paint, Final Sand, QC (Tools 3.27, Andrew 18 Dec 2026)
+  GIDC Finishing screen: Initial Sand, Prime, Final Sand, Paint, QC (Tools 3.27, Andrew 18 Dec 2026)
 
   Made for an iPad in the shop, with a barcode scanner (a scanner is a
   keyboard: it types the sticker number and Enter). Doors are sanded twice
-  (Andrew 18 Dec): initial sand, prime, final sand, paint, QC. Four tabs:
+  (Andrew 18 Dec): initial sand, prime, final sand, paint, QC. Five tabs in
+  that order (Prime and Paint split into two tabs, Andrew 18 Dec):
 
     Initial Sand   pick an order; scan a door sticker or tap a door to mark it
                    sanded. Tap a green door again to take it back.
-    Prime & Paint  one button per order: every initial sanded door becomes
-                   Primed, every final sanded door becomes Painted. Doors not
-                   ready stay behind. Today's moves can be undone.
+    Prime, Paint   one button per order: every initial sanded door becomes
+                   Primed (Prime tab), every final sanded door becomes Painted
+                   (Paint tab). Doors not ready stay behind. Today's moves
+                   can be undone.
     Final Sand     like Initial Sand, for primed doors.
     QC             scan a door to pass it, or tap Pass or Fail. A fail goes to
                    Repaint (back to Final Sand) or Quality Hold, with a note.
@@ -42,11 +44,11 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .top{flex:0 0 auto;min-height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
 .tabs{display:flex;gap:6px}
-.tabs button{display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
+.tabs button{display:flex;align-items:center;gap:7px;height:46px;padding:0 12px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
 .tabs button b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
 .scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
-#scanbox{flex:0 0 200px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
+#scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
 #toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
 #toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
@@ -108,8 +110,9 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
   <div class="logo"><img src="/cutting/grinyer-logo.png" alt="Grinyer">Finishing</div>
   <div class="tabs">
     <button data-tab="sand">Initial Sand <b id="n-sand">0</b></button>
-    <button data-tab="paint">Prime &amp; Paint <b id="n-paint">0</b></button>
+    <button data-tab="prime">Prime <b id="n-prime">0</b></button>
     <button data-tab="final">Final Sand <b id="n-final">0</b></button>
+    <button data-tab="paint">Paint <b id="n-paint">0</b></button>
     <button data-tab="qc">QC <b id="n-qc">0</b></button>
   </div>
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
@@ -289,7 +292,8 @@ function lists(){
 function render(){
   var L = lists();
   document.getElementById('n-sand').textContent = L.nSand;
-  document.getElementById('n-paint').textContent = L.prime.length + L.paint.length;
+  document.getElementById('n-prime').textContent = L.prime.reduce(function(t, o){ return t + o._c[2]; }, 0);
+  document.getElementById('n-paint').textContent = L.paint.reduce(function(t, o){ return t + o._c[4]; }, 0);
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
   [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
@@ -299,7 +303,7 @@ function render(){
   if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
   else if (state.tab === 'final') M.innerHTML = doorTab('final', L.fin);
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
-  else M.innerHTML = paintTab(L);
+  else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
   var f = document.getElementById('find');
   if (f) { f.value = state.q; if (keepFind) { f.focus(); try { f.setSelectionRange(pos, pos); } catch (e) {} } }
@@ -362,7 +366,9 @@ function qcTile(d){
   if (d.stage === 5) return tileHead(d, '', '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
   return tileHead(d, ' off', '') + '<div class="tag">' + WORD[d.stage] + ', not painted yet</div></div>';
 }
-function paintTab(L){
+/* Andrew 18 Dec: Prime and Paint are two tabs, so the tabs run in shop order:
+   Initial Sand, Prime, Final Sand, Paint, QC. */
+function paintTab(L, only){
   function row(o, step){
     var c = o._c, n = o._n, ready = step === 'prime' ? c[2] : c[4];
     var behind = step === 'prime' ? c[0] + c[1] : c[0] + c[1] + c[2] + c[3];
@@ -377,12 +383,12 @@ function paintTab(L){
       '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
   }
   var h = '<div class="wrap"><div>' + searchBox() + '</div>';
-  h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No sanded doors waiting.</div>') + '</div>';
-  h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No final sanded doors waiting.</div>') + '</div>';
+  if (only === 'prime') h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No initial sanded doors waiting.</div>') + '</div>';
+  else h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No final sanded doors waiting.</div>') + '</div>';
   // today's order moves, newest first, with Undo
   var today = iso(new Date()), b = {}, order = [];
   state.marks.forEach(function(m){
-    if (m.how !== 'order' || m.state === 'undone' || iso(new Date(m.made_at)) !== today) return;
+    if (m.how !== 'order' || m.step !== only || m.state === 'undone' || iso(new Date(m.made_at)) !== today) return;
     if (!b[m.batch]) { b[m.batch] = { first: m, n: 0 }; order.push(m.batch); }
     b[m.batch].n++;
   });
@@ -393,7 +399,7 @@ function paintTab(L){
       '<div class="day">' + (m.by_name ? 'by ' + esc(String(m.by_name).split(' ')[0]) : '') + '</div>' +
       '<div class="go"><button class="grey" data-undo="' + m.id + '">Undo</button></div></div>';
   }).join('') : '<div class="empty">Nothing moved yet today.</div>') + '</div>';
-  h += '<div class="foot">Each button moves the whole order at once, only the doors that are ready: Prime takes initial sanded doors, Paint takes final sanded doors. ' +
+  h += '<div class="foot">Each button moves the whole order at once, only the doors that are ready: ' + (only === 'prime' ? 'initial sanded doors become primed. ' : 'final sanded doors become painted. ') +
        'Access is not updated from this screen yet: that is switched on after testing.</div></div>';
   return h;
 }
@@ -409,13 +415,13 @@ function beep(ok){
 }
 function after(r){
   beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
-  if (r.order_id && (r.ok || r.already) && state.tab !== 'paint') { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
+  if (r.order_id && (r.ok || r.already) && (SANDS[state.tab] || state.tab === 'qc')) { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
   if (r.panel) state.just = r.panel;
   return load();
 }
 function oops(e){ beep(false); toast('bad', e.message); }
 function scan(code){
-  if (state.tab === 'paint') { beep(false); toast('bad', 'Prime & Paint moves whole orders with the buttons. Scan doors on Initial Sand, Final Sand or QC.'); return; }
+  if (state.tab === 'prime' || state.tab === 'paint') { beep(false); toast('bad', (state.tab === 'prime' ? 'Prime' : 'Paint') + ' moves whole orders with the buttons. Scan doors on Initial Sand, Final Sand or QC.'); return; }
   rpc('finish_mark', { p_step: SANDS[state.tab] ? SANDS[state.tab].step : 'qc_pass', p_code: code }).then(after).catch(oops);
 }
 function doorById(id){
