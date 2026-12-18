@@ -9,7 +9,8 @@
    - Bypass: a handle hole only when the handle is Finger Pull Round or
      Square. 2 1/8 bore, centre 36 up from the bottom, 2 3/8 in from the edge.
      A left edge, B right, C left, D right. A 3 door system: no hole on the
-     middle door.
+     middle door, unless middle door finger pulls were ticked (Quotation
+     Utility / Final Measure): then holes on both its edges.
    - Pivot: finished width and height, no holes. */
 (function (root) {
   'use strict';
@@ -55,7 +56,7 @@
     h += '<text x="40" y="170" font-size="13">Blank Door</text><text x="190" y="170" font-size="13">' + esc(o.blank) + '</text>';
     // the CNC loading banner Andrew asked for on every drawing
     h += '<rect x="40" y="186" width="770" height="44" rx="6" fill="#111"/>';
-    h += '<text x="425" y="215" font-size="19" font-weight="700" fill="#ffd400" text-anchor="middle">' + esc(o.banner) + '</text>';
+    h += '<text x="425" y="215" font-size="19" font-weight="700" fill="#ffd400" text-anchor="middle"' + (String(o.banner || '').length * 11 > 750 ? ' textLength="750" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(o.banner) + '</text>';
     if (o.bigNote) {
       h += '<rect x="40" y="238" width="770" height="40" rx="6" fill="#c00000"/>';
       h += '<text x="425" y="265" font-size="19" font-weight="700" fill="#fff" text-anchor="middle">' + esc(o.bigNote) + '</text>';
@@ -141,29 +142,40 @@
       b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y + bx.h / 2 - 60) + '" font-size="64" font-weight="800" fill="#c9d3e0" text-anchor="middle">' + letters[i] + '</text>';
       b += dim(bx.x, bx.y - 18, bx.x + bx.w, bx.y - 18, frac(o.panelW), { bold: true, size: 16 });
       var middle = n === 3 && i === 1;
-      if (o.finger && !middle) {
-        // Andrew 18 Dec: A left, B right, C left, D right. 3 doors: A left, C right
-        // (the outside edges; my reading, B gets none).
-        var leftEdge = n === 3 ? i === 0 : i % 2 === 0;
+      // one finger pull hole: 2 1/8 bore, centre 36 up, 2 3/8 in from the edge
+      var hole = function (leftEdge, kind, vxAt, dimV) {
         var cx = leftEdge ? bx.x + 2.375 * k : bx.x + bx.w - 2.375 * k;
         var cy = bx.y + bx.h - 36 * k, rr = Math.max(2.125 / 2 * k, 5);
-        if (o.finger === 'Square') b += '<rect x="' + (cx - rr) + '" y="' + (cy - rr) + '" width="' + 2 * rr + '" height="' + 2 * rr + '" fill="#fff" stroke="#0050c8" stroke-width="2.5"/>';
+        if (kind === 'Square') b += '<rect x="' + (cx - rr) + '" y="' + (cy - rr) + '" width="' + 2 * rr + '" height="' + 2 * rr + '" fill="#fff" stroke="#0050c8" stroke-width="2.5"/>';
         else b += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rr + '" fill="#fff" stroke="#0050c8" stroke-width="2.5"/>';
         var ex = leftEdge ? bx.x : bx.x + bx.w;
         b += '<line x1="' + ex + '" y1="' + (cy + 26) + '" x2="' + cx + '" y2="' + (cy + 26) + '" stroke="#0050c8" stroke-width="1.2"/>';
-        b += '<text x="' + (leftEdge ? ex + 4 : ex - 4) + '" y="' + (cy + 44) + '" font-size="13" fill="#0050c8" text-anchor="' + (leftEdge ? 'start' : 'end') + '">2 3/8" to centre</text>';
-        var vx = leftEdge ? bx.x + bx.w * 0.62 : bx.x + bx.w * 0.38;
+        b += '<text x="' + (leftEdge ? ex + 4 : ex - 4) + '" y="' + (cy + 44 + (middle && !leftEdge ? 16 : 0)) + '" font-size="13" fill="#0050c8" text-anchor="' + (leftEdge ? 'start' : 'end') + '">2 3/8" to centre</text>';
+        var vx = bx.x + bx.w * vxAt;
         b += '<line x1="' + cx + '" y1="' + cy + '" x2="' + vx + '" y2="' + cy + '" stroke="#0050c8" stroke-dasharray="3 3"/>';
-        b += '<line x1="' + vx + '" y1="' + cy + '" x2="' + vx + '" y2="' + (bx.y + bx.h) + '" stroke="#0050c8" stroke-width="1.2"/>';
-        b += '<text transform="translate(' + (vx - 6) + ',' + (cy + (bx.y + bx.h - cy) / 2) + ') rotate(-90)" font-size="13" fill="#0050c8" text-anchor="middle">36" to centre</text>';
-        b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y + bx.h + 22) + '" font-size="13" fill="#0050c8" font-weight="700" text-anchor="middle">2 1/8" bore, ' + (leftEdge ? 'LEFT' : 'RIGHT') + ' edge</text>';
+        if (dimV) {
+          b += '<line x1="' + vx + '" y1="' + cy + '" x2="' + vx + '" y2="' + (bx.y + bx.h) + '" stroke="#0050c8" stroke-width="1.2"/>';
+          b += '<text transform="translate(' + (vx - 6) + ',' + (cy + (bx.y + bx.h - cy) / 2) + ') rotate(-90)" font-size="13" fill="#0050c8" text-anchor="middle">36" to centre</text>';
+        }
+      };
+      var under = function (txt, col) { b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y + bx.h + 22) + '" font-size="13" fill="' + col + '" font-weight="700" text-anchor="middle">' + txt + '</text>'; };
+      if (middle && o.midPulls) {
+        // Andrew 18 Dec: ticked on the Quotation Utility / Final Measure: the
+        // middle door gets a finger pull on its left AND right edge
+        hole(true, o.finger || 'Round', 0.5, true); hole(false, o.finger || 'Round', 0.5, false);
+        under('2 1/8" bore, LEFT and RIGHT edge', '#0050c8');
+      } else if (o.finger && !middle) {
+        // Andrew 18 Dec: A left, B right, C left, D right. 3 doors: A left, C right.
+        var leftEdge = n === 3 ? i === 0 : i % 2 === 0;
+        hole(leftEdge, o.finger, leftEdge ? 0.62 : 0.38, true);
+        under('2 1/8" bore, ' + (leftEdge ? 'LEFT' : 'RIGHT') + ' edge', '#0050c8');
       } else if (o.finger && middle) {
         b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y + bx.h + 22) + '" font-size="13" fill="#555" text-anchor="middle">Middle door: no hole</text>';
       }
     });
     var first = L.boxes[0];
     b += dim(first.x - 26, first.y, first.x - 26, first.y + first.h, frac(o.height) + ' finished height', { bold: true, size: 16 });
-    b += '<text x="40" y="1010" font-size="15" font-weight="700">' + esc(o.finger ? 'Finger Pull ' + o.finger + ': 2 1/8" bore, centre 36" from the bottom, 2 3/8" in from the edge.' : 'Handle: None. No holes.') + '</text>';
+    b += '<text x="40" y="1010" font-size="15" font-weight="700">' + esc((o.finger ? 'Finger Pull ' + o.finger + ': 2 1/8" bore, centre 36" from the bottom, 2 3/8" in from the edge.' : (o.midPulls ? 'Middle door only: 2 1/8" bore, centre 36" from the bottom, 2 3/8" in from each edge.' : 'Handle: None. No holes.')) + (o.midPulls ? '  MIDDLE DOOR FINGER PULLS BOTH SIDES.' : '')) + '</text>';
     return sheet(o, b);
   }
 
