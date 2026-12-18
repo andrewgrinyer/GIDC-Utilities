@@ -106,11 +106,11 @@ try {
   }
 
   Say ""; Say "== 6. Cut dates, this week and the next two ==" "Cyan"
-  $cutIds = @(Rows "select ProductTypeDetailID from def_ProductTypeDetails where ProductTypeDetailName = 'Schedule Cut Date'" | ForEach-Object { [int]$_["ProductTypeDetailID"] })
+  $cutIds = @(); foreach ($r in (Rows "select ProductTypeDetailID from def_ProductTypeDetails where ProductTypeDetailName = 'Schedule Cut Date'")) { $cutIds += [int]$r["ProductTypeDetailID"] }
   $today = (Get-Date).Date; $mon = $today.AddDays(-(([int]$today.DayOfWeek + 6) % 7))
   $lo = Lit $mon.AddDays(-7); $hi = Lit $mon.AddDays(21)
   $typeName = @{}
-  try { foreach ($r in (Rows "select * from def_DoorTypes")) { $nmk = @($r.Keys | Where-Object { $_ -match '(?i)name' })[0]; $typeName[[int]$r["DoorTypeID"]] = Str $r[$nmk] } } catch { Say "   def_DoorTypes: $($_.Exception.Message)" "Yellow" }
+  try { foreach ($r in (Rows "select * from def_DoorTypes")) { $typeName[[int]$r["DoorTypeID"]] = Str $r["DoorType"] } } catch { Say "   def_DoorTypes: $($_.Exception.Message)" "Yellow" }
   $cuts = Rows "select ps.OrderID, d.ProductTypeDetailValue_DateTime as Dt from ProductsSelected as ps inner join ProductsSelectedDetails as d on d.ProductSelectedID = ps.ProductSelectedID
                  where ps.ProductTypeID = 1 and d.ProductTypeDetailID in ($($cutIds -join ',')) and d.ProductTypeDetailValue_Text <> ''
                    and d.ProductTypeDetailValue_DateTime >= $lo and d.ProductTypeDetailValue_DateTime < $hi order by d.ProductTypeDetailValue_DateTime"
