@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutting · GIDC</title>
+<!--
+  GIDC Cutting screen (Tools 3.26, Andrew 18 Dec 2026)
+
+  The shop's cutting station. The day's cut schedule from Access on the
+  left; two orders open at once, the hand cut one on the LEFT and the CNC one
+  on the RIGHT (Andrew); every door, valance and bump stop to cut, largest
+  first, passive before active; the drawing for each (the Prodim PDF from the
+  job folder for swing doors, our own sheet for bifold, bypass, pivot, barn
+  and pocket) with a banner saying exactly what door to load.
+
+  The barcode scanner types the sticker number and Enter. The page listens
+  all the time it is in front, whatever has the cursor. A door sticker is the
+  Access DoorOrderPanelID; the valance and bump stops of an opening share one
+  sticker, the DoorOrderID, scanned once per piece. A scan is recorded in
+  Supabase (cut_scan) at once; the server program writes Cut into Access from
+  the server's own disk within seconds (sql/cutting.sql,
+  powershell/gidc-cutting-sync.ps1).
+-->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="drawings.js"></script>
+<script src="pdfjs-3.11.174.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{flex:0 0 auto;height:68px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 16px;gap:16px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px}.logo img{height:34px;background:#fff;border-radius:4px;padding:2px 6px}
+.day{display:flex;align-items:center;gap:8px}.day button,.today{background:#2b323d;color:#fff;border:0;border-radius:8px;font-size:20px;height:44px;min-width:44px;cursor:pointer}
+.today{font-size:15px;padding:0 12px}.day .d{font-size:21px;font-weight:700;min-width:230px;text-align:center}
+.scan{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+#scanbox{flex:0 0 300px;height:46px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:20px;padding:6px 12px;outline:none}
+#scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
+#toast{flex:1;min-width:0;border-radius:10px;padding:10px 14px;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
+#toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
+#stale{display:none;background:#dc2626;color:#fff;font-weight:700;padding:8px 16px}
+.main{flex:1;display:flex;min-height:0}
+.sched{width:290px;flex:0 0 290px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
+.sched h3{margin:2px 0 8px;font-size:16px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:9px;margin-bottom:8px;font-size:14px}
+.o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
+.bar{height:8px;background:#e5e7eb;border-radius:4px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.o.L{border:3px solid #9333ea;background:#faf5ff}.o.R{border:3px solid #2563eb;background:#eff6ff}.o.done{opacity:.6}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;margin-top:6px;color:#fff}
+.btns{display:flex;gap:6px;margin-top:7px}.btns button{flex:1;border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 0;font-size:13px;cursor:pointer}
+.empty{color:#666;font-size:14px;padding:8px 2px}
+.pane{flex:1;display:flex;flex-direction:column;padding:8px 10px;min-width:0;min-height:0}
+.pane+.pane{padding-left:0}
+.ph{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:7px 10px}
+.side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
+.ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
+.ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
+.warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
+.warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
+.list{margin-top:6px;background:#fff;border-radius:10px;overflow:auto;flex:0 1 auto;max-height:38%}
+table{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+th{position:sticky;top:0;background:#f1f4f8;text-align:left;padding:5px 6px;font-size:12px;color:#444;text-transform:uppercase}
+td{padding:5px 6px;border-top:1px solid #edf0f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done td.it{text-decoration:line-through}
+.ck{width:32px;text-align:center}.cbx{display:inline-block;width:22px;height:22px;border:2px solid #9aa5b4;border-radius:5px;vertical-align:middle;cursor:pointer}
+.cbx.on{background:#16a34a;border-color:#16a34a;color:#fff;font-size:15px;line-height:19px;text-align:center}
+.acc{font-size:11.5px;color:#666}
+.draw{flex:1;margin-top:6px;background:#fff;border-radius:10px;display:flex;gap:10px;padding:8px;min-height:0}
+.col{display:flex;flex-direction:column;gap:5px;min-height:0;flex:0 1 auto;height:100%}
+.ban{background:#111;color:#ffd400;font-weight:800;text-align:center;font-size:15px;padding:6px 8px;border-radius:6px}
+.ast{background:#c00000;color:#fff;font-weight:800;text-align:center;font-size:19px;padding:6px;border-radius:6px}
+.sheet{flex:1;min-height:0;border:1px solid #ddd;aspect-ratio:850/1100;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}
+.sheet svg,.sheet canvas{width:100%;height:100%;display:block;object-fit:contain}
+.info{flex:1;font-size:14.5px;display:flex;flex-direction:column;gap:7px;min-width:180px;overflow:auto}
+.info .big{font-size:21px;font-weight:800}.chip{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:700;margin:2px 4px 2px 0;background:#eef2f7}
+.pg{display:flex;gap:6px;flex-wrap:wrap}.pg button{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer}.pg button.on{background:#111;color:#fff}
+.note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
+.blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Cutting</div>
+  <div class="day"><button id="prev" title="Earlier day">&#9664;</button><div class="d" id="dayname"></div><button id="next" title="Later day">&#9654;</button><button class="today" id="today">Today</button></div>
+  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="numeric"><div id="toast"></div></div>
+</div>
+<div id="stale"></div>
+<div class="main">
+  <div class="sched"><h3 id="schedhead">Cut Schedule</h3><div id="orders"></div>
+    <p class="note">Arrows go to earlier and later cut days. A scan finds its own order: it does not matter which side is open.</p></div>
+  <div class="pane" id="paneL"></div>
+  <div class="pane" id="paneR"></div>
+</div>
+<script>
+(function(){
+'use strict';
+var D = window.GidcDrawings, F = D.frac;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-worker-3.11.174.min.js';
+
+var SIDES = { L: { name: 'LEFT · MANUAL', colour: '#9333ea' }, R: { name: 'RIGHT · CNC', colour: '#2563eb' } };
+var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], BYPASS = [4], PIVOT = [9, 10];
+var state = { orders: [], scans: [], files: {}, day: null, open: { L: null, R: null }, sel: { L: null, R: null },
+              rev: -1, lastSeen: null, pdf: {}, page: { L: null, R: null } };
+try { var saved = JSON.parse(localStorage.getItem('gidc:cutting') || '{}'); state.open = saved.open || state.open; } catch (e) {}
+function remember(){ try { localStorage.setItem('gidc:cutting', JSON.stringify({ open: state.open })); } catch (e) {} }
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+function rpc(fn, args){
+  return api('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); });
+}
+function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+var WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function nice(day){ var d = new Date(day + 'T12:00:00'); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()] + ' ' + d.getFullYear(); }
+function coreWord(c){ c = String(c || '').toUpperCase(); return /^H|HOLLOW/.test(c) ? 'HOLLOW CORE' : /^S|SOLID/.test(c) ? 'SOLID CORE' : (c ? c + ' CORE' : 'CORE NOT SET'); }
+function coreKind(c){ c = String(c || '').toUpperCase(); return /^H|HOLLOW/.test(c) ? 'hollow' : /^S|SOLID/.test(c) ? 'solid' : ''; }
+function thick(t){ return String(t || '').replace(/\s+"/, '"').trim(); }
+function styleOf(l){ var p = (l.panels || [])[0]; return (p && p.style) || l.style_list || 'STYLE NOT SET'; }
+function inList(a, v){ return a.indexOf(v) !== -1; }
+function finger(l){ return l.handle_type_id === 6 || /finger pull round/i.test(l.handle_type || '') ? 'Round'
+                         : l.handle_type_id === 7 || /finger pull square/i.test(l.handle_type || '') ? 'Square' : null; }
+
+/* ---------- the items to cut, from an order ------------------------------ */
+function sizeOf(l){
+  var t = l.type_id;
+  if (inList(BIFOLD, t)) { var b = D.bifoldFromLine(l);
+    if (b) return { w: b.panelW[0], h: b.height, txt: F(b.panelW[0]) + ' x ' + F(b.height) + ' each' };
+    if (l.cut_w > 0) return { w: l.cut_w, h: l.cut_h, txt: F(l.cut_w) + ' x ' + F(l.cut_h) + ' each' }; }
+  if (inList(BYPASS, t) || t === 5 || t === 6) { var w = l.cut_w > 0 ? l.cut_w : l.order_w, h = l.cut_h > 0 ? l.cut_h : l.order_h;
+    return { w: w, h: h, txt: F(w || 0) + ' x ' + F(h || 0) }; }
+  if (inList(PIVOT, t)) { var pw = l.resized_w > 0 ? l.resized_w : l.order_w, ph = l.resized_h > 0 ? l.resized_h : l.order_h;
+    return { w: pw, h: ph, txt: F(pw || 0) + ' x ' + F(ph || 0) }; }
+  return { w: l.order_w || 0, h: l.order_h || 0, txt: 'blank ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0) };
+}
+function itemsOf(o){
+  var out = [];
+  (o.lines || []).forEach(function(l){
+    var sz = sizeOf(l), area = (sz.w || 0) * (sz.h || 0);
+    var ps = (l.panels || []).slice();
+    if (inList(DOUBLE, l.type_id)) ps.sort(function(a, b){ return (a.active ? 1 : 0) - (b.active ? 1 : 0); });   // passive first
+    ps.forEach(function(p, i){
+      var who = inList(DOUBLE, l.type_id) ? (p.active ? 'Active' : 'Passive') + ' (' + p.position + ')' : p.position;
+      out.push({ key: 'p' + p.id, kind: 'door', order: o, line: l, panel: p, area: area, seq: i,
+                 label: 'Door ' + l.opening + (ps.length > 1 || !inList(SWING, l.type_id) ? ' ' + who : ''), size: sz.txt });
+    });
+    var need = (l.valance > 0 ? 1 : 0) + (l.bump_stops ? 2 : 0);
+    if (need) {
+      var bits = []; if (l.valance > 0) bits.push('Valance ' + F(l.valance)); if (l.bump_stops) bits.push('Bump Stops ' + F(l.bump_l || 0) + ', ' + F(l.bump_r || 0));
+      out.push({ key: 't' + l.id, kind: 'trim', order: o, line: l, need: need, area: -1, len: l.valance || l.bump_l || 0,
+                 label: 'Door ' + l.opening + (l.valance > 0 ? ' Valance' : '') + (l.bump_stops ? ' + 2 Bump Stops' : ''), size: bits.join(' · ') });
+    }
+  });
+  // largest first, the doors of one line together, trim last (longest first)
+  out.sort(function(a, b){
+    if ((a.kind === 'trim') !== (b.kind === 'trim')) return a.kind === 'trim' ? 1 : -1;
+    if (a.kind === 'trim') return b.len - a.len;
+    if (b.area !== a.area) return b.area - a.area;
+    if (a.line.id !== b.line.id) return Number(a.line.opening) - Number(b.line.opening) || a.line.id - b.line.id;
+    return a.seq - b.seq;
+  });
+  return out;
+}
+function liveScans(){ return state.scans.filter(function(s){ return s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error'; }); }
+function doneOf(it){
+  var live = liveScans();
+  if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
+  var t = live.filter(function(x){ return x.kind === 'trim' && x.door_order_id === it.line.id; });
+  return { n: Math.min(t.length, it.need), of: it.need, scans: t };
+}
+function progress(o){ var n = 0, of = 0; itemsOf(o).forEach(function(it){ var d = doneOf(it); n += d.n; of += d.of; }); return { n: n, of: of }; }
+
+/* ---------- warnings for an order ----------------------------------------- */
+function warnings(o){
+  var w = [], ls = o.lines || [];
+  var rs = ls.filter(function(l){ return l.restile; });
+  if (rs.length) w.push(['amber', 'THIS ORDER HAS DOUBLE STILED (RE-STILE) DOORS: ' + rs.map(function(l){ return 'Door ' + l.opening + (l.location ? ' ' + l.location : ''); }).join(', ')]);
+  var kinds = {}; ls.forEach(function(l){ var k = coreKind(l.core); if (k) kinds[k] = 1; });
+  if (kinds.hollow && kinds.solid) w.push(['red', 'MIX OF HOLLOW AND SOLID CORE DOORS ON THIS ORDER']);
+  var ast = ls.filter(function(l){ return l.type_id === 2 || l.type_id === 8; });
+  if (ast.length) w.push(['red', 'DOUBLE DOORS WITH ASTRAGAL: see the note on door ' + ast.map(function(l){ return l.opening; }).join(', ')]);
+  var noDraw = ls.filter(function(l){ return inList(SWING, l.type_id) && !hasFile(o, l); });
+  if (!o.folder_found && ls.some(function(l){ return inList(SWING, l.type_id); })) w.push(['grey', 'No job folder found for this order, so no swing door drawings']);
+  else if (noDraw.length) w.push(['grey', 'No drawing in the job folder for door ' + noDraw.map(function(l){ return l.opening; }).join(', ')]);
+  return w;
+}
+function hasFile(o, l){ return !!state.files[o.access_order_id + '/' + String(l.opening).toUpperCase() + '.pdf'] || !!state.files[o.access_order_id + '/' + l.opening + '.pdf']; }
+function filePath(o, l){ var a = o.access_order_id + '/' + l.opening + '.pdf', b = o.access_order_id + '/' + String(l.opening).toUpperCase() + '.pdf'; return state.files[a] ? a : state.files[b] ? b : null; }
+
+/* ---------- loading -------------------------------------------------------- */
+function load(){
+  return Promise.all([
+    api('/rest/v1/cut_orders?select=*&order=cut_date,order_no').then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; })
+  ]).then(function(res){
+    state.orders = res[0]; state.scans = res[1]; state.files = {};
+    res[2].forEach(function(f){ state.files[f.path] = f.sha; });
+    if (!state.day) state.day = pickDay(iso(new Date()), 0);
+    render();
+  });
+}
+function days(){ var s = {}; state.orders.forEach(function(o){ s[o.cut_date] = 1; }); return Object.keys(s).sort(); }
+function pickDay(want, dir){
+  var ds = days(); if (!ds.length) return want;
+  if (dir === 0) return want;
+  if (dir > 0) { for (var i = 0; i < ds.length; i++) if (ds[i] > want) return ds[i]; }
+  else { for (var j = ds.length - 1; j >= 0; j--) if (ds[j] < want) return ds[j]; }
+  var d = new Date(want + 'T12:00:00'); d.setDate(d.getDate() + dir); return iso(d);
+}
+function poll(){
+  api('/rest/v1/cut_state?select=revision,last_seen&id=eq.1').then(function(r){ return r.ok ? r.json() : []; }).then(function(rows){
+    var s = rows[0]; if (!s) return;
+    state.lastSeen = s.last_seen;
+    var mins = s.last_seen ? (Date.now() - new Date(s.last_seen).getTime()) / 60000 : 999;
+    var st = document.getElementById('stale');
+    if (mins > 10) { st.style.display = 'block'; st.textContent = 'The server program has not checked in for ' + (mins > 900 ? 'a long time' : Math.round(mins) + ' minutes') + '. Scans are kept and will reach Access when it is back.'; }
+    else st.style.display = 'none';
+    if (s.revision !== state.rev) { state.rev = s.revision; return load(); }
+  }).catch(function(){});
+}
+
+/* ---------- drawing the page ------------------------------------------------ */
+function render(){
+  document.getElementById('dayname').textContent = nice(state.day);
+  document.getElementById('schedhead').textContent = 'Cut Schedule · ' + nice(state.day).replace(/ \d{4}$/, '');
+  var list = state.orders.filter(function(o){ return o.cut_date === state.day; });
+  var h = list.length ? '' : '<div class="empty">Nothing on the cut schedule this day.</div>';
+  list.forEach(function(o){
+    var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
+    var side = state.open.L === o.access_order_id ? 'L' : state.open.R === o.access_order_id ? 'R' : '';
+    var doors = 0; (o.lines || []).forEach(function(l){ doors += (l.panels || []).length; });
+    h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(o.client) + '</div>' +
+         '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
+         '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
+         (side ? '<span class="tag" style="background:' + SIDES[side].colour + '">OPEN ' + SIDES[side].name + '</span>'
+               : '<div class="btns"><button data-open="L" data-id="' + o.access_order_id + '">Open Left (manual)</button><button data-open="R" data-id="' + o.access_order_id + '">Open Right (CNC)</button></div>') +
+         '</div>';
+  });
+  document.getElementById('orders').innerHTML = h;
+  renderPane('L'); renderPane('R');
+}
+function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
+function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.orders[i].access_order_id === id) return state.orders[i]; return null; }
+
+function renderPane(side){
+  var el = document.getElementById('pane' + side), o = orderById(state.open[side]);
+  if (!o) { el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
+  var items = itemsOf(o), p = progress(o);
+  var sel = items.filter(function(it){ return it.key === state.sel[side]; })[0];
+  if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
+  var h = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
+          '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
+          '<div class="p">' + p.n + ' / ' + p.of + ' cut</div><button class="x" data-close="' + side + '">Close</button></div>';
+  warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
+  h += '<div class="list"><table><colgroup><col style="width:34px"><col style="width:22%"><col style="width:17%"><col style="width:22%"><col><col style="width:92px"></colgroup><tr><th class="ck"></th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Cut</th></tr>';
+  items.forEach(function(it){
+    var d = doneOf(it), l = it.line, full = d.n >= d.of;
+    var acc = it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
+    h += '<tr class="' + (full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
+         '<td class="ck"><span class="cbx' + (full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (full ? '&#10003;' : '') + '</span></td>' +
+         '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
+         '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
+         '<td>' + d.n + '/' + d.of + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
+  });
+  h += '</table></div><div class="draw" id="draw' + side + '"></div>';
+  el.innerHTML = h;
+  var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
+  if (sel) renderDrawing(side, o, sel);
+}
+
+function banner(l){
+  var bits = [String(l.type || 'DOOR').toUpperCase() + (l.qty > 1 && inList(BYPASS, l.type_id) ? ' ' + l.qty + ' DOORS' : ''), coreWord(l.core) + ' ' + thick(l.thick), styleOf(l).toUpperCase()];
+  if (l.restile) bits.push('RE-STILE');
+  if (inList(BYPASS, l.type_id) && finger(l)) bits.push('FINGER PULL ' + finger(l).toUpperCase());
+  return bits.join('  ·  ');
+}
+function sheetOpts(o, l){
+  return { project: o.client, job: o.order_no, cutDate: nice(o.cut_date), doorName: l.opening + ' (' + (l.type || '') + ')',
+           location: l.location || '', banner: banner(l) };
+}
+function ourSheet(o, l){
+  var t = l.type_id, base = sheetOpts(o, l), ps = l.panels || [], letters = ps.map(function(p){ return p.position || '?'; });
+  if (inList(BIFOLD, t)) {
+    var b = D.bifoldFromLine(l);
+    if (!b) return null;
+    base.blank = b.q + ' x ' + F(l.order_w) + ' bifold (factory ' + F(b.factoryW / b.q) + ' x ' + F(l.order_h - 1) + ' each)';
+    base.panels = b.panels; base.nominalW = b.nominalW; base.factoryW = b.factoryW; base.openingW = b.openingW; base.height = b.height;
+    base.factoryH = l.order_h - 1; base.offH = b.offH;
+    base.pins = ps.filter(function(p){ return p.pin; }).map(function(p){ return p.position; });
+    return D.bifold(base);
+  }
+  var sz = sizeOf(l);
+  if (!(sz.w > 0 && sz.h > 0)) return null;
+  base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
+  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); return D.bypass(base); }
+  base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
+  if (inList(PIVOT, t)) return D.pivot(base);
+  base.footer = 'Finished size.';
+  return D.plain(base);
+}
+
+function renderDrawing(side, o, it){
+  var box = document.getElementById('draw' + side), l = it.line;
+  var info = '<div class="info"><div class="big">' + esc(it.label) + '</div><div>' +
+    [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
+      .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
+  if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
+  if (it.kind === 'trim') {
+    var d = doneOf(it);
+    box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
+      (l.valance > 0 ? '<div style="font-size:22px">Valance <b>' + F(l.valance) + '</b></div>' : '') +
+      (l.bump_stops ? '<div style="font-size:22px">Bump Stops <b>' + F(l.bump_l || 0) + '</b> left, <b>' + F(l.bump_r || 0) + '</b> right</div>' : '') +
+      '<div>' + d.n + ' of ' + d.of + ' scanned. The valance and both bump stops share one sticker: scan it once for each piece.</div>' +
+      (l.note ? '<div class="dnote">Door note: ' + esc(l.note) + '</div>' : '') + '</div>';
+    return;
+  }
+  if (inList(SWING, l.type_id)) {
+    var path = filePath(o, l);
+    var top = '<div class="ban">' + esc(banner(l)) + '</div>' + astragalBar(l, null);
+    box.innerHTML = '<div class="col">' + top + '<div class="sheet" id="sheet' + side + '"><div class="blank">' + (path ? 'Opening the drawing…' : 'No drawing for door ' + esc(l.opening) + ' in the job folder.') + '</div></div></div>' +
+      info + '<div class="pg" id="pg' + side + '"></div><div class="note">Prodim drawing from the job folder (' + esc(l.opening) + '.pdf). The banner and the astragal note sit above it, never on it.</div></div>';
+    if (path) showPdf(side, path, l, it);
+    return;
+  }
+  var svg = ourSheet(o, l);
+  box.innerHTML = '<div class="col"><div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info +
+    '<div class="note">Drawn by this screen from Access: finished panel sizes' + (inList(BYPASS, l.type_id) ? (finger(l) ? ', Finger Pull ' + finger(l) + ' holes' : ', no handle holes (handle is not a finger pull)') : '') + '.</div></div>';
+}
+
+function astragalBar(l, value){
+  if (!(l.type_id === 2 || l.type_id === 8)) return '';
+  if (/no\s*ast/i.test(l.note || '')) return '<div class="ast" data-ast>NO ASTRAGAL (door note)</div>';
+  var n = value == null ? null : D.astragalNote(value);
+  return '<div class="ast" data-ast>' + esc(n || 'ASTRAGAL: reading the drawing…') + '</div>';
+}
+
+/* the Prodim PDF: fetched with the signed in session, drawn with pdf.js; the
+   Astragal value read from its text; the page for this door (Active/Passive) */
+function getPdf(path){
+  if (state.pdf[path]) return state.pdf[path];
+  state.pdf[path] = api('/storage/v1/object/authenticated/cut-drawings/' + path.split('/').map(encodeURIComponent).join('/'))
+    .then(function(r){ if (!r.ok) throw new Error('Could not open the drawing'); return r.arrayBuffer(); })
+    .then(function(buf){ return pdfjsLib.getDocument({ data: buf }).promise; })
+    .then(function(doc){
+      var pages = [];
+      for (var i = 1; i <= doc.numPages; i++) pages.push(i);
+      return Promise.all(pages.map(function(i){ return doc.getPage(i).then(function(pg){ return pg.getTextContent().then(function(tc){ return { n: i, text: tc.items.map(function(t){ return t.str; }).join(' ') }; }); }); }))
+        .then(function(texts){
+          var ast = null;
+          texts.forEach(function(t){ var m = /Astragal:\s*(-?\d+(?:\.\d+)?)/i.exec(t.text); if (m) { var v = parseFloat(m[1]); if (ast == null || v > ast) ast = v; } });
+          return { doc: doc, texts: texts, astragal: ast };
+        });
+    });
+  state.pdf[path].catch(function(){ delete state.pdf[path]; });
+  return state.pdf[path];
+}
+function showPdf(side, path, l, it){
+  getPdf(path).then(function(p){
+    var want = it.panel && inList(DOUBLE, l.type_id) ? (it.panel.active ? /\(\s*Active\s*\)/i : /\(\s*Passive\s*\)/i) : null;
+    var pick = state.page[side] && state.page[side].key === it.key ? state.page[side].n : null;
+    if (!pick && want) p.texts.forEach(function(t){ if (!pick && want.test(t.text)) pick = t.n; });
+    if (!pick) pick = 1;
+    var bar = document.querySelector('#draw' + side + ' [data-ast]');
+    if (bar) bar.outerHTML = astragalBar(l, p.astragal == null ? -1 : p.astragal).replace('-1', '');
+    if (bar && p.astragal == null && (l.type_id === 2 || l.type_id === 8) && !/no\s*ast/i.test(l.note || '')) {
+      var b2 = document.querySelector('#draw' + side + ' [data-ast]'); if (b2) b2.textContent = 'ASTRAGAL: not on the drawing, check';
+    }
+    var pg = document.getElementById('pg' + side);
+    if (pg) pg.innerHTML = p.texts.map(function(t){
+      var nm = /\(\s*Active\s*\)/i.test(t.text) ? 'Active' : /\(\s*Passive\s*\)/i.test(t.text) ? 'Passive' : 'Page ' + t.n;
+      return '<button class="' + (t.n === pick ? 'on' : '') + '" data-page="' + side + '" data-n="' + t.n + '" data-key="' + it.key + '">' + nm + '</button>'; }).join('');
+    return p.doc.getPage(pick).then(function(page){
+      var holder = document.getElementById('sheet' + side); if (!holder) return;
+      var vp = page.getViewport({ scale: 1 }), scale = Math.min(3, Math.max(1.2, (holder.clientHeight * 2) / vp.height));
+      var v2 = page.getViewport({ scale: scale }), c = document.createElement('canvas');
+      c.width = v2.width; c.height = v2.height;
+      return page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function(){ holder.innerHTML = ''; holder.appendChild(c); });
+    });
+  }).catch(function(e){ var holder = document.getElementById('sheet' + side); if (holder) holder.innerHTML = '<div class="blank">' + esc(e.message) + '</div>'; });
+}
+
+/* ---------- scanning ---------------------------------------------------------- */
+var box = document.getElementById('scanbox'), toastT = null, modal = false;
+function toast(kind, msg){ var t = document.getElementById('toast'); t.className = kind; t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(function(){ t.className = ''; }, 12000); }
+var actx = null;
+function beep(ok){
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+    o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
+}
+function send(code, order, line, panel){
+  return rpc('cut_scan', { p_code: code, p_order: order || null, p_line: line || null, p_panel: panel || null }).then(function(r){
+    beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
+    if (r.order_id) {
+      // bring the order up if it is not open: on the side it belongs to, or the free one
+      if (state.open.L !== r.order_id && state.open.R !== r.order_id) {
+        var o = orderById(r.order_id); if (o) state.day = o.cut_date;
+        var side = !state.open.R ? 'R' : !state.open.L ? 'L' : null;
+        if (side) { state.open[side] = r.order_id; remember(); }
+      }
+      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line : state.sel[s]; });
+    }
+    return load();
+  }).catch(function(e){ beep(false); toast('bad', e.message); });
+}
+box.addEventListener('keydown', function(e){
+  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) send(v); }
+});
+// keystrokes anywhere on the page go to the scan box (a scanner is a keyboard)
+document.addEventListener('keydown', function(e){
+  if (modal || e.target === box || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
+});
+function keepFocus(){ if (!modal && document.activeElement !== box) box.focus(); box.classList.toggle('lost', !document.hasFocus()); }
+setInterval(keepFocus, 700);
+window.addEventListener('blur', function(){ box.classList.add('lost'); });
+window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
+
+/* ---------- clicks ------------------------------------------------------------- */
+document.addEventListener('click', function(e){
+  var t = e.target.closest('[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  if (!t) return;
+  if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
+  if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
+  if (t.id === 'today') { state.day = iso(new Date()); return render(); }
+  if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open, other = s === 'L' ? 'R' : 'L';
+    if (state.open[other] === id) state.open[other] = null; state.open[s] = id; state.sel[s] = null; remember(); return render(); }
+  if (t.dataset.close) { state.open[t.dataset.close] = null; remember(); return render(); }
+  if (t.dataset.page) { state.page[t.dataset.page] = { key: t.dataset.key, n: Number(t.dataset.n) }; return renderPane(t.dataset.page); }
+  if (t.dataset.tick) { e.stopPropagation(); return tick(t.dataset.tick, t.dataset.key); }
+  if (t.dataset.sel) { state.sel[t.dataset.sel] = t.dataset.key; state.page[t.dataset.sel] = null; return renderPane(t.dataset.sel); }
+});
+function tick(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
+  var d = doneOf(it);
+  modal = true;
+  if (d.n >= d.of) {
+    var last = d.scans.slice().sort(function(a, b){ return b.id - a.id; })[0];
+    var ok = last && confirm('Take back "' + it.label + '"? It goes back to not cut' + (last.state === 'written' ? ', and Access is put back too.' : '.'));
+    modal = false;
+    if (ok) rpc('cut_scan_undo', { p_scan: last.id }).then(function(r){ toast('info', it.label + ': ' + r.message); load(); }).catch(function(e){ toast('bad', e.message); });
+    return;
+  }
+  var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
+  modal = false;
+  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null);
+}
+
+/* ---------- start ---------------------------------------------------------------- */
+function start(){
+  if (!window.GIDCAuth) return;
+  GIDCAuth.load();
+  load().then(function(){ poll(); setInterval(poll, 5000); }).catch(function(e){ toast('bad', 'Could not load the cut schedule: ' + e.message); });
+  box.focus();
+}
+start();
+})();
+</script>
+</body>
+</html>
