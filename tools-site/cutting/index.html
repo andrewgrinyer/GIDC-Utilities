@@ -59,7 +59,8 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
 .warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
 .warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
-.list{margin-top:6px;background:#fff;border-radius:10px;overflow:auto;flex:0 1 auto;max-height:38%}
+.list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:212px}
+.lbar{margin-top:6px;background:#fff;border-radius:10px 10px 0 0;padding:5px 10px;font-size:13px;color:#555;display:flex;align-items:center;gap:10px;border-bottom:1px solid #e3e7ec}.lbar button{margin-left:auto;border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:3px 10px;font-weight:700;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
 th{position:sticky;top:0;background:#f1f4f8;text-align:left;padding:5px 6px;font-size:12px;color:#444;text-transform:uppercase}
 td{padding:5px 6px;border-top:1px solid #edf0f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -102,7 +103,7 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-worker-3.11
 var SIDES = { L: { name: 'LEFT · MANUAL', colour: '#9333ea' }, R: { name: 'RIGHT · CNC', colour: '#2563eb' } };
 var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], BYPASS = [4], PIVOT = [9, 10];
 var state = { orders: [], scans: [], files: {}, day: null, open: { L: null, R: null }, sel: { L: null, R: null },
-              rev: -1, lastSeen: null, pdf: {}, page: { L: null, R: null } };
+              rev: -1, lastSeen: null, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
 try { var saved = JSON.parse(localStorage.getItem('gidc:cutting') || '{}'); state.open = saved.open || state.open; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:cutting', JSON.stringify({ open: state.open })); } catch (e) {} }
 
@@ -164,8 +165,14 @@ function itemsOf(o){
   return out;
 }
 function liveScans(){ return state.scans.filter(function(s){ return s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error'; }); }
+/* Andrew 18 Dec: orders already cut showed 0 cut. A line Access already has
+   at Cut or past it (Prime, Paint, Packaged ...) counts as cut, door and
+   trim, without a scan. Before Cut = blank or one of these. */
+var BEFORE_CUT = ['order pending', 'ordered', 'received', 'qc failed', 'reordered'];
+function cutInAccess(l){ var s = String(l.status || '').trim().toLowerCase(); return !!s && BEFORE_CUT.indexOf(s) < 0; }
 function doneOf(it){
   var live = liveScans();
+  if (cutInAccess(it.line)) return { n: it.kind === 'door' ? 1 : it.need, of: it.kind === 'door' ? 1 : it.need, scans: [], access: it.line.status };
   if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
   var t = live.filter(function(x){ return x.kind === 'trim' && x.door_order_id === it.line.id; });
   return { n: Math.min(t.length, it.need), of: it.need, scans: t };
@@ -249,16 +256,21 @@ function renderPane(side){
   var el = document.getElementById('pane' + side), o = orderById(state.open[side]);
   if (!o) { el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
   var items = itemsOf(o), p = progress(o);
-  var sel = items.filter(function(it){ return it.key === state.sel[side]; })[0];
+  /* Andrew 18 Dec: cut items drop out of the list; a button shows them all. */
+  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of; }).length;
+  var shown = state.all[side] ? items : items.filter(function(it){ var d = doneOf(it); return d.n < d.of; });
+  var sel = shown.filter(function(it){ return it.key === state.sel[side]; })[0];
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
   var h = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
           '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div><button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
+  h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
+       (cutN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + cutN + ' cut' : 'Show all (' + cutN + ' cut)') + '</button>' : '') + '</div>';
   h += '<div class="list"><table><colgroup><col style="width:34px"><col style="width:22%"><col style="width:17%"><col style="width:22%"><col><col style="width:92px"></colgroup><tr><th class="ck"></th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Cut</th></tr>';
-  items.forEach(function(it){
+  shown.forEach(function(it){
     var d = doneOf(it), l = it.line, full = d.n >= d.of;
-    var acc = it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
+    var acc = d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
     h += '<tr class="' + (full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
          '<td class="ck"><span class="cbx' + (full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (full ? '&#10003;' : '') + '</span></td>' +
          '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
@@ -421,13 +433,14 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
   if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
   if (t.id === 'today') { state.day = iso(new Date()); return render(); }
   if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open, other = s === 'L' ? 'R' : 'L';
     if (state.open[other] === id) state.open[other] = null; state.open[s] = id; state.sel[s] = null; remember(); return render(); }
+  if (t.dataset.all) { state.all[t.dataset.all] = !state.all[t.dataset.all]; return renderPane(t.dataset.all); }
   if (t.dataset.close) { state.open[t.dataset.close] = null; remember(); return render(); }
   if (t.dataset.page) { state.page[t.dataset.page] = { key: t.dataset.key, n: Number(t.dataset.n) }; return renderPane(t.dataset.page); }
   if (t.dataset.tick) { e.stopPropagation(); return tick(t.dataset.tick, t.dataset.key); }
@@ -438,6 +451,7 @@ function tick(side, key){
   var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
   var d = doneOf(it);
   modal = true;
+  if (d.access) { modal = false; toast('info', it.label + ' is already at ' + d.access + ' in Access.'); return; }
   if (d.n >= d.of) {
     var last = d.scans.slice().sort(function(a, b){ return b.id - a.id; })[0];
     var ok = last && confirm('Take back "' + it.label + '"? It goes back to not cut' + (last.state === 'written' ? ', and Access is put back too.' : '.'));
