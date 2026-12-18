@@ -54,7 +54,7 @@ param(
   [string] $Key  = $env:GIDC_KPI_KEY,
   [string] $WorkDir = "C:\GIDC\cutting",
   [string] $LogDir  = "C:\GIDC\logs",
-  [int] $WeeksBack = 2,
+  [int] $WeeksBack = 12,   # Andrew 18 Dec: search older orders (was 2)
   [int] $WeeksAhead = 4,
   [int] $ReadSeconds = 30,
   [int] $ScanSeconds = 5,

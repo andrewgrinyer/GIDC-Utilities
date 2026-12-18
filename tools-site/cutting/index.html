@@ -44,6 +44,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 #stale{display:none;background:#dc2626;color:#fff;font-weight:700;padding:8px 16px}
 .main{flex:1;display:flex;min-height:0}
 body.fs .sched{display:none}
+#find{width:100%;font-size:15px;padding:7px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
 .sched{width:290px;flex:0 0 290px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
 .sched h3{margin:2px 0 8px;font-size:16px}
 .o{border:1px solid #d5dbe3;border-radius:10px;padding:9px;margin-bottom:8px;font-size:14px}
@@ -94,7 +95,7 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 </div>
 <div id="stale"></div>
 <div class="main">
-  <div class="sched"><h3 id="schedhead">Cut Schedule</h3><div id="orders"></div>
+  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><div id="orders"></div>
     <p class="note">Arrows go to earlier and later cut days. A scan finds its own order: it does not matter which side is open.</p></div>
   <div class="pane" id="paneL"></div>
   <div class="pane" id="paneR"></div>
@@ -243,13 +244,22 @@ function poll(){
 function render(){
   document.getElementById('dayname').textContent = nice(state.day);
   document.getElementById('schedhead').textContent = 'Cut Schedule · ' + nice(state.day).replace(/ \d{4}$/, '');
-  var list = state.orders.filter(function(o){ return o.cut_date === state.day; });
-  var h = list.length ? '' : '<div class="empty">Nothing on the cut schedule this day.</div>';
+  /* Andrew 18 Dec: search every order the screen holds (12 weeks back, 4 ahead), any day */
+  var words = String(state.q || '').toLowerCase().split(/\s+/).filter(Boolean), list;
+  if (words.length) {
+    list = state.orders.filter(function(o){
+      var hay = [o.order_no, o.client, o.order_status].concat((o.lines || []).map(function(l){ return l.location; })).join(' ').toLowerCase();
+      return words.every(function(w){ return hay.indexOf(w) >= 0; });
+    }).sort(function(a, b){ return String(b.cut_date).localeCompare(String(a.cut_date)); });
+    document.getElementById('schedhead').textContent = 'Search · ' + list.length + ' found';
+  } else list = state.orders.filter(function(o){ return o.cut_date === state.day; });
+  var h = list.length ? '' : '<div class="empty">' + (words.length ? 'No order on the cut schedules matches.' : 'Nothing on the cut schedule this day.') + '</div>';
   list.forEach(function(o){
     var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
     var side = state.open.L === o.access_order_id ? 'L' : state.open.R === o.access_order_id ? 'R' : '';
     var doors = 0; (o.lines || []).forEach(function(l){ doors += (l.panels || []).length; });
     h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(o.client) + '</div>' +
+         (words.length ? '<div class="m"><b>Cut ' + esc(nice(o.cut_date)) + '</b></div>' : '') +
          '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
          '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
          (side ? '<span class="tag" style="background:' + SIDES[side].colour + '">OPEN ' + SIDES[side].name + '</span>'
@@ -545,10 +555,18 @@ box.addEventListener('keydown', function(e){
 });
 // keystrokes anywhere on the page go to the scan box (a scanner is a keyboard)
 document.addEventListener('keydown', function(e){
-  if (modal || e.target === box || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (modal || e.target === box || e.target === find || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
 });
-function keepFocus(){ if (!modal && document.activeElement !== box) box.focus(); box.classList.toggle('lost', !document.hasFocus()); }
+// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
+var find = document.getElementById('find'), findAt = 0;
+find.addEventListener('input', function(){ state.q = find.value; findAt = Date.now(); render(); });
+find.addEventListener('keydown', function(e){ findAt = Date.now();
+  if (e.key === 'Escape') { find.value = ''; state.q = ''; render(); box.focus(); }
+  if (e.key === 'Enter') { e.preventDefault(); box.focus(); } });
+find.addEventListener('focus', function(){ findAt = Date.now(); });
+function keepFocus(){ if (document.activeElement === find && Date.now() - findAt < 20000) return;
+  if (!modal && document.activeElement !== box) box.focus(); box.classList.toggle('lost', !document.hasFocus()); }
 setInterval(keepFocus, 700);
 window.addEventListener('blur', function(){ box.classList.add('lost'); });
 window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
