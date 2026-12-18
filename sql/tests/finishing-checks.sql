@@ -30,25 +30,37 @@ reset role;
 
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
-\echo -- stages at the start (want 0 0 4)
+\echo -- stages at the start (want 0 0 5)
 select finish_stage(15372) a, finish_stage(15373) b, finish_stage(15374) c;
-\echo -- sanding: scan A, again, the trim sticker, garbage, unknown, tap B (want sanded, already, trim refusal, not a sticker, not on, sanded)
+\echo -- not cut yet: initial sand refused (want not marked cut)
+select finish_mark('sand', '15372')->>'message' m;
+\echo -- the Cutting screen scans both doors
+select cut_scan('15372')->>'message' m;
+select cut_scan(null, 4955, 8598, 15373)->>'message' m;
+\echo -- initial sand: scan A, again, trim sticker, garbage, unknown, tap B (want sanded, already, trim refusal, not a sticker, not on, sanded)
 select finish_mark('sand', '15372')->>'message' m;
 select finish_mark('sand', ' 15372 ')->>'message' m;
 select finish_mark('sand', '8598')->>'message' m;
 select finish_mark('sand', 'hello')->>'message' m;
 select finish_mark('sand', '99999')->>'message' m;
 select finish_mark('sand', null, 15373)->>'message' m;
-\echo -- QC on a sanded door is refused (want not painted yet)
+\echo -- final sand and QC before prime are refused (want not primed yet, not painted yet)
+select finish_mark('final_sand', '15372')->>'message' m;
 select finish_mark('qc_pass', '15372')->>'message' m;
 \echo -- a direct insert is refused
 insert into finish_marks(step, access_order_id, door_order_id, panel_id) values ('sand', 4955, 8598, 15372);
-\echo -- prime the order (want 2 doors primed), prime again (want none ready), paint (want 2 painted)
+\echo -- prime (want 2 primed), prime again (want none ready), paint before final sand (want none ready)
 select finish_order(4955, 'prime')->>'message' m;
 select finish_order(4955, 'prime')->>'message' m;
 select finish_order(4955, 'paint')->>'message' m;
+\echo -- final sand A by scan, B by tap, A again (want final sanded x2, already)
+select finish_mark('final_sand', '15372')->>'message' m;
+select finish_mark('final_sand', null, 15373)->>'message' m;
+select finish_mark('final_sand', '15372')->>'message' m;
+\echo -- paint (want 2 painted), stages (want 5 5 5)
+select finish_order(4955, 'paint')->>'message' m;
 select finish_stage(15372) a, finish_stage(15373) b, finish_stage(15374) c;
-\echo -- undo the prime while paint is on top (want refusal), undo paint (want 2 taken back, stages 3 3)
+\echo -- undo the prime while later steps are on top (want refusal), undo paint (want 2, stages 4 4), paint again
 select finish_undo((select min(id) from finish_marks where step = 'prime'))->>'message' m;
 select finish_undo((select min(id) from finish_marks where step = 'paint' and state <> 'undone'))->>'count' n;
 select finish_stage(15372) a, finish_stage(15373) b;
@@ -58,10 +70,11 @@ select finish_mark('qc_pass', '15372')->>'message' m;
 select finish_mark('qc_repaint', null, 15373, 'run on edge')->>'message' m;
 select finish_mark('qc_hold', null, 15374)->>'message' m;
 select finish_mark('qc_pass', '15372')->>'message' m;
-\echo -- stages now (want 5 3 6); the repaint door paints again with the order (want 1 painted)
+\echo -- stages now (want 6 3 7); the repaint door is final sanded then painted again (want final sanded, 1 painted)
 select finish_stage(15372) a, finish_stage(15373) b, finish_stage(15374) c;
+select finish_mark('final_sand', '15373')->>'message' m;
 select finish_order(4955, 'paint')->>'message' m;
-\echo -- the held door passes after a look (want passed, stage 5)
+\echo -- the held door passes after a look (want passed, stage 6)
 select finish_mark('qc_pass', null, 15374)->>'message' m;
 select finish_stage(15374) c;
 reset role;
