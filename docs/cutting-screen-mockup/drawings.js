@@ -83,23 +83,26 @@
   // Lay panels out to scale inside the drawing box (x 70..800, y 330..980)
   function layout(widths, height, gapIn) {
     var total = widths.reduce(function (a, b) { return a + b; }, 0) + gapIn * (widths.length - 1);
-    var k = Math.min(700 / total, 530 / height);
+    var k = Math.min(700 / total, 500 / height);
     var x = 425 - total * k / 2, y = 380;
     var boxes = widths.map(function (w) { var b = { x: x, y: y, w: w * k, h: height * k }; x += (w + gapIn) * k; return b; });
     return { k: k, boxes: boxes };
   }
 
   function bifold(o) {
-    // o: panels 2|4, blankW (all blanks together), finishedW, height, letters
+    // o: panels 2|4, nominalW (factory size, all units together: 30, or 72 for
+    // two 36s), factoryW (their real width out of the box: the factory has
+    // already taken the tolerance off so a 30 fits a 30 opening, Andrew 18 Dec),
+    // openingW, height (finished). Off = nominal minus the opening.
     var n = o.panels, letters = 'ABCD'.slice(0, n).split('');
-    var r = bifoldCuts(n, o.blankW, o.finishedW);
-    var blankP = o.blankW / n;
-    var fin = r.cuts.map(function (c) { return blankP - c.left - c.right; });
-    var L = layout(fin.map(function () { return blankP; }), o.height, n === 4 ? 2.5 : 3);
+    var r = bifoldCuts(n, o.nominalW, o.openingW);
+    var facP = o.factoryW / n;
+    var fin = r.cuts.map(function (c) { return facP - c.left - c.right; });
+    var finalW = o.factoryW - r.off;
+    var L = layout(fin.map(function () { return facP; }), o.height, n === 4 ? 2.5 : 3);
     var b = DEFS;
     L.boxes.forEach(function (bx, i) {
       var c = r.cuts[i], k = L.k;
-      // stock panel outline (dashed) and the parts coming off (red hatched)
       b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + bx.w + '" height="' + bx.h + '" fill="none" stroke="#999" stroke-dasharray="5 4"/>';
       if (c.left > 0) b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + Math.max(c.left * k, 3) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
       if (c.right > 0) b += '<rect x="' + (bx.x + bx.w - Math.max(c.right * k, 3)) + '" y="' + bx.y + '" width="' + Math.max(c.right * k, 3) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
@@ -107,17 +110,21 @@
       b += '<rect x="' + fx + '" y="' + bx.y + '" width="' + fw + '" height="' + bx.h + '" fill="#f4f7fb" stroke="#000" stroke-width="2"/>';
       b += '<text x="' + (fx + fw / 2) + '" y="' + (bx.y + bx.h / 2) + '" font-size="64" font-weight="800" fill="#c9d3e0" text-anchor="middle" dominant-baseline="middle">' + letters[i] + '</text>';
       if (o.pins && o.pins.indexOf(letters[i]) >= 0) b += '<text x="' + (fx + fw / 2) + '" y="' + (bx.y + 22) + '" font-size="13" text-anchor="middle" fill="#333">PIN</text>';
+      b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y - 46) + '" font-size="12" fill="#666" text-anchor="middle">factory ' + frac(facP) + '</text>';
       b += dim(fx, bx.y - 18, fx + fw, bx.y - 18, frac(fin[i]), { bold: true, size: 16 });
       if (c.left > 0) b += '<text x="' + (bx.x + 4) + '" y="' + (bx.y + bx.h + 20) + '" font-size="13" fill="#d00000" font-weight="700">' + frac(c.left) + ' off</text>';
       if (c.right > 0) b += '<text x="' + (bx.x + bx.w - 4) + '" y="' + (bx.y + bx.h + (c.left > 0 ? 38 : 20)) + '" font-size="13" fill="#d00000" font-weight="700" text-anchor="end">' + frac(c.right) + ' off</text>';
     });
     var first = L.boxes[0], last = L.boxes[L.boxes.length - 1];
     b += dim(first.x - 26, first.y, first.x - 26, first.y + first.h, frac(o.height) + ' finished height', { bold: true, size: 16 });
-    b += dim(first.x, first.y + first.h + 75, last.x + last.w, first.y + first.h + 75, 'Finished bifold ' + frac(o.finishedW) + '   (blank ' + frac(o.blankW) + ', ' + frac(r.off) + ' off)', { size: 15 });
-    var how = r.off === 0 ? 'Nothing comes off the width.' :
-      r.outsideOnly ? frac(r.off) + ' off (' + frac(r.limit) + ' or less): ' + frac(r.off / 2) + ' off the left of A and ' + frac(r.off / 2) + ' off the right of ' + letters[n - 1] + '.' :
-      frac(r.off) + ' off (more than ' + frac(r.limit) + '): ' + frac(r.cuts[0].left) + ' off both edges of every panel.';
-    b += '<text x="40" y="1025" font-size="15" font-weight="700">' + esc(how) + '</text>';
+    // the final bifold width, big, under the panels (nothing else sits there)
+    var y = first.y + first.h + 50;
+    b += '<rect x="40" y="' + y + '" width="770" height="44" rx="6" fill="#e8f1ff" stroke="#0050c8"/>';
+    b += '<text x="425" y="' + (y + 29) + '" font-size="21" font-weight="800" fill="#0050c8" text-anchor="middle">FINAL BIFOLD WIDTH ' + frac(finalW) + '   (' + n + ' panels at ' + frac(fin[0]) + ')</text>';
+    var how = r.off <= 0 ? 'Opening ' + frac(o.openingW) + ' fits the factory ' + frac(o.nominalW) + ' bifold. Nothing comes off the width.' :
+      r.outsideOnly ? 'Opening ' + frac(o.openingW) + ', factory ' + frac(o.nominalW) + ': ' + frac(r.off) + ' off (' + frac(r.limit) + ' or less), ' + frac(r.off / 2) + ' off the left of A and ' + frac(r.off / 2) + ' off the right of ' + letters[n - 1] + '.' :
+      'Opening ' + frac(o.openingW) + ', factory ' + frac(o.nominalW) + ': ' + frac(r.off) + ' off (more than ' + frac(r.limit) + '), ' + frac(r.cuts[0].left) + ' off both edges of every panel.';
+    b += '<text x="40" y="' + (y + 74) + '" font-size="15" font-weight="700">' + esc(how) + '</text>';
     return sheet(o, b);
   }
 
