@@ -17,7 +17,7 @@ select jsonb_build_object(
                from jsonb_array_elements(coalesce(o.form -> 'rows', '[]'::jsonb)) with ordinality t(r, n)),
       'fm_changes', o.form -> 'finalMeasure' -> 'changes')) from o),
   'jobs', (select jsonb_agg(jsonb_build_object(
-      'id', j.id, 'updated', j.updated_at,
+      'id', j.id, 'updated', j.updated,
       'portal_from', public.gidc_job_portal_lines(j.data) ->> 'from',
       'portal_lines', (select jsonb_agg(jsonb_build_object('opening', l ->> 'opening', 'loc', l ->> 'location', 'prod', l ->> 'productType',
                          'type', l ->> 'doorType', 'style', l ->> 'doorStyle', 'qty', l ->> 'qty'))
