@@ -2,8 +2,8 @@
    seen at once; the saved copy only answers when there is no signal, so the
    app still opens in a basement. Nothing that is not a success is stored.
    Supabase is never cached. */
-const CACHE = 'fm-1.30';  // 1.30 opens one door from the dealer portal's Final Measure button (Andrew 19 Dec). 1.29.1 1.29.1 door thickness on swing doors (Andrew 19 Dec). 1.29 change orders (colour and hardware changes signed for, sent to the office), Andrew 19 Dec; 1.28.4 double swing width is each door's on the portal row (Andrew 19 Dec). 1.28.3 scripts fetched fresh (?v= and network first), Andrew's iPad kept an old prld-convert.js (19 Dec). 1.28.2 size note goes when the slab matches the estimate; 1.28.1 PRLD on older iPad Safari (fflate.js), Andrew 19 Dec
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fflate.js?v=1.29.1', './prld-codec.js?v=1.29.1', './prld-templates.js?v=1.29.1', './prld-convert.js?v=1.29.1'];
+const CACHE = 'fm-1.30';  // 1.30 one release: door link from the portal (#order=&door=), Add Pine GDL only, floor strip bump stop note, bypass drawing full size. 1.29.2 no Add Pine on interior bypass (Access ticks it). 1.29.1 door thickness on swing doors (Andrew 19 Dec). 1.29 change orders (colour and hardware changes signed for, sent to the office), Andrew 19 Dec; 1.28.4 double swing width is each door's on the portal row (Andrew 19 Dec). 1.28.3 scripts fetched fresh (?v= and network first), Andrew's iPad kept an old prld-convert.js (19 Dec). 1.28.2 size note goes when the slab matches the estimate; 1.28.1 PRLD on older iPad Safari (fflate.js), Andrew 19 Dec
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fflate.js?v=1.30', './prld-codec.js?v=1.30', './prld-templates.js?v=1.30', './prld-convert.js?v=1.30'];
 const keepable = r => !!r && r.ok && r.type !== 'opaque';
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
