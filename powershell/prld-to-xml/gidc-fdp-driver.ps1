@@ -362,10 +362,17 @@ function Open-PickedRow([string] $name) {
   $img = [GidcFdp]::Capture($b.H)
   try { $y = [GidcFdp]::SelectedRowY($img, $x, ($b.Y - $rect[1]) + [int]($b.Ht / 2)) } finally { $img.Dispose() }
   if ($y -lt 0) { throw 'No project is picked on the Project List, so there is nothing to open' }
-  Log ("Double click the picked row at {0},{1}" -f ($rect[0] + $x), ($rect[1] + $y))
-  [GidcFdp]::FakeActive($b.H)
-  [GidcFdp]::PostClick($b.H, $rect[0] + $x, $rect[1] + $y, $true)
-  Start-Sleep -Milliseconds 800
+  $sx = $rect[0] + $x; $sy = $rect[1] + $y
+  if ([GidcFdp]::IsFront($b.H)) {
+    Log ("Double click the picked row at {0},{1} (window {2},{3} at {4},{5}), real mouse" -f $sx, $sy, $x, $y, $rect[0], $rect[1])
+    [GidcFdp]::Click($sx, $sy, $true)
+  } else {
+    Log ("Double click the picked row at {0},{1} (window {2},{3} at {4},{5}), posted" -f $sx, $sy, $x, $y, $rect[0], $rect[1])
+    [GidcFdp]::FakeActive($b.H)
+    [GidcFdp]::PostClick($b.H, $sx, $sy, $true)
+  }
+  Start-Sleep -Milliseconds 1500
+  [void](Save-Shot 'after double click')
 }
 # 19 Dec: Factory Door Pro's lists ignore keys sent straight to its window,
 # so typing uses the real keyboard, with Factory Door Pro in front (it needs
