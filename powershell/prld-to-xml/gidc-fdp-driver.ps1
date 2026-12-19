@@ -463,6 +463,22 @@ function Invoke-FdpImport([string] $prldPath) {
   Set-DialogText $dlg $prldPath
   Press-DialogButton $dlg @('1') @('Open')
   Wait-Gone $dlg 30
+  # Andrew 19 Dec: "<project> already exists, do you want to replace or
+  # rename?" (box "Importing Project", Replace / Rename / Cancel): ALWAYS
+  # Replace. Replace is the box's default button, so Enter answers it.
+  $stop = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $stop) {
+    $q = Get-FdpWindows | Where-Object { $_.Current.Name -like 'Importing Project*' } | Select-Object -First 1
+    if ($q) {
+      $qh = [IntPtr]$q.Current.NativeWindowHandle
+      Start-Sleep -Milliseconds 500
+      [GidcFdp]::PostKey($qh, 0x0D)
+      Log 'Project already in Factory Door Pro: Replace (Andrew: always replace)'
+      Wait-Gone $q 20
+      break
+    }
+    Start-Sleep -Milliseconds 400
+  }
   [void](Wait-FdpReady 120)
   Assert-NoSurprise 'importing the PRLD'
 }
