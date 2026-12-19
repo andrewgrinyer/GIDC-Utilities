@@ -50,6 +50,12 @@ function countPens(file) {
       check(f + ': ' + t + ' carried', a === b, a + ' vs ' + b);
     }
   }
+  // 19 Dec, Wendland door 2: a single whose lock is not measured (lock None). Factory Door Pro writes <Measure>No</Measure> in <Locks>.
+  {
+    const kx = fs.readFileSync(path.join(FIX, 'KOPPENWALLER_1880.xml'), 'utf8').replace(/(<Locks>[\s\S]*?)<Measure>Yes<\/Measure>/, '$1<Measure>No</Measure>');
+    const back = await V.prldToXml(await V.xmlToPrld(kx));
+    check('lock not measured: <Measure>No</Measure> kept in <Locks>, rest identical', /<Locks>[\s\S]*?<Measure>No<\/Measure>[\s\S]*?<\/Locks>/.test(back.xml) && back.xml === kx, back.xml.length + ' vs ' + kx.length);
+  }
   console.log(fails ? fails + ' FAILED' : 'ALL PASS');
   process.exit(fails ? 1 : 0);
 })();

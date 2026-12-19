@@ -26,12 +26,16 @@ const doors = x => (x.match(/<Measurement Name="[^"]*">[\s\S]*?<\/Measurement>/g
 });
 (async () => {
   // the three converter files in Final Measure are the tools site's, unchanged
-  ['prld-codec.js', 'prld-templates.js', 'prld-convert.js'].forEach(f => check(f + ' same as tools-site/prld',
+  ['fflate.js', 'prld-codec.js', 'prld-templates.js', 'prld-convert.js'].forEach(f => check(f + ' same as tools-site/prld',
     fs.readFileSync(path.join(DIR, f), 'utf8') === fs.readFileSync(path.join(__dirname, '..', 'tools-site', 'prld', f), 'utf8'), f));
   const b = await chromium.launch();
+  for(const noStreams of [false, true]){
+  const T = noStreams ? '[no streams, older Safari] ' : '';
   const ctx = await b.newContext(Object.assign({}, devices['iPhone 13'], {acceptDownloads:true}));
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', e => errs.push(e.message));
+  // 1.28.1, Andrew 19 Dec: his iPad's Safari has no CompressionStream / DecompressionStream; fflate.js steps in
+  if(noStreams) await page.addInitScript(() => { delete window.CompressionStream; delete window.DecompressionStream; });
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
     const req = route.request(), u = new URL(req.url());
     const j = (x, s=200) => route.fulfill({status:s, contentType:'application/json', body:JSON.stringify(x)});
@@ -48,8 +52,8 @@ const doors = x => (x.match(/<Measurement Name="[^"]*">[\s\S]*?<\/Measurement>/g
   await page.click('[data-open="m1"]');
   await page.waitForSelector('[data-plprld]');
   const shot = async n => { if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, n), fullPage:true}); };
-  check('PRLD button is ready', !(await page.$eval('[data-plprld]', e => e.disabled)), null);
-  check('version 1.27.3', /Final Measure 1\.27\.3/.test(await page.content()), null);
+  check(T + 'PRLD button is ready', !(await page.$eval('[data-plprld]', e => e.disabled)), null);
+  check(T + 'version 1.28.3', /Final Measure 1\.28\.3/.test(await page.content()), null);
   for(const lib of ['gidc', 'stock']){
     await page.selectOption('#pl-lib', lib);
     const [dx] = await Promise.all([page.waitForEvent('download'), page.click('[data-plxml]')]);
@@ -58,8 +62,8 @@ const doors = x => (x.match(/<Measurement Name="[^"]*">[\s\S]*?<\/Measurement>/g
     const bytes = fs.readFileSync(await dp.path());
     if(process.env.SHOTS){ fs.writeFileSync(path.join(process.env.SHOTS, 'fm-' + lib + '.xml'), xml); fs.writeFileSync(path.join(process.env.SHOTS, 'fm-' + lib + '.prld'), bytes); }
     let back = null, err = null; try{ back = await PC.prldToXml(new Uint8Array(bytes)); }catch(e){ err = e.message; }
-    check(lib + ': PRLD named like the XML (' + dp.suggestedFilename() + ')', dp.suggestedFilename() === dx.suggestedFilename().replace(/\.xml$/, '.prld'), dp.suggestedFilename());
-    check(lib + ': PRLD reads back, same project and doors (number, room, handing, swing, blank) as the XML',
+    check(T + lib + ': PRLD named like the XML (' + dp.suggestedFilename() + ')', dp.suggestedFilename() === dx.suggestedFilename().replace(/\.xml$/, '.prld'), dp.suggestedFilename());
+    check(T + lib + ': PRLD reads back, same project and doors (number, room, handing, swing, blank) as the XML',
       back && back.name === (/<Project Name="([^"]*)"/.exec(xml) || [])[1] && doors(back.xml).join() === doors(xml).join() && doors(xml).length > 0,
       {err, x: doors(xml), p: back && doors(back.xml), name: back && back.name});
   }
@@ -73,8 +77,11 @@ const doors = x => (x.match(/<Measurement Name="[^"]*">[\s\S]*?<\/Measurement>/g
   await page.waitForFunction(() => /Loaded SMITH 12\.prld/.test(document.getElementById('app').innerText), null, {timeout: 8000}).catch(() => {});
   const jt = await page.innerText('#app');
   const m = /([\d.]+)\s*x\s*([\d.]+)/.exec(blank);
-  check('measured PRLD loads: door 3 gets the blank ' + blank, /Loaded SMITH 12\.prld/.test(jt) && new RegExp('Door 3 ' + m[1] + 'x' + m[2]).test(jt), jt.slice(0, 900));
+  check(T + 'measured PRLD loads: door 3 gets the blank ' + blank, /Loaded SMITH 12\.prld/.test(jt) && new RegExp('Door 3 ' + m[1] + 'x' + m[2]).test(jt), jt.slice(0, 900));
   await shot('fm-prld-out-loaded.png');
-  check('no page errors', !errs.length, errs);
+  check(T + 'no page errors', !errs.length, errs);
+  if(noStreams) check(T + 'streams really gone', await page.evaluate(() => typeof CompressionStream === 'undefined' && typeof DecompressionStream === 'undefined'), null);
+  await ctx.close();
+  }
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

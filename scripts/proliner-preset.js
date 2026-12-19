@@ -158,8 +158,13 @@ function gidcHinge(t){
   const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || ''); if(!m) return GIDC.hinge;
   return GIDC.hinges.find(h => { const k = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/.exec(h); return +k[1] === +m[1] && +k[2] === +m[2]; }) || GIDC.hinge;
 }
+/* Final Measure 1.28.2, Andrew 19 Dec: a double swing sold with a Dummy handle
+   (the handle type as changed at the house, else as sold) has the active door
+   default to Dummy Sch STD 2.375 BKST too, not the standard lock */
+const handleTypeOf = r => { const f = r.final || {}; return String((f.handle === 'changed' && f.newHandle && f.newHandle.handleType) || (r.sold || {}).handleType || r.handleType || ''); };
+const gidcActiveDefault = r => isDouble(r) && /^\s*dummy\s*$/i.test(handleTypeOf(r)) ? GIDC.passive : GIDC.lock;
 const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
-  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : GIDC.lock; };
+  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : gidcActiveDefault(r); };
 const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
 function gidcMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
