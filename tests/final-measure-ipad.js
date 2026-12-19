@@ -139,7 +139,7 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
       const meas = async i => page.evaluate(([i, six]) => { const r = state.order.form.rows[i]; r.final = Object.assign({}, six); threeToOpening(r); touch(r); render(); }, [i, six]);
       await goto(page, idx('d-bp')); await meas(idx('d-bp'));
       let t = await txt();
-      check('bypass: bump stops off by default, valance width = width at the top 48 1/4', /Bump stops/.test(t) && !/Bump stop, left/.test(t) && /Valance width\s*48 1\/4"/.test(t), t.slice(0, 2000));
+      check('bypass: bump stops ON by default (1.29.1, Andrew 19 Dec), valance width = width at the top 48 1/4', /Bump stops/.test(t) && /Bump stop, left/.test(t) && /Valance width\s*48 1\/4"/.test(t), t.slice(0, 2000));
       await page.click('[data-set="bumpStops"][data-v="yes"]'); t = await txt();
       check('bypass bump stops on: left 79 3/4 and right 80 (heights less 3/4)', /Bump stop, left\s*79 3\/4"/.test(t) && /Bump stop, right\s*80"/.test(t), t.slice(0, 2000));
       if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-bypass-options.png')});

@@ -32,7 +32,10 @@ const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
 const inFile = r => /swing/i.test(r.doorType || '') && !/pre[\s-]*hung/i.test(r.doorType || '') &&
   !(((r.sold || {}).cond || r.cond) === 'Rough Opening');
 const isDouble = r => /double/i.test(r.doorType || '');
-const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+/* Final Measure 1.29.1, Andrew 19 Dec: door thickness from the product type
+   (1.75 thick ones 1.750, every other 1.375), unless picked on Final Measure */
+const thickOfType = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+const thick = r => { const t = (r.final || {}).thick; return t === '1.375' || t === '1.750' ? t : thickOfType(r); };
 // our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
 function swingOf(r){
   const s = String((r.final && r.final.swing) || r.swing || (r.sold && r.sold.swing) || '').toUpperCase();

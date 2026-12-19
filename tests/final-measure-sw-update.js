@@ -52,7 +52,8 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.evaluate(() => typeof DecompressionStream === 'undefined'), null);
   DIR = NEW;                                                   // the new build goes live
   await page.reload(); await page.waitForSelector('[data-open="m1"]');
-  check('one reload: new version on screen', /Final Measure 1\.28\.3/.test(await page.content()), null);
+  const V = /const VERSION = '([^']*)'/.exec(fs.readFileSync(path.join(NEW, 'index.html'), 'utf8'))[1];
+  check('one reload: new version on screen (' + V + ')', (await page.content()).includes(V), null);
   check('one reload: fflate and the new converter loaded', await page.evaluate(() => !!(window.fflate && window.PrldConvert)), null);
   await page.click('[data-open="m1"]'); await page.waitForSelector('[data-plprld]');
   const toasts = [];
