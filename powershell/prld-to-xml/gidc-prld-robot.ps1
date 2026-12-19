@@ -175,14 +175,25 @@ do {
       $q = Invoke-RobotApi $cfg @{ action = 'queue'; from = [string]$cfg.From }
       $jobs = @($q.jobs | ForEach-Object { $_ })
       if ($jobs.Count) { Log "$($jobs.Count) job(s) waiting" }
-      # ONE DONGLE, ONE COPY (Andrew 16 Dec): Factory Door Pro can only run
-      # in one session at a time. When somebody else has it open the robot
-      # waits and tries again next minute; it never closes their copy.
+      # ONE DONGLE, ONE COPY. Factory Door Pro runs in one session at a time
+      # (Andrew 16 Dec). Andrew 19 Dec: "The robot should have the authority to
+      # kick anyone else out." So when work is waiting, a copy open in anybody
+      # else's session is closed (anything unsaved in it is lost), and who it
+      # was is logged. That needs the robot account in Administrators; without
+      # it the robot waits and the status says why.
       $other = @(Get-Process -Name 'Prodim Factory Door Pro' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne (Get-MySession) })
       if ($jobs.Count -and $other.Count -and -not $Preview) {
         $who = ($other | ForEach-Object { 'session ' + $_.SessionId }) -join ', '
         try { $who = (@(Get-Process -Id ($other | ForEach-Object { $_.Id }) -IncludeUserName -ErrorAction Stop) | ForEach-Object { $_.UserName }) -join ', ' } catch { }
-        if (-not $script:busySince) { $script:busySince = Get-Date; Log "Waiting: Factory Door Pro is open for $who" }
+        try {
+          $other | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Stop }
+          Start-Sleep -Seconds 3
+          Log "Closed Factory Door Pro for $who so the robot can use the dongle"
+          $other = @()
+        } catch { Log "Could not close Factory Door Pro for ${who}: $($_.Exception.Message)" }
+      }
+      if ($jobs.Count -and $other.Count -and -not $Preview) {
+        if (-not $script:busySince) { $script:busySince = Get-Date; Log "Waiting: Factory Door Pro is open for $who and the robot may not close it (needs Administrators)" }
         Set-Status ("Waiting since {0}: Factory Door Pro is open for {1}; {2} job(s) waiting" -f $script:busySince.ToString('HH:mm'), $who, $jobs.Count)
       } else {
         $script:busySince = $null
