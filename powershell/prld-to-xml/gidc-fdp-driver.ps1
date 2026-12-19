@@ -27,12 +27,19 @@ public static class GidcFdp {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  // 19 Dec: the robot sees and clicks Factory Door Pro at 100% (96 DPI), the
+  // size the button pictures were taught at, whatever the screen's scaling.
+  // Factory Door Pro is started DPI unaware (Start-Fdp), and this thread is
+  // made unaware too, so window sizes, pictures and clicks all agree.
+  public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-  public static int[] Rect(IntPtr h){ RECT r; GetWindowRect(h, out r); return new int[]{ r.L, r.T, r.R - r.L, r.B - r.T }; }
+  public static int[] Rect(IntPtr h){ Unaware(); RECT r; GetWindowRect(h, out r); return new int[]{ r.L, r.T, r.R - r.L, r.B - r.T }; }
   public static Bitmap Capture(IntPtr h){
     var r = Rect(h); if (r[2] <= 0 || r[3] <= 0) return null;
     var bmp = new Bitmap(r[2], r[3], PixelFormat.Format32bppArgb);
@@ -40,7 +47,7 @@ public static class GidcFdp {
     return bmp;
   }
   public static void Click(int x, int y, bool dbl){
-    SetCursorPos(x, y); System.Threading.Thread.Sleep(80);
+    Unaware(); SetCursorPos(x, y); System.Threading.Thread.Sleep(80);
     for (int i = 0; i < (dbl ? 2 : 1); i++){ mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); }
   }
   static byte[] Gray(Bitmap b, int step, out int w, out int h){
@@ -128,7 +135,16 @@ function Start-Fdp($cfg, [switch] $Teach) {
   # drew its words half again bigger and the button pictures (taught at
   # 100%) no longer matched. Pin the program to 100% whatever the screen:
   # its own Qt settings, only for this copy, nothing changes for people.
-  $env:QT_FONT_DPI = '96'; $env:QT_ENABLE_HIGHDPI_SCALING = '0'; $env:QT_AUTO_SCREEN_SCALE_FACTOR = '0'; $env:QT_SCALE_FACTOR = '1'
+  # Qt's own "DPI unaware" switch, and Windows' compatibility setting
+  # "Override high DPI scaling: System" for this account only (HKCU), which
+  # wins over the program's manifest. Windows then draws it at 100% and
+  # stretches the picture, exactly as it looked when taught.
+  $env:QT_QPA_PLATFORM = 'windows:dpiawareness=0'; $env:QT_ENABLE_HIGHDPI_SCALING = '0'; $env:QT_AUTO_SCREEN_SCALE_FACTOR = '0'
+  try {
+    $k = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+    if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+    New-ItemProperty -Path $k -Name $cfg.FdpExe -Value '~ DPIUNAWARE' -PropertyType String -Force | Out-Null
+  } catch { Log "Could not set the 100% setting for Factory Door Pro: $($_.Exception.Message)" }
   Start-Process -FilePath $cfg.FdpExe -WorkingDirectory (Split-Path $cfg.FdpExe -Parent) | Out-Null
   $stop = (Get-Date).AddSeconds(90); $took = $false
   while ((Get-Date) -lt $stop) {
@@ -167,7 +183,12 @@ function Start-Fdp($cfg, [switch] $Teach) {
   Start-Sleep -Seconds 2
   return $h
 }
-function Get-FdpHandle { $m = Wait-FdpReady 60; $h = [IntPtr]$m.Current.NativeWindowHandle; [void][GidcFdp]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300; return $h }
+function Get-FdpHandle {
+  $m = Wait-FdpReady 60; $h = [IntPtr]$m.Current.NativeWindowHandle
+  # Andrew 19 Dec: it opened half screen. Maximise whenever it is not.
+  if (-not [GidcFdp]::IsZoomed($h)) { [void][GidcFdp]::ShowWindow($h, 3); Start-Sleep -Milliseconds 1200 }
+  [void][GidcFdp]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300; return $h
+}
 
 function Save-Shot([string] $why) {
   try {
