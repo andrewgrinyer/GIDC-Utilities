@@ -28,7 +28,8 @@
   DoorOrderPanelID, found through cut_orders by the order's Access link;
   only a row with no sticker in Access can be ticked by tapping its box
   (Andrew 18 Dec: the scan proves the door is there).
-  Everything is kept in Supabase (sql/packing.sql). Access is not written.
+  Everything is kept in Supabase (sql/packing.sql). A packed pallet's door lines go to
+  Ready for Install in Access through the cutting server program (sql/door-status.sql, 19 Dec).
 -->
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>

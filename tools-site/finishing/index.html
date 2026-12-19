@@ -345,7 +345,7 @@ function doorTab(tab, list){
   h += '<div class="hint">' + (S ? 'Scan a door sticker, or tap a door to mark it ' + S.did + '. Tap a green door again to take it back.'
                                              : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
   h += '<div class="grid">' + ds.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
-  h += '<div class="foot">Saved here as you go. Access is not updated from this screen yet: that is switched on after testing.</div>';
+  h += '<div class="foot">Saved here as you go. Access moves a few seconds later, once every door on a line has reached the step.</div>';
   return h + '</div>';
 }
 function tileHead(d, cls, mark){
@@ -400,7 +400,7 @@ function paintTab(L, only){
       '<div class="go"><button class="grey" data-undo="' + m.id + '">Undo</button></div></div>';
   }).join('') : '<div class="empty">Nothing moved yet today.</div>') + '</div>';
   h += '<div class="foot">Each button moves the whole order at once, only the doors that are ready: ' + (only === 'prime' ? 'initial sanded doors become primed. ' : 'final sanded doors become painted. ') +
-       'Access is not updated from this screen yet: that is switched on after testing.</div></div>';
+       'Access moves a few seconds later, once every door on a line has reached the step.</div></div>';
   return h;
 }
 
