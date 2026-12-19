@@ -99,6 +99,10 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 | Hinge Quantity, Hinge Size, Hinge Radius | from the Proliner file on the order, else Final Measure | Proliner file, Final Measure | DoorHingeQuantity, DoorHingeSize, DoorHingeRadius |
 | Handle Type, Handle Finish, Handle Style, Handle, Trim Style | from the Quotation Utility job on Grinyer orders; left empty on dealer orders unless the order has them | Quotation Utility | DoorHandleTypeID, DoorHandleFinishID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID |
 | Panel cut, overlap, roller sets, barn track (not on this screen) | from the portal's sizing rules and the door type | portal | DoorPanelCutWidth, DoorPanelCutHeight, DoorOrderOverlap, DoorRollerSetNumber, DoorBarnTrack |
+| Bump Stops | ticked when the Final Measure tech said Yes to bump stops on that opening; off on dealer orders unless the order has them | Final Measure (bypass and GDL) | DoorBumpStops |
+| Bump Stop Length Left, Bump Stop Length Right | Bypass: each side's measured height less 3/4 " (left height into Left, right height into Right). GDL: the one length the tech types, written into both Left and Right (my reading, to confirm). Empty when Bump Stops is off | Final Measure | DoorBumpStopLength_L, DoorBumpStopLength_R |
+| Valance Length | the measured width at the top of the opening, on bypass | Final Measure | DoorValanceLength |
+| Bifold Trim, Top Mini Valance, Barn Ledger Board | Access has no box for these, so the writer adds them to the Custom Note, for example "Bifold Trim L 80 1/4 R 80 1/8, Top Mini Valance". The mini valance already took 3/4 " off the opening height before the sizes were worked out. No new Access fields (Andrew's rule) | Final Measure | DoorNote |
 | Door Order Reviewed | ticked | always | DoorReviewed |
 | Reviewed By, Reviewed By Date | the admin who pressed Write To Access, and the time | portal login | DoorReviewedBy, DateTimeReviewedBy |
 
@@ -109,6 +113,19 @@ Behind the screen, the same as a hand made one: one Contact marked Primary and A
 In Access the style is kept per panel (each Door # and Position row has its own Style), but Frame Colour, Insert Type and Insert Colour are kept once per door line. So a Glissade opening whose panels differ cannot be held exactly.
 
 Proposal: one door line, as now. Each panel row gets its own style. Frame Colour, Insert Type and Insert Colour on the line are taken from panel A. For any panel that differs from A, the writer adds it to the Custom Note automatically, for example "Panel C: Black frame, Mirror insert". The preview shows that note before anything is written, so it is never missed. Approved by Andrew 14 Dec as the way to do it until Access is updated to hold frame and insert per panel.
+
+## Openings With Different Door Styles On Each Door (bypass, not Glissade)
+
+The Quotation Utility lets a 2, 3 or 4 door Bypass or GDL ByPass mix door styles (Mix Door Types), with a style and insert picked for each door, A to D. Today only the words "Custom - See Notes" reach the portal order, and the Excel sends style Custom - See Notes (111). The per door picks stay on the Quotation Utility job and never reach the portal.
+
+Proposal, the same way as the approved Glissade rule:
+- The portal copy of the job will carry each door's style and insert (A to D). This is a small Quotation Utility change, made in the build, not now.
+- One door line, as now. Each Door # and Position row (A, B, C, D) gets its own Style, matched to Access's own list by name, instead of Custom - See Notes.
+- Door Product Type, insert and colour on the line are taken from door A. Any door that differs from A is added to the Custom Note automatically, for example "Door B: Shaker, Mirror insert".
+- If a style name cannot be matched in Access, the line is refused with a red message, never written as 111 or blank.
+- The preview shows each door's style and the note before anything is written.
+
+Dealer orders have no mixed style option in the portal, so this only comes from Grinyer orders.
 
 ## ReStile Rules (how the dealer portal decides today)
 
