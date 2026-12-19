@@ -367,7 +367,7 @@ function Write-Scans($scans) {
             if ($null -ne $back -and "$back" -ne "" -and $now -eq $cutId) {
               [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$back) where DoorOrderID = $lid and DoorProductionStatusID = $cutId")
               $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
-              if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$back) { throw "Read back failed on door line $lid: not put back" }
+              if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$back) { throw "Read back failed on door line ${lid}: not put back" }
               $logRows += ('{0},{1},{2},{3},{4},undo' -f (Get-Date).ToString("s"), $s.id, $lid, $now, [int]$back)
               [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Access put back to what it was" })
             } else {
@@ -378,7 +378,7 @@ function Write-Scans($scans) {
           if ($now -eq 0 -or $beforeIds -contains $now) {
             [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $cutId where DoorOrderID = $lid")
             $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
-            if (-not $chk.Count -or [int]$chk[0]["S"] -ne $cutId) { throw "Read back failed on door line $lid: not Cut after the write" }
+            if (-not $chk.Count -or [int]$chk[0]["S"] -ne $cutId) { throw "Read back failed on door line ${lid}: not Cut after the write" }
             $logRows += ('{0},{1},{2},{3},{4},cut' -f (Get-Date).ToString("s"), $s.id, $lid, $now, $cutId)
             [void]$results.Add(@{ id = $s.id; state = "written"; note = "Access: door line set to Cut"; old_status = $(if ($now) { $now } else { $null }) })
           } else {
