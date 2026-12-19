@@ -203,29 +203,29 @@ function IdByName($cn, $table, $idCol, $nameCol, [string] $want, [string] $extra
 }
 function Lookups($cn) {
   $all = Tables $cn
-  $L = @{}
-  $L.estimateStatus = IdByName $cn "def_EstimateStatus" "EstimateStatusID" "EstimateStatusName" "Sold"
-  $L.orderStatus    = IdByName $cn "def_OrderStatus" "OrderStatusID" "OrderStatusName" "To Be Ordered"
-  $L.saleType       = IdByName $cn "def_SaleTypes" "SaleTypeID" "SaleTypeName" "Deal Doors"
-  $L.leadSource     = IdByName $cn "def_LeadSources" "LeadSourceID" "LeadSourceName" "Whole Sale Dealer"
-  $L.location       = IdByName $cn "def_Locations" "LocationID" "LocationName" "Mississauga"
-  $L.andrew         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Andrew"
-  $L.ashley         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Ashley"
-  $L.productDoors   = IdByName $cn "def_ProductTypes" "ProductTypeID" "ProductTypeName" "Doors"
-  $L.employees = @{}; foreach ($r in (Rows $cn "select EmployeeID as I, EmployeeFirstName as N from def_Employees")) { $L.employees[(Loose $r["N"])] = [int]$r["I"] }
-  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $L.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Ready to Order" }
-  $t = Find-Table $all @("def_DoorProductionStatus"); if ($t) { $L.doorProdStatus = IdByName $cn $t "DoorProductionStatusID" "DoorProductionStatusName" "Order Pending" "where ProductTypeID = 1" }
-  $L.typeTable  = Find-Table $all @("def_DoorTypes", "def_DoorType")
-  $L.styleTable = Find-Table $all @("def_DoorStyles", "def_DoorStyle")
-  $L.colourTable = Find-Table $all @("def_DoorColours", "def_DoorColors", "def_PaintColours")
+  $Lk = @{}
+  $Lk.estimateStatus = IdByName $cn "def_EstimateStatus" "EstimateStatusID" "EstimateStatusName" "Sold"
+  $Lk.orderStatus    = IdByName $cn "def_OrderStatus" "OrderStatusID" "OrderStatusName" "To Be Ordered"
+  $Lk.saleType       = IdByName $cn "def_SaleTypes" "SaleTypeID" "SaleTypeName" "Deal Doors"
+  $Lk.leadSource     = IdByName $cn "def_LeadSources" "LeadSourceID" "LeadSourceName" "Whole Sale Dealer"
+  $Lk.location       = IdByName $cn "def_Locations" "LocationID" "LocationName" "Mississauga"
+  $Lk.andrew         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Andrew"
+  $Lk.ashley         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Ashley"
+  $Lk.productDoors   = IdByName $cn "def_ProductTypes" "ProductTypeID" "ProductTypeName" "Doors"
+  $Lk.employees = @{}; foreach ($r in (Rows $cn "select EmployeeID as I, EmployeeFirstName as N from def_Employees")) { $Lk.employees[(Loose $r["N"])] = [int]$r["I"] }
+  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $Lk.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Ready to Order" }
+  $t = Find-Table $all @("def_DoorProductionStatus"); if ($t) { $Lk.doorProdStatus = IdByName $cn $t "DoorProductionStatusID" "DoorProductionStatusName" "Order Pending" "where ProductTypeID = 1" }
+  $Lk.typeTable  = Find-Table $all @("def_DoorTypes", "def_DoorType")
+  $Lk.styleTable = Find-Table $all @("def_DoorStyles", "def_DoorStyle")
+  $Lk.colourTable = Find-Table $all @("def_DoorColours", "def_DoorColors", "def_PaintColours")
   foreach ($k in @("estimateStatus", "orderStatus", "saleType", "leadSource", "location", "andrew", "ashley", "productDoors", "doorOrderStatus", "doorProdStatus", "typeTable", "styleTable", "colourTable")) {
-    if (-not $L[$k]) { throw "Access has no '$k' where this program expects it; nothing written." }
+    if (-not $Lk[$k]) { throw "Access has no '$k' where this program expects it; nothing written." }
   }
   # the lists themselves, keyed by id, with their columns as they are
-  $L.types = @{};  foreach ($r in (Rows $cn "select * from [$($L.typeTable)]"))  { $L.types[[int]$r[(@($r.Keys) | Where-Object { $_ -match '^DoorTypeID$' })[0]]] = $r }
-  $L.styles = @{}; foreach ($r in (Rows $cn "select * from [$($L.styleTable)]")) { $L.styles[[int]$r["DoorStyleID"]] = $r }
-  $L.colours = @{}; foreach ($r in (Rows $cn "select * from [$($L.colourTable)]")) { $idk = (@($r.Keys) | Where-Object { $_ -match 'ColourID$|ColorID$' })[0]; if ($idk) { $L.colours[[int]$r[$idk]] = $r } }
-  return $L
+  $Lk.types = @{};  foreach ($r in (Rows $cn "select * from [$($Lk.typeTable)]"))  { $Lk.types[[int]$r[(@($r.Keys) | Where-Object { $_ -match '^DoorTypeID$' })[0]]] = $r }
+  $Lk.styles = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.styleTable)]")) { $Lk.styles[[int]$r["DoorStyleID"]] = $r }
+  $Lk.colours = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.colourTable)]")) { $idk = (@($r.Keys) | Where-Object { $_ -match 'ColourID$|ColorID$' })[0]; if ($idk) { $Lk.colours[[int]$r[$idk]] = $r } }
+  return $Lk
 }
 function StyleName($row) {
   foreach ($k in @("DoorStyleMarketingName", "DoorStyleName", "DoorStyleMfgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
@@ -235,21 +235,21 @@ function ColourName($row) {
   foreach ($k in @($row.Keys)) { if ($k -match 'Colou?rName$' -and -not (Blank $row[$k])) { return Str $row[$k] } }
   return ""
 }
-function Resolve-Style($L, $line) {
+function Resolve-Style($Lk, $line) {
   $hint = [int]$line.styleIdHint
-  if ($hint -gt 0 -and $L.styles.ContainsKey($hint)) { return $hint }
+  if ($hint -gt 0 -and $Lk.styles.ContainsKey($hint)) { return $hint }
   $w = Loose $line.style
-  foreach ($id in $L.styles.Keys) {
-    $r = $L.styles[$id]
+  foreach ($id in $Lk.styles.Keys) {
+    $r = $Lk.styles[$id]
     foreach ($k in @("DoorStyleMarketingName", "DoorStyleName", "DoorStyleMfgName")) { if ($r.ContainsKey($k) -and (Loose $r[$k]) -eq $w -and $w) { return [int]$id } }
   }
   return $null
 }
-function Resolve-Colour($L, $line) {
+function Resolve-Colour($Lk, $line) {
   $hint = [int]$line.paintIdHint
-  if ($hint -gt 0 -and $L.colours.ContainsKey($hint)) { return $hint }
+  if ($hint -gt 0 -and $Lk.colours.ContainsKey($hint)) { return $hint }
   $w = Loose $line.paint
-  foreach ($id in $L.colours.Keys) { if ($w -and (Loose (ColourName $L.colours[$id])) -eq $w) { return [int]$id } }
+  foreach ($id in $Lk.colours.Keys) { if ($w -and (Loose (ColourName $Lk.colours[$id])) -eq $w) { return [int]$id } }
   return $null
 }
 function N($v) { if (Blank $v) { return $null }; return [double]$v }
@@ -269,20 +269,20 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $made = [ordered]@{ backup = $backup; door_order_ids = @(); panel_ids = @() }
   $logRows = New-Object System.Collections.Generic.List[string]
   try {
-    $L = Lookups $cn
+    $Lk = Lookups $cn
     $now = Get-Date
-    $createdBy = $L.ashley
-    $reviewer = $L.employees[(Loose ((Str $plan.reviewedBy) -split '\s+')[0])]
+    $createdBy = $Lk.ashley
+    $reviewer = $Lk.employees[(Loose ((Str $plan.reviewedBy) -split '\s+')[0])]
     if (-not $reviewer) { $reviewer = $createdBy }
     # every line checked against Access's lists before anything is written
     $resolved = @()
     $bad = @()
     foreach ($l in $lines) {
-      $sid = Resolve-Style $L $l
+      $sid = Resolve-Style $Lk $l
       $tid = [int]$l.typeId
-      if (-not $L.types.ContainsKey($tid)) { $bad += "Door $($l.openingText): door type $tid is not in Access" }
+      if (-not $Lk.types.ContainsKey($tid)) { $bad += "Door $($l.openingText): door type $tid is not in Access" }
       if (-not $sid) { $bad += "Door $($l.openingText): style '$($l.style)' is not in Access" }
-      $cid = Resolve-Colour $L $l
+      $cid = Resolve-Colour $Lk $l
       $custom = (Str $l.paint) -match '^custom'
       if (-not $cid -and -not $custom -and (Str $l.paint)) { $bad += "Door $($l.openingText): paint '$($l.paint)' is not in Access" }
       if ($null -eq $l.opening -or "$($l.opening)" -notmatch '^\d+$') { $bad += "Door $($l.openingText): door number is not a whole number" }
@@ -295,7 +295,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       if ($kind -eq "new") {
         $c = $plan.client
         # never twice: the same customer name on a Deal Doors estimate already
-        $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($L.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ((Str $c.lastName) -replace "'", "''") + "'")
+        $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($Lk.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ((Str $c.lastName) -replace "'", "''") + "'")
         if ($dup) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access already has $($c.clientName) as estimate $($dup['EstimateNo']). Nothing written." } }
         $estNo = [int](One $cn "select max(EstimateNo) as M from Estimates")["M"] + 1
         $ordNo = [int](One $cn "select max(OrderNo) as M from Orders")["M"] + 1
@@ -307,19 +307,19 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $estimateId = Insert $cn "Estimates" ([ordered]@{ EstimateNo = $estNo; ClientID = $clientId; ContactID = $contactId
           FirstName = Str $c.firstName; LastName = Str $c.lastName; PhoneNumbers = $(if (Str $c.phone) { Str $c.phone } else { $null })
           AddressID = $addressId; Address1 = Str $c.address1; City = Str $c.city; Province = Str $c.province
-          SalesAssociateID = $L.andrew; EstimateStatusID = $L.estimateStatus; LeadSourceID = $L.leadSource
-          Price = [decimal]$plan.fixed.price; DateTimeCreated = $now; CreatedBy = $createdBy; LocationID = $L.location; SaleTypeID = $L.saleType })
+          SalesAssociateID = $Lk.andrew; EstimateStatusID = $Lk.estimateStatus; LeadSourceID = $Lk.leadSource
+          Price = [decimal]$plan.fixed.price; DateTimeCreated = $now; CreatedBy = $createdBy; LocationID = $Lk.location; SaleTypeID = $Lk.saleType })
         $orderId = Insert $cn "Orders" ([ordered]@{ OrderNo = $ordNo; EstimateID = $estimateId; SalesDate = $now.Date; DepositTaken = $false
-          InstallTime = 0; OrderStatusID = $L.orderStatus; ClientID = $clientId; ContactID = $contactId; AddressID = $addressId
+          InstallTime = 0; OrderStatusID = $Lk.orderStatus; ClientID = $clientId; ContactID = $contactId; AddressID = $addressId
           MaterialsOrdered = $false; PreInstallMeetingRequired = $false; DateTimeCreated = $now; CreatedBy = $createdBy
-          SalesAssociateSoldID = $L.andrew; SupplierOrderDoors = $false; SupplierOrderSGA = $false; SupplierOrderHardware = $false; DealerID = 0 })
+          SalesAssociateSoldID = $Lk.andrew; SupplierOrderDoors = $false; SupplierOrderSGA = $false; SupplierOrderHardware = $false; DealerID = 0 })
         [void]$cn.Execute("update Estimates set OrderID = $orderId where EstimateID = $estimateId")
         [void](Insert $cn "ProductsSelectedList" ([ordered]@{ EstimateID = $estimateId; ProductsList = "Doors" }))
         # the product rows copied from the office's own last Deal Doors estimate
         $tpl = One $cn ("select top 1 ps.ProductSelectedID as P, ps.OrderID as O from ProductsSelected as ps inner join Estimates as e on e.EstimateID = ps.EstimateID " +
-                        "where e.SaleTypeID = $($L.saleType) and ps.ProductTypeID = $($L.productDoors) and e.EstimateID <> $estimateId order by ps.ProductSelectedID desc")
+                        "where e.SaleTypeID = $($Lk.saleType) and ps.ProductTypeID = $($Lk.productDoors) and e.EstimateID <> $estimateId order by ps.ProductSelectedID desc")
         if (-not $tpl) { throw "No earlier Deal Doors estimate to copy the product rows from." }
-        $psId = Insert $cn "ProductsSelected" ([ordered]@{ ProductTypeID = $L.productDoors; EstimateID = $estimateId
+        $psId = Insert $cn "ProductsSelected" ([ordered]@{ ProductTypeID = $Lk.productDoors; EstimateID = $estimateId
           OrderID = $(if (Blank $tpl["O"]) { $null } else { $orderId }); Selected = $true; DateTimeCreated = $now; CreatedBy = $createdBy })
         $nDet = 0
         foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
@@ -343,9 +343,9 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       # the doors
       foreach ($x in $resolved) {
         $l = $x.line
-        $st = $L.styles[[int]$x.styleId]
+        $st = $Lk.styles[[int]$x.styleId]
         $prodId = $(if ($st.ContainsKey("DoorProductTypeID") -and -not (Blank $st["DoorProductTypeID"])) { [int]$st["DoorProductTypeID"] } else { [int]$l.productTypeId })
-        $paintName = $(if ($x.colourId) { ColourName $L.colours[[int]$x.colourId] } else { Str $l.paint })
+        $paintName = $(if ($x.colourId) { ColourName $Lk.colours[[int]$x.colourId] } else { Str $l.paint })
         $v = [ordered]@{
           OrderID = $orderId; DoorOpeningNumber = [int]$l.opening; DoorLocation = Str $l.location
           DoorProductTypeID = $prodId; DoorTypeID = [int]$l.typeId; DoorCore = Str $l.core; DoorQuantity = [int]$l.qty
@@ -364,7 +364,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorBumpStops = B $l.bumpStops; DoorBumpStopLength_L = N $l.bumpL; DoorBumpStopLength_R = N $l.bumpR
           DoorHandleTypeID = 0; DoorHandleFinishID = 0; DoorHandleStyleID = 0; DoorHandleID = 0; DoorTrimStyleID = 0
           DoorBarnTrack = B $l.barnTrack
-          DoorOrderStatusID = $L.doorOrderStatus; DoorProductionStatusID = $L.doorProdStatus
+          DoorOrderStatusID = $Lk.doorOrderStatus; DoorProductionStatusID = $Lk.doorProdStatus
           DoorReviewed = $true; DateTimeReviewedBy = $now; DoorReviewedBy = $reviewer
           DateTimeCreated = $now; CreatedBy = $createdBy
           DoorJamb = B $l.jamb; DoorJambThickness = $(if (Str $l.jambThickness) { Str $l.jambThickness } else { "0" })
