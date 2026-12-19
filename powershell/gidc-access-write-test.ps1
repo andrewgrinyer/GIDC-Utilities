@@ -26,15 +26,24 @@
 param(
   [string] $Source = "D:\ServerFolders\GIDC Database\Grinyer_be.accdb",
   [string] $Plans  = "",
+  # the shared TEST back end Andrew can open with "Grinyer TEST 2.9.4.accdb"
+  # (gidc-access-test-setup.ps1); when it is there the test writes into it and keeps it
+  [string] $Target = "D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb",
   [switch] $Keep
 )
 $ErrorActionPreference = "Stop"
 if (-not $Plans) { $Plans = Join-Path (Split-Path $PSScriptRoot -Parent) "tests\fixtures\access-write" }
 $dir = "C:\GIDC\access-write\test"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
-$copy = Join-Path $dir ("Grinyer_be-test-" + (Get-Date).ToString("yyyyMMdd-HHmmss") + ".accdb")
-Copy-Item -LiteralPath $Source -Destination $copy
-Write-Host "Test copy: $copy" -ForegroundColor Cyan
+if ($Target -and (Test-Path -LiteralPath $Target)) {
+  if ((Split-Path $Target -Leaf) -notmatch 'TEST') { throw "The target must be a TEST file: $Target" }
+  $copy = $Target; $Keep = $true
+  Write-Host "Writing into the shared TEST back end (kept, open it with the TEST front end): $copy" -ForegroundColor Cyan
+} else {
+  $copy = Join-Path $dir ("Grinyer_be-test-" + (Get-Date).ToString("yyyyMMdd-HHmmss") + ".accdb")
+  Copy-Item -LiteralPath $Source -Destination $copy
+  Write-Host "Test copy: $copy" -ForegroundColor Cyan
+}
 
 # the real writer, pointed at the copy (and nothing else)
 . (Join-Path $PSScriptRoot "gidc-access-write.ps1") -NoRun -TestDatabase $copy -WorkDir $dir -KeepBackups 1
@@ -183,14 +192,15 @@ try {
 
 # 4. Access's own repair check (compact into a new file) on the copy
 try {
-  $dao = New-Object -ComObject "DAO.DBEngine.120"
-  $cmp = $copy -replace '\.accdb$', '-compact.accdb'
-  $dao.CompactDatabase($copy, $cmp)
+  $acc = New-Object -ComObject Access.Application
+  $cmp = Join-Path $dir "compact-check.accdb"
+  try { $acc.DBEngine.CompactDatabase($copy, $cmp) } finally { $acc.Quit() }
   Write-Host "   4. Access compact and repair check: good" -ForegroundColor Green
   Remove-Item -LiteralPath $cmp -Force
 } catch { Write-Host "   4. compact check could not run here: $($_.Exception.Message)" -ForegroundColor Yellow }
 Write-Host ("Connection drop proof: {0}" -f $(if ($dropOk) { "PASSED" } else { "FAILED" })) -ForegroundColor $(if ($dropOk) { "Green" } else { "Red" })
 Remove-Item -LiteralPath $flag, $dropFile -ErrorAction SilentlyContinue
 
-if (-not $Keep) { Remove-Item -LiteralPath $copy -Force; Get-ChildItem -LiteralPath $dir -Filter "*.accdb" -Recurse | Remove-Item -Force; Write-Host "Test copies deleted." }
+if (-not $Keep) { Remove-Item -LiteralPath $copy -Force; Write-Host "Test copy deleted." }
+Get-ChildItem -LiteralPath $dir -Filter "*.accdb" -Recurse | Where-Object { $_.FullName -ne $copy } | Remove-Item -Force
 Write-Host "The real Grinyer_be.accdb was only read (copied)." -ForegroundColor Green
