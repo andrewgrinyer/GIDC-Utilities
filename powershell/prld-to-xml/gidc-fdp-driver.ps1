@@ -124,6 +124,11 @@ function Get-FdpPopups { @(Get-FdpWindows | Where-Object { $_.Current.Name -notl
 function Start-Fdp($cfg, [switch] $Teach) {
   Stop-Fdp
   Log 'Starting Factory Door Pro'
+  # 19 Dec: from a Remote Desktop with display scaling (150%) Factory Door Pro
+  # drew its words half again bigger and the button pictures (taught at
+  # 100%) no longer matched. Pin the program to 100% whatever the screen:
+  # its own Qt settings, only for this copy, nothing changes for people.
+  $env:QT_FONT_DPI = '96'; $env:QT_ENABLE_HIGHDPI_SCALING = '0'; $env:QT_AUTO_SCREEN_SCALE_FACTOR = '0'; $env:QT_SCALE_FACTOR = '1'
   Start-Process -FilePath $cfg.FdpExe -WorkingDirectory (Split-Path $cfg.FdpExe -Parent) | Out-Null
   $stop = (Get-Date).AddSeconds(90); $took = $false
   while ((Get-Date) -lt $stop) {
