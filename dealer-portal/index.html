@@ -10446,7 +10446,12 @@ function accessPlan(order, dealer, dd, me, extras, parent){
   } else if(house){
     if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
   } else {
-    if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
+    /* Andrew 19 Dec (CIN Mayer): while the server writes only the TEST copy, an
+       order already linked to Access can still be tried there, as a TST copy */
+    if(order.access_order_id && !(state.awServer && state.awServer.target === "test"))
+      problems.push("already linked to an Access job, so it is already in Access");
+    else if(order.access_order_id)
+      warnings.push("already linked to Access job " + (order.access_order_no || order.access_order_id) + ", so this goes into the TEST copy only, with TST in front of the Last Name");
     const code = String(order.customer_name || "").trim();
     const last = awLastName(order);
     const no = awHouseNo(order.customer_addr);
