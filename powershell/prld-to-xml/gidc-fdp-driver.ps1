@@ -33,6 +33,30 @@ public static class GidcFdp {
   // size the button pictures were taught at, whatever the screen's scaling.
   // Factory Door Pro is started DPI unaware (Start-Fdp), and this thread is
   // made unaware too, so window sizes, pictures and clicks all agree.
+  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr d, int id);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  static string Cls(IntPtr h){ var b = new System.Text.StringBuilder(64); GetClassName(h, b, 64); return b.ToString(); }
+  // 19 Dec: in the robot's session the Open box's parts show to UI
+  // Automation only as plain panes, so the file name box is reached the
+  // old Windows way: control 1148 (or 1152) of the box, its Edit inside.
+  public static IntPtr NameEdit(IntPtr dlg){
+    foreach (int id in new int[]{ 1148, 1152 }){
+      IntPtr c = GetDlgItem(dlg, id); if (c == IntPtr.Zero) continue;
+      if (Cls(c) == "Edit") return c;
+      IntPtr found = IntPtr.Zero;
+      EnumChildWindows(c, (h, l) => { if (Cls(h) == "Edit"){ found = h; return false; } return true; }, IntPtr.Zero);
+      if (found != IntPtr.Zero) return found;
+    }
+    return IntPtr.Zero;
+  }
+  public static bool SetName(IntPtr dlg, string text){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return false; SendMessage(e, 0x000C, IntPtr.Zero, text); return true; }
+  public static string GetName(IntPtr dlg){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return null; var b = new System.Text.StringBuilder(1024); SendMessage(e, 0x000D, (IntPtr)1024, b); return b.ToString(); }
+  public static void Command(IntPtr dlg, int id){ PostMessage(dlg, 0x0111, (IntPtr)id, IntPtr.Zero); }
   public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -276,9 +300,23 @@ function Get-DialogNameBox($dlg, [int] $seconds = 15) {
   Log ("Parts of '{0}': {1}" -f $dlg.Current.Name, ($kinds -join '; '))
   throw "Could not find the file name box in '$($dlg.Current.Name)'"
 }
-function Get-DialogText($dlg) { $b = Get-DialogNameBox $dlg; return $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
+function Get-DialogText($dlg) {
+  $h = [IntPtr]$dlg.Current.NativeWindowHandle
+  $stop = (Get-Date).AddSeconds(15)
+  do { $t = [GidcFdp]::GetName($h); if ($null -ne $t) { return $t }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $stop)
+  $b = Get-DialogNameBox $dlg 2; return $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+}
 function Set-DialogText($dlg, [string] $text) {
-  $b = Get-DialogNameBox $dlg
+  $h = [IntPtr]$dlg.Current.NativeWindowHandle
+  $stop = (Get-Date).AddSeconds(15)
+  do {
+    if ([GidcFdp]::SetName($h, $text)) {
+      Start-Sleep -Milliseconds 300
+      if ([GidcFdp]::GetName($h) -eq $text) { return }
+    }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $stop)
+  $b = Get-DialogNameBox $dlg 2
   $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text)
   Start-Sleep -Milliseconds 300
 }
@@ -288,7 +326,12 @@ function Press-DialogButton($dlg, [string[]] $ids, [string[]] $names) {
   $btn = $null
   foreach ($e in $all) { if ($ids -contains $e.Current.AutomationId) { $btn = $e; break } }
   if (-not $btn) { foreach ($e in $all) { if ($names -contains $e.Current.Name) { $btn = $e; break } } }
-  if (-not $btn) { throw "No '$($names -join '/')' button in '$($dlg.Current.Name)'" }
+  if (-not $btn) {
+    # the old Windows way: OK = 1, Cancel = 2, Yes = 6, No = 7 (same 19 Dec reason as the name box)
+    $num = @($ids | Where-Object { $_ -match '^\d+$' } | Select-Object -First 1)
+    if ($num.Count) { [GidcFdp]::Command([IntPtr]$dlg.Current.NativeWindowHandle, [int]$num[0]); Start-Sleep -Milliseconds 600; return }
+    throw "No '$($names -join '/')' button in '$($dlg.Current.Name)'"
+  }
   $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 600
 }
@@ -316,7 +359,7 @@ function Get-BoxText($w) {
   return (($t | Select-Object -Unique) -join ' ')
 }
 function Close-Box($w) {
-  try { Press-DialogButton $w @('1', '2', '7') @('OK', 'Ok', 'Close', 'Cancel', 'No'); return 'pressed a button' } catch { }
+  try { Press-DialogButton $w @('2', '1', '7') @('OK', 'Ok', 'Close', 'Cancel', 'No'); return 'pressed a button' } catch { }
   try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 600; return 'closed the window' } catch { }
   try { [void][GidcFdp]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Send-Keys '{ESC}'; return 'pressed Escape' } catch { }
   return 'could not close it'
