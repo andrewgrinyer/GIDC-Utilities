@@ -115,7 +115,7 @@
       lines.push(tag('Type', S(k.Type), K));
       if (dbl) lines.push(tag('PassiveType', S(k.Type3), K));
       if (k.Msr === 1) lines.push(tag('Measure', 'Yes', K));
-      else if (k.Msr !== 3) lines.push(tag('Measure', 'No', K)); // FDP writes No unless measured (3 = double, no line); Wendland door 2, 19 Dec
+      else if (!dbl) lines.push(tag('Measure', 'No', K)); // FDP: a single's lock not measured says No, a double's says nothing (Wendland 7757, 19 Dec)
       lines.push(`${J}</Locks>`);
       if (dbl) {
         lines.push(tag('ActiveSide', LR(v.ActiveSide), J));
@@ -294,7 +294,7 @@
       h.Msr = X.txt(H, 'Measure') === 'Yes' ? 1 : (dbl ? 3 : 0);
       if (!dbl) v.HingeSide = X.txt(H, 'Side') === 'Right' ? 1 : 0;
       k.Qty = parseInt(X.txt(L, 'Quantity') || '0', 10); k.Backset = str(X.txt(L, 'Backset')); k.Type = str(X.txt(L, 'Type'));
-      k.Msr = X.txt(L, 'Measure') === 'Yes' ? 1 : (dbl ? 3 : 0);
+      k.Msr = X.txt(L, 'Measure') === 'Yes' ? 1 : (dbl || X.txt(L, 'Measure') === 'No' ? 3 : 0); // a single's No is 3 in the real file (Wendland door 2)
       if (dbl) k.Type3 = str(X.txt(L, 'PassiveType'));
       const blankOf = (b, proto) => { const n = clone(proto); n.v.Name = str(b.attrs.Name); n.v.Width = mm(b.attrs.Width); n.v.Height = mm(b.attrs.Height); return n; };
       const bproto = tpl.blank;
