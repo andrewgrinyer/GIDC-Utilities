@@ -14,7 +14,7 @@
 #      kept: an "interactive only" task.
 #  -Unpause takes the PAUSE file away (only with Andrew watching).
 # =====================================================================
-param([switch] $Unpause, [string] $Only = '')
+param([switch] $Unpause, [string] $Only = '', [string] $From = '')
 $ErrorActionPreference = 'Stop'
 $dst = 'C:\GIDC\prld-robot'
 $src = $PSScriptRoot
@@ -35,6 +35,7 @@ if ($Unpause) {
     $c = Get-Content -LiteralPath $set -Raw | ConvertFrom-Json
     $list = if ($Only -eq 'all') { @() } else { @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
     $c | Add-Member -NotePropertyName Only -NotePropertyValue $list -Force
+    if ($From) { $c.From = $From; Write-Host "From: $From" }
     $c | ConvertTo-Json | Set-Content -LiteralPath $set -Encoding UTF8
     Write-Host ("Only: " + $(if ($list.Count) { $list -join ', ' } else { 'every order' }))
   }
