@@ -491,6 +491,9 @@ td.acts .btn{margin-left:5px}
 .pwbox input{width:150px;font-size:13px;padding:5px 7px;border:1px solid var(--rule);
   border-radius:6px;font-family:inherit;color:var(--ink)}
 .btn.danger{color:var(--red);border-color:#F0C9C9;background:var(--red-soft)}
+/* 2.33 Accept the Order (Andrew 19 Dec: green) */
+.btn.go{background:var(--lgreen);border-color:var(--lgreen);color:#fff}
+.btn.go:disabled{opacity:.5}
 .btn.danger:hover{background:#F8DADA}
 table.people tbody tr.stranded td{background:#FBF1E7}
 table.people select.needs{border-color:var(--warn);background:#FFF8F0}
@@ -9279,6 +9282,7 @@ function renderOrder(){
          pressing Submit, so it carries the same words as the card above */
       (money_ ? '<span class="docknote">' + PRICE_NOTE + "</span>" : "") + "</div>" +
     (rows.length ? '<button class="btn" data-xlsx="1">Download the order form</button>' : "") +
+    awDockButton(o, rows) +   // 2.33: Accept the Order, between download and email (Andrew 19 Dec)
     (isAdmin() && o.id && rows.length
       ? '<button class="btn" data-emailorder="1">' +
         (o.emailed_at ? "Email it again" : "Email it to Grinyer") + "</button>" : "") +
@@ -10408,7 +10412,7 @@ const awIsTest = j => !!(j && j.result && j.result.target === "test");
 function awPanel(o){
   if(!isAdmin() || !o.id) return "";
   const a = state.aw || {};
-  let h = '<div class="alink"><label class="rlab">Write To Access</label>';
+  let h = '<div class="alink"><label class="rlab">Accept the Order (into Access)</label>';
   if(a.missing) return h + '<p class="hint" style="margin:0">Not set up yet: sql/access-write.sql has not been run.</p></div>';
   const j = a.job;
   const test = j && awIsTest(j);
@@ -10420,14 +10424,23 @@ function awPanel(o){
   const busy = j && (j.status === "queued" || j.status === "taken");
   if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
   else if(!a.live)
-    h += '<p class="hint" style="margin:0 0 8px">Shows exactly what goes where in Access first. Nothing is written until you press Write on that screen.</p>' +
-         '<button class="btn" data-awprev="1">Write To Access\u2026</button>';
+    h += '<p class="hint" style="margin:0">Press <b>Accept the Order</b> at the bottom of the screen. It shows exactly what goes where in Access first, and nothing is written until you confirm you have fully reviewed the order.</p>';
   return h + "</div>";
+}
+/* Andrew 19 Dec: the button is "Accept the Order", green, between Download the
+   order form and Email it again */
+function awDockButton(o, rows){
+  if(!isAdmin() || !o.id || !rows.length) return "";
+  const a = state.aw || {};
+  if(a.missing || a.live) return "";
+  const j = a.job;
+  if(j && (j.status === "queued" || j.status === "taken")) return "";
+  return '<button class="btn go" data-awprev="1">Accept the Order</button>';
 }
 const awV = v => v == null || v === "" ? "\u2014" : (typeof v === "boolean" ? (v ? "Ticked" : "No") : String(v));
 function awPreviewHtml(p){
   const row = (label, val, col) => "<tr><td>" + esc(label) + "</td><td><b>" + esc(awV(val)) + "</b></td><td class=\"muted\">" + esc(col || "") + "</td></tr>";
-  let h = '<div class="aw-card"><h3>Write To Access: ' + esc(p.orderName || "") + "</h3>";
+  let h = '<div class="aw-card"><h3>Accept the Order: ' + esc(p.orderName || "") + "</h3>";
   if(p.problems.length) h += '<div class="note warn"><b>Cannot be written yet:</b><ul>' + p.problems.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
   if(p.warnings.length) h += '<div class="note info"><b>Check:</b><ul>' + p.warnings.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
   if(p.kind === "new"){
@@ -10489,7 +10502,7 @@ function awPreviewHtml(p){
   });
   h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
     '<button class="btn ghost" data-awclose="1">Close</button>' +
-    '<button class="btn" data-awgo="1"' + (p.problems.length ? " disabled" : "") + ">Write Into Access</button></div></div>";
+    '<button class="btn go" data-awask="1"' + (p.problems.length ? " disabled" : "") + ">Accept the Order</button></div></div>";
   return h;
 }
 function awShow(html){
@@ -10499,7 +10512,7 @@ function awShow(html){
 }
 document.addEventListener("click", async e => {
   if(e.target.id === "awbox"){ awShow(""); return; }        // the dark outside is Close
-  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel]");
+  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel],[data-awask],[data-awback]");
   if(!b || !state.order) return;
   const d = b.dataset, o = state.order;
   if(d.awclose !== undefined){ awShow(""); return; }
@@ -10510,6 +10523,20 @@ document.addEventListener("click", async e => {
     awShow(awPreviewHtml(state.awPlan));
     return;
   }
+  /* Andrew 19 Dec: confirm the order has been fully reviewed, because accepting
+     it puts its doors into Ready to Order */
+  if(d.awask !== undefined){
+    const p = state.awPlan;
+    if(!p || p.problems.length) return;
+    awShow('<div class="aw-card" style="max-width:520px"><h3>Accept the Order</h3>' +
+      "<p>Have you fully reviewed every door on this order?</p>" +
+      "<p>Accepting it writes it into Access and puts its doors into <b>Ready to Order</b>.</p>" +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button class="btn ghost" data-awback="1">Go Back</button>' +
+      '<button class="btn go" data-awgo="1">Yes, I Have Fully Reviewed It</button></div></div>');
+    return;
+  }
+  if(d.awback !== undefined){ if(state.awPlan) awShow(awPreviewHtml(state.awPlan)); return; }
   if(d.awgo !== undefined){
     const p = state.awPlan;
     if(!p || p.problems.length) return;
@@ -10519,9 +10546,9 @@ document.addEventListener("click", async e => {
         body: JSON.stringify({p_order: o.id, p_plan: p})});
       const j = await r.json().catch(() => null);
       if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
-      awShow(""); toast("Sent. The server writes it into Access in a few seconds.");
+      awShow(""); toast("Accepted. The server writes it into Access in a few seconds.");
       await awLoad(o); render(); awPoll(o.id);
-    }catch(err){ b.disabled = false; b.textContent = "Write Into Access"; toast(err.message || "Not sent"); }
+    }catch(err){ b.disabled = false; b.textContent = "Yes, I Have Fully Reviewed It"; toast(err.message || "Not sent"); }
     return;
   }
   if(d.awcancel !== undefined){
