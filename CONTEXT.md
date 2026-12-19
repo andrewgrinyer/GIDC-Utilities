@@ -487,3 +487,9 @@ not an error, which hid two silent failures. An RPC without
 - The Quotation Utility job shows a red banner with the prices (Quote Now, With the Changes, Difference) and three buttons: Approve No Price Change (only when the price is the same; next revision "Change Order 001" signed by the house signature with the contract's marks, plus a page saying so), Approve and Send to Sign (repriced, existing send to sign), Decline (reason required; order rows go back to the contract's colours, hardware is not set).
 - The portal order shows the hardware sign off and where the change order stands (form.changeOrder).
 - Tests: sql/tests/change-orders.sh, tests/final-measure-change-order.js, tests/change-order-review.js, tests/change-order-tick.js, tests/sold-order-portal.js.
+
+### Final Measure door from the dealer portal (Andrew 19 Dec): portal 2.35, Final Measure 1.30
+- On a Grinyer order made from a sold job (form.fromJob, not a split Part 2, which is not a Final Measure job), each door has an FM button beside its check. Only administrators and Grinyer logins see it; dealers never.
+- It opens finalmeasure.gidc.ca/#order=<order id>&door=<door number> in a popup over the order (an iframe; both sites are gidc.ca, so Final Measure keeps its own sign in there). Open in New Tab gives the same link. Final Measure opens that door, then takes the link off the address.
+- Final Measure tells the portal after each save (postMessage, order id only; the portal checks the origin). The portal then brings in only Final Measure's fields (width, height, hQty, hSize, paintColour, final per line; finalMeasure, changeOrder, status), so nothing typed on the portal is lost and a later portal save does not put back old sizes. It does the same on Close.
+- Test: tests/portal-final-measure-door.js.
