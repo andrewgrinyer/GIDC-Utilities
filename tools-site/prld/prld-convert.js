@@ -115,6 +115,7 @@
       lines.push(tag('Type', S(k.Type), K));
       if (dbl) lines.push(tag('PassiveType', S(k.Type3), K));
       if (k.Msr === 1) lines.push(tag('Measure', 'Yes', K));
+      else if (k.Msr !== 3) lines.push(tag('Measure', 'No', K)); // FDP writes No unless measured (3 = double, no line); Wendland door 2, 19 Dec
       lines.push(`${J}</Locks>`);
       if (dbl) {
         lines.push(tag('ActiveSide', LR(v.ActiveSide), J));
