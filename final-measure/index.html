@@ -247,13 +247,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.29.1"></script>
-<script src="prld-codec.js?v=1.29.1"></script>
-<script src="prld-templates.js?v=1.29.1"></script>
-<script src="prld-convert.js?v=1.29.1"></script>
+<script src="fflate.js?v=1.29.2"></script>
+<script src="prld-codec.js?v=1.29.2"></script>
+<script src="prld-templates.js?v=1.29.2"></script>
+<script src="prld-convert.js?v=1.29.2"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.29.1 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.29.2 · 19 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1095,8 +1095,9 @@ const BUMP_LESS = 0.75, MINI_VAL = 0.75, LEDGER_DEF = '75';
    height (Access writer thread, 19 Dec). */
 const isGlissade = r => /glissade|futura|moderna|inspira/i.test(String(r.doorStyle || ''));
 const canStrip = r => isBypass(r) && !isGdl(r);
-const canPine = r => (isBypass(r) && !isGdl(r)) || (isGdl(r) && !isGlissade(r) && (isBypass(r) || isBifold(r)));
-const pineOn = r => { const v = (r.final || {}).addPine; return canPine(r) && (v === 'yes' || (v !== 'no' && !isGdl(r))); };
+/* 1.29.2, Andrew 19 Dec: not asked on an interior bypass (Access always ticks it there), only on GDL doors */
+const canPine = r => isGdl(r) && !isGlissade(r) && (isBypass(r) || isBifold(r));
+const pineOn = r => canPine(r) && (r.final || {}).addPine === 'yes';
 const stripOn = r => canStrip(r) && (r.final || {}).floorStrip === 'yes';
 const OPT_KEYS = ['bumpStops', 'bifoldTrim', 'miniValance'];
 /* 1.29.1, Andrew 19 Dec: bump stops are on by default on every opening that has them
@@ -1154,7 +1155,7 @@ const LEN_TITLES = {bumpL: 'Bump stop length, left', bumpR: 'Bump stop length, r
 function pineStripHtml(r, gap){
   let h = '';
   if(canPine(r)) h += gap + '<label>Add pine</label>' + chips(YES_NO, pineOn(r) ? 'yes' : 'no', 'addPine', ' data-yn="1"') +
-    '<div class="was">' + (isGdl(r) ? 'Off unless ticked. ' : 'On unless taken off, as in Access. ') + '3/4" pine, taken off the door height in Access.</div>';
+    '<div class="was">Off unless ticked. 3/4" pine, taken off the door height in Access.</div>';
   if(canStrip(r)) h += gap + '<label>Floor strip</label>' + chips([['yes', 'Add Floor Strip'], ['no', 'No']], stripOn(r) ? 'yes' : 'no', 'floorStrip', ' data-yn="1"') +
     (stripOn(r) ? '<div class="was">1/2" thick, taken off the door length and both bump stops in Access.</div>' : '');
   return h;
@@ -1248,7 +1249,7 @@ function changes(r){
   if(isBifold(r) && f.bifoldTrim === 'yes') out.push('Bifold trim left ' + L('trimL') + ', right ' + L('trimR'));
   if(isBifold(r) && f.miniValance === 'yes') out.push('Top mini valance (opening height 3/4" less)');
   if(stripOn(r)) out.push('Floor strip added (1/2", off the door length and bump stops)');   // 1.29.1
-  if(canPine(r) && pineOn(r) !== !isGdl(r)) out.push(pineOn(r) ? 'Add pine (3/4" off the door height)' : 'No pine');
+  if(pineOn(r)) out.push('Add pine (3/4" off the door height)');
   if(isBarn(r)) out.push('Ledger board ' + sizeText(f.ledgerLen || LEDGER_DEF) + '"');
   if(f.handle === 'changed'){
     const h = f.newHandle || {};
