@@ -225,7 +225,25 @@ function Lookups($cn) {
   $Lk.types = @{};  foreach ($r in (Rows $cn "select * from [$($Lk.typeTable)]"))  { $Lk.types[[int]$r["DoorTypeID"]] = $r }
   $Lk.styles = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.styleTable)]")) { $Lk.styles[[int]$r["DoorStyleID"]] = $r }
   $Lk.colours = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.colourTable)]")) { $Lk.colours[[int]$r["DoorColourID"]] = $r }
+  # handles (Andrew 19 Dec): name -> id, from Access's own lists
+  $Lk.handleTypes = @{}; foreach ($r in (Rows $cn "select DoorHandleTypeID as I, DoorHandleType as N from def_DoorHandleTypes")) { $Lk.handleTypes[(Loose $r["N"])] = [int]$r["I"] }
+  $Lk.handleGroups = @{}; foreach ($r in (Rows $cn "select DoorHandleStyleID as I, DoorHandleStyle as N from def_DoorHandleStyles")) { $Lk.handleGroups[(Loose $r["N"])] = [int]$r["I"] }
+  $Lk.handles = @{}; foreach ($r in (Rows $cn "select DoorHandleID as I, DoorHandle as N from def_DoorHandles")) { $Lk.handles[(Loose $r["N"])] = [int]$r["I"] }
+  $Lk.trims = @{}; foreach ($r in (Rows $cn "select DoorTrimStyleID as I, DoorTrimStyle as N from def_DoorTrimStyles")) { $Lk.trims[(Loose $r["N"])] = [int]$r["I"] }
+  $Lk.finishes = @{}; foreach ($r in (Rows $cn "select DoorHandleFinishID as I, DoorHandleFinish as N from def_DoorHandleFinishes")) { $Lk.finishes[(Loose $r["N"])] = [int]$r["I"] }
+  $Lk.customColour = IdByName $cn "def_DoorColours" "DoorColourID" "DoorColourName" "Custom Colour"
   return $Lk
+}
+# a name off a list -> its id; "" -> 0; a name Access does not have -> $null
+function ById($map, $name) { $n = Loose $name; if (-not $n) { return 0 }; if ($map.ContainsKey($n)) { return $map[$n] }; return $null }
+# a Glissade colour of one kind (DoorFrameColour, DoorInsertType, DoorInsertColour) for one product type
+function GdlColour($Lk, [int] $prod, [string] $flag, [string] $name) {
+  $n = Loose $name; if (-not $n) { return 0 }
+  foreach ($id in $Lk.colours.Keys) {
+    $r = $Lk.colours[$id]
+    if ([int]$r["DoorProductTypeID"] -eq $prod -and (B $r[$flag]) -and (Loose $r["DoorColourName"]) -eq $n) { return [int]$id }
+  }
+  return $null
 }
 function StyleName($row) {
   foreach ($k in @("DoorStyleMktgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
@@ -282,10 +300,31 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       if (-not $Lk.types.ContainsKey($tid)) { $bad += "Door $($l.openingText): door type $tid is not in Access" }
       if (-not $sid) { $bad += "Door $($l.openingText): style '$($l.style)' is not in Access" }
       $cid = Resolve-Colour $Lk $l
-      $custom = (Str $l.paint) -match '^custom'
-      if (-not $cid -and -not $custom -and (Str $l.paint)) { $bad += "Door $($l.openingText): paint '$($l.paint)' is not in Access" }
+      # a colour Access does not list goes in as Custom Colour with its name, as the office does it
+      if (-not $cid -and (Str $l.paint)) { $cid = $Lk.customColour }
       if ($null -eq $l.opening -or "$($l.opening)" -notmatch '^\d+$') { $bad += "Door $($l.openingText): door number is not a whole number" }
-      $resolved += @{ line = $l; styleId = $sid; colourId = $cid }
+      $x = @{ line = $l; styleId = $sid; colourId = $cid; panelStyles = @() }
+      # handles
+      $x.hType = ById $Lk.handleTypes $l.handleType;    if ($null -eq $x.hType) { $bad += "Door $($l.openingText): handle type '$($l.handleType)' is not in Access" }
+      $x.hGroup = ById $Lk.handleGroups $l.handleGroup; if ($null -eq $x.hGroup) { $bad += "Door $($l.openingText): handle style '$($l.handleGroup)' is not in Access" }
+      $x.hId = ById $Lk.handles $l.handle;              if ($null -eq $x.hId) { $bad += "Door $($l.openingText): handle '$($l.handle)' is not in Access" }
+      $x.hTrim = ById $Lk.trims $l.trim;                if ($null -eq $x.hTrim) { $bad += "Door $($l.openingText): trim style '$($l.trim)' is not in Access" }
+      $x.hFinish = ById $Lk.finishes $l.handleFinish;   if ($null -eq $x.hFinish) { $bad += "Door $($l.openingText): handle finish '$($l.handleFinish)' is not in Access" }
+      # Glissade frame and insert, from the style's own product type
+      $prod = $(if ($sid -and -not (Blank $Lk.styles[[int]$sid]["DoorProductTypeID"])) { [int]$Lk.styles[[int]$sid]["DoorProductTypeID"] } else { [int]$l.productTypeId })
+      $x.frame = GdlColour $Lk $prod "DoorFrameColour" $l.frameColour;     if ($null -eq $x.frame) { $bad += "Door $($l.openingText): frame colour '$($l.frameColour)' is not in Access for this Glissade" }
+      $x.insType = GdlColour $Lk $prod "DoorInsertType" $l.insertType;     if ($null -eq $x.insType) { $bad += "Door $($l.openingText): insert '$($l.insertType)' is not in Access for this Glissade" }
+      $x.insColour = GdlColour $Lk $prod "DoorInsertColour" $l.insertColour; if ($null -eq $x.insColour) { $bad += "Door $($l.openingText): insert colour '$($l.insertColour)' is not in Access for this Glissade" }
+      # a style per door (mixed door types)
+      foreach ($pn in @($l.panels)) {
+        $ps = $sid
+        if ((Str $pn.style) -and (Str $pn.style) -ne (Str $l.style)) {
+          $ps = Resolve-Style $Lk ([pscustomobject]@{ style = $pn.style; styleIdHint = $pn.styleIdHint })
+          if (-not $ps) { $bad += "Door $($l.openingText) $($pn.number)$($pn.position): style '$($pn.style)' is not in Access" }
+        }
+        $x.panelStyles += $ps
+      }
+      $resolved += $x
     }
     if ($bad.Count) { return @{ status = "refused"; message = ($bad -join "; ") } }
 
@@ -330,6 +369,64 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $made.product_selected_id = $psId; $made.product_details = $nDet
         $logRows.Add("Clients,$clientId"); $logRows.Add("Contacts,$contactId"); $logRows.Add("Addresses,$addressId")
         $logRows.Add("Estimates,$estimateId"); $logRows.Add("Orders,$orderId"); $logRows.Add("ProductsSelectedList,$estimateId"); $logRows.Add("ProductsSelected,$psId")
+      } elseif ($kind -eq "split") {
+        # Part 2 of a split (Andrew 11 Dec): its own new estimate and job under the
+        # first part's customer; its doors are then deleted from the first part's job
+        $parentId = [int]$plan.parentAccessOrderId
+        $po = One $cn "select * from Orders where OrderID = $parentId"
+        if (-not $po) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access has no job with OrderID $parentId (the first part). Nothing written." } }
+        $pe = One $cn "select * from Estimates where EstimateID = $([int]$po['EstimateID'])"
+        if (-not $pe) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "The first part's job has no estimate in Access. Nothing written." } }
+        $estNo = [int](One $cn "select max(EstimateNo) as M from Estimates")["M"] + 1
+        $ordNo = [int](One $cn "select max(OrderNo) as M from Orders")["M"] + 1
+        $keep = { param($row, $k) if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { $row[$k] } else { $null } }
+        $estimateId = Insert $cn "Estimates" ([ordered]@{ EstimateNo = $estNo; ClientID = (& $keep $pe "ClientID"); ContactID = (& $keep $pe "ContactID")
+          FirstName = (& $keep $pe "FirstName"); LastName = (& $keep $pe "LastName"); PhoneNumbers = (& $keep $pe "PhoneNumbers")
+          AddressID = (& $keep $pe "AddressID"); Address1 = (& $keep $pe "Address1"); City = (& $keep $pe "City"); Province = (& $keep $pe "Province")
+          SalesAssociateID = (& $keep $pe "SalesAssociateID"); EstimateStatusID = $Lk.estimateStatus; LeadSourceID = (& $keep $pe "LeadSourceID")
+          Price = $(if ($plan.house) { [decimal]0 } else { [decimal]$plan.fixed.price }); DateTimeCreated = $now; CreatedBy = $createdBy
+          LocationID = (& $keep $pe "LocationID"); SaleTypeID = (& $keep $pe "SaleTypeID") })
+        $orderId = Insert $cn "Orders" ([ordered]@{ OrderNo = $ordNo; EstimateID = $estimateId; SalesDate = $now.Date; DepositTaken = $false
+          InstallTime = 0; OrderStatusID = $Lk.orderStatus; ClientID = (& $keep $po "ClientID"); ContactID = (& $keep $po "ContactID"); AddressID = (& $keep $po "AddressID")
+          MaterialsOrdered = $false; PreInstallMeetingRequired = $false; DateTimeCreated = $now; CreatedBy = $createdBy
+          SalesAssociateSoldID = (& $keep $po "SalesAssociateSoldID"); SupplierOrderDoors = $false; SupplierOrderSGA = $false; SupplierOrderHardware = $false
+          DealerID = $(if ($po.ContainsKey("DealerID") -and -not (Blank $po["DealerID"])) { [int]$po["DealerID"] } else { 0 }) })
+        [void]$cn.Execute("update Estimates set OrderID = $orderId where EstimateID = $estimateId")
+        [void](Insert $cn "ProductsSelectedList" ([ordered]@{ EstimateID = $estimateId; ProductsList = "Doors" }))
+        $tpl = One $cn ("select top 1 ps.ProductSelectedID as P, ps.OrderID as O from ProductsSelected as ps where ps.EstimateID = $([int]$pe['EstimateID']) and ps.ProductTypeID = $($Lk.productDoors) order by ps.ProductSelectedID desc")
+        if (-not $tpl) {
+          $tpl = One $cn ("select top 1 ps.ProductSelectedID as P, ps.OrderID as O from ProductsSelected as ps inner join Estimates as e on e.EstimateID = ps.EstimateID " +
+                          "where e.SaleTypeID = $($Lk.saleType) and ps.ProductTypeID = $($Lk.productDoors) order by ps.ProductSelectedID desc")
+        }
+        if (-not $tpl) { throw "No Doors product rows to copy." }
+        $psId = Insert $cn "ProductsSelected" ([ordered]@{ ProductTypeID = $Lk.productDoors; EstimateID = $estimateId
+          OrderID = $(if (Blank $tpl["O"]) { $null } else { $orderId }); Selected = $true; DateTimeCreated = $now; CreatedBy = $createdBy })
+        $nDet = 0
+        foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
+          [void](Insert $cn "ProductsSelectedDetails" ([ordered]@{ ProductSelectedID = $psId; ProductTypeDetailID = [int]$d["D"]
+            ProductTypeDetailValue_Checkbox = $(if (Blank $d["C"]) { $null } else { [int]$d["C"] }); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
+        }
+        # the moved doors come off the first part's job; a full copy of each row is kept
+        $deleted = @()
+        foreach ($n in @($plan.moveOpenings)) {
+          foreach ($dl in (Rows $cn "select * from DoorOrders where OrderID = $parentId and DoorOpeningNumber = $([int]$n)")) {
+            $pp = Rows $cn "select * from DoorOrderPanels where DoorOrderID = $([int]$dl['DoorOrderID'])"
+            $deleted += [ordered]@{ line = $dl; panels = @($pp) }
+            [void]$cn.Execute("delete from DoorOrderPanels where DoorOrderID = $([int]$dl['DoorOrderID'])")
+            [void]$cn.Execute("delete from DoorOrders where DoorOrderID = $([int]$dl['DoorOrderID'])")
+            $logRows.Add("DELETED DoorOrders,$([int]$dl['DoorOrderID'])")
+          }
+        }
+        $left = [int](One $cn ("select count(*) as N from DoorOrders where OrderID = $parentId and DoorOpeningNumber in (" + ((@($plan.moveOpenings) | ForEach-Object { [int]$_ }) -join ",") + ")"))["N"]
+        if ($left -gt 0) { throw "The moved doors are still on the first part's job after deleting them." }
+        $delDir = Join-Path $WorkDir "deleted"
+        if (-not (Test-Path -LiteralPath $delDir)) { New-Item -ItemType Directory -Path $delDir -Force | Out-Null }
+        $delFile = Join-Path $delDir ("job{0}-order{1}-{2}.json" -f $jobId, $parentId, (Get-Date).ToString("yyyyMMdd-HHmmss"))
+        [IO.File]::WriteAllText($delFile, (ConvertTo-Json -InputObject @($deleted) -Depth 6), (New-Object Text.UTF8Encoding($false)))
+        $made.estimate_id = $estimateId; $made.estimate_no = $estNo; $made.order_id = $orderId; $made.order_no = $ordNo
+        $made.product_selected_id = $psId; $made.product_details = $nDet
+        $made.parent_order_id = $parentId; $made.parent_order_no = $po["OrderNo"]; $made.deleted_lines = @($deleted).Count; $made.deleted_copy = $delFile
+        $logRows.Add("Estimates,$estimateId"); $logRows.Add("Orders,$orderId"); $logRows.Add("ProductsSelectedList,$estimateId"); $logRows.Add("ProductsSelected,$psId")
       } else {
         $orderId = [int]$plan.accessOrderId
         $o = One $cn "select OrderID, OrderNo from Orders where OrderID = $orderId"
@@ -351,7 +448,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorOpeningWidth = N $l.openW; DoorOpeningHeight = N $l.openH
           DoorOrderWidth = N $l.orderW; DoorOrderHeight = N $l.orderH; DoorOrderThickness = Str $l.thickness
           DoorOrderOverlap = N $l.overlap; DoorNote = $(if (Str $l.note) { Str $l.note } else { $null })
-          DoorStyleModelList = StyleName $st
+          DoorStyleModelList = $(if ((Str $l.model) -and $prodId -ne 1) { ((StyleName $st) + " " + (Str $l.model)).Trim() } else { StyleName $st })   # Glissade: "Glassade Square 9"
           DoorResizedWidth = N $l.resizedW; DoorResizedHeight = N $l.resizedH
           DoorCutOnRouter = B $l.cutOnRouter; DoorBoreHandleHole = B $l.bore
           DoorPaintColourID = $(if ($x.colourId) { [int]$x.colourId } else { 0 }); DoorPaintColourName = $(if ($paintName) { $paintName } else { $null })
@@ -361,7 +458,8 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorAddPine = $false; DoorAddFloorStrip = $false
           DoorValanceLength = N $l.valance; DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
           DoorBumpStops = B $l.bumpStops; DoorBumpStopLength_L = N $l.bumpL; DoorBumpStopLength_R = N $l.bumpR
-          DoorHandleTypeID = 0; DoorHandleFinishID = 0; DoorHandleStyleID = 0; DoorHandleID = 0; DoorTrimStyleID = 0
+          DoorHandleTypeID = [int]$x.hType; DoorHandleFinishID = [int]$x.hFinish; DoorHandleStyleID = [int]$x.hGroup; DoorHandleID = [int]$x.hId; DoorTrimStyleID = [int]$x.hTrim
+          DoorFrameColourID = $(if ($x.frame) { [int]$x.frame } else { $null }); DoorInsertTypeID = $(if ($x.insType) { [int]$x.insType } else { $null }); DoorInsertColourID = $(if ($x.insColour) { [int]$x.insColour } else { $null })
           DoorBarnTrack = B $l.barnTrack
           DoorOrderStatusID = $Lk.doorOrderStatus; DoorProductionStatusID = $Lk.doorProdStatus
           DoorReviewed = $true; DateTimeReviewedBy = $now; DoorReviewedBy = $reviewer
@@ -371,8 +469,10 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         }
         $doId = Insert $cn "DoorOrders" $v
         $made.door_order_ids += $doId; $logRows.Add("DoorOrders,$doId")
+        $pk = 0
         foreach ($p in @($l.panels)) {
-          $panelId = Insert $cn "DoorOrderPanels" ([ordered]@{ DoorOrderID = $doId; DoorStyleID = [int]$x.styleId
+          $panelStyle = $(if (@($x.panelStyles).Count -gt $pk -and $x.panelStyles[$pk]) { [int]$x.panelStyles[$pk] } else { [int]$x.styleId }); $pk++
+          $panelId = Insert $cn "DoorOrderPanels" ([ordered]@{ DoorOrderID = $doId; DoorStyleID = $panelStyle
             DoorModel = $(if (Str $p.model) { Str $p.model } else { $null }); DoorNumber = [int]$p.number; DoorPosition = Str $p.position
             DoorActive = B $p.active; DoorPin = B $p.pin })
           $made.panel_ids += $panelId; $logRows.Add("DoorOrderPanels,$panelId")
@@ -414,7 +514,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
 }
 

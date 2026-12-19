@@ -10166,17 +10166,58 @@ function awPanels(r, t, style, model){
   for(let d = 0; d < Math.max(1, q); d++) add(d + 1, L[d], q > 1 && d === 0 && [2, 7, 8, 10].indexOf(t) !== -1, false);
   return out;
 }
+/* Andrew 19 Dec: handles, router and stop, Glissade frame and insert and
+   mixed door picks come from the Quotation Utility job (Grinyer orders).
+   Names are sent as Access calls them; the server finds the ids in
+   Access's own lists and refuses a name it cannot find. */
+const AW_HANDLE_TYPE = {"bifold knob": "BiFold Knob", "finger pull round": "Finger Pull Round",
+  "finger pull square": "Finger Pull Square", "passage": "Passage", "privacy": "Privacy", "dummy": "Dummy",
+  "keyed": "Keyed", "passage/dummy": "Passage & Dummy", "privacy/dummy": "Privacy & Dummy",
+  "barn door": "Barn Handle", "pocket": "Pocket Door Latch", "customer supplied": "Customer Supplied"};
+const AW_HANDLE_GROUP = {R: "Schlage Residential", C: "Schlage Custom"};
+const AW_HANDLE_FIX = {lattitude: "Latitude"};
+/* Quotation Utility insert -> Access Insert Type + Insert Colour (checked on
+   the Access lines that have them: White Lacobel = Lacobel + White, Clear
+   Mirror = Clear Mirror + N/A). Black Lacobel is a guess, asked. */
+const AW_INSERT = {"frosted glass": ["Frosted Glass", "N/A"], "white lacobel": ["Lacobel", "White"],
+  "black lacobel": ["Lacobel", "Satin Black"], "white mirror strip": ["Lacobel w/ Mirror Strip", "White"],
+  "black mirror strip": ["Black Lacobel w/ Mirror Strip", "N/A"], "clear mirror": ["Clear Mirror", "N/A"]};
+const awNone = v => { const x = String(v == null ? "" : v).trim(); return !x || /^n[\\/]?a$/i.test(x) ? "" : x; };
+function awHandle(src, problems){
+  const out = {type: "", group: "", handle: "", trim: "", finish: ""};
+  const ty = awNone(src.handleType);
+  if(ty){ out.type = AW_HANDLE_TYPE[ty.toLowerCase()] || ""; if(!out.type) problems.push("handle type \"" + ty + "\" has no match in Access"); }
+  const st = awNone(src.handleStyle);
+  if(st){
+    const m = /^\s*([RC])\s*-\s*(\S+)\s+(.+?)\s*$/i.exec(st);
+    if(!m) problems.push("handle style \"" + st + "\" is not in the R - / C - form");
+    else {
+      out.group = AW_HANDLE_GROUP[m[1].toUpperCase()];
+      out.handle = AW_HANDLE_FIX[m[2].toLowerCase()] || m[2];
+      out.trim = m[3];
+    }
+  }
+  out.finish = awNone(src.hwColour);
+  return out;
+}
+let awExtrasNow = null;          // set by accessPlan for one call
 function awLine(r, i, order, house){
+  const ex = (awExtrasNow || {})[String(r.opening || "").trim()] || {};
   const tp = awTemplate();
   const numOr0 = v => { const n = Number(v); return isFinite(n) && String(v).trim() !== "" ? n : 0; };
   const problems = [], warn = [];
   const t = numOr0(lookUp(tp.data, r.doorType, 8, 3, 300, TYPE_ALIAS));
   const core = lookUp(tp.data, r.productType, 3, 3, 300);
   const thick = lookUp(tp.data, r.productType, 3, 4, 300);
-  const styleName = isCustomStyle(r.doorStyle) ? (customStyleName(r) || "") : String(r.doorStyle || "").trim();
-  const styleId = numOr0(lookUp(tp.styles, r.doorStyle, 2, 7, 300));
-  const prodId = numOr0(lookUp(tp.styles, r.doorStyle, 2, 9, 300));
-  const model = lookUp(tp.styles, r.doorStyle, 2, 10, 300);
+  /* mixed door picks (Quotation Utility Mix Door Types): the line takes door A */
+  const mix = house && Array.isArray(ex.mix) && ex.mix.length > 1 ? ex.mix : null;
+  const styleSrc = mix && mix[0].style ? mix[0].style : r.doorStyle;
+  const styleName = isCustomStyle(styleSrc) ? (customStyleName(r) || "") : String(styleSrc || "").trim();
+  const styleId = numOr0(lookUp(tp.styles, styleSrc, 2, 7, 300));
+  const prodId = numOr0(lookUp(tp.styles, styleSrc, 2, 9, 300));
+  const model = lookUp(tp.styles, styleSrc, 2, 10, 300);
+  /* Glissade (GDL) lines: Access holds Door Core 0 and Thickness 0 (every GDL line there) */
+  const gdlLine = prodId === 2 || prodId === 3;
   const paint = String(paintOf(r, order) || "").trim();
   const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
   /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
@@ -10185,8 +10226,8 @@ function awLine(r, i, order, house){
     " is not a whole number, and Access's Opening # only holds whole numbers");
   if(!t) problems.push("door type \"" + (r.doorType || "") + "\" is not on Access's list");
   if(!styleName) problems.push("no door style");
-  if(isCustomStyle(r.doorStyle)) warn.push("custom style \"" + styleName + "\": the server writes it only if Access has a style by that name");
-  if(!core || !thick) problems.push("product \"" + (r.productType || "") + "\" is not on Access's list");
+  if(isCustomStyle(styleSrc)) warn.push("custom style \"" + styleName + "\": the server writes it only if Access has a style by that name");
+  if(!gdlLine && (!core || !thick)) problems.push("product \"" + (r.productType || "") + "\" is not on Access's list");
   const sz = awSizes(r, t, house);
   sz.problems.forEach(p => problems.push(p));
   if(Array.isArray(r.leaves) && r.leaves.length) problems.push("one door of a split pair: split parts are written in the next step");
@@ -10206,6 +10247,28 @@ function awLine(r, i, order, house){
   if(f.bifoldTrim === "yes") noteBits.push("Bifold Trim L " + (f.trimL || "?") + " R " + (f.trimR || "?"));
   if(f.miniValance === "yes") noteBits.push("Top Mini Valance");
   if(AW_BARN.indexOf(t) !== -1 && f.ledgerLen) noteBits.push("Ledger Board " + f.ledgerLen);
+  const gdl = gdlLine;
+  /* Glissade frame and insert: on the line from door A; a door that differs goes in the note */
+  const insA = mix ? (mix[0].insert || ex.insertColour || "") : (ex.insertColour || "");
+  if(mix){
+    if(mix.length !== doorsFor(r)) problems.push("the Quotation Utility mixes " + mix.length + " doors but the line has " + doorsFor(r));
+    mix.forEach((m, k) => {
+      if(!k) return;
+      const bits = [];
+      if((m.style || "") !== (mix[0].style || "")) bits.push(m.style || "(no style)");
+      if((m.product || "") !== (mix[0].product || "") && m.product) bits.push(m.product);
+      if(gdl && (m.insert || "") !== (mix[0].insert || "") && m.insert) bits.push(m.insert + " insert");
+      if(bits.length) noteBits.push("Door " + "ABCDEFGH"[k] + ": " + bits.join(", "));
+    });
+  }
+  const insert = gdl && awNone(insA) ? AW_INSERT[awNone(insA).toLowerCase()] : null;
+  if(gdl && awNone(insA) && !insert) problems.push("Glissade insert \"" + insA + "\" has no match in Access");
+  if(gdl && awNone(insA) && /black lacobel/i.test(insA)) warn.push("Black Lacobel is written as Insert Type Lacobel, Insert Colour Satin Black");
+  if(gdl && house && !awNone(ex.frameColour)) warn.push("Glissade frame colour " + ex.frameColour);
+  const hd = house ? awHandle({handleType: ex.handleType != null ? ex.handleType : (r.sold || {}).handleType,
+                               handleStyle: ex.handleStyle != null ? ex.handleStyle : (r.sold || {}).handleStyle,
+                               hwColour: ex.hwColour != null ? ex.hwColour : (r.sold || {}).hwColour}, problems)
+                   : {type: "", group: "", handle: "", trim: "", finish: ""};
   let note = noteBits.join(", ");
   if(note.length > NOTE_MAX){ warn.push("note cut to " + NOTE_MAX + " characters"); note = note.slice(0, NOTE_MAX); }
   if(!paint) warn.push("no paint colour");
@@ -10215,7 +10278,7 @@ function awLine(r, i, order, house){
   const line = {
     row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
     location: r.location || "", doorType: r.doorType || "", typeId: t,
-    productTypeId: prodId, core: core || "", thickness: thick || "",
+    productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
     qty: doorsFor(r),
     openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
     resizedW: sz.resizedW, resizedH: sz.resizedH, cutW: sz.cutW, cutH: sz.cutH,
@@ -10225,14 +10288,21 @@ function awLine(r, i, order, house){
     cutOnRouter: swing, bore: bore,
     magCatch: t === 7, astragal: t === 8, flushBolt: t === 8, barnTrack: AW_BARN.indexOf(t) !== -1,
     jamb: isPreHung(r), jambThickness: isPreHung(r) ? String(r.jambW || "") : "0",
-    routerStop: false,                         // Quotation Utility only, not carried yet; dealers always off
+    routerStop: !!(house && awYes(ex.routerStop)),   // Quotation Utility only; dealers always off (Andrew 14 Dec)
+    handleType: hd.type, handleGroup: hd.group, handle: hd.handle, trim: hd.trim, handleFinish: hd.finish,
+    frameColour: gdl ? awNone(ex.frameColour) : "", insertType: insert ? insert[0] : "", insertColour: insert ? insert[1] : "",
     reRail: yes(r.reRail), reStile: yes(r.reStile),
     hingeQty: swing ? hq : null, hingeSize: swing ? hg.size : null, hingeRadius: swing ? hg.radius : null,
     bumpStops: bump,
     bumpL: bump ? awN(f.bumpL) : null, bumpR: bump ? awN(f.bumpR) : null,
     valance: AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
     note: note,
-    panels: awPanels(r, t, styleName, model == null ? "" : String(model)),
+    panels: awPanels(r, t, styleName, model == null ? "" : String(model)).map((p, k) => {
+      if(!mix || !mix[k] || !mix[k].style) return p;
+      const sid = numOr0(lookUp(tp.styles, mix[k].style, 2, 7, 300)), md = lookUp(tp.styles, mix[k].style, 2, 10, 300);
+      return Object.assign(p, {style: String(mix[k].style).trim(), styleIdHint: sid, model: md == null ? "" : String(md)});
+    }),
+    mixed: !!mix,
     problems: problems, warnings: warn
   };
   if(bump && (line.bumpL == null || line.bumpR == null)) problems.push("bump stops ticked without both lengths");
@@ -10240,18 +10310,26 @@ function awLine(r, i, order, house){
 }
 /* the whole plan for one order. dd = the dealer's details as Access holds
    them (street, city, province, phone), read off its last order there. */
-function accessPlan(order, dealer, dd, me){
+function accessPlan(order, dealer, dd, me, extras, parent){
   const o = asBuilt(order);
-  const house = awIsHouse(order, dealer);
+  const house = awIsHouse(order, dealer) || !!(parent && awIsHouse(parent, dealer));
+  awExtrasNow = extras || null;
   const problems = [], warnings = [];
   const rows = (o.form.rows || []);
   if(!rows.length) problems.push("the order has no doors");
   const lines = rows.map((r, i) => awLine(r, i, o, house));
+  awExtrasNow = null;
   const seen = {};
   lines.forEach(l => { if(l.opening != null){ if(seen[l.opening]) l.problems.push("door number " + l.opening + " is on two lines"); seen[l.opening] = 1; } });
-  if(order.split_of) problems.push("this is a split part: split parts are written in the next step");
   let client = null;
-  if(house){
+  const split = !!order.split_of;
+  if(split){
+    /* Andrew 11 Dec: Part 2 gets its own new Access job (under the same
+       customer), and its doors are deleted from the first part's job */
+    if(!parent) problems.push("the first part of this split is not loaded");
+    else if(!parent.access_order_id) problems.push("write (or link) the first part into Access first");
+    if(order.access_order_id) problems.push("this split part is already linked to an Access job");
+  } else if(house){
     if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
   } else {
     if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
@@ -10274,8 +10352,15 @@ function accessPlan(order, dealer, dd, me){
     l.problems.forEach(p => problems.push("Door " + (l.openingText || "?") + ": " + p));
     l.warnings.forEach(p => warnings.push("Door " + (l.openingText || "?") + ": " + p));
   });
+  const moved = split ? lines.map(l => l.opening).filter(n => n != null) : [];
+  if(split && parent && parent.access_order_id)
+    warnings.push("doors " + moved.join(", ") + " will be deleted from Access job " + (parent.access_order_no || parent.access_order_id) +
+                  " (the first part); a full copy of each deleted row is kept so it can be put back");
   return {
-    v: AW_VERSION, kind: house ? "doors" : "new", order: order.id,
+    v: AW_VERSION, kind: split ? "split" : (house ? "doors" : "new"), order: order.id,
+    parentOrder: split && parent ? parent.id : null,
+    parentAccessOrderId: split && parent ? (parent.access_order_id || null) : null,
+    moveOpenings: moved, house: house,
     orderName: order.order_ref || "", dealerCode: String(order.customer_name || "").trim(),
     accessOrderId: order.access_order_id || null,
     fixed: AW_FIXED, cutRule: AW_CUT_RULE, client: client,
@@ -10288,9 +10373,15 @@ function accessPlan(order, dealer, dd, me){
 
 /* ---------------- the panel and the preview ---------------- */
 async function awLoad(o){
-  state.aw = {job: null, dd: null, err: "", busy: false, open: false};
+  state.aw = {job: null, dd: null, err: "", busy: false, open: false, extras: null};
   if(!isAdmin() || !o || !o.id) return;
   try{
+    const root = o.split_of ? (state.orders || []).find(x => x.id === o.split_of) : o;
+    if(root && root.form && root.form.fromJob){
+      const e = await sb("/rest/v1/rpc/gidc_access_job_extras", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id})});
+      if(e.ok) state.aw.extras = await e.json();
+    }
     const r = await sb("/rest/v1/access_write_jobs?select=id,kind,status,message,result,requested_at,done_at&order_id=eq." +
       encodeURIComponent(o.id) + "&order=id.desc&limit=20", {headers: headers()});
     if(r.ok){
@@ -10350,6 +10441,10 @@ function awPreviewHtml(p){
       row("Created By", F.createdBy, "CreatedBy") + row("Estimate #", "next number", "EstimateNo") + "</table>" +
       "<h4>Job</h4><table class=\"aw\">" + row("Job #", "next number", "OrderNo") + row("Order Status", F.orderStatus, "OrderStatusID") +
       row("Sales Date", p.salesDate, "SalesDate") + row("Sold By", F.salesAssociate, "SalesAssociateSoldID") + "</table>";
+  } else if(p.kind === "split"){
+    h += "<p class=\"hint\">Second part of a split: a new estimate and job in Access under the same customer as the first part (Access job id " +
+         esc(p.parentAccessOrderId || "?") + "). Doors " + esc(p.moveOpenings.join(", ")) + " are then deleted from the first part's job; " +
+         "a full copy of every deleted row is kept so it can be put back.</p>";
   } else {
     h += "<p class=\"hint\">Grinyer order: the customer and the job are already in Access (id " + esc(p.accessOrderId || "?") +
          "). Only the doors are written, and only if that job has no doors yet. Its price is left as it is.</p>";
@@ -10378,9 +10473,14 @@ function awPreviewHtml(p){
       (l.hingeQty != null || l.hingeSize != null ? row("Hinges", (l.hingeQty || "?") + " \u00d7 " + (l.hingeSize || "?") + '" R ' + (l.hingeRadius || "?"), "DoorHingeQuantity, Size, Radius") : "") +
       row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
       (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
+      (l.handleType || l.handle || l.handleFinish ? row("Handle", [l.handleType, l.handleGroup, l.handle, l.trim, l.handleFinish].filter(Boolean).join(", "),
+        "DoorHandleTypeID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID, DoorHandleFinishID") : "") +
+      (l.frameColour ? row("Frame Colour", l.frameColour, "DoorFrameColourID") : "") +
+      (l.insertType ? row("Insert", l.insertType + ", " + l.insertColour, "DoorInsertTypeID, DoorInsertColourID") : "") +
       row("Custom Note", l.note, "DoorNote") +
-      row("Door # and Position", l.panels.map(x => x.number + x.position + (x.active ? " Active" : "") + (x.pin ? " Pin" : "")).join(", "), "DoorOrderPanels") +
-      row("Door Order Status", "Ready to Order", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
+      row("Door # and Position", l.panels.map(x => x.number + x.position + (x.active ? " Active" : "") + (x.pin ? " Pin" : "") +
+        (l.mixed ? " " + x.style : "")).join(", "), "DoorOrderPanels") +
+      row("Door Order Status", "Incomplete", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
       row("Door Order Reviewed", "Ticked, by " + (p.reviewedBy || "you"), "DoorReviewed") +
       (l.problems.length ? '<tr><td colspan="3" class="red-cell">' + l.problems.map(esc).join("<br>") + "</td></tr>" : "") +
       "</table></details>";
@@ -10403,7 +10503,8 @@ document.addEventListener("click", async e => {
   if(d.awclose !== undefined){ awShow(""); return; }
   if(d.awprev !== undefined){
     const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
-    state.awPlan = accessPlan(o, dealer, (state.aw || {}).dd, state.me);
+    state.awPlan = accessPlan(o, dealer, (state.aw || {}).dd, state.me, (state.aw || {}).extras,
+      o.split_of ? (state.orders || []).find(x => x.id === o.split_of) : null);
     awShow(awPreviewHtml(state.awPlan));
     return;
   }

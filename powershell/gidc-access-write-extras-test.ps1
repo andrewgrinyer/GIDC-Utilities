@@ -1,0 +1,128 @@
+# =====================================================================
+#  GIDC  ·  Write To Access: the extras, on the TEST copy   (19 Dec 2026)
+#
+#  Andrew 19 Dec: "add the split parts, mixed styles and Glissade frame and
+#  insert, router and stop and handles". This writes one made up order
+#  "TST Extras" into the shared TEST back end with the real writer:
+#    door 1  single swing, handle Passage / Schlage Residential / Latitude /
+#            Camelot / Matte Black, Router and Stop ticked
+#    door 2  3 door bypass, mixed styles (A Benton, B Rosario, C Kingston)
+#    door 3  Glissade bypass, frame and insert from Access's own lists
+#  then writes Part 2 of a split that moves door 2 to its own new job and
+#  deletes it from the first job, and reads everything back.
+#
+#  Only the TEST back end is opened. The live Grinyer_be.accdb is not touched.
+# =====================================================================
+param([string] $Target = "D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb")
+$ErrorActionPreference = "Stop"
+if ((Split-Path $Target -Leaf) -notmatch 'TEST') { throw "The target must be a TEST file: $Target" }
+if (-not (Test-Path -LiteralPath $Target)) { throw "No TEST back end at $Target" }
+$dir = "C:\GIDC\access-write\test"
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+. (Join-Path $PSScriptRoot "gidc-access-write.ps1") -NoRun -TestDatabase $Target -WorkDir $dir -KeepBackups 3
+if ($WriteDatabase -ne $Target) { throw "The writer is not pointed at the TEST copy; stopping." }
+
+$plans = Join-Path $PSScriptRoot "access-write-plans"
+$base = Get-Content -LiteralPath (Join-Path $plans "plan-like-5211.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$swing = (Get-Content -LiteralPath (Join-Path $plans "plan-like-5293.json") -Raw -Encoding UTF8 | ConvertFrom-Json).lines[0]
+$byp = @($base.lines | Where-Object { [int]$_.typeId -eq 4 })[0]
+
+# a Glissade style, frame and insert straight from Access's own lists
+$cn = Open-Db $Target
+try {
+  $g = One $cn "select top 1 DoorStyleID, DoorStyleMktgName, DoorProductTypeID from def_DoorStyles where DoorProductTypeID in (2, 3) and DoorStyleMktgName is not null order by DoorStyleID"
+  $gp = [int]$g["DoorProductTypeID"]
+  $fr = One $cn "select top 1 DoorColourName from def_DoorColours where DoorProductTypeID = $gp and DoorFrameColour = true order by DoorColourID"
+  $it = One $cn "select top 1 DoorColourName from def_DoorColours where DoorProductTypeID = $gp and DoorInsertType = true and DoorColourName = 'Lacobel'"
+  if (-not $it) { $it = One $cn "select top 1 DoorColourName from def_DoorColours where DoorProductTypeID = $gp and DoorInsertType = true order by DoorColourID" }
+  $ic = One $cn "select top 1 DoorColourName from def_DoorColours where DoorProductTypeID = $gp and DoorInsertColour = true and DoorColourName = 'White'"
+  if (-not $ic) { $ic = One $cn "select top 1 DoorColourName from def_DoorColours where DoorProductTypeID = $gp and DoorInsertColour = true order by DoorColourID" }
+} finally { $cn.Close() }
+Write-Host ("Glissade for the test: style {0} '{1}' (product {2}), frame '{3}', insert '{4}' '{5}'" -f $g["DoorStyleID"], $g["DoorStyleMktgName"], $gp, $fr["DoorColourName"], $it["DoorColourName"], $ic["DoorColourName"]) -ForegroundColor Cyan
+
+function Copy-Line($l) { return ($l | ConvertTo-Json -Depth 6 | ConvertFrom-Json) }
+function Set-P($o, $k, $v) { if ($o.PSObject.Properties[$k]) { $o.$k = $v } else { $o | Add-Member -NotePropertyName $k -NotePropertyValue $v } }
+
+$l1 = Copy-Line $swing
+Set-P $l1 "opening" 1; Set-P $l1 "openingText" "1"
+Set-P $l1 "handleType" "Passage"; Set-P $l1 "handleGroup" "Schlage Residential"; Set-P $l1 "handle" "Latitude"
+Set-P $l1 "trim" "Camelot"; Set-P $l1 "handleFinish" "Matte Black"; Set-P $l1 "routerStop" $true
+
+$l2 = Copy-Line $byp
+Set-P $l2 "opening" 2; Set-P $l2 "openingText" "2"
+$l2.panels[0].style = "Benton"
+$l2.panels[1].style = "Rosario"; $l2.panels[1] | Add-Member -NotePropertyName styleIdHint -NotePropertyValue 47 -Force
+$l2.panels[2].style = "Kingston"; $l2.panels[2] | Add-Member -NotePropertyName styleIdHint -NotePropertyValue 46 -Force
+Set-P $l2 "note" "Door B: Rosario, Door C: Kingston"
+Set-P $l2 "handleType" "Finger Pull Round"; Set-P $l2 "handleFinish" "Satin Nickel"
+
+$l3 = Copy-Line $byp
+Set-P $l3 "opening" 3; Set-P $l3 "openingText" "3"
+Set-P $l3 "style" (Str $g["DoorStyleMktgName"]); Set-P $l3 "styleIdHint" ([int]$g["DoorStyleID"]); Set-P $l3 "productTypeId" $gp
+Set-P $l3 "model" "9"; Set-P $l3 "core" "0"; Set-P $l3 "thickness" "0"; Set-P $l3 "paint" ""; Set-P $l3 "paintIdHint" 0
+Set-P $l3 "frameColour" (Str $fr["DoorColourName"]); Set-P $l3 "insertType" (Str $it["DoorColourName"]); Set-P $l3 "insertColour" (Str $ic["DoorColourName"])
+foreach ($pn in $l3.panels) { $pn.style = (Str $g["DoorStyleMktgName"]); $pn.model = "9" }
+
+$plan = Copy-Line $base
+Set-P $plan "kind" "new"; Set-P $plan "order" "00000000-0000-0000-0000-0000000e0001"; Set-P $plan "orderName" "Write TestExtras"
+$plan.client.firstName = "1"; $plan.client.lastName = "TST Extras " + (Get-Date).ToString("HHmm")
+$plan.client.clientName = "1 " + $plan.client.lastName
+$plan.lines = @($l1, $l2, $l3); $plan.warnings = @(); $plan.problems = @()
+
+Write-Host ""
+Write-Host "== 1. New order with every extra" -ForegroundColor Cyan
+$r = Write-Plan $plan 0 ""
+Write-Host ("   writer: {0}  {1}" -f $r.status, $r.message) -ForegroundColor $(if ($r.status -eq "written") { "Green" } else { "Yellow" })
+if ($r.status -ne "written") { exit 1 }
+$first = $r.result
+$ok = $true
+function Check($what, $got, $want) {
+  $g = "$got"; $w = "$want"
+  if ($g -eq $w) { Write-Host "   ok   $what = $g" } else { Write-Host "   BAD  $what = $g (wanted $w)" -ForegroundColor Red; $script:ok = $false }
+}
+$cn = Open-Db $Target
+try {
+  $d1 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 1"
+  $h = One $cn "select t.DoorHandleType as T from def_DoorHandleTypes as t where t.DoorHandleTypeID = $([int]$d1['DoorHandleTypeID'])"
+  Check "door 1 handle type" $h["T"] "Passage"
+  Check "door 1 handle style id (Schlage Residential)" $d1["DoorHandleStyleID"] 1
+  Check "door 1 handle finish id (Matte Black)" $d1["DoorHandleFinishID"] 1
+  Check "door 1 handle id set" ([int]$d1["DoorHandleID"] -gt 0) $true
+  Check "door 1 trim id set" ([int]$d1["DoorTrimStyleID"] -gt 0) $true
+  Check "door 1 Router and Stop" $d1["DoorRouterStop"] $true
+  $d2 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 2"
+  $ps = Rows $cn "select p.DoorPosition as P, s.DoorStyleMktgName as S from DoorOrderPanels as p inner join def_DoorStyles as s on s.DoorStyleID = p.DoorStyleID where p.DoorOrderID = $([int]$d2['DoorOrderID']) order by p.DoorOrderPanelID"
+  Check "door 2 panel styles" (($ps | ForEach-Object { "$($_['P']) $($_['S'])" }) -join ", ") "A Benton, B Rosario, C Kingston"
+  Check "door 2 handle type id (Finger Pull Round)" $d2["DoorHandleTypeID"] 6
+  Check "door 2 note" $d2["DoorNote"] "Door B: Rosario, Door C: Kingston"
+  $d3 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 3"
+  Check "door 3 style list" $d3["DoorStyleModelList"] ((Str $g["DoorStyleMktgName"]) + " 9")
+  Check "door 3 frame set" ([int]$d3["DoorFrameColourID"] -gt 0) $true
+  Check "door 3 insert type set" ([int]$d3["DoorInsertTypeID"] -gt 0) $true
+  Check "door 3 insert colour set" ([int]$d3["DoorInsertColourID"] -gt 0) $true
+  Check "door 3 core" $d3["DoorCore"] "0"
+} finally { $cn.Close() }
+
+Write-Host ""
+Write-Host "== 2. Part 2 of a split: door 2 moves to its own job" -ForegroundColor Cyan
+$sp = Copy-Line $plan
+Set-P $sp "kind" "split"; Set-P $sp "order" "00000000-0000-0000-0000-0000000e0002"; Set-P $sp "orderName" "Write TestExtras - 2"
+Set-P $sp "parentAccessOrderId" ([int]$first.order_id); Set-P $sp "moveOpenings" @(2); Set-P $sp "house" $false
+$sp.lines = @($l2)
+$s = Write-Plan $sp 0 ""
+Write-Host ("   writer: {0}  {1}" -f $s.status, $s.message) -ForegroundColor $(if ($s.status -eq "written") { "Green" } else { "Yellow" })
+if ($s.status -ne "written") { exit 1 }
+$cn = Open-Db $Target
+try {
+  $pe = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($first.order_id)"
+  $ne = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($s.result.order_id)"
+  Check "Part 2 same customer" ($pe["C"] -eq $ne["C"] -and $pe["L"] -eq $ne["L"]) $true
+  Check "first job doors now" ((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($first.order_id) order by DoorOpeningNumber" | ForEach-Object { $_["N"] }) -join ",") "1,3"
+  Check "Part 2 doors" ((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)" | ForEach-Object { $_["N"] }) -join ",") "2"
+  Check "door number kept (2, not renumbered)" (One $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)")["N"] 2
+  Check "deleted copy kept" (Test-Path -LiteralPath $s.result.deleted_copy) $true
+  Check "Part 2 product rows" ([int]$s.result.product_details -gt 0) $true
+} finally { $cn.Close() }
+
+Write-Host ""
+if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }
