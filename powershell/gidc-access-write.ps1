@@ -408,10 +408,11 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         }
         # the moved doors come off the first part's job; a full copy of each row is kept
         $deleted = New-Object System.Collections.Generic.List[object]
+        $deletedPanels = New-Object System.Collections.Generic.List[object]
         foreach ($n in @($plan.moveOpenings)) {
           foreach ($dl in (Rows $cn "select * from DoorOrders where OrderID = $parentId and DoorOpeningNumber = $([int]$n)")) {
             $pp = Rows $cn "select * from DoorOrderPanels where DoorOrderID = $([int]$dl['DoorOrderID'])"
-            $deleted.Add([pscustomobject]@{ line = $dl; panels = @($pp) })
+            $deleted.Add($dl); foreach ($pr in $pp) { $deletedPanels.Add($pr) }
             [void]$cn.Execute("delete from DoorOrderPanels where DoorOrderID = $([int]$dl['DoorOrderID'])")
             [void]$cn.Execute("delete from DoorOrders where DoorOrderID = $([int]$dl['DoorOrderID'])")
             $logRows.Add("DELETED DoorOrders,$([int]$dl['DoorOrderID'])")
@@ -422,7 +423,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $delDir = Join-Path $WorkDir "deleted"
         if (-not (Test-Path -LiteralPath $delDir)) { New-Item -ItemType Directory -Path $delDir -Force | Out-Null }
         $delFile = Join-Path $delDir ("job{0}-order{1}-{2}.json" -f $jobId, $parentId, (Get-Date).ToString("yyyyMMdd-HHmmss"))
-        [IO.File]::WriteAllText($delFile, (ConvertTo-Json -InputObject $deleted.ToArray() -Depth 6), (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($delFile, (ConvertTo-Json -InputObject (New-Object psobject -Property @{ lines = $deleted.ToArray(); panels = $deletedPanels.ToArray() }) -Depth 6), (New-Object Text.UTF8Encoding($false)))
         $made.estimate_id = $estimateId; $made.estimate_no = $estNo; $made.order_id = $orderId; $made.order_no = $ordNo
         $made.product_selected_id = $psId; $made.product_details = $nDet
         $made.parent_order_id = $parentId; $made.parent_order_no = $po["OrderNo"]; $made.deleted_lines = $deleted.Count; $made.deleted_copy = $delFile
