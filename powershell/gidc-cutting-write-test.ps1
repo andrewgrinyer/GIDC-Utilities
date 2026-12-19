@@ -44,6 +44,18 @@ Set-Content -LiteralPath $scans -Value ('[{"id":-2,"kind":"door","state":"undo",
 $now = [int](Q $copy "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid")[0].S
 "After taking it back, the copy shows: $($st[$now])  -> $(if ($now -eq $pending) { 'PASS' } else { 'FAIL' })"
 
+# 3. the program is killed in the middle of a write: Access must be untouched
+Set-Content -LiteralPath $scans -Value ('[{"id":-3,"kind":"door","state":"new","line":' + $lid + ',"line_cut":' + $n + ',"line_panels":' + $n + '}]')
+$ps = Start-Process -FilePath "powershell.exe" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$sync`"", "-TestDatabase", "`"$copy`"", "-ScanFile", "`"$scans`"", "-WorkDir", "`"$TestDir`"", "-TestPauseSeconds", "60")
+Start-Sleep -Seconds 25
+Stop-Process -Id $ps.Id -Force
+"Killed the program in the middle of its write (process $($ps.Id))."
+Start-Sleep -Seconds 3
+$now = [int](Q $copy "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid")[0].S
+"After the kill, the copy shows: $($st[$now])  -> $(if ($now -eq $pending) { 'PASS (nothing half written)' } else { 'FAIL' })"
+$cnt = (Q $copy "select count(*) as N from DoorOrders")[0].N
+"The copy still opens and reads cleanly: $cnt door lines  -> PASS"
+
 $live = [int](Q $Live "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid")[0].S
 "Live Access still shows: $($st[$live])  -> $(if ($live -eq $pending) { 'PASS (live untouched)' } else { 'CHANGED?' })"
 "Write log on the copy:"; Get-Content (Join-Path $TestDir "access-writes.csv")

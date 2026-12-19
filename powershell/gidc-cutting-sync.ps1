@@ -60,7 +60,8 @@ param(
   [int] $ScanSeconds = 5,
   [int] $KeepBackups = 24,          # one copy per hour that has a write
   [string] $TestDatabase = "",       # write (and read) this COPY of Access instead
-  [string] $ScanFile = "",           # test: write the scans in this file, report nothing to Supabase
+  [string] $ScanFile = "",
+  [int] $TestPauseSeconds = 0,       # test only: wait inside the transaction (to kill the program there)           # test: write the scans in this file, report nothing to Supabase
   [int] $FolderMinutes = 10,
   [switch] $Once,
   [switch] $NoWrite,
@@ -384,6 +385,7 @@ function Write-Scans($scans) {
             [void]$results.Add(@{ id = $s.id; state = "nothing"; note = "Access already shows this line past Cut" })
           }
         }
+        if ($TestPauseSeconds -gt 0 -and $TestDatabase) { Say "TEST: waiting $TestPauseSeconds s inside the transaction" "Yellow"; Start-Sleep -Seconds $TestPauseSeconds }
         $cn.CommitTrans() | Out-Null
       } catch {
         try { $cn.RollbackTrans() | Out-Null } catch { }
