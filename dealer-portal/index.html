@@ -1769,6 +1769,9 @@ function orderDealer(){
   return state.dealer || null;
 }
 const isHouseDealer = d => !!(d && lc(d.slug) === GIDC_SLUG);
+/* Andrew 19 Dec: dealer pricing does not apply to Grinyer's own orders, so
+   it is not shown on them (dealer orders keep it) */
+const houseOrder = o => !!o && (isHouse() || isHouseDealer((state.dealers || []).find(d => d.id === o.dealer_id)));
 
 /* FINDING A DEALER'S LOGO
  *
@@ -7894,7 +7897,7 @@ function renderList(){
     h += '<div class="tally">' +
       tile(doors, "door") + tile(panels, "panel") + tile(mine.length, "order") +
       (canSeePrices()
-        ? '<div class="t"><b>' + money(sum(mine, "order_total")) + "</b><span>estimate</span></div>"
+        ? '<div class="t"><b>' + money(sum(mine.filter(o => !houseOrder(o)), "order_total")) + "</b><span>dealer estimate</span></div>"
         : "") +
       "</div>" +
       '<p class="tallynote">' +
@@ -8153,7 +8156,7 @@ function renderList(){
               : '<span class="muted">—</span>') + "</td>"
           : "") +
         (canSeePrices()
-          ? '<td class="num">' + (o.order_total == null ? "\u2014" : money(o.order_total)) + "</td>"
+          ? '<td class="num">' + (o.order_total == null || houseOrder(o) ? "\u2014" : money(o.order_total)) + "</td>"
           : "") +
         (isAdmin()
           ? '<td data-noopen="1"><select class="inline" data-ostatus="' + o.id + '">' +
@@ -8427,7 +8430,7 @@ function renderOrder(){
   /* the colour as it will reach the sprayer, so a custom one reads as its
      code and name rather than as the word Custom */
   const paints = [...new Set(rows.map(r => paintOf(r, o)).filter(Boolean))];
-  const priced = canSeePrices() && state.pl && state.pl.ok;
+  const priced = canSeePrices() && state.pl && state.pl.ok && !houseOrder(o);
   const money_ = priced ? orderPrice(rows) : null;
 
   /* All orders is up on the bar beside the logo now, so this row carries only
@@ -9305,7 +9308,8 @@ function renderOrder(){
       /* the figure in this bar is the one a dealer glances at on the way to
          pressing Submit, so it carries the same words as the card above */
       (money_ ? '<span class="docknote">' + PRICE_NOTE + "</span>" : "") + "</div>" +
-    (rows.length ? '<button class="btn" data-xlsx="1">Download the order form</button>' : "") +
+    /* Andrew 19 Dec: the order form download and Accept the Order are Grinyer admins' only */
+    (rows.length && isAdmin() ? '<button class="btn" data-xlsx="1">Download the order form</button>' : "") +
     awDockButton(o, rows) +   // 2.33: Accept the Order, between download and email (Andrew 19 Dec)
     (isAdmin() && o.id && rows.length
       ? '<button class="btn" data-emailorder="1">' +
@@ -10155,7 +10159,11 @@ function awSizes(r, t, house){
       const tall = awN(f.doorH) != null ? awN(f.doorH) : (awN(sold.slabH) != null ? awN(sold.slabH) : h);
       if(leaf == null) out.problems.push("no slab width yet: needs Final Measure");
       out.orderW = leaf; out.orderH = tall;
-      out.openW = awN(f.openW) != null ? awN(f.openW) : w;
+      /* Access holds the whole opening on a double swing (48) and each door's
+         width as the order width (24), as on every double in Access (19 Dec).
+         The portal row's width is each door's (Andrew 19 Dec), Final Measure's
+         openW is the whole opening. */
+      out.openW = awN(f.openW) != null ? awN(f.openW) : (w == null ? null : awR(w * leafCount(r)));
       out.openH = tall;
     } else {
       out.orderW = w; out.orderH = h;

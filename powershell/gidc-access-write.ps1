@@ -334,6 +334,14 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
 
     $cn.BeginTrans() | Out-Null
     try {
+      # TEST copy only (Andrew 19 Dec): a Grinyer job that already has its doors
+      # (entered the old way) gets this order as a new job beside it, under the
+      # same customer with TST in front of the Last Name, so the two can be compared
+      $testCopy = $false
+      if ($TestDatabase -and $kind -eq "doors") {
+        $haveNow = [int](One $cn "select count(*) as N from DoorOrders where OrderID = $([int]$plan.accessOrderId)")["N"]
+        if ($haveNow -gt 0) { $testCopy = $true; $kind = "split"; $made.compare_with_job_lines = $haveNow }
+      }
       if ($kind -eq "new") {
         $c = $plan.client
         # never twice: the same customer name on a Deal Doors estimate already
@@ -384,7 +392,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       } elseif ($kind -eq "split") {
         # Part 2 of a split (Andrew 11 Dec): its own new estimate and job under the
         # first part's customer; its doors are then deleted from the first part's job
-        $parentId = [int]$plan.parentAccessOrderId
+        $parentId = $(if ($testCopy) { [int]$plan.accessOrderId } else { [int]$plan.parentAccessOrderId })
         $po = One $cn "select * from Orders where OrderID = $parentId"
         if (-not $po) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access has no job with OrderID $parentId (the first part). Nothing written." } }
         $pe = One $cn "select * from Estimates where EstimateID = $([int]$po['EstimateID'])"
@@ -393,7 +401,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $ordNo = [int](One $cn "select max(OrderNo) as M from Orders")["M"] + 1
         $keep = { param($row, $k) if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { $row[$k] } else { $null } }
         $estimateId = Insert $cn "Estimates" ([ordered]@{ EstimateNo = $estNo; ClientID = (& $keep $pe "ClientID"); ContactID = (& $keep $pe "ContactID")
-          FirstName = (& $keep $pe "FirstName"); LastName = (& $keep $pe "LastName"); PhoneNumbers = (& $keep $pe "PhoneNumbers")
+          FirstName = (& $keep $pe "FirstName"); LastName = $(if ($testCopy) { "TST " + (Str $pe["LastName"]) } else { (& $keep $pe "LastName") }); PhoneNumbers = (& $keep $pe "PhoneNumbers")
           AddressID = (& $keep $pe "AddressID"); Address1 = (& $keep $pe "Address1"); City = (& $keep $pe "City"); Province = (& $keep $pe "Province")
           SalesAssociateID = (& $keep $pe "SalesAssociateID"); EstimateStatusID = $Lk.estimateStatus; LeadSourceID = (& $keep $pe "LeadSourceID")
           Price = $(if ($plan.house) { [decimal]0 } else { [decimal]$plan.fixed.price }); DateTimeCreated = $now; CreatedBy = $createdBy
@@ -421,7 +429,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         # the moved doors come off the first part's job; a full copy of each row is kept
         $deleted = New-Object System.Collections.Generic.List[object]
         $deletedPanels = New-Object System.Collections.Generic.List[object]
-        foreach ($n in @($plan.moveOpenings)) {
+        foreach ($n in $(if ($testCopy) { @() } else { @($plan.moveOpenings) })) {
           foreach ($dl in (Rows $cn "select * from DoorOrders where OrderID = $parentId and DoorOpeningNumber = $([int]$n)")) {
             $pp = Rows $cn "select * from DoorOrderPanels where DoorOrderID = $([int]$dl['DoorOrderID'])"
             $deleted.Add($dl); foreach ($pr in $pp) { $deletedPanels.Add($pr) }
@@ -430,7 +438,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
             $logRows.Add("DELETED DoorOrders,$([int]$dl['DoorOrderID'])")
           }
         }
-        $left = [int](One $cn ("select count(*) as N from DoorOrders where OrderID = $parentId and DoorOpeningNumber in (" + ((@($plan.moveOpenings) | ForEach-Object { [int]$_ }) -join ",") + ")"))["N"]
+        $left = $(if ($testCopy) { 0 } else { [int](One $cn ("select count(*) as N from DoorOrders where OrderID = $parentId and DoorOpeningNumber in (" + ((@($plan.moveOpenings) | ForEach-Object { [int]$_ }) -join ",") + ")"))["N"] })
         if ($left -gt 0) { throw "The moved doors are still on the first part's job after deleting them." }
         $delDir = Join-Path $WorkDir "deleted"
         if (-not (Test-Path -LiteralPath $delDir)) { New-Item -ItemType Directory -Path $delDir -Force | Out-Null }
@@ -527,7 +535,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as estimate $($made.compare_with_estimate), so written beside it with TST in front of the Last Name)" } else { "" }) } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as estimate $($made.compare_with_estimate), so written beside it with TST in front of the Last Name)" } else { "" }) } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
 }
 
