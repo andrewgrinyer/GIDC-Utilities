@@ -116,6 +116,41 @@ foreach ($l in $lines) {
   $s = @(); while (-not $p.EOF) { $s += ("{0}{1}{2}{3} prev {4}{5}" -f $p.Fields.Item(0).Value, $p.Fields.Item(1).Value, $(if ($p.Fields.Item(2).Value) { "*" } else { "" }), $(if ($p.Fields.Item(3).Value) { " pin" } else { "" }), $p.Fields.Item(4).Value, $(if ("$($p.Fields.Item(5).Value)") { " model " + $p.Fields.Item(5).Value } else { "" }))); $p.MoveNext() }; $p.Close()
   Say ("  order {0} opening {1} type {2} qty {3}: {4}" -f $l[1], $l[2], $l[3], $l[4], ($s -join ", "))
 }
+# the product rows the office makes on a new dealer estimate
+Say ""
+Say "PRODUCTS ON THE LAST 3 DEAL DOORS ESTIMATES (ids and values only):" "Cyan"
+$r = $cn.Execute("select top 3 EstimateID, OrderID from Estimates where SaleTypeID = 4 order by EstimateID desc")
+$ests = @(); while (-not $r.EOF) { $ests += ,@($r.Fields.Item(0).Value, $r.Fields.Item(1).Value); $r.MoveNext() }; $r.Close()
+foreach ($e in $ests) {
+  Say ("  estimate {0} (order {1})" -f $e[0], $e[1])
+  $p = $cn.Execute("select ProductSelectedID, ProductTypeID, OrderID, Selected, CreatedBy from ProductsSelected where EstimateID = $($e[0])")
+  while (-not $p.EOF) {
+    Say ("    ProductsSelected {0}: type {1}, OrderID {2}, Selected {3}, CreatedBy {4}" -f $p.Fields.Item(0).Value, $p.Fields.Item(1).Value, $p.Fields.Item(2).Value, $p.Fields.Item(3).Value, $p.Fields.Item(4).Value)
+    $d = $cn.Execute("select ProductTypeDetailID, ProductTypeDetailValue_Checkbox, ProductTypeDetailValue_Number, ProductTypeDetailValue_Text, ProductTypeDetailValue_DateTime from ProductsSelectedDetails where ProductSelectedID = $($p.Fields.Item(0).Value) order by ProductTypeDetailID")
+    $s = @(); while (-not $d.EOF) { $s += ("{0}:{1}/{2}/{3}/{4}" -f $d.Fields.Item(0).Value, $d.Fields.Item(1).Value, $d.Fields.Item(2).Value, $(if ("$($d.Fields.Item(3).Value)") { "text" } else { "" }), $d.Fields.Item(4).Value); $d.MoveNext() }; $d.Close()
+    Say ("      details (id:checkbox/number/text/date): " + ($s -join "  "))
+    $p.MoveNext()
+  }
+  $p.Close()
+  $x = $cn.Execute("select count(*) from EstimateNotes where EstimateID = $($e[0])"); Say ("    EstimateNotes rows: " + $x.Fields.Item(0).Value); $x.Close()
+  if ("$($e[1])") { $x = $cn.Execute("select count(*) from OrderNotes where OrderID = $($e[1])"); Say ("    OrderNotes rows: " + $x.Fields.Item(0).Value); $x.Close()
+    $x = $cn.Execute("select count(*) from TeamMembers where OrderID = $($e[1])"); Say ("    TeamMembers rows: " + $x.Fields.Item(0).Value); $x.Close() }
+}
+Say ""
+Say "EMPLOYEES (id, first name, active):" "Cyan"
+$r = $cn.Execute("select EmployeeID, EmployeeFirstName, Active from def_Employees order by EmployeeID")
+while (-not $r.EOF) { Say ("  {0} {1} {2}" -f $r.Fields.Item(0).Value, $r.Fields.Item(1).Value, $r.Fields.Item(2).Value); $r.MoveNext() }; $r.Close()
+Say ""
+Say "DEALER CODES ON DEAL DOORS ESTIMATES SINCE 2025 (code: estimates, newest estimate no; no addresses printed):" "Cyan"
+$r = $cn.Execute("select LastName, EstimateNo from Estimates where SaleTypeID = 4 and DateTimeCreated >= #01/01/2025#")
+$codes = @{}
+while (-not $r.EOF) {
+  $ln = "$($r.Fields.Item(0).Value)".Trim(); $c = ($ln -split '\s+')[0]
+  if ($c -cmatch '^[A-Z]{2,5}$') { if (-not $codes[$c]) { $codes[$c] = @(0, 0) }; $codes[$c][0]++; if ([long]$r.Fields.Item(1).Value -gt $codes[$c][1]) { $codes[$c][1] = [long]$r.Fields.Item(1).Value } }
+  $r.MoveNext()
+}
+$r.Close()
+foreach ($k in ($codes.Keys | Sort-Object)) { Say ("  {0}: {1}, newest {2}" -f $k, $codes[$k][0], $codes[$k][1]) }
 $cn.Close()
 Say ""
 Say "Done. Nothing was changed." "Green"
