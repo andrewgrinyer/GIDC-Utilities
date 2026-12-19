@@ -605,6 +605,16 @@ td.price small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
 .empty{text-align:center;color:var(--muted);padding:50px 20px}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 2.33 Write To Access preview */
+#awbox{position:fixed;inset:0;background:rgba(10,15,25,.55);display:none;align-items:flex-start;justify-content:center;z-index:900;overflow:auto;padding:30px 12px}
+#awbox .aw-card{background:#fff;border-radius:10px;max-width:860px;width:100%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#awbox h3{margin:0 0 10px}#awbox h4{margin:16px 0 6px}
+#awbox table.aw{width:100%;border-collapse:collapse;font-size:13px}
+#awbox table.aw td{border-bottom:1px solid #eee;padding:4px 6px;vertical-align:top}
+#awbox table.aw td:first-child{width:34%}#awbox table.aw td.muted{color:#888;font-size:11px;width:30%}
+#awbox details.aw-line{border:1px solid #e3e6ea;border-radius:6px;margin:6px 0;padding:4px 8px}
+#awbox details.aw-line summary{cursor:pointer;padding:4px 0}
+.dnote{width:100%;min-width:160px}
 </style>
 </head>
 <body>
@@ -1033,7 +1043,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.32 · 19 Dec 2026";
+const BUILD  = "Dealer portal 2.33 · 19 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -2838,6 +2848,9 @@ function parseProliner(text){
       hSize:       hSize, hRadius: hRadius,
       hBackset:    hg ? txt(hg, "Backset") : "",
       hSide:       hg ? txt(hg, "Side") : txt(inner, "Handing"),
+      /* 2.33: the lock (handle) type. Access only bores a handle hole when
+         there is one, so None here means no Bore Handle Hole. */
+      lockType:    (inner.querySelector("Locks") ? txt(inner.querySelector("Locks"), "Type") : ""),
       astragal:    astragal,
       /* 2.23, Andrew 25 Nov: the opening is each leaf's maximum required
          door, read off its outline (the full extent of the Active, and on a
@@ -2946,6 +2959,7 @@ const BIFOLD_PIVOT_DEDUCT = BIFOLD_DEDUCT;   // kept for the legend
 /* Width off a bifold, premium bifold or pivot, by how many leaves it has. */
 const LEAF_W_SINGLE = 0.5;
 const LEAF_W_DOUBLE = 0.75;
+const PIVOT_W_SINGLE = 0.625;
 const leafWidthCut = r => doorsFor(r) > 1 ? LEAF_W_DOUBLE : LEAF_W_SINGLE;
 
 /* WHAT COMES OFF A BLANK TO MAKE A FINISHED PANEL
@@ -2985,7 +2999,8 @@ const PANEL_DEDUCT = {
    * This replaces the 1 Oct reading, where both pivots took nothing because
    * a pivot "has to be the size requested". That turns out to describe which
    * sizes a pivot can be ordered in rather than what comes off the blank. */
-  "single pivot":     {w: LEAF_W_SINGLE,  h: PREMIUM_DEDUCT},
+  /* 2.33, Andrew 19 Dec: 5/8" off a single pivot, as Access has it (was 1/2") */
+  "single pivot":     {w: PIVOT_W_SINGLE, h: PREMIUM_DEDUCT},
   "double pivot":     {w: LEAF_W_DOUBLE,  h: PREMIUM_DEDUCT},
   "pocket":           {w: null,     h: null},
   "barn":             "measured"
@@ -3193,7 +3208,12 @@ function panelPlan(r){
   const deductW = dd && dd.w != null ? dd.w : 0;
   const deduct = deductH;                      // kept: callers that want height
   const height = num(r.height) ? r4(num(r.height) - deductH) : null;
-  if(deductW) width = r4(width - deductW);
+  /* 2.33, Andrew 19 Dec ("Access is correct"): on a double bifold, a double
+     premium bifold and a double pivot the 3/4" comes off the WHOLE opening
+     and is shared between the two doors, the way every order in Access is
+     cut. It was taken off each door, which made every panel 3/8" narrow. */
+  const sharedCut = (bifold || pivot) && q > 1;
+  if(deductW) width = r4(width - (sharedCut ? deductW / q : deductW));
   /* What the blanks give you over and above the opening, shared out across
      the joints: three doors have two joints, so 0.5" spare shows as 0.25" at
      each. A negative figure means they do not reach across at all, and there
@@ -4725,6 +4745,7 @@ function accessLinkPanel(o){
 /* what this order is linked to, read once when it is opened */
 async function loadAccessLink(o){
   state.alink = {q: "", rows: null, now: null, busy: false, err: ""};
+  await awLoad(o);                     // 2.33: Write To Access
   if(!isAdmin() || !o || !o.id || !o.access_order_id) return;
   try{
     const r = await sb("/rest/v1/rpc/gidc_access_link", {
@@ -8202,8 +8223,14 @@ const COLS = [
   ["pinStop",    "Pin / Stop",   "list",  78],
   /* type or pick: the four standard jambs are on the list and anything
      else can be typed, the same way the door style box works */
-  ["jambW",      "Jamb",         "combo", 88]
+  ["jambW",      "Jamb",         "combo", 88],
+  /* 2.33, Andrew 19 Dec: a note for each door, typed by the dealer or by us.
+     It goes into Access as the door line's Custom Note when the order is
+     written straight into Access, so it is held to the 255 characters that
+     field takes. */
+  ["note",       "Door Note",    "text",  200]
 ];
+const NOTE_MAX = 255;
 /* OPENING AND DOOR SIZES (2.23)
  *
  * Andrew, 24 November: Door Width meant the door on some lines and the
@@ -8833,6 +8860,7 @@ function renderOrder(){
          it is a different thing from the fields above and pressing Save
          after choosing a job would be one step nobody would remember */
       accessLinkPanel(o) +
+      awPanel(o) +          // 2.33: Write To Access
       "</div></div>";
   } else if(o.admin_note){
     h += '<div class="note info"><b>From Grinyer:</b> ' + esc(o.admin_note) + "</div>";
@@ -9080,6 +9108,9 @@ function renderOrder(){
                  "</span>" : "") +
                "</div></td>";
         }
+        else if(kind === "text") h += td + '<input type="text" class="dnote" maxlength="' + NOTE_MAX +
+                                       '" ' + at + ' value="' + esc(r[k] || "") + '" placeholder="Note for this door"' +
+                                       ' title="Goes into Access as this door\'s Custom Note (up to ' + NOTE_MAX + ' characters)"></td>';
         else if(kind === "num")   h += td + '<input type="number" step="' +
                                        (k === "qty" ? "1" : "0.001") + '" min="0" ' + at +
                                        ' value="' + esc(r[k]) + '"></td>';
@@ -10008,6 +10039,405 @@ function jpegSize(b){
  * the one mistake here that costs money and timber. The saved order is
  * not touched.
  */
+/* ======================= WRITE TO ACCESS (2.33) =======================
+ *
+ * Andrew, 11 Dec 2026, approved 19 Dec: a button on the admin side of an
+ * order that writes it straight into Access, instead of downloading the
+ * Excel, making the customer by hand and uploading the Excel. The map is
+ * docs/dealer-order-to-access-map.md; every field below is a row of it.
+ *
+ * THE PORTAL NEVER TOUCHES ACCESS. It works out every value here, with the
+ * same rules the order screen and the Excel use, shows them in a preview
+ * with Access's own screen labels, and when the admin presses Write puts
+ * the whole plan in a queue (access_write_jobs). The program on SVR-GDDC
+ * takes it, saves it to a file on the server in one move, copies
+ * Grinyer_be.accdb, and only then writes Access by its local path in one
+ * transaction, never over the internet (Andrew, 16 Dec). It reads back
+ * what it wrote before it says Written.
+ *
+ * Names, not numbers, go in the plan for the things Access has lists of
+ * (door type, style, paint colour): the server looks each one up in
+ * Access's own list when it writes, and refuses a line it cannot find,
+ * rather than writing a 0. The numbers the order form's own sheets give
+ * are sent alongside as a cross check.
+ *
+ * AW_BEGIN ... AW_END: the plan builder, which tests/access-write-plan.js
+ * runs against real orders. */
+/* AW_BEGIN */
+const AW_VERSION = 1;
+const AW_STATUS_SOLD = "Sold";
+const AW_FIXED = {                      // the map, Part 1 and Part 2 (Andrew 11 and 19 Dec)
+  estimateStatus: "Sold", orderStatus: "To Be Ordered", saleType: "Deal Doors",
+  leadSource: "Whole Sale Dealer", location: "Mississauga",
+  salesAssociate: "Andrew", createdBy: "Ashley", price: 1.00,
+  product: "Doors"
+};
+/* Andrew, 19 Dec: the cut sizes are Access's (panelPlan follows them since
+   2.33: 3/4" off the whole opening of a double bifold or pivot, 5/8" off a
+   single pivot). */
+const AW_CUT_RULE = "access";
+const awN = v => { if(v == null || String(v).trim() === "") return null; const n = parseFloat(v); return isFinite(n) ? n : null; };
+const awR = n => n == null ? null : Math.round(n * 100000) / 100000;
+const awYes = v => /^(y|yes|true|x|1)$/i.test(String(v == null ? "" : v).trim());
+/* the house number at the front of an address: "2685 Main St" gives 2685 */
+const awHouseNo = a => { const m = /^\s*(\d+[A-Za-z]?)\b/.exec(String(a || "")); return m ? m[1] : ""; };
+/* the street without its number: "10392 W State Rd 84" gives "W State Rd 84" */
+const awStreet = a => String(a || "").replace(/^\s*\d+[A-Za-z]?\s*[-,]?\s*/, "").trim();
+function awLastName(order){
+  const who = String((order && order.order_ref) || "").replace(/\s+Part\s+\d+\s*$/i, "").trim();
+  return who.split(/\s+/).filter(Boolean).pop() || "";
+}
+const awIsHouse = (order, dealer) => !!((order && order.form && order.form.fromJob) ||
+  (dealer && lc(dealer.slug) === GIDC_SLUG));
+/* Access door type families, by the order form's own type number */
+const AW_SWING = [1, 2, 7, 8], AW_BIFOLD = [3, 11], AW_BYPASS = [4], AW_BARN = [5],
+      AW_POCKET = [6], AW_PIVOT = [9, 10];
+let awTpl = null;
+function awTemplate(){
+  if(awTpl) return awTpl;
+  const zip = fflate.unzipSync(templateBytes());
+  const strs = sharedStrings(zip);
+  awTpl = { data: sheetValues(zip, /xl\/worksheets\/sheet4\.xml$/, strs),
+            styles: sheetValues(zip, /xl\/worksheets\/sheet5\.xml$/, strs),
+            cols: sheetValues(zip, /xl\/worksheets\/sheet2\.xml$/, strs) };
+  return awTpl;
+}
+/* hinge size and radius from "3.5", "3.5_R0.6250", "3.5 Inch 0.625 R" */
+function awHinge(size, radius){
+  const s = String(size || "");
+  let z = null, rad = awN(radius), m;
+  if((m = /^\s*([\d.]+)\s*_R\s*([\d.]+)/i.exec(s))){ z = awN(m[1]); if(rad == null) rad = awN(m[2]); }
+  else if((m = /^\s*([\d.]+)\s*(?:in(?:ch)?)?\s*[, ]\s*([\d.]+)\s*R\b/i.exec(s))){ z = awN(m[1]); if(rad == null) rad = awN(m[2]); }
+  else if((m = /^\s*([\d.]+)/.exec(s))) z = awN(m[1]);
+  return {size: z, radius: rad};
+}
+/* the sizes Access holds for a line, by family (checked against 549 lines
+   already in Access on 19 Dec: swings, bypass, barn, pocket and single
+   bifolds match exactly; see AW_CUT_RULE for doubles and pivots) */
+function awSizes(r, t, house){
+  const q = doorsFor(r);
+  const out = {openW: null, openH: null, orderW: null, orderH: null, resizedW: 0, resizedH: 0,
+               cutW: 0, cutH: 0, overlap: null, rollers: 0, problems: []};
+  const w = awN(r.width), h = awN(r.height), f = r.final || {}, sold = r.sold || {};
+  if(AW_SWING.indexOf(t) !== -1){
+    if(house){
+      /* a Grinyer order holds the measured opening, and the slab comes from
+         Final Measure (or, before it, the Quotation Utility's own slab) */
+      const leaf = awN(f.slabW) != null ? awN(f.slabW) : awN(sold.slabW);
+      const tall = awN(f.doorH) != null ? awN(f.doorH) : (awN(sold.slabH) != null ? awN(sold.slabH) : h);
+      if(leaf == null) out.problems.push("no slab width yet: needs Final Measure");
+      out.orderW = leaf; out.orderH = tall;
+      out.openW = awN(f.openW) != null ? awN(f.openW) : w;
+      out.openH = tall;
+    } else {
+      out.orderW = w; out.orderH = h;
+      out.openW = w == null ? null : awR(w * leafCount(r));
+      out.openH = h;
+    }
+    out.resizedW = out.orderW; out.resizedH = out.orderH;
+    return out;
+  }
+  out.openW = w; out.openH = h;
+  const pp = panelPlan(r), pc = panelCut(r);
+  if(pp.none || w == null || h == null){ out.problems.push("no size"); return out; }
+  out.orderW = pc.blankW; out.orderH = pc.blankH;
+  const fin = pp.width;                                 // one door (Access's rule since 2.33)
+  if(AW_BIFOLD.indexOf(t) !== -1){ out.cutW = awR(fin / 2); out.cutH = pp.height; }   // per leaf
+  else if(AW_PIVOT.indexOf(t) !== -1){ out.resizedW = fin; out.resizedH = pp.height; }
+  else { out.cutW = fin; out.cutH = pp.height; }
+  if(AW_BYPASS.indexOf(t) !== -1){ out.overlap = pp.overlap; out.rollers = q; }
+  if(out.orderW == null || out.orderH == null) out.problems.push("bigger than any stock door");
+  return out;
+}
+/* the panel rows: one per door, A B C D; doubles A active; double bifolds
+   two leaves per door, pins on A and D (every line in Access) */
+function awPanels(r, t, style, model){
+  const q = doorsFor(r), L = "ABCDEFGH", out = [];
+  const add = (num, pos, active, pin) => out.push({number: num, position: pos, active: !!active, pin: !!pin,
+                                                    style: style, model: model || ""});
+  if(AW_BIFOLD.indexOf(t) !== -1){
+    for(let d = 0; d < Math.max(1, q); d++){
+      add(d + 1, L[2 * d], false, false);
+      add(d + 1, L[2 * d + 1], false, false);
+    }
+    if(q > 1){ out[0].pin = true; out[out.length - 1].pin = true; }
+    return out;
+  }
+  for(let d = 0; d < Math.max(1, q); d++) add(d + 1, L[d], q > 1 && d === 0 && [2, 7, 8, 10].indexOf(t) !== -1, false);
+  return out;
+}
+function awLine(r, i, order, house){
+  const tp = awTemplate();
+  const numOr0 = v => { const n = Number(v); return isFinite(n) && String(v).trim() !== "" ? n : 0; };
+  const problems = [], warn = [];
+  const t = numOr0(lookUp(tp.data, r.doorType, 8, 3, 300, TYPE_ALIAS));
+  const core = lookUp(tp.data, r.productType, 3, 3, 300);
+  const thick = lookUp(tp.data, r.productType, 3, 4, 300);
+  const styleName = isCustomStyle(r.doorStyle) ? (customStyleName(r) || "") : String(r.doorStyle || "").trim();
+  const styleId = numOr0(lookUp(tp.styles, r.doorStyle, 2, 7, 300));
+  const prodId = numOr0(lookUp(tp.styles, r.doorStyle, 2, 9, 300));
+  const model = lookUp(tp.styles, r.doorStyle, 2, 10, 300);
+  const paint = String(paintOf(r, order) || "").trim();
+  const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
+  /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
+  const op = String(r.opening || "").trim();
+  if(!/^\d+$/.test(op)) problems.push("door number " + (op || "(none)") +
+    " is not a whole number, and Access's Opening # only holds whole numbers");
+  if(!t) problems.push("door type \"" + (r.doorType || "") + "\" is not on Access's list");
+  if(!styleName) problems.push("no door style");
+  if(isCustomStyle(r.doorStyle)) warn.push("custom style \"" + styleName + "\": the server writes it only if Access has a style by that name");
+  if(!core || !thick) problems.push("product \"" + (r.productType || "") + "\" is not on Access's list");
+  const sz = awSizes(r, t, house);
+  sz.problems.forEach(p => problems.push(p));
+  if(Array.isArray(r.leaves) && r.leaves.length) problems.push("one door of a split pair: split parts are written in the next step");
+  const swing = AW_SWING.indexOf(t) !== -1;
+  const lock = String(r.lockType || "").trim();
+  /* Andrew, 14 Dec: ticked unless the Proliner file says the lock is None.
+     A dummy pair has no lock to bore for (it gets the Mag Catch). */
+  const bore = swing && t !== 7 ? !/^none$/i.test(lock) : false;
+  const hg = awHinge((r.final && r.final.hSize) || r.hSize, r.hRadius);
+  const hq = awN((r.final && r.final.hQty) || r.hQty);
+  const f = r.final || {};
+  const bump = f.bumpStops === "yes";
+  const noteBits = [];
+  const userNote = String(r.note || "").trim();
+  if(userNote) noteBits.push(userNote);
+  if(r.pinStop) noteBits.push(r.pinStop);
+  if(f.bifoldTrim === "yes") noteBits.push("Bifold Trim L " + (f.trimL || "?") + " R " + (f.trimR || "?"));
+  if(f.miniValance === "yes") noteBits.push("Top Mini Valance");
+  if(AW_BARN.indexOf(t) !== -1 && f.ledgerLen) noteBits.push("Ledger Board " + f.ledgerLen);
+  let note = noteBits.join(", ");
+  if(note.length > NOTE_MAX){ warn.push("note cut to " + NOTE_MAX + " characters"); note = note.slice(0, NOTE_MAX); }
+  if(!paint) warn.push("no paint colour");
+  else if(!paintId) warn.push("paint \"" + paint + "\" is not on the order form's list: the server looks it up in Access by name");
+  if(!styleId && styleName) warn.push("style \"" + styleName + "\" is not on the order form's list: the server looks it up in Access by name");
+  if(swing && !lock) warn.push("no lock type in the Proliner file, so Bore Handle Hole is ticked");
+  const line = {
+    row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
+    location: r.location || "", doorType: r.doorType || "", typeId: t,
+    productTypeId: prodId, core: core || "", thickness: thick || "",
+    qty: doorsFor(r),
+    openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
+    resizedW: sz.resizedW, resizedH: sz.resizedH, cutW: sz.cutW, cutH: sz.cutH,
+    overlap: sz.overlap, rollers: sz.rollers,
+    style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
+    paint: paint, paintIdHint: paintId,
+    cutOnRouter: swing, bore: bore,
+    magCatch: t === 7, astragal: t === 8, flushBolt: t === 8, barnTrack: AW_BARN.indexOf(t) !== -1,
+    jamb: isPreHung(r), jambThickness: isPreHung(r) ? String(r.jambW || "") : "0",
+    routerStop: false,                         // Quotation Utility only, not carried yet; dealers always off
+    reRail: yes(r.reRail), reStile: yes(r.reStile),
+    hingeQty: swing ? hq : null, hingeSize: swing ? hg.size : null, hingeRadius: swing ? hg.radius : null,
+    bumpStops: bump,
+    bumpL: bump ? awN(f.bumpL) : null, bumpR: bump ? awN(f.bumpR) : null,
+    valance: AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
+    note: note,
+    panels: awPanels(r, t, styleName, model == null ? "" : String(model)),
+    problems: problems, warnings: warn
+  };
+  if(bump && (line.bumpL == null || line.bumpR == null)) problems.push("bump stops ticked without both lengths");
+  return line;
+}
+/* the whole plan for one order. dd = the dealer's details as Access holds
+   them (street, city, province, phone), read off its last order there. */
+function accessPlan(order, dealer, dd, me){
+  const o = asBuilt(order);
+  const house = awIsHouse(order, dealer);
+  const problems = [], warnings = [];
+  const rows = (o.form.rows || []);
+  if(!rows.length) problems.push("the order has no doors");
+  const lines = rows.map((r, i) => awLine(r, i, o, house));
+  const seen = {};
+  lines.forEach(l => { if(l.opening != null){ if(seen[l.opening]) l.problems.push("door number " + l.opening + " is on two lines"); seen[l.opening] = 1; } });
+  if(order.split_of) problems.push("this is a split part: split parts are written in the next step");
+  let client = null;
+  if(house){
+    if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
+  } else {
+    if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
+    const code = String(order.customer_name || "").trim();
+    const last = awLastName(order);
+    const no = awHouseNo(order.customer_addr);
+    if(!code) problems.push("no Dealer ID on the order");
+    if(!last) problems.push("no customer name on the order");
+    if(!no) problems.push("the customer's address has no house number");
+    if(!dd) problems.push("no address for " + (code || "this dealer") + " in Access yet: the server reads it off their last order there");
+    const first = no, lastName = (code + " " + last).trim();
+    client = {
+      firstName: first, lastName: lastName, clientName: (first + " " + lastName).trim(),
+      address1: dd ? (no + " " + dd.street).trim() : "", city: dd ? dd.city || "" : "",
+      province: dd ? dd.province || "" : "", phone: dd ? dd.phone || "" : "",
+      dealerCode: code
+    };
+  }
+  lines.forEach(l => {
+    l.problems.forEach(p => problems.push("Door " + (l.openingText || "?") + ": " + p));
+    l.warnings.forEach(p => warnings.push("Door " + (l.openingText || "?") + ": " + p));
+  });
+  return {
+    v: AW_VERSION, kind: house ? "doors" : "new", order: order.id,
+    orderName: order.order_ref || "", dealerCode: String(order.customer_name || "").trim(),
+    accessOrderId: order.access_order_id || null,
+    fixed: AW_FIXED, cutRule: AW_CUT_RULE, client: client,
+    reviewedBy: (me && (me.full_name || me.name || me.email)) || "",
+    salesDate: new Date().toISOString().slice(0, 10),
+    lines: lines, problems: problems, warnings: warnings
+  };
+}
+/* AW_END */
+
+/* ---------------- the panel and the preview ---------------- */
+async function awLoad(o){
+  state.aw = {job: null, dd: null, err: "", busy: false, open: false};
+  if(!isAdmin() || !o || !o.id) return;
+  try{
+    const r = await sb("/rest/v1/access_write_jobs?select=id,kind,status,message,result,requested_at,done_at&order_id=eq." +
+      encodeURIComponent(o.id) + "&order=id.desc&limit=1", {headers: headers()});
+    if(r.ok){ const j = await r.json(); state.aw.job = (j && j[0]) || null; }
+    else state.aw.missing = true;                 // access-write.sql not run yet
+    const code = String(o.customer_name || "").trim();
+    if(code){
+      const d = await sb("/rest/v1/access_dealer_details?select=dealer_code,street,city,province,phone,pulled_at&dealer_code=eq." +
+        encodeURIComponent(code), {headers: headers()});
+      if(d.ok){ const x = await d.json(); state.aw.dd = (x && x[0]) || null; }
+    }
+  }catch(err){ }
+}
+const AW_WORDS = {queued: "Waiting for the server", taken: "The server is writing it",
+  written: "Written into Access", refused: "Refused by the server", failed: "Failed", cancelled: "Cancelled"};
+function awPanel(o){
+  if(!isAdmin() || !o.id) return "";
+  const a = state.aw || {};
+  let h = '<div class="alink"><label class="rlab">Write To Access</label>';
+  if(a.missing) return h + '<p class="hint" style="margin:0">Not set up yet: sql/access-write.sql has not been run.</p></div>';
+  const j = a.job;
+  if(j) h += '<p class="hint" style="margin:0 0 8px"><b>' + esc(AW_WORDS[j.status] || j.status) + "</b>" +
+    (j.message ? " \u00b7 " + esc(j.message) : "") +
+    (j.result && j.result.order_no ? " \u00b7 Access job " + esc(j.result.order_no) : "") + "</p>";
+  const busy = j && (j.status === "queued" || j.status === "taken");
+  if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
+  else if(!(j && j.status === "written"))
+    h += '<p class="hint" style="margin:0 0 8px">Shows exactly what goes where in Access first. Nothing is written until you press Write on that screen.</p>' +
+         '<button class="btn" data-awprev="1">Write To Access\u2026</button>';
+  return h + "</div>";
+}
+const awV = v => v == null || v === "" ? "\u2014" : (typeof v === "boolean" ? (v ? "Ticked" : "No") : String(v));
+function awPreviewHtml(p){
+  const row = (label, val, col) => "<tr><td>" + esc(label) + "</td><td><b>" + esc(awV(val)) + "</b></td><td class=\"muted\">" + esc(col || "") + "</td></tr>";
+  let h = '<div class="aw-card"><h3>Write To Access: ' + esc(p.orderName || "") + "</h3>";
+  if(p.problems.length) h += '<div class="note warn"><b>Cannot be written yet:</b><ul>' + p.problems.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+  if(p.warnings.length) h += '<div class="note info"><b>Check:</b><ul>' + p.warnings.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+  if(p.kind === "new"){
+    const c = p.client || {}, F = p.fixed;
+    h += "<h4>Estimate Details (new customer)</h4><table class=\"aw\">" +
+      row("Client Name", c.clientName, "Clients.ClientName") + row("First Name", c.firstName, "Estimates.FirstName") +
+      row("Last Name", c.lastName, "Estimates.LastName") + row("Site Address", c.address1, "Estimates.Address1") +
+      row("City", c.city, "Estimates.City") + row("Province", c.province, "Estimates.Province") +
+      row("Phone", c.phone, "Estimates.PhoneNumbers") + row("Products", F.product, "ProductsSelectedList") +
+      row("Sale Type", F.saleType, "SaleTypeID") + row("Sales Associate", F.salesAssociate, "SalesAssociateID") +
+      row("Showroom Location", F.location, "LocationID") + row("Estimate Status", F.estimateStatus, "EstimateStatusID") +
+      row("Lead Source", F.leadSource, "LeadSourceID") + row("Price Provided", "$" + Number(F.price).toFixed(2), "Price") +
+      row("Created By", F.createdBy, "CreatedBy") + row("Estimate #", "next number", "EstimateNo") + "</table>" +
+      "<h4>Job</h4><table class=\"aw\">" + row("Job #", "next number", "OrderNo") + row("Order Status", F.orderStatus, "OrderStatusID") +
+      row("Sales Date", p.salesDate, "SalesDate") + row("Sold By", F.salesAssociate, "SalesAssociateSoldID") + "</table>";
+  } else {
+    h += "<p class=\"hint\">Grinyer order: the customer and the job are already in Access (id " + esc(p.accessOrderId || "?") +
+         "). Only the doors are written, and only if that job has no doors yet. Its price is left as it is.</p>";
+  }
+  h += "<h4>Door Order Specifications</h4>";
+  p.lines.forEach(l => {
+    h += '<details class="aw-line"' + (l.problems.length ? " open" : "") + "><summary><b>Opening # " + esc(l.openingText) + "</b> " +
+      esc(l.location) + " \u00b7 " + esc(l.doorType) + " \u00b7 " + esc(l.style) + " \u00b7 Qty " + esc(l.qty) +
+      (l.problems.length ? ' <span class="pill red">' + l.problems.length + " to fix</span>" : "") + "</summary><table class=\"aw\">" +
+      row("Location", l.location, "DoorLocation") + row("Door Type", l.doorType, "DoorTypeID " + l.typeId) +
+      row("Door Core / Weight", l.core, "DoorCore") + row("Order Slab Thickness", l.thickness, "DoorOrderThickness") +
+      row("Quantity of Doors", l.qty, "DoorQuantity") +
+      row("Opening Width", l.openW, "DoorOpeningWidth") + row("Opening Height", l.openH, "DoorOpeningHeight") +
+      row("Order Slab Width", l.orderW, "DoorOrderWidth") + row("Order Slab Height", l.orderH, "DoorOrderHeight") +
+      row("Blank (resized) Width", l.resizedW, "DoorResizedWidth") + row("Blank (resized) Height", l.resizedH, "DoorResizedHeight") +
+      row("Panel Cut Width", l.cutW, "DoorPanelCutWidth") + row("Panel Cut Height", l.cutH, "DoorPanelCutHeight") +
+      (l.overlap != null ? row("Overlap", l.overlap, "DoorOrderOverlap") : "") +
+      (l.rollers ? row("Roller Sets", l.rollers, "DoorRollerSetNumber") : "") +
+      row("Style Marketing Name", l.style, "DoorStyleID (looked up in Access)") + row("Model", l.model, "DoorModel") +
+      row("Paint Colour", l.paint, "DoorPaintColourID (looked up in Access)") +
+      row("Jamb", l.jamb ? "Ticked, " + l.jambThickness : false, "DoorJamb") +
+      row("Router and Stop", l.routerStop, "DoorRouterStop") + row("ReRail", l.reRail, "DoorReRail") + row("ReStile", l.reStile, "DoorReStile") +
+      row("Cut on Router", l.cutOnRouter, "DoorCutOnRouter") + row("Bore Handle Hole", l.bore, "DoorBoreHandleHole") +
+      row("Mag Catch", l.magCatch, "DoorMagCatch") + row("Astragal", l.astragal, "DoorAstragal") + row("Flush Bolt", l.flushBolt, "DoorFlushBolt") +
+      row("Barn Track", l.barnTrack, "DoorBarnTrack") +
+      (l.hingeQty != null || l.hingeSize != null ? row("Hinges", (l.hingeQty || "?") + " \u00d7 " + (l.hingeSize || "?") + '" R ' + (l.hingeRadius || "?"), "DoorHingeQuantity, Size, Radius") : "") +
+      row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
+      (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
+      row("Custom Note", l.note, "DoorNote") +
+      row("Door # and Position", l.panels.map(x => x.number + x.position + (x.active ? " Active" : "") + (x.pin ? " Pin" : "")).join(", "), "DoorOrderPanels") +
+      row("Door Order Status", "Ready to Order", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
+      row("Door Order Reviewed", "Ticked, by " + (p.reviewedBy || "you"), "DoorReviewed") +
+      (l.problems.length ? '<tr><td colspan="3" class="red-cell">' + l.problems.map(esc).join("<br>") + "</td></tr>" : "") +
+      "</table></details>";
+  });
+  h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+    '<button class="btn ghost" data-awclose="1">Close</button>' +
+    '<button class="btn" data-awgo="1"' + (p.problems.length ? " disabled" : "") + ">Write Into Access</button></div></div>";
+  return h;
+}
+function awShow(html){
+  let box = document.getElementById("awbox");
+  if(!box){ box = document.createElement("div"); box.id = "awbox"; document.body.appendChild(box); }
+  box.innerHTML = html; box.style.display = html ? "flex" : "none";
+}
+document.addEventListener("click", async e => {
+  if(e.target.id === "awbox"){ awShow(""); return; }        // the dark outside is Close
+  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel]");
+  if(!b || !state.order) return;
+  const d = b.dataset, o = state.order;
+  if(d.awclose !== undefined){ awShow(""); return; }
+  if(d.awprev !== undefined){
+    const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
+    state.awPlan = accessPlan(o, dealer, (state.aw || {}).dd, state.me);
+    awShow(awPreviewHtml(state.awPlan));
+    return;
+  }
+  if(d.awgo !== undefined){
+    const p = state.awPlan;
+    if(!p || p.problems.length) return;
+    b.disabled = true; b.textContent = "Sending\u2026";
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_queue", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id, p_plan: p})});
+      const j = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
+      awShow(""); toast("Sent. The server writes it into Access in a few seconds.");
+      await awLoad(o); render(); awPoll(o.id);
+    }catch(err){ b.disabled = false; b.textContent = "Write Into Access"; toast(err.message || "Not sent"); }
+    return;
+  }
+  if(d.awcancel !== undefined){
+    const r = await sb("/rest/v1/rpc/gidc_access_write_cancel", {method: "POST", headers: headers(true),
+      body: JSON.stringify({p_job: Number(d.awcancel)})});
+    if(!r.ok) toast("Too late to cancel: the server has it.");
+    await awLoad(o); render();
+  }
+});
+/* while a write is waiting, look again every 4 seconds, for 2 minutes */
+function awPoll(id){
+  let n = 0;
+  const t = setInterval(async () => {
+    n++;
+    if(!state.order || state.order.id !== id || n > 30){ clearInterval(t); return; }
+    await awLoad(state.order);
+    const j = (state.aw || {}).job;
+    if(!j || ["queued", "taken"].indexOf(j.status) === -1){
+      clearInterval(t);
+      if(j && j.status === "written" && j.result && j.result.order_id){
+        state.order.access_order_id = j.result.order_id;
+        if(j.result.order_no) state.order.access_order_no = j.result.order_no;
+        await loadAccessLink(state.order);
+      }
+    }
+    render();
+  }, 4000);
+}
+
 function asBuilt(order){
   const rows = ((order.form || {}).rows || []).map(r => Object.assign({}, r));
   fixConstruction(rows);
@@ -11332,6 +11762,11 @@ document.addEventListener("input", e => {
     o.form.custom = Object.assign({}, o.form.custom,
                                   {[e.target.dataset.cust]: e.target.value.trim()});
   }
+  /* and a door note, for the same reason */
+  if(e.target.dataset && e.target.dataset.k === "note" && e.target.dataset.r && state.order){
+    const r = (state.order.form.rows || []).find(x => x.id === e.target.dataset.r);
+    if(r) r.note = e.target.value.slice(0, NOTE_MAX);
+  }
   /* and a custom door style's name, for the same reason */
   if(e.target.dataset && e.target.dataset.cstyle !== undefined && state.order){
     const r = (state.order.form.rows || []).find(x => x.id === e.target.dataset.r);
@@ -11565,6 +12000,7 @@ const isSwing = t => SWING_TYPES.indexOf(lc(t)) !== -1 || /swing/i.test(String(t
 const MEASURED_FIELDS = ["stdW","stdH","minW","minH","maxW","maxH","xmlThick","xmlLoc","xmlOpen",
   "topReveal","floorReq",
   "hQty","hSize","hRadius","hBackset","hSide","astragal","handing","swing",
+  "lockType",                                // 2.33: Bore Handle Hole in Access
   /* 2.23: each leaf's outline, for the Opening columns */
   "leafMaxW","leafMaxH"];
 
