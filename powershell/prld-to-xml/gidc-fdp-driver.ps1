@@ -260,11 +260,20 @@ function Wait-Dialog([string] $titleLike, [int] $seconds = 30) {
   }
   throw "The '$titleLike' box did not open within $seconds seconds"
 }
-function Get-DialogNameBox($dlg) {
-  $all = $dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-    (New-Object System.Windows.Automation.PropertyCondition($script:UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
-  foreach ($e in $all) { if ($e.Current.AutomationId -in '1148', '1152') { return $e } }
-  foreach ($e in $all) { if ($e.Current.Name -match '^(File name|Folder)') { return $e } }
+# The box can take a few seconds to be filled in after the window shows
+# (19 Dec, first real run): keep looking for up to 15 s.
+function Get-DialogNameBox($dlg, [int] $seconds = 15) {
+  $stop = (Get-Date).AddSeconds($seconds)
+  do {
+    $all = $dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      (New-Object System.Windows.Automation.PropertyCondition($script:UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
+    foreach ($e in $all) { if ($e.Current.AutomationId -in '1148', '1152') { return $e } }
+    foreach ($e in $all) { if ($e.Current.Name -match '^(File name|Folder)') { return $e } }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $stop)
+  $kinds = @($dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+    Select-Object -First 60 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '')/$($_.Current.AutomationId)/$($_.Current.Name)" })
+  Log ("Parts of '{0}': {1}" -f $dlg.Current.Name, ($kinds -join '; '))
   throw "Could not find the file name box in '$($dlg.Current.Name)'"
 }
 function Get-DialogText($dlg) { $b = Get-DialogNameBox $dlg; return $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
