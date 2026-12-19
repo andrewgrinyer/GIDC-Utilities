@@ -10279,7 +10279,10 @@ function awLine(r, i, order, house){
   const model = lookUp(tp.styles, styleSrc, 2, 10, 300);
   /* Glissade (GDL) lines: Access holds Door Core 0 and Thickness 0 (every GDL line there) */
   const gdlLine = prodId === 2 || prodId === 3;
-  const paint = String(paintOf(r, order) || "").trim();
+  /* Andrew 19 Dec: a colour changed in Final Measure wins over the sold one
+     (it only reaches the line once the measure is confirmed) */
+  const finalPaint = String(((r.final || {}).paintColour) || "").trim();
+  const paint = String(paintOf(finalPaint ? Object.assign({}, r, {paintColour: finalPaint}) : r, order) || "").trim();
   const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
   /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
   const op = String(r.opening || "").trim();
