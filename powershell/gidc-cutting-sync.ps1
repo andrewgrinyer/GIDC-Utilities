@@ -58,9 +58,11 @@ param(
   [int] $WeeksAhead = 4,
   [int] $ReadSeconds = 30,
   [int] $ScanSeconds = 5,
+  [int] $StatusSeconds = 15,
   [int] $KeepBackups = 24,          # one copy per hour that has a write
   [string] $TestDatabase = "",       # write (and read) this COPY of Access instead
   [string] $ScanFile = "",
+  [string] $StatusFile = "",         # test: write the Finishing/Packing targets in this file, report nothing
   [int] $TestPauseSeconds = 0,       # test only: wait inside the transaction (to kill the program there)           # test: write the scans in this file, report nothing to Supabase
   [int] $FolderMinutes = 10,
   [switch] $Once,
@@ -312,8 +314,9 @@ function Backup-Today {
   $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd-HH") + ".accdb"
   $to = Join-Path $dir $name
   if (Test-Path -LiteralPath $to) { return }
+  $t0 = Get-Date
   Copy-Item -LiteralPath $WriteDatabase -Destination $to
-  Log "backup copy: $to"
+  Log ("backup copy: {0} ({1} MB in {2:0.0} s)" -f $to, [int]((Get-Item -LiteralPath $to).Length / 1MB), ((Get-Date) - $t0).TotalSeconds)
   Get-ChildItem -LiteralPath $dir -Filter "Grinyer_be-*.accdb" | Sort-Object Name -Descending | Select-Object -Skip $KeepBackups |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 }
@@ -417,11 +420,103 @@ function Write-Scans($scans) {
   return $results.Count
 }
 
+# ---- Finishing and Packing door statuses (Andrew 19 Dec, sql/door-status.sql) -------------
+#  The database says what each touched line SHOULD be. Here: download to a file,
+#  check it, then compare with Access and write locally in one transaction.
+#  Forward only; back only when Access still shows what this program wrote
+#  (Undo), so a line the office moved by hand is never pulled back.
+function Write-Statuses($lines) {
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
+  $file = Join-Path $in ("status-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((ConvertTo-Json -InputObject @($lines) -Depth 6))
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The status file did not read back whole: $file" }
+  $lines = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })
+
+  $results = New-Object System.Collections.ArrayList
+  if ($NoWrite) {
+    foreach ($l in $lines) { if (@($l.marks).Count) { [void]$results.Add(@{ line = [int]$l.line; order_id = [int]$l.order_id; state = "nothing"; note = "Not written: the server program runs with -NoWrite"; marks = @($l.marks) }) } }
+  } else {
+    if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
+    $cn = Open-Db $WriteDatabase -Write
+    $ids = @{}; $rank = @{}; $name = @{}
+    foreach ($r in (Rows $cn "select DoorProductionStatusID as I, DoorProductionStatusName as N, ProductTypeID as P, SortOrder as S from def_DoorProductionStatus")) {
+      if ([int]$r["P"] -ne 1) { continue }
+      $ids[(Str $r["N"])] = [int]$r["I"]; $rank[[int]$r["I"]] = [int]$r["S"]; $name[[int]$r["I"]] = Str $r["N"] }
+    $sideways = @($ids["Quality Hold"], $ids["Repaint (Doors Rejected)"])
+    $todo = New-Object System.Collections.ArrayList
+    try {
+      foreach ($l in $lines) {
+        $lid = [int]$l.line
+        $cur = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+        if (-not $cur.Count) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "error"; note = "Door line $lid is not in Access"; marks = @($l.marks) }); continue }
+        $now = if (Blank $cur[0]["S"]) { 0 } else { [int]$cur[0]["S"] }
+        $mine = ($null -ne $l.last_written -and "$($l.last_written)" -ne "" -and [int]$l.last_written -eq $now)
+        if (-not $l.target) {
+          # every Finishing mark on the line was taken back: put Access back if it still shows what this wrote
+          if ($mine -and $null -ne $l.old_status -and "$($l.old_status)" -ne "") { [void]$todo.Add(@{ l = $l; from = $now; to = [int]$l.old_status; state = "reverted" }) }
+          else { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "reverted"; note = "Nothing to put back"; marks = @($l.marks) }) }
+          continue
+        }
+        $want = $ids["$($l.target)"]
+        if (-not $want) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "error"; note = "Access has no status called $($l.target)"; marks = @($l.marks) }); continue }
+        if ($now -eq $want) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "nothing"; note = "Access already shows $($l.target)"; marks = @($l.marks) }); continue }
+        $rNow = if ($rank.ContainsKey($now)) { $rank[$now] } else { 0 }
+        $ok = ($rank[$want] -gt $rNow) -or ($sideways -contains $want -and $now -ne $ids["Hardware Installed"] -and $now -ne $ids["Ready for Install"]) -or $mine
+        if (-not $ok) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "nothing"; note = ("Access shows {0}; left as it is" -f $name[$now]); marks = @($l.marks) }); continue }
+        [void]$todo.Add(@{ l = $l; from = $now; to = $want; state = "written" })
+      }
+      if ($todo.Count) {
+        Backup-Today
+        $cn.BeginTrans() | Out-Null
+        try {
+          foreach ($t in $todo) {
+            $lid = [int]$t.l.line
+            [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$t.to) where DoorOrderID = $lid and DoorProductionStatusID = $([int]$t.from)")
+            $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+            if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$t.to) { throw "Read back failed on door line ${lid}: not $($name[[int]$t.to]) after the write" }
+          }
+          if ($TestPauseSeconds -gt 0 -and $TestDatabase) { Say "TEST: waiting $TestPauseSeconds s inside the transaction" "Yellow"; Start-Sleep -Seconds $TestPauseSeconds }
+          $cn.CommitTrans() | Out-Null
+        } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; throw }
+      }
+    } finally { $cn.Close() }
+    if ($todo.Count) {
+      $ro = Open-Db $WriteDatabase
+      $logRows = @()
+      try {
+        foreach ($t in $todo) {
+          $lid = [int]$t.l.line
+          $got = Rows $ro "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+          $good = $got.Count -and [int]$got[0]["S"] -eq [int]$t.to
+          $old = if ($null -ne $t.l.old_status -and "$($t.l.old_status)" -ne "") { [int]$t.l.old_status } else { [int]$t.from }
+          [void]$results.Add(@{ line = $lid; order_id = [int]$t.l.order_id; marks = @($t.l.marks); source = "$($t.l.source)"; status_id = [int]$t.to; old_status = $old;
+            state = $(if ($good) { $t.state } else { "error" });
+            note = $(if ($good) { "Access: {0} to {1}" -f $name[[int]$t.from], $name[[int]$t.to] } else { "Written, but Access did not show it when checked again. Look at door line $lid" }) })
+          $logRows += ('{0},status,{1},{2},{3},{4}' -f (Get-Date).ToString("s"), $lid, $t.from, $t.to, $t.l.source)
+        }
+      } finally { $ro.Close() }
+      $csv = Join-Path $WorkDir "access-writes.csv"
+      if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
+      Add-Content -LiteralPath $csv -Value $logRows
+    }
+  }
+  # only lines that changed something or carry marks are reported
+  $send = @($results | Where-Object { $_.state -ne "nothing" -or @($_.marks).Count })
+  if ($StatusFile) { foreach ($r in $results) { Say ("  line {0}: {1}, {2}" -f $r.line, $r.state, $r.note) "Green" } }
+  elseif ($send.Count) { [void](Api @{ action = "status_report"; results = $send }) }
+  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
+  return $send.Count
+}
+
 # ---- the loop ----------------------------------------------------------------------------
 function Run {
   if (-not $Key -and -not $dry) { throw "No GIDC_KPI_KEY on this machine." }
   if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
-  $lastHash = ""; $lastRead = [datetime]::MinValue; $lastBeat = Get-Date
+  $lastHash = ""; $lastRead = [datetime]::MinValue; $lastBeat = Get-Date; $lastStatus = [datetime]::MinValue
   Say "Cutting sync started. Reads Access every $ReadSeconds s, scans every $ScanSeconds s. $(if ($NoWrite) { 'NOT writing Access (-NoWrite).' })" "Cyan"
   Log "started (NoWrite=$NoWrite, dry=$dry)"
   while ($true) {
@@ -454,6 +549,12 @@ function Run {
         $p = Api @{ action = "pending" }
         $scans = @($p.scans | Where-Object { $_ })
         if ($scans.Count) { $n = Write-Scans $scans; Log "scans dealt with: $n" }
+        if (((Get-Date) - $lastStatus).TotalSeconds -ge $StatusSeconds) {
+          $lastStatus = Get-Date
+          $sp = Api @{ action = "status_pending" }
+          $todoLines = @($sp.lines | Where-Object { $_ })
+          if ($todoLines.Count) { $n = Write-Statuses $todoLines; if ($n) { Log "door statuses dealt with: $n" } }
+        }
         if (((Get-Date) - $lastBeat).TotalMinutes -ge 3) { [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date }
       }
     } catch {
@@ -466,7 +567,12 @@ function Run {
   }
 }
 
-if ($ScanFile) {
+if ($StatusFile) {
+  if (-not $TestDatabase) { throw "-StatusFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Statuses @(Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n lines dealt with on the copy" "Cyan"
+} elseif ($ScanFile) {
   # test on a copy: .\gidc-cutting-sync.ps1 -TestDatabase <copy.accdb> -ScanFile scans.json
   if (-not $TestDatabase) { throw "-ScanFile only with -TestDatabase (a copy of Access)" }
   if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
