@@ -491,6 +491,12 @@ td.acts .btn{margin-left:5px}
 .pwbox input{width:150px;font-size:13px;padding:5px 7px;border:1px solid var(--rule);
   border-radius:6px;font-family:inherit;color:var(--ink)}
 .btn.danger{color:var(--red);border-color:#F0C9C9;background:var(--red-soft)}
+/* 2.33 Accept the Order (Andrew 19 Dec: green) */
+.btn.go{background:var(--lgreen);border-color:var(--lgreen);color:#fff}
+.btn.go:disabled{opacity:.5}
+/* in the TEST copy of Access only, not live yet (Andrew 19 Dec) */
+.chip.awtest{background:#FFF1CC;color:#7A4E00;border:1px solid #E8B84A}
+.awlive{border:2px solid #E8B84A;background:#FFF8E5;border-radius:10px;padding:12px 14px;margin:0 0 12px}
 .btn.danger:hover{background:#F8DADA}
 table.people tbody tr.stranded td{background:#FBF1E7}
 table.people select.needs{border-color:var(--warn);background:#FFF8F0}
@@ -605,6 +611,16 @@ td.price small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
 .empty{text-align:center;color:var(--muted);padding:50px 20px}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 2.33 Write To Access preview */
+#awbox{position:fixed;inset:0;background:rgba(10,15,25,.55);display:none;align-items:flex-start;justify-content:center;z-index:900;overflow:auto;padding:30px 12px}
+#awbox .aw-card{background:#fff;border-radius:10px;max-width:860px;width:100%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#awbox h3{margin:0 0 10px}#awbox h4{margin:16px 0 6px}
+#awbox table.aw{width:100%;border-collapse:collapse;font-size:13px}
+#awbox table.aw td{border-bottom:1px solid #eee;padding:4px 6px;vertical-align:top}
+#awbox table.aw td:first-child{width:34%}#awbox table.aw td.muted{color:#888;font-size:11px;width:30%}
+#awbox details.aw-line{border:1px solid #e3e6ea;border-radius:6px;margin:6px 0;padding:4px 8px}
+#awbox details.aw-line summary{cursor:pointer;padding:4px 0}
+.dnote{width:100%;min-width:160px}
 </style>
 </head>
 <body>
@@ -1753,6 +1769,9 @@ function orderDealer(){
   return state.dealer || null;
 }
 const isHouseDealer = d => !!(d && lc(d.slug) === GIDC_SLUG);
+/* Andrew 19 Dec: dealer pricing does not apply to Grinyer's own orders, so
+   it is not shown on them (dealer orders keep it) */
+const houseOrder = o => !!o && (isHouse() || isHouseDealer((state.dealers || []).find(d => d.id === o.dealer_id)));
 
 /* FINDING A DEALER'S LOGO
  *
@@ -2838,6 +2857,9 @@ function parseProliner(text){
       hSize:       hSize, hRadius: hRadius,
       hBackset:    hg ? txt(hg, "Backset") : "",
       hSide:       hg ? txt(hg, "Side") : txt(inner, "Handing"),
+      /* 2.33: the lock (handle) type. Access only bores a handle hole when
+         there is one, so None here means no Bore Handle Hole. */
+      lockType:    (inner.querySelector("Locks") ? txt(inner.querySelector("Locks"), "Type") : ""),
       astragal:    astragal,
       /* 2.23, Andrew 25 Nov: the opening is each leaf's maximum required
          door, read off its outline (the full extent of the Active, and on a
@@ -2946,6 +2968,7 @@ const BIFOLD_PIVOT_DEDUCT = BIFOLD_DEDUCT;   // kept for the legend
 /* Width off a bifold, premium bifold or pivot, by how many leaves it has. */
 const LEAF_W_SINGLE = 0.5;
 const LEAF_W_DOUBLE = 0.75;
+const PIVOT_W_SINGLE = 0.625;
 const leafWidthCut = r => doorsFor(r) > 1 ? LEAF_W_DOUBLE : LEAF_W_SINGLE;
 
 /* WHAT COMES OFF A BLANK TO MAKE A FINISHED PANEL
@@ -2985,7 +3008,8 @@ const PANEL_DEDUCT = {
    * This replaces the 1 Oct reading, where both pivots took nothing because
    * a pivot "has to be the size requested". That turns out to describe which
    * sizes a pivot can be ordered in rather than what comes off the blank. */
-  "single pivot":     {w: LEAF_W_SINGLE,  h: PREMIUM_DEDUCT},
+  /* 2.33, Andrew 19 Dec: 5/8" off a single pivot, as Access has it (was 1/2") */
+  "single pivot":     {w: PIVOT_W_SINGLE, h: PREMIUM_DEDUCT},
   "double pivot":     {w: LEAF_W_DOUBLE,  h: PREMIUM_DEDUCT},
   "pocket":           {w: null,     h: null},
   "barn":             "measured"
@@ -3193,7 +3217,12 @@ function panelPlan(r){
   const deductW = dd && dd.w != null ? dd.w : 0;
   const deduct = deductH;                      // kept: callers that want height
   const height = num(r.height) ? r4(num(r.height) - deductH) : null;
-  if(deductW) width = r4(width - deductW);
+  /* 2.33, Andrew 19 Dec ("Access is correct"): on a double bifold, a double
+     premium bifold and a double pivot the 3/4" comes off the WHOLE opening
+     and is shared between the two doors, the way every order in Access is
+     cut. It was taken off each door, which made every panel 3/8" narrow. */
+  const sharedCut = (bifold || pivot) && q > 1;
+  if(deductW) width = r4(width - (sharedCut ? deductW / q : deductW));
   /* What the blanks give you over and above the opening, shared out across
      the joints: three doors have two joints, so 0.5" spare shows as 0.25" at
      each. A negative figure means they do not reach across at all, and there
@@ -4725,6 +4754,7 @@ function accessLinkPanel(o){
 /* what this order is linked to, read once when it is opened */
 async function loadAccessLink(o){
   state.alink = {q: "", rows: null, now: null, busy: false, err: ""};
+  await awLoad(o);                     // 2.33: Write To Access
   if(!isAdmin() || !o || !o.id || !o.access_order_id) return;
   try{
     const r = await sb("/rest/v1/rpc/gidc_access_link", {
@@ -7792,7 +7822,8 @@ function matchesSearch(o){
 
 function listFilters(o){
   if(!matchesSearch(o)) return false;
-  if(state.filter !== "all" && o.status !== state.filter) return false;
+  if(state.filter === "awtest"){ if(!awTestOnly(o)) return false; }
+  else if(state.filter !== "all" && o.status !== state.filter) return false;
   if(o.status === "shipped" && hidingShipped()) return false;
   /* THE DEALER FILTER IS AN ADMINISTRATOR'S FILTER
      Only they are shown the dropdown that sets it, so only they can see
@@ -7866,7 +7897,7 @@ function renderList(){
     h += '<div class="tally">' +
       tile(doors, "door") + tile(panels, "panel") + tile(mine.length, "order") +
       (canSeePrices()
-        ? '<div class="t"><b>' + money(sum(mine, "order_total")) + "</b><span>estimate</span></div>"
+        ? '<div class="t"><b>' + money(sum(mine.filter(o => !houseOrder(o)), "order_total")) + "</b><span>dealer estimate</span></div>"
         : "") +
       "</div>" +
       '<p class="tallynote">' +
@@ -7887,6 +7918,10 @@ function renderList(){
     h += '<button data-filter="' + k + '" class="' + (state.filter === k ? "on" : "") + '">' +
          label + " (" + counts[k] + ")</button>";
   });
+  const nTest = isAdmin() ? state.orders.filter(awTestOnly).length : 0;
+  if(nTest || state.filter === "awtest")
+    h += '<button data-filter="awtest" class="' + (state.filter === "awtest" ? "on" : "") +
+         '" title="Accepted into the TEST copy of Access, not into live Access yet">In TEST Only (' + nTest + ")</button>";
   /* the switch sits apart from the status chips, and only once there is
      something shipped to hide */
   if(counts.shipped){
@@ -7984,6 +8019,19 @@ function renderList(){
     }
   }
 
+  if(isAdmin() && state.filter === "awtest"){
+    const list = state.orders.filter(awTestOnly);
+    h += '<div class="awlive"><b>' + list.length + (list.length === 1 ? " order is" : " orders are") +
+      " in the TEST copy of Access only, not in live Access.</b> " +
+      (awServerLive()
+        ? "The server now writes to live Access. This writes each one into live Access, one at a time, " +
+          "with the plan you accepted. An order already in live Access (for example done the old Excel way) is refused, never doubled." +
+          (list.length ? '<div class="row" style="margin-top:10px"><button class="btn go" data-awalllive="1">Write All ' +
+            list.length + " Into Live Access</button></div>" : "")
+        : "The server is writing to the TEST copy only, so do these real orders the old Excel way for now. " +
+          "Once live is switched on, a button here writes all of them into live Access in one go.") +
+      "</div>";
+  }
   if(!mine.length){
     /* WHY THE TABLE IS EMPTY, IN THE WORDS OF WHATEVER EMPTIED IT
        A search that matches nothing used to say "no orders with that
@@ -8027,7 +8075,7 @@ function renderList(){
           (state.orders.length === 1 ? " order is" : " orders are") +
           " hidden by the filters</b>" +
           "Showing only " + [
-            state.filter !== "all" ? statusText(state.filter).toLowerCase() : "",
+            state.filter === "awtest" ? "orders in TEST only" : state.filter !== "all" ? statusText(state.filter).toLowerCase() : "",
             state.fDealer && isAdmin()
               ? ((state.dealers.find(d => d.id === state.fDealer) || {}).name || "one dealer")
               : "",
@@ -8081,7 +8129,10 @@ function renderList(){
             ? '<span class="chip redo" title="' +
               esc((REDO_LABEL[o.redo_reason] || "A reorder") +
                   ". The doors came off an earlier shipped order.") + '">redo</span>'
-            : "") + "</td>" +
+            : "") +
+          (isAdmin() && awTestOnly(o)
+            ? ' <span class="chip awtest" title="Accepted into the TEST copy of Access only. Not in live Access.">In TEST Only</span>' : "") +
+          "</td>" +
         (!state.hasAccNo ? ""
           : isAdmin()
           ? '<td data-noopen="1"><input class="inline" type="text" inputmode="numeric" ' +
@@ -8105,7 +8156,7 @@ function renderList(){
               : '<span class="muted">—</span>') + "</td>"
           : "") +
         (canSeePrices()
-          ? '<td class="num">' + (o.order_total == null ? "\u2014" : money(o.order_total)) + "</td>"
+          ? '<td class="num">' + (o.order_total == null || houseOrder(o) ? "\u2014" : money(o.order_total)) + "</td>"
           : "") +
         (isAdmin()
           ? '<td data-noopen="1"><select class="inline" data-ostatus="' + o.id + '">' +
@@ -8202,8 +8253,14 @@ const COLS = [
   ["pinStop",    "Pin / Stop",   "list",  78],
   /* type or pick: the four standard jambs are on the list and anything
      else can be typed, the same way the door style box works */
-  ["jambW",      "Jamb",         "combo", 88]
+  ["jambW",      "Jamb",         "combo", 88],
+  /* 2.33, Andrew 19 Dec: a note for each door, typed by the dealer or by us.
+     It goes into Access as the door line's Custom Note when the order is
+     written straight into Access, so it is held to the 255 characters that
+     field takes. */
+  ["note",       "Door Note",    "text",  200]
 ];
+const NOTE_MAX = 255;
 /* OPENING AND DOOR SIZES (2.23)
  *
  * Andrew, 24 November: Door Width meant the door on some lines and the
@@ -8373,7 +8430,7 @@ function renderOrder(){
   /* the colour as it will reach the sprayer, so a custom one reads as its
      code and name rather than as the word Custom */
   const paints = [...new Set(rows.map(r => paintOf(r, o)).filter(Boolean))];
-  const priced = canSeePrices() && state.pl && state.pl.ok;
+  const priced = canSeePrices() && state.pl && state.pl.ok && !houseOrder(o);
   const money_ = priced ? orderPrice(rows) : null;
 
   /* All orders is up on the bar beside the logo now, so this row carries only
@@ -8858,6 +8915,7 @@ function renderOrder(){
          it is a different thing from the fields above and pressing Save
          after choosing a job would be one step nobody would remember */
       accessLinkPanel(o) +
+      awPanel(o) +          // 2.33: Write To Access
       "</div></div>";
   } else if(o.admin_note){
     h += '<div class="note info"><b>From Grinyer:</b> ' + esc(o.admin_note) + "</div>";
@@ -9105,6 +9163,9 @@ function renderOrder(){
                  "</span>" : "") +
                "</div></td>";
         }
+        else if(kind === "text") h += td + '<input type="text" class="dnote" maxlength="' + NOTE_MAX +
+                                       '" ' + at + ' value="' + esc(r[k] || "") + '" placeholder="Note for this door"' +
+                                       ' title="Goes into Access as this door\'s Custom Note (up to ' + NOTE_MAX + ' characters)"></td>';
         else if(kind === "num")   h += td + '<input type="number" step="' +
                                        (k === "qty" ? "1" : "0.001") + '" min="0" ' + at +
                                        ' value="' + esc(r[k]) + '"></td>';
@@ -9272,7 +9333,9 @@ function renderOrder(){
       /* the figure in this bar is the one a dealer glances at on the way to
          pressing Submit, so it carries the same words as the card above */
       (money_ ? '<span class="docknote">' + PRICE_NOTE + "</span>" : "") + "</div>" +
-    (rows.length ? '<button class="btn" data-xlsx="1">Download the order form</button>' : "") +
+    /* Andrew 19 Dec: the order form download and Accept the Order are Grinyer admins' only */
+    (rows.length && isAdmin() ? '<button class="btn" data-xlsx="1">Download the order form</button>' : "") +
+    awDockButton(o, rows) +   // 2.33: Accept the Order, between download and email (Andrew 19 Dec)
     (isAdmin() && o.id && rows.length
       ? '<button class="btn" data-emailorder="1">' +
         (o.emailed_at ? "Email it again" : "Email it to Grinyer") + "</button>" : "") +
@@ -10033,6 +10096,579 @@ function jpegSize(b){
  * the one mistake here that costs money and timber. The saved order is
  * not touched.
  */
+/* ======================= WRITE TO ACCESS (2.33) =======================
+ *
+ * Andrew, 11 Dec 2026, approved 19 Dec: a button on the admin side of an
+ * order that writes it straight into Access, instead of downloading the
+ * Excel, making the customer by hand and uploading the Excel. The map is
+ * docs/dealer-order-to-access-map.md; every field below is a row of it.
+ *
+ * THE PORTAL NEVER TOUCHES ACCESS. It works out every value here, with the
+ * same rules the order screen and the Excel use, shows them in a preview
+ * with Access's own screen labels, and when the admin presses Write puts
+ * the whole plan in a queue (access_write_jobs). The program on SVR-GDDC
+ * takes it, saves it to a file on the server in one move, copies
+ * Grinyer_be.accdb, and only then writes Access by its local path in one
+ * transaction, never over the internet (Andrew, 16 Dec). It reads back
+ * what it wrote before it says Written.
+ *
+ * Names, not numbers, go in the plan for the things Access has lists of
+ * (door type, style, paint colour): the server looks each one up in
+ * Access's own list when it writes, and refuses a line it cannot find,
+ * rather than writing a 0. The numbers the order form's own sheets give
+ * are sent alongside as a cross check.
+ *
+ * AW_BEGIN ... AW_END: the plan builder, which tests/access-write-plan.js
+ * runs against real orders. */
+/* AW_BEGIN */
+const AW_VERSION = 1;
+const AW_STATUS_SOLD = "Sold";
+const AW_FIXED = {                      // the map, Part 1 and Part 2 (Andrew 11 and 19 Dec)
+  estimateStatus: "Sold", orderStatus: "To Be Ordered", saleType: "Deal Doors",
+  leadSource: "Whole Sale Dealer", location: "Mississauga",
+  salesAssociate: "Andrew", createdBy: "Ashley", price: 1.00,
+  product: "Doors"
+};
+/* Andrew, 19 Dec: the cut sizes are Access's (panelPlan follows them since
+   2.33: 3/4" off the whole opening of a double bifold or pivot, 5/8" off a
+   single pivot). */
+const AW_CUT_RULE = "access";
+const awN = v => { if(v == null || String(v).trim() === "") return null; const n = parseFloat(v); return isFinite(n) ? n : null; };
+const awR = n => n == null ? null : Math.round(n * 100000) / 100000;
+const awYes = v => /^(y|yes|true|x|1)$/i.test(String(v == null ? "" : v).trim());
+/* the house number at the front of an address: "2685 Main St" gives 2685 */
+const awHouseNo = a => { const m = /^\s*(\d+[A-Za-z]?)\b/.exec(String(a || "")); return m ? m[1] : ""; };
+/* the street without its number: "10392 W State Rd 84" gives "W State Rd 84" */
+const awStreet = a => String(a || "").replace(/^\s*\d+[A-Za-z]?\s*[-,]?\s*/, "").trim();
+function awLastName(order){
+  const who = String((order && order.order_ref) || "").replace(/\s+Part\s+\d+\s*$/i, "").trim();
+  return who.split(/\s+/).filter(Boolean).pop() || "";
+}
+const awIsHouse = (order, dealer) => !!((order && order.form && order.form.fromJob) ||
+  (dealer && lc(dealer.slug) === GIDC_SLUG));
+/* Access door type families, by the order form's own type number */
+const AW_SWING = [1, 2, 7, 8], AW_BIFOLD = [3, 11], AW_BYPASS = [4], AW_BARN = [5],
+      AW_POCKET = [6], AW_PIVOT = [9, 10];
+let awTpl = null;
+function awTemplate(){
+  if(awTpl) return awTpl;
+  const zip = fflate.unzipSync(templateBytes());
+  const strs = sharedStrings(zip);
+  awTpl = { data: sheetValues(zip, /xl\/worksheets\/sheet4\.xml$/, strs),
+            styles: sheetValues(zip, /xl\/worksheets\/sheet5\.xml$/, strs),
+            cols: sheetValues(zip, /xl\/worksheets\/sheet2\.xml$/, strs) };
+  return awTpl;
+}
+/* hinge size and radius from "3.5", "3.5_R0.6250", "3.5 Inch 0.625 R" */
+function awHinge(size, radius){
+  const s = String(size || "");
+  let z = null, rad = awN(radius), m;
+  if((m = /^\s*([\d.]+)\s*_R\s*([\d.]+)/i.exec(s))){ z = awN(m[1]); if(rad == null) rad = awN(m[2]); }
+  else if((m = /^\s*([\d.]+)\s*(?:in(?:ch)?)?\s*[, ]\s*([\d.]+)\s*R\b/i.exec(s))){ z = awN(m[1]); if(rad == null) rad = awN(m[2]); }
+  else if((m = /^\s*([\d.]+)/.exec(s))) z = awN(m[1]);
+  return {size: z, radius: rad};
+}
+/* the sizes Access holds for a line, by family (checked against 549 lines
+   already in Access on 19 Dec: swings, bypass, barn, pocket and single
+   bifolds match exactly; see AW_CUT_RULE for doubles and pivots) */
+function awSizes(r, t, house){
+  const q = doorsFor(r);
+  const out = {openW: null, openH: null, orderW: null, orderH: null, resizedW: 0, resizedH: 0,
+               cutW: 0, cutH: 0, overlap: null, rollers: 0, problems: []};
+  const w = awN(r.width), h = awN(r.height), f = r.final || {}, sold = r.sold || {};
+  if(AW_SWING.indexOf(t) !== -1){
+    if(house){
+      /* a Grinyer order holds the measured opening, and the slab comes from
+         Final Measure (or, before it, the Quotation Utility's own slab) */
+      const leaf = awN(f.slabW) != null ? awN(f.slabW) : awN(sold.slabW);
+      const tall = awN(f.doorH) != null ? awN(f.doorH) : (awN(sold.slabH) != null ? awN(sold.slabH) : h);
+      if(leaf == null) out.problems.push("no slab width yet: needs Final Measure");
+      out.orderW = leaf; out.orderH = tall;
+      /* Access holds the whole opening on a double swing (48) and each door's
+         width as the order width (24), as on every double in Access (19 Dec).
+         The portal row's width is each door's (Andrew 19 Dec), Final Measure's
+         openW is the whole opening. */
+      out.openW = awN(f.openW) != null ? awN(f.openW) : (w == null ? null : awR(w * leafCount(r)));
+      out.openH = tall;
+    } else {
+      out.orderW = w; out.orderH = h;
+      out.openW = w == null ? null : awR(w * leafCount(r));
+      out.openH = h;
+    }
+    out.resizedW = out.orderW; out.resizedH = out.orderH;
+    return out;
+  }
+  out.openW = w; out.openH = h;
+  const pp = panelPlan(r), pc = panelCut(r);
+  if(pp.none || w == null || h == null){ out.problems.push("no size"); return out; }
+  out.orderW = pc.blankW; out.orderH = pc.blankH;
+  const fin = pp.width;                                 // one door (Access's rule since 2.33)
+  if(AW_BIFOLD.indexOf(t) !== -1){ out.cutW = awR(fin / 2); out.cutH = pp.height; }   // per leaf
+  else if(AW_PIVOT.indexOf(t) !== -1){ out.resizedW = fin; out.resizedH = pp.height; }
+  else { out.cutW = fin; out.cutH = pp.height; }
+  if(AW_BYPASS.indexOf(t) !== -1){ out.overlap = pp.overlap; out.rollers = q; }
+  if(out.orderW == null || out.orderH == null) out.problems.push("bigger than any stock door");
+  return out;
+}
+/* the panel rows: one per door, A B C D; doubles A active; double bifolds
+   two leaves per door, pins on A and D (every line in Access) */
+function awPanels(r, t, style, model){
+  const q = doorsFor(r), L = "ABCDEFGH", out = [];
+  const add = (num, pos, active, pin) => out.push({number: num, position: pos, active: !!active, pin: !!pin,
+                                                    style: style, model: model || ""});
+  if(AW_BIFOLD.indexOf(t) !== -1){
+    for(let d = 0; d < Math.max(1, q); d++){
+      add(d + 1, L[2 * d], false, false);
+      add(d + 1, L[2 * d + 1], false, false);
+    }
+    if(q > 1){ out[0].pin = true; out[out.length - 1].pin = true; }
+    return out;
+  }
+  for(let d = 0; d < Math.max(1, q); d++) add(d + 1, L[d], q > 1 && d === 0 && [2, 7, 8, 10].indexOf(t) !== -1, false);
+  return out;
+}
+/* Andrew 19 Dec: handles, router and stop, Glissade frame and insert and
+   mixed door picks come from the Quotation Utility job (Grinyer orders).
+   Names are sent as Access calls them; the server finds the ids in
+   Access's own lists and refuses a name it cannot find. */
+const AW_HANDLE_TYPE = {"bifold knob": "BiFold Knob", "finger pull round": "Finger Pull Round",
+  "finger pull square": "Finger Pull Square", "passage": "Passage", "privacy": "Privacy", "dummy": "Dummy",
+  "keyed": "Keyed", "passage/dummy": "Passage & Dummy", "privacy/dummy": "Privacy & Dummy",
+  "barn door": "Barn Handle", "pocket": "Pocket Door Latch", "customer supplied": "Customer Supplied"};
+const AW_HANDLE_GROUP = {R: "Schlage Residential", C: "Schlage Custom"};
+const AW_HANDLE_FIX = {lattitude: "Latitude"};
+/* Quotation Utility insert -> Access Insert Type + Insert Colour (checked on
+   the Access lines that have them: White Lacobel = Lacobel + White, Clear
+   Mirror = Clear Mirror + N/A). Black Lacobel is a guess, asked. */
+const AW_INSERT = {"frosted glass": ["Frosted Glass", "N/A"], "white lacobel": ["Lacobel", "White"],
+  "black lacobel": ["Lacobel", "Satin Black"], "white mirror strip": ["Lacobel w/ Mirror Strip", "White"],
+  "black mirror strip": ["Black Lacobel w/ Mirror Strip", "N/A"], "clear mirror": ["Clear Mirror", "N/A"]};
+const awNone = v => { const x = String(v == null ? "" : v).trim(); return !x || /^n[\\/]?a$/i.test(x) ? "" : x; };
+function awHandle(src, problems){
+  const out = {type: "", group: "", handle: "", trim: "", finish: ""};
+  const ty = awNone(src.handleType);
+  if(ty){ out.type = AW_HANDLE_TYPE[ty.toLowerCase()] || ""; if(!out.type) problems.push("handle type \"" + ty + "\" has no match in Access"); }
+  const st = awNone(src.handleStyle);
+  if(st){
+    const m = /^\s*([RC])\s*-\s*(\S+)\s+(.+?)\s*$/i.exec(st);
+    if(!m) problems.push("handle style \"" + st + "\" is not in the R - / C - form");
+    else {
+      out.group = AW_HANDLE_GROUP[m[1].toUpperCase()];
+      out.handle = AW_HANDLE_FIX[m[2].toLowerCase()] || m[2];
+      out.trim = m[3];
+    }
+  }
+  out.finish = awNone(src.hwColour);
+  return out;
+}
+let awExtrasNow = null;          // set by accessPlan for one call
+function awLine(r, i, order, house){
+  const ex = (awExtrasNow || {})[String(r.opening || "").trim()] || {};
+  const tp = awTemplate();
+  const numOr0 = v => { const n = Number(v); return isFinite(n) && String(v).trim() !== "" ? n : 0; };
+  const problems = [], warn = [];
+  const t = numOr0(lookUp(tp.data, r.doorType, 8, 3, 300, TYPE_ALIAS));
+  const core = lookUp(tp.data, r.productType, 3, 3, 300);
+  const thick = lookUp(tp.data, r.productType, 3, 4, 300);
+  /* mixed door picks (Quotation Utility Mix Door Types): the line takes door A */
+  const mix = house && Array.isArray(ex.mix) && ex.mix.length > 1 ? ex.mix : null;
+  const styleSrc = mix && mix[0].style ? mix[0].style : r.doorStyle;
+  const styleName = isCustomStyle(styleSrc) ? (customStyleName(r) || "") : String(styleSrc || "").trim();
+  const styleId = numOr0(lookUp(tp.styles, styleSrc, 2, 7, 300));
+  const prodId = numOr0(lookUp(tp.styles, styleSrc, 2, 9, 300));
+  const model = lookUp(tp.styles, styleSrc, 2, 10, 300);
+  /* Glissade (GDL) lines: Access holds Door Core 0 and Thickness 0 (every GDL line there) */
+  const gdlLine = prodId === 2 || prodId === 3;
+  const paint = String(paintOf(r, order) || "").trim();
+  const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
+  /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
+  const op = String(r.opening || "").trim();
+  if(!/^\d+$/.test(op)) problems.push("door number " + (op || "(none)") +
+    " is not a whole number, and Access's Opening # only holds whole numbers");
+  if(!t) problems.push("door type \"" + (r.doorType || "") + "\" is not on Access's list");
+  if(!styleName) problems.push("no door style");
+  if(isCustomStyle(styleSrc)) warn.push("custom style \"" + styleName + "\": the server writes it only if Access has a style by that name");
+  if(!gdlLine && (!core || !thick)) problems.push("product \"" + (r.productType || "") + "\" is not on Access's list");
+  const sz = awSizes(r, t, house);
+  sz.problems.forEach(p => problems.push(p));
+  if(Array.isArray(r.leaves) && r.leaves.length) problems.push("one door of a split pair: split parts are written in the next step");
+  const swing = AW_SWING.indexOf(t) !== -1;
+  const lock = String(r.lockType || "").trim();
+  /* Andrew, 14 Dec: ticked unless the Proliner file says the lock is None.
+     A dummy pair has no lock to bore for (it gets the Mag Catch). */
+  const bore = swing && t !== 7 ? !/^none$/i.test(lock) : false;
+  const hg = awHinge((r.final && r.final.hSize) || r.hSize, r.hRadius);
+  const hq = awN((r.final && r.final.hQty) || r.hQty);
+  const f = r.final || {};
+  const bump = f.bumpStops === "yes";
+  const noteBits = [];
+  const userNote = String(r.note || "").trim();
+  if(userNote) noteBits.push(userNote);
+  if(r.pinStop) noteBits.push(r.pinStop);
+  if(f.bifoldTrim === "yes") noteBits.push("Bifold Trim L " + (f.trimL || "?") + " R " + (f.trimR || "?"));
+  if(f.miniValance === "yes") noteBits.push("Top Mini Valance");
+  if(AW_BARN.indexOf(t) !== -1 && f.ledgerLen) noteBits.push("Ledger Board " + f.ledgerLen);
+  const gdl = gdlLine;
+  /* Glissade frame and insert: on the line from door A; a door that differs goes in the note */
+  const insA = mix ? (mix[0].insert || ex.insertColour || "") : (ex.insertColour || "");
+  if(mix){
+    if(mix.length !== doorsFor(r)) problems.push("the Quotation Utility mixes " + mix.length + " doors but the line has " + doorsFor(r));
+    mix.forEach((m, k) => {
+      if(!k) return;
+      const bits = [];
+      if((m.style || "") !== (mix[0].style || "")) bits.push(m.style || "(no style)");
+      if((m.product || "") !== (mix[0].product || "") && m.product) bits.push(m.product);
+      if(gdl && (m.insert || "") !== (mix[0].insert || "") && m.insert) bits.push(m.insert + " insert");
+      if(bits.length) noteBits.push("Door " + "ABCDEFGH"[k] + ": " + bits.join(", "));
+    });
+  }
+  const insert = gdl && awNone(insA) ? AW_INSERT[awNone(insA).toLowerCase()] : null;
+  if(gdl && awNone(insA) && !insert) problems.push("Glissade insert \"" + insA + "\" has no match in Access");
+  if(gdl && awNone(insA) && /black lacobel/i.test(insA)) warn.push("Black Lacobel is written as Insert Type Lacobel, Insert Colour Satin Black");
+  if(gdl && house && !awNone(ex.frameColour)) warn.push("Glissade frame colour " + ex.frameColour);
+  const hd = house ? awHandle({handleType: ex.handleType != null ? ex.handleType : (r.sold || {}).handleType,
+                               handleStyle: ex.handleStyle != null ? ex.handleStyle : (r.sold || {}).handleStyle,
+                               hwColour: ex.hwColour != null ? ex.hwColour : (r.sold || {}).hwColour}, problems)
+                   : {type: "", group: "", handle: "", trim: "", finish: ""};
+  let note = noteBits.join(", ");
+  if(note.length > NOTE_MAX){ warn.push("note cut to " + NOTE_MAX + " characters"); note = note.slice(0, NOTE_MAX); }
+  if(!paint) warn.push("no paint colour");
+  else if(!paintId) warn.push("paint \"" + paint + "\" is not on the order form's list: the server looks it up in Access by name");
+  if(!styleId && styleName) warn.push("style \"" + styleName + "\" is not on the order form's list: the server looks it up in Access by name");
+  if(swing && !lock) warn.push("no lock type in the Proliner file, so Bore Handle Hole is ticked");
+  const line = {
+    row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
+    location: r.location || "", doorType: r.doorType || "", typeId: t,
+    productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
+    qty: doorsFor(r),
+    openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
+    resizedW: sz.resizedW, resizedH: sz.resizedH, cutW: sz.cutW, cutH: sz.cutH,
+    overlap: sz.overlap, rollers: sz.rollers,
+    style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
+    paint: paint, paintIdHint: paintId,
+    cutOnRouter: swing, bore: bore,
+    /* Andrew 19 Dec: dealer orders carry no hardware at all (no barn track,
+       hinges, handles, mag catch, flush bolts, bump stops or valance) */
+    magCatch: house && t === 7, astragal: t === 8, flushBolt: house && t === 8, barnTrack: house && AW_BARN.indexOf(t) !== -1,
+    jamb: isPreHung(r), jambThickness: isPreHung(r) ? String(r.jambW || "") : "0",
+    routerStop: !!(house && awYes(ex.routerStop)),   // Quotation Utility only; dealers always off (Andrew 14 Dec)
+    handleType: hd.type, handleGroup: hd.group, handle: hd.handle, trim: hd.trim, handleFinish: hd.finish,
+    frameColour: gdl ? awNone(ex.frameColour) : "", insertType: insert ? insert[0] : "", insertColour: insert ? insert[1] : "",
+    reRail: yes(r.reRail), reStile: yes(r.reStile),
+    hingeQty: house && swing ? hq : null, hingeSize: house && swing ? hg.size : null, hingeRadius: house && swing ? hg.radius : null,
+    bumpStops: !!(house && bump),
+    bumpL: house && bump ? awN(f.bumpL) : null, bumpR: house && bump ? awN(f.bumpR) : null,
+    valance: house && AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
+    note: note,
+    panels: awPanels(r, t, styleName, model == null ? "" : String(model)).map((p, k) => {
+      if(!mix || !mix[k] || !mix[k].style) return p;
+      const sid = numOr0(lookUp(tp.styles, mix[k].style, 2, 7, 300)), md = lookUp(tp.styles, mix[k].style, 2, 10, 300);
+      return Object.assign(p, {style: String(mix[k].style).trim(), styleIdHint: sid, model: md == null ? "" : String(md)});
+    }),
+    mixed: !!mix,
+    problems: problems, warnings: warn
+  };
+  if(bump && (line.bumpL == null || line.bumpR == null)) problems.push("bump stops ticked without both lengths");
+  return line;
+}
+/* the whole plan for one order. dd = the dealer's details as Access holds
+   them (street, city, province, phone), read off its last order there. */
+function accessPlan(order, dealer, dd, me, extras, parent){
+  const o = asBuilt(order);
+  const house = awIsHouse(order, dealer) || !!(parent && awIsHouse(parent, dealer));
+  awExtrasNow = extras || null;
+  const problems = [], warnings = [];
+  const rows = (o.form.rows || []);
+  if(!rows.length) problems.push("the order has no doors");
+  const lines = rows.map((r, i) => awLine(r, i, o, house));
+  awExtrasNow = null;
+  const seen = {};
+  lines.forEach(l => { if(l.opening != null){ if(seen[l.opening]) l.problems.push("door number " + l.opening + " is on two lines"); seen[l.opening] = 1; } });
+  let client = null;
+  const split = !!order.split_of;
+  if(split){
+    /* Andrew 11 Dec: Part 2 gets its own new Access job (under the same
+       customer), and its doors are deleted from the first part's job */
+    if(!parent) problems.push("the first part of this split is not loaded");
+    else if(!parent.access_order_id) problems.push("write (or link) the first part into Access first");
+    if(order.access_order_id) problems.push("this split part is already linked to an Access job");
+  } else if(house){
+    if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
+  } else {
+    if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
+    const code = String(order.customer_name || "").trim();
+    const last = awLastName(order);
+    const no = awHouseNo(order.customer_addr);
+    if(!code) problems.push("no Dealer ID on the order");
+    if(!last) problems.push("no customer name on the order");
+    if(!no) problems.push("the customer's address has no house number");
+    if(!dd) problems.push("no address for " + (code || "this dealer") + " in Access yet: the server reads it off their last order there");
+    const first = no, lastName = (code + " " + last).trim();
+    client = {
+      firstName: first, lastName: lastName, clientName: (first + " " + lastName).trim(),
+      address1: dd ? (no + " " + dd.street).trim() : "", city: dd ? dd.city || "" : "",
+      province: dd ? dd.province || "" : "", phone: dd ? dd.phone || "" : "",
+      dealerCode: code
+    };
+  }
+  lines.forEach(l => {
+    l.problems.forEach(p => problems.push("Door " + (l.openingText || "?") + ": " + p));
+    l.warnings.forEach(p => warnings.push("Door " + (l.openingText || "?") + ": " + p));
+  });
+  const moved = split ? lines.map(l => l.opening).filter(n => n != null) : [];
+  if(split && parent && parent.access_order_id)
+    warnings.push("doors " + moved.join(", ") + " will be deleted from Access job " + (parent.access_order_no || parent.access_order_id) +
+                  " (the first part); a full copy of each deleted row is kept so it can be put back");
+  return {
+    v: AW_VERSION, kind: split ? "split" : (house ? "doors" : "new"), order: order.id,
+    parentOrder: split && parent ? parent.id : null,
+    parentAccessOrderId: split && parent ? (parent.access_order_id || null) : null,
+    moveOpenings: moved, house: house,
+    orderName: order.order_ref || "", dealerCode: String(order.customer_name || "").trim(),
+    accessOrderId: order.access_order_id || null,
+    fixed: AW_FIXED, cutRule: AW_CUT_RULE, client: client,
+    reviewedBy: (me && (me.full_name || me.name || me.email)) || "",
+    salesDate: new Date().toISOString().slice(0, 10),
+    lines: lines, problems: problems, warnings: warnings
+  };
+}
+/* AW_END */
+
+/* ---------------- the panel and the preview ---------------- */
+async function awLoad(o){
+  state.aw = {job: null, dd: null, err: "", busy: false, open: false, extras: null};
+  if(!isAdmin() || !o || !o.id) return;
+  try{
+    const root = o.split_of ? (state.orders || []).find(x => x.id === o.split_of) : o;
+    if(root && root.form && root.form.fromJob){
+      const e = await sb("/rest/v1/rpc/gidc_access_job_extras", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id})});
+      if(e.ok) state.aw.extras = await e.json();
+    }
+    const r = await sb("/rest/v1/access_write_jobs?select=id,kind,status,message,result,requested_at,done_at&order_id=eq." +
+      encodeURIComponent(o.id) + "&order=id.desc&limit=20", {headers: headers()});
+    if(r.ok){
+      const j = await r.json();
+      state.aw.job = (j && j[0]) || null;
+      /* Andrew 19 Dec: a write into the TEST copy never counts as done; only a
+         write into live Access stops the button */
+      state.aw.live = (j || []).find(x => x.status === "written" && !awIsTest(x)) || null;
+    }
+    else state.aw.missing = true;                 // access-write.sql not run yet
+    const code = String(o.customer_name || "").trim();
+    if(code){
+      const d = await sb("/rest/v1/access_dealer_details?select=dealer_code,street,city,province,phone,pulled_at&dealer_code=eq." +
+        encodeURIComponent(code), {headers: headers()});
+      if(d.ok){ const x = await d.json(); state.aw.dd = (x && x[0]) || null; }
+    }
+  }catch(err){ }
+}
+const AW_WORDS = {queued: "Waiting for the server", taken: "The server is writing it",
+  written: "Written into Access", refused: "Refused by the server", failed: "Failed", cancelled: "Cancelled"};
+const awIsTest = j => !!(j && j.result && j.result.target === "test");
+function awPanel(o){
+  if(!isAdmin() || !o.id) return "";
+  const a = state.aw || {};
+  let h = '<div class="alink"><label class="rlab">Accept the Order (into Access)</label>';
+  if(a.missing) return h + '<p class="hint" style="margin:0">Not set up yet: sql/access-write.sql has not been run.</p></div>';
+  const j = a.job;
+  const test = j && awIsTest(j);
+  if(j) h += '<p class="hint" style="margin:0 0 8px"><b>' + esc(AW_WORDS[j.status] || j.status) + (test ? " into the TEST copy of Access" : "") + "</b>" +
+    (j.message ? " \u00b7 " + esc(j.message) : "") +
+    (j.result && j.result.order_no ? " \u00b7 " + (test ? "TEST " : "") + "Access job " + esc(j.result.order_no) : "") +
+    (test && j.status === "written" ? ". Open it with Grinyer TEST 2.9.4. It is not in live Access yet." : "") + "</p>";
+  if(a.live && a.live !== j) h += '<p class="hint" style="margin:0 0 8px"><b>In live Access</b> \u00b7 ' + esc(a.live.message || "") + "</p>";
+  if(!a.live && test && j.status === "written")
+    h += '<p style="margin:0 0 8px"><span class="chip awtest">In TEST Only</span> Not in live Access. Do it the old Excel way for now, or write it to live from the In TEST Only list once live is switched on.</p>';
+  const busy = j && (j.status === "queued" || j.status === "taken");
+  if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
+  else if(!a.live)
+    h += '<p class="hint" style="margin:0">Press <b>Accept the Order</b> at the bottom of the screen. It shows exactly what goes where in Access first, and nothing is written until you confirm you have fully reviewed the order.</p>';
+  return h + "</div>";
+}
+/* Andrew 19 Dec: the button is "Accept the Order", green, between Download the
+   order form and Email it again */
+function awDockButton(o, rows){
+  if(!isAdmin() || !o.id || !rows.length) return "";
+  const a = state.aw || {};
+  if(a.missing || a.live) return "";
+  const j = a.job;
+  if(j && (j.status === "queued" || j.status === "taken")) return "";
+  return '<button class="btn go" data-awprev="1">Accept the Order</button>';
+}
+const awV = v => v == null || v === "" ? "\u2014" : (typeof v === "boolean" ? (v ? "Ticked" : "No") : String(v));
+function awPreviewHtml(p){
+  const row = (label, val, col) => "<tr><td>" + esc(label) + "</td><td><b>" + esc(awV(val)) + "</b></td><td class=\"muted\">" + esc(col || "") + "</td></tr>";
+  let h = '<div class="aw-card"><h3>Accept the Order: ' + esc(p.orderName || "") + "</h3>";
+  if(p.problems.length) h += '<div class="note warn"><b>Cannot be written yet:</b><ul>' + p.problems.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+  if(p.warnings.length) h += '<div class="note info"><b>Check:</b><ul>' + p.warnings.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+  if(p.kind === "new"){
+    const c = p.client || {}, F = p.fixed;
+    h += "<h4>Estimate Details (new customer)</h4><table class=\"aw\">" +
+      row("Client Name", c.clientName, "Clients.ClientName") + row("First Name", c.firstName, "Estimates.FirstName") +
+      row("Last Name", c.lastName, "Estimates.LastName") + row("Site Address", c.address1, "Estimates.Address1") +
+      row("City", c.city, "Estimates.City") + row("Province", c.province, "Estimates.Province") +
+      row("Phone", c.phone, "Estimates.PhoneNumbers") + row("Products", F.product, "ProductsSelectedList") +
+      row("Sale Type", F.saleType, "SaleTypeID") + row("Sales Associate", F.salesAssociate, "SalesAssociateID") +
+      row("Showroom Location", F.location, "LocationID") + row("Estimate Status", F.estimateStatus, "EstimateStatusID") +
+      row("Lead Source", F.leadSource, "LeadSourceID") + row("Price Provided", "$" + Number(F.price).toFixed(2), "Price") +
+      row("Created By", F.createdBy, "CreatedBy") + row("Estimate #", "next number", "EstimateNo") + "</table>" +
+      "<h4>Job</h4><table class=\"aw\">" + row("Job #", "next number", "OrderNo") + row("Order Status", F.orderStatus, "OrderStatusID") +
+      row("Sales Date", p.salesDate, "SalesDate") + row("Sold By", F.salesAssociate, "SalesAssociateSoldID") + "</table>";
+  } else if(p.kind === "split"){
+    h += "<p class=\"hint\">Second part of a split: a new estimate and job in Access under the same customer as the first part (Access job id " +
+         esc(p.parentAccessOrderId || "?") + "). Doors " + esc(p.moveOpenings.join(", ")) + " are then deleted from the first part's job; " +
+         "a full copy of every deleted row is kept so it can be put back.</p>";
+  } else {
+    h += "<p class=\"hint\">Grinyer order: the customer and the job are already in Access (id " + esc(p.accessOrderId || "?") +
+         "). Only the doors are written, and only if that job has no doors yet. Its price is left as it is.</p>";
+  }
+  h += "<h4>Door Order Specifications</h4>";
+  p.lines.forEach(l => {
+    h += '<details class="aw-line"' + (l.problems.length ? " open" : "") + "><summary><b>Opening # " + esc(l.openingText) + "</b> " +
+      esc(l.location) + " \u00b7 " + esc(l.doorType) + " \u00b7 " + esc(l.style) + " \u00b7 Qty " + esc(l.qty) +
+      (l.problems.length ? ' <span class="pill red">' + l.problems.length + " to fix</span>" : "") + "</summary><table class=\"aw\">" +
+      row("Location", l.location, "DoorLocation") + row("Door Type", l.doorType, "DoorTypeID " + l.typeId) +
+      row("Door Core / Weight", l.core, "DoorCore") + row("Order Slab Thickness", l.thickness, "DoorOrderThickness") +
+      row("Quantity of Doors", l.qty, "DoorQuantity") +
+      row("Opening Width", l.openW, "DoorOpeningWidth") + row("Opening Height", l.openH, "DoorOpeningHeight") +
+      row("Order Slab Width", l.orderW, "DoorOrderWidth") + row("Order Slab Height", l.orderH, "DoorOrderHeight") +
+      row("Blank (resized) Width", l.resizedW, "DoorResizedWidth") + row("Blank (resized) Height", l.resizedH, "DoorResizedHeight") +
+      row("Panel Cut Width", l.cutW, "DoorPanelCutWidth") + row("Panel Cut Height", l.cutH, "DoorPanelCutHeight") +
+      (l.overlap != null ? row("Overlap", l.overlap, "DoorOrderOverlap") : "") +
+      (l.rollers ? row("Roller Sets", l.rollers, "DoorRollerSetNumber") : "") +
+      row("Style Marketing Name", l.style, "DoorStyleID (looked up in Access)") + row("Model", l.model, "DoorModel") +
+      row("Paint Colour", l.paint, "DoorPaintColourID (looked up in Access)") +
+      row("Jamb", l.jamb ? "Ticked, " + l.jambThickness : false, "DoorJamb") +
+      row("Router and Stop", l.routerStop, "DoorRouterStop") + row("ReRail", l.reRail, "DoorReRail") + row("ReStile", l.reStile, "DoorReStile") +
+      row("Cut on Router", l.cutOnRouter, "DoorCutOnRouter") + row("Bore Handle Hole", l.bore, "DoorBoreHandleHole") +
+      row("Mag Catch", l.magCatch, "DoorMagCatch") + row("Astragal", l.astragal, "DoorAstragal") + row("Flush Bolt", l.flushBolt, "DoorFlushBolt") +
+      row("Barn Track", l.barnTrack, "DoorBarnTrack") +
+      (l.hingeQty != null || l.hingeSize != null ? row("Hinges", (l.hingeQty || "?") + " \u00d7 " + (l.hingeSize || "?") + '" R ' + (l.hingeRadius || "?"), "DoorHingeQuantity, Size, Radius") : "") +
+      row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
+      (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
+      (l.handleType || l.handle || l.handleFinish ? row("Handle", [l.handleType, l.handleGroup, l.handle, l.trim, l.handleFinish].filter(Boolean).join(", "),
+        "DoorHandleTypeID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID, DoorHandleFinishID") : "") +
+      (l.frameColour ? row("Frame Colour", l.frameColour, "DoorFrameColourID") : "") +
+      (l.insertType ? row("Insert", l.insertType + ", " + l.insertColour, "DoorInsertTypeID, DoorInsertColourID") : "") +
+      row("Custom Note", l.note, "DoorNote") +
+      row("Door # and Position", l.panels.map(x => x.number + x.position + (x.active ? " Active" : "") + (x.pin ? " Pin" : "") +
+        (l.mixed ? " " + x.style : "")).join(", "), "DoorOrderPanels") +
+      row("Door Order Status", "Ready to Order", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
+      row("Door Order Reviewed", "Ticked, by " + (p.reviewedBy || "you"), "DoorReviewed") +
+      (l.problems.length ? '<tr><td colspan="3" class="red-cell">' + l.problems.map(esc).join("<br>") + "</td></tr>" : "") +
+      "</table></details>";
+  });
+  h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+    '<button class="btn ghost" data-awclose="1">Close</button>' +
+    '<button class="btn go" data-awask="1"' + (p.problems.length ? " disabled" : "") + ">Accept the Order</button></div></div>";
+  return h;
+}
+function awShow(html){
+  let box = document.getElementById("awbox");
+  if(!box){ box = document.createElement("div"); box.id = "awbox"; document.body.appendChild(box); }
+  box.innerHTML = html; box.style.display = html ? "flex" : "none";
+}
+document.addEventListener("click", async e => {
+  if(e.target.id === "awbox"){ awShow(""); return; }        // the dark outside is Close
+  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel],[data-awask],[data-awback]");
+  if(!b || !state.order) return;
+  const d = b.dataset, o = state.order;
+  if(d.awclose !== undefined){ awShow(""); return; }
+  if(d.awprev !== undefined){
+    const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
+    state.awPlan = accessPlan(o, dealer, (state.aw || {}).dd, state.me, (state.aw || {}).extras,
+      o.split_of ? (state.orders || []).find(x => x.id === o.split_of) : null);
+    awShow(awPreviewHtml(state.awPlan));
+    return;
+  }
+  /* Andrew 19 Dec: confirm the order has been fully reviewed, because accepting
+     it puts its doors into Ready to Order */
+  if(d.awask !== undefined){
+    const p = state.awPlan;
+    if(!p || p.problems.length) return;
+    awShow('<div class="aw-card" style="max-width:520px"><h3>Accept the Order</h3>' +
+      "<p>Have you fully reviewed every door on this order?</p>" +
+      "<p>Accepting it writes it into Access and puts its doors into <b>Ready to Order</b>.</p>" +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button class="btn ghost" data-awback="1">Go Back</button>' +
+      '<button class="btn go" data-awgo="1">Yes, I Have Fully Reviewed It</button></div></div>');
+    return;
+  }
+  if(d.awback !== undefined){ if(state.awPlan) awShow(awPreviewHtml(state.awPlan)); return; }
+  if(d.awgo !== undefined){
+    const p = state.awPlan;
+    if(!p || p.problems.length) return;
+    b.disabled = true; b.textContent = "Sending\u2026";
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_queue", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id, p_plan: p})});
+      const j = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
+      awShow(""); toast("Accepted. The server writes it into Access in a few seconds.");
+      await awLoad(o); render(); awPoll(o.id);
+    }catch(err){ b.disabled = false; b.textContent = "Yes, I Have Fully Reviewed It"; toast(err.message || "Not sent"); }
+    return;
+  }
+  if(d.awcancel !== undefined){
+    const r = await sb("/rest/v1/rpc/gidc_access_write_cancel", {method: "POST", headers: headers(true),
+      body: JSON.stringify({p_job: Number(d.awcancel)})});
+    if(!r.ok) toast("Too late to cancel: the server has it.");
+    await awLoad(o); render();
+  }
+});
+/* every TEST only order into live Access, one at a time (Andrew 19 Dec) */
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-awalllive],[data-awallyes],[data-awclose]");
+  if(!b || !isAdmin()) return;
+  if(b.dataset.awclose !== undefined){ if(!state.order) awShow(""); return; }
+  const list = state.orders.filter(awTestOnly);
+  if(b.dataset.awalllive !== undefined){
+    awShow('<div class="aw-card" style="max-width:560px"><h3>Write All Into Live Access</h3>' +
+      "<p>This writes these " + list.length + " orders into <b>live Access</b>, one at a time, with the plan accepted for each:</p>" +
+      "<p>" + list.map(o => esc((o.customer_name || "") + (o.order_ref ? " " + o.order_ref : ""))).join(", ") + "</p>" +
+      "<p>Any order that is already in live Access is refused and left as it is.</p>" +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button class="btn ghost" data-awclose="1">Go Back</button>' +
+      '<button class="btn go" data-awallyes="1">Yes, Write Them Into Live Access</button></div></div>');
+    return;
+  }
+  b.disabled = true; b.textContent = "Sending\u2026";
+  let ok = 0; const bad = [];
+  for(const o of list){
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_to_live", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id})});
+      const j = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((j && (j.message || j.hint)) || "answered " + r.status);
+      ok++;
+    }catch(err){ bad.push((o.customer_name || o.id) + ": " + err.message); }
+  }
+  awShow("");
+  state.notice = {kind: bad.length ? "warn" : "ok", head: ok + " sent to the server for live Access.",
+    text: bad.length ? "Not sent: " + bad.join("; ") : "Each one shows its result on the order in a few seconds."};
+  await loadAwTestOnly(); render();
+});
+/* while a write is waiting, look again every 4 seconds, for 2 minutes */
+function awPoll(id){
+  let n = 0;
+  const t = setInterval(async () => {
+    n++;
+    if(!state.order || state.order.id !== id || n > 30){ clearInterval(t); return; }
+    await awLoad(state.order);
+    const j = (state.aw || {}).job;
+    if(!j || ["queued", "taken"].indexOf(j.status) === -1){
+      clearInterval(t);
+      if(j && j.status === "written" && j.result && j.result.order_id){
+        state.order.access_order_id = j.result.order_id;
+        if(j.result.order_no) state.order.access_order_no = j.result.order_no;
+        await loadAccessLink(state.order);
+      }
+    }
+    render();
+  }, 4000);
+}
+
 function asBuilt(order){
   const rows = ((order.form || {}).rows || []).map(r => Object.assign({}, r));
   fixConstruction(rows);
@@ -11357,6 +11993,11 @@ document.addEventListener("input", e => {
     o.form.custom = Object.assign({}, o.form.custom,
                                   {[e.target.dataset.cust]: e.target.value.trim()});
   }
+  /* and a door note, for the same reason */
+  if(e.target.dataset && e.target.dataset.k === "note" && e.target.dataset.r && state.order){
+    const r = (state.order.form.rows || []).find(x => x.id === e.target.dataset.r);
+    if(r) r.note = e.target.value.slice(0, NOTE_MAX);
+  }
   /* and a custom door style's name, for the same reason */
   if(e.target.dataset && e.target.dataset.cstyle !== undefined && state.order){
     const r = (state.order.form.rows || []).find(x => x.id === e.target.dataset.r);
@@ -11480,6 +12121,7 @@ async function afterSignin(){
   try{ state.unlocks = await loadUnlocks(); }catch(err){ state.unlocks = null; }
   const pal = await loadPallets();
   state.pallets = pal.pallets; state.palletOrders = pal.rows;
+  await loadAwTestOnly();
   state.invoices = await loadInvoices();
   state.customs = await loadCustoms();
   /* read what they were last shown, work out what moved, and only then
@@ -11502,6 +12144,22 @@ async function afterSignin(){
   state.view = "list";
   render();
 }
+/* ORDERS IN THE TEST COPY OF ACCESS ONLY (Andrew 19 Dec: "making sure we're
+   not going to miss sending real orders to real access"). Admins only, and
+   soft: no SQL yet means no tags. */
+async function loadAwTestOnly(){
+  state.awTest = {}; state.awServer = null;
+  if(!isAdmin()) return;
+  try{
+    const r = await sb("/rest/v1/rpc/gidc_access_write_test_only", {method: "POST", headers: headers(true), body: "{}"});
+    if(r.ok) (await r.json()).forEach(x => state.awTest[x.order_id] = x);
+    const s = await sb("/rest/v1/access_write_server?select=target,seen_at", {headers: headers()});
+    if(s.ok){ const a = await s.json(); state.awServer = a[0] || null; }
+  }catch(_){}
+}
+const awTestOnly = o => !!(state.awTest && state.awTest[o.id]);
+const awServerLive = () => !!(state.awServer && state.awServer.target === "live" &&
+  Date.now() - new Date(state.awServer.seen_at).getTime() < 15 * 60 * 1000);
 /* kept in step whenever the orders are */
 async function refreshPallets(){
   const pal = await loadPallets();
@@ -11590,6 +12248,7 @@ const isSwing = t => SWING_TYPES.indexOf(lc(t)) !== -1 || /swing/i.test(String(t
 const MEASURED_FIELDS = ["stdW","stdH","minW","minH","maxW","maxH","xmlThick","xmlLoc","xmlOpen",
   "topReveal","floorReq",
   "hQty","hSize","hRadius","hBackset","hSide","astragal","handing","swing",
+  "lockType",                                // 2.33: Bore Handle Hole in Access
   /* 2.23: each leaf's outline, for the Opening columns */
   "leafMaxW","leafMaxH"];
 

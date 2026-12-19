@@ -118,6 +118,14 @@ returns jsonb language sql immutable as $$
               else v end
 $$;
 
+-- A double swing's width on a portal row is each door's: half the opening.
+-- Anything else, or a width that is not a number, is left as it is.
+create or replace function public.gidc_half_double_swing(door_type text, w jsonb)
+returns jsonb language sql immutable as $$
+  select case when coalesce(door_type, '') ~* 'double\s*swing|french' and jsonb_typeof(w) = 'number'
+              then to_jsonb(trim_scale(round((w #>> '{}')::numeric / 2, 4))) else w end
+$$;
+
 -- One portal line in the shape the portal's newRow() makes, from a line
 -- of the signed contract. What the portal has no column for rides along
 -- under "sold", so the final measure can be checked against it.
@@ -132,7 +140,10 @@ returns jsonb language sql immutable as $$
     'doorType',    coalesce(l ->> 'doorType', ''),
     'doorStyle',   coalesce(l ->> 'doorStyle', ''),
     'height',      public.gidc_num_or_text(l -> 'height'),
-    'width',       public.gidc_num_or_text(l -> 'width'),
+    -- Andrew 19 Dec: the portal row holds each door's width, so a double swing
+    -- (whole opening 48 on the contract) arrives as 24; the order form puts the
+    -- whole opening back (the portal doubles a double swing's width on the way out)
+    'width',       public.gidc_half_double_swing(l ->> 'doorType', public.gidc_num_or_text(l -> 'width')),
     'reRail',      coalesce(l ->> 'reRail', ''),
     'reStile',     coalesce(l ->> 'reStile', ''),
     'paintColour', coalesce(l ->> 'paintColour', ''),
@@ -143,7 +154,7 @@ returns jsonb language sql immutable as $$
     'fromXml', false, 'fromSheet', false, 'fromJob', true,
     -- the size it arrived at, so the portal shows what the final measure changes
     'asRead', jsonb_build_object(
-      'width',  case when (l ->> 'width')  ~ '^\s*\d+(\.\d+)?\s*$' then to_jsonb((l ->> 'width')::numeric)  end,
+      'width',  case when (l ->> 'width')  ~ '^\s*\d+(\.\d+)?\s*$' then public.gidc_half_double_swing(l ->> 'doorType', to_jsonb((l ->> 'width')::numeric)) end,
       'height', case when (l ->> 'height') ~ '^\s*\d+(\.\d+)?\s*$' then to_jsonb((l ->> 'height')::numeric) end),
     'autoReRail', false, 'autoReStile', false,
     'sold', jsonb_strip_nulls(jsonb_build_object(
