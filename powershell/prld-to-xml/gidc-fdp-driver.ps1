@@ -80,6 +80,36 @@ public static class GidcFdp {
   }
   public static bool IsFront(IntPtr h){ return GetForegroundWindow() == h; }
   public static void HideConsole(){ var c = GetConsoleWindow(); if (c != IntPtr.Zero) ShowWindow(c, 6); }
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref PT p);
+  [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint c, uint t);
+  // 19 Dec: in the robot's Remote Desktop session Windows would not let the
+  // robot bring Factory Door Pro to the front, so real mouse clicks and
+  // typing went nowhere. These send the click and the keys straight to the
+  // program's window instead; it does not need to be in front.
+  static IntPtr LP(int x, int y){ return (IntPtr)((y << 16) | (x & 0xFFFF)); }
+  public static void PostClick(IntPtr h, int sx, int sy, bool dbl){
+    Unaware(); var p = new PT{ X = sx, Y = sy }; ScreenToClient(h, ref p); var lp = LP(p.X, p.Y);
+    PostMessage(h, 0x0200, IntPtr.Zero, lp); System.Threading.Thread.Sleep(60);
+    PostMessage(h, 0x0201, (IntPtr)1, lp); System.Threading.Thread.Sleep(60);
+    PostMessage(h, 0x0202, IntPtr.Zero, lp);
+    if (dbl){ System.Threading.Thread.Sleep(60); PostMessage(h, 0x0203, (IntPtr)1, lp); System.Threading.Thread.Sleep(60); PostMessage(h, 0x0202, IntPtr.Zero, lp); }
+  }
+  static IntPtr KL(uint vk, bool up){ uint sc = MapVirtualKey(vk, 0); uint l = 1u | (sc << 16); if (up) l |= 0xC0000000u; return (IntPtr)(int)l; }
+  public static void PostKey(IntPtr h, int vk){
+    PostMessage(h, 0x0100, (IntPtr)vk, KL((uint)vk, false)); System.Threading.Thread.Sleep(40);
+    PostMessage(h, 0x0101, (IntPtr)vk, KL((uint)vk, true)); System.Threading.Thread.Sleep(40);
+  }
+  public static void PostText(IntPtr h, string text){
+    foreach (char c in text){
+      uint vk = (uint)(VkKeyScan(c) & 0xFF);
+      PostMessage(h, 0x0100, (IntPtr)vk, KL(vk, false));
+      PostMessage(h, 0x0102, (IntPtr)c, KL(vk, false));
+      PostMessage(h, 0x0101, (IntPtr)vk, KL(vk, true));
+      System.Threading.Thread.Sleep(40);
+    }
+  }
   public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -214,7 +244,7 @@ function Start-Fdp($cfg, [switch] $Teach) {
         if ($r[2] -gt $script:MatchLimit) { $tpl.Dispose(); $shot = Save-Shot 'popup'; throw "Factory Door Pro showed '$name' and the take over button is not on it. Picture: $shot" }
         $rect = [GidcFdp]::Rect($h)
         [void][GidcFdp]::SetForegroundWindow($h)
-        [GidcFdp]::Click($rect[0] + $r[0] + [int]($tpl.Width / 2), $rect[1] + $r[1] + [int]($tpl.Height / 2), $false)
+        [GidcFdp]::PostClick($h, $rect[0] + $r[0] + [int]($tpl.Width / 2), $rect[1] + $r[1] + [int]($tpl.Height / 2), $false)
         $tpl.Dispose()
         Log 'Took Factory Door Pro over from the other session'
       }
@@ -234,7 +264,7 @@ function Get-FdpHandle {
   $m = Wait-FdpReady 60; $h = [IntPtr]$m.Current.NativeWindowHandle
   # Andrew 19 Dec: it opened half screen. Maximise whenever it is not.
   if (-not [GidcFdp]::IsZoomed($h)) { [void][GidcFdp]::ShowWindow($h, 3); Start-Sleep -Milliseconds 1200 }
-  if (-not [GidcFdp]::Front($h)) { Log 'Factory Door Pro would not come to the front' }
+  [void][GidcFdp]::Front($h)          # nice to have; clicks and keys are sent straight to the window anyway
   Start-Sleep -Milliseconds 300; return $h
 }
 
@@ -277,7 +307,7 @@ function Click-Button([string] $name, [int] $dx = 0, [int] $dy = 0, [switch] $Do
   $b = Find-Button $name
   [void][GidcFdp]::Front($b.H)
   Log ("Click {0}{1} at {2},{3} (difference {4:N1})" -f $name, $(if ($dx -or $dy) { " +$dx,$dy" } else { '' }), ($b.X + $dx), ($b.Y + $dy), $b.Score)
-  [GidcFdp]::Click($b.X + $dx, $b.Y + $dy, [bool]$Double)
+  [GidcFdp]::PostClick($b.H, $b.X + $dx, $b.Y + $dy, [bool]$Double)
   Start-Sleep -Milliseconds 600
 }
 # Click the first row under a list header picture (rows are 30 high, so the
@@ -286,7 +316,7 @@ function Click-RowBelow([string] $name) {
   $b = Find-Button $name
   $y = $b.Y - [int]($b.Ht / 2) + $b.Ht + $script:RowGap
   Log ("Click first row under {0} at {1},{2}" -f $name, $b.X, $y)
-  [GidcFdp]::Click($b.X, $y, $false)
+  [GidcFdp]::PostClick($b.H, $b.X, $y, $false)
   Start-Sleep -Milliseconds 600
 }
 function Send-Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 300 }
@@ -386,7 +416,7 @@ function Get-BoxText($w) {
 function Close-Box($w) {
   try { Press-DialogButton $w @('2', '1', '7') @('OK', 'Ok', 'Close', 'Cancel', 'No'); return 'pressed a button' } catch { }
   try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 600; return 'closed the window' } catch { }
-  try { [void][GidcFdp]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Send-Keys '{ESC}'; return 'pressed Escape' } catch { }
+  try { [GidcFdp]::PostKey([IntPtr]$w.Current.NativeWindowHandle, 0x1B); Start-Sleep -Milliseconds 500; return 'pressed Escape' } catch { }
   return 'could not close it'
 }
 # Windows' own "has stopped working" box after a crash (WerFault) belongs to
@@ -432,7 +462,7 @@ function Invoke-FdpImport([string] $prldPath) {
 # afterwards by the name the Save box suggests.
 function Select-FdpProject([string] $project) {
   Click-RowBelow 'project-list-header'
-  Send-Keys (Escape-Keys $project)
+  [GidcFdp]::PostText((Get-FdpHandle), $project)
   Start-Sleep -Milliseconds 800
 }
 function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
@@ -465,19 +495,17 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
 # after the project with one PDF per door.
 function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors) {
   $start = Get-Date
-  Send-Keys '{ENTER}'
+  [GidcFdp]::PostKey((Get-FdpHandle), 0x0D)          # Enter opens the picked project
   [void](Wait-FdpReady 60)
   [void](Find-Button 'door-list-header' 20)            # the door list is open
-  Click-RowBelow 'door-list-header'
-  Send-Keys '^a'
+  Click-RowBelow 'door-list-header'                   # one door picked; the Export PDF box then offers All openings
   Click-Button 'export-pdf'
   $dlg = Wait-Dialog '*Folder*' 30
   Set-DialogText $dlg $folder
   Press-DialogButton $dlg @('1') @('Select Folder')
   try { Wait-Gone $dlg 20 } catch { }
   $q = Wait-Dialog 'Export PDF' 30                     # the program's own box: All openings is the default
-  [void][GidcFdp]::Front([IntPtr]$q.Current.NativeWindowHandle)
-  Send-Keys '{ENTER}'
+  [GidcFdp]::PostKey([IntPtr]$q.Current.NativeWindowHandle, 0x0D)
   $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
   $stop = (Get-Date).AddSeconds(60 + 15 * $doors)
   while ((Get-Date) -lt $stop) {
