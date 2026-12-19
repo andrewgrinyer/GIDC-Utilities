@@ -193,8 +193,21 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await shot('fm-5-confirm.png');
   check('confirm lists the changes', /Opening width 47\.5" to 48\.5"/.test(conf) && /Door height 80" to 84"/.test(conf) && /Swing Left Out to Right In/.test(conf) && /Handle changed to Privacy, Satin Nickel/.test(conf), conf);
   check('confirm shows door 1 in red', /has a size far from the first measurement: 1/.test(conf), conf);
+  // 1.29: a hardware change is a change order, so Confirm waits for the customer's signature
+  check('confirm waits for the customer to sign for the hardware change (1.29)',
+    await page.$eval('[data-confirm]', x => x.disabled) && /The customer signs for the hardware change first/.test(conf), null);
+  // signed at the house (the sign off screen itself is tested below and in final-measure-change-order.js)
+  await page.evaluate(() => {
+    const fm = state.order.form.finalMeasure = state.order.form.finalMeasure || {};
+    fm.colourSignOff = {name:'Mary Smith', at:new Date().toISOString(), sig:'data:image/png;base64,iVBORw0KGgo=', colours:[],
+      hardware: hwChanges().map(h => Object.assign({opening:h.opening}, h.pick))};
+    render(); });
   await page.click('#ck'); await page.click('[data-confirm]');
   await page.waitForTimeout(800);
+  // 1.29.1: saved, so the screen turns green (Order Submitted) and goes back to the job list
+  check('green Order Submitted screen after confirming (1.29.1)', /Order Submitted/.test(await page.innerText('#submitted').catch(() => '')), null);
+  await page.click('#submitted'); await page.waitForSelector('[data-open="m1"]');
+  await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
   const last = patches[patches.length - 1] || {form:{rows:[]}};
   const r1 = last.form.rows.find(r => r.opening === '1'), r3 = last.form.rows.find(r => r.opening === '3');
   check('door 1 width is the narrowest of the three (48.5), sold size kept as read', r1 && r1.width === 48.5 && r1.final.wT === "49" && r1.asRead.width === 47.5 && r1.final.open === 'L', r1);
