@@ -46,7 +46,7 @@ Also:
 | Showroom Location | Mississauga | always | LocationID 2 |
 | Estimate Status | Sold | always | EstimateStatusID 7 |
 | Leg | left empty | | |
-| Lead Source | Whole Sale Dealer (what the last orders have; your screenshot showed Repeat Customer on an older one) | always | LeadSourceID 46 |
+| Lead Source | Whole Sale Dealer (Andrew, 19 Dec) | always | LeadSourceID 46 |
 | Price Provided | $1.00 | always | Price |
 | Created by | Ashley | always | CreatedBy 3 |
 | Estimate number | the next number after the highest | Access | EstimateNo |
@@ -155,6 +155,17 @@ Part 2 of a split gets its own new job in Access (Parts 1 and 2 above), and the 
 1. Double door widths were doubled (a 54 opening went out as 108).
 2. "STD White" and "Extra white" were not recognised as colours.
 3. A blank style on an older order.
+
+## Decided 19 Dec (Andrew)
+
+* Map approved, build started.
+* Site Address = the dealer's street with the order's house number (for the production stickers).
+* Dealers can type the Door Note themselves.
+* Lead Source = Whole Sale Dealer.
+* Cut sizes: Access is right. The portal now matches it (portal 2.33): single bifold width less 1/2", height less 1 1/2"; double bifold and double pivot 3/4" off the whole opening; single pivot 5/8".
+* GDL bump stops: two typed lengths, Left and Right.
+* Everything is downloaded to the server first; the writing happens locally on the server in one transaction, so a lost connection can never leave Access half written.
+* Tests are written into a TEST back end Andrew can open: \\SVR-GDDC\GIDC Database\TEST\Grinyer TEST 2.9.4.accdb (front end 2.9.4, linked to Grinyer_be TEST.accdb).
 
 ## How We Prove It Before The First Real One
 
