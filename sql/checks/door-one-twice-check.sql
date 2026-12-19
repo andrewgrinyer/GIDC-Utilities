@@ -13,7 +13,7 @@ select jsonb_build_object(
       'link', (select to_jsonb(m) - 'customer' from public.measurement_portal_orders m where m.order_id = o.id),
       'rows', (select jsonb_agg(jsonb_build_object('n', n, 'id', r ->> 'id', 'opening', r ->> 'opening', 'loc', r ->> 'location',
                  'prod', r ->> 'productType', 'type', coalesce(r ->> 'doorType', r ->> 'type'), 'style', coalesce(r ->> 'doorStyle', r ->> 'style'),
-                 'qty', r ->> 'qty', 'w', r ->> 'width', 'h', r ->> 'height', 'final', r ? 'final', 'sold', r -> 'sold' - 'paintColour') order by n)
+                 'qty', r ->> 'qty', 'w', r ->> 'width', 'h', r ->> 'height', 'final', r ? 'final', 'sold', (r -> 'sold') - 'paintColour') order by n)
                from jsonb_array_elements(coalesce(o.form -> 'rows', '[]'::jsonb)) with ordinality t(r, n)),
       'fm_changes', o.form -> 'finalMeasure' -> 'changes')) from o),
   'jobs', (select jsonb_agg(jsonb_build_object(
