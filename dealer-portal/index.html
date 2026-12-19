@@ -556,6 +556,16 @@ td.chk{white-space:nowrap}
 .pill.amber{background:#FFF3CD;color:#633806}
 .pill.red{background:#FCEBEB;color:#791F1F}
 .pill.up{background:#1B3A5C;color:#fff}
+/* 2.35 Final Measure button and its popup (Grinyer orders only) */
+.pill.fm{background:#2E5F8A;color:#fff}
+#fmpop{position:fixed;inset:0;z-index:9000;background:rgba(10,20,30,.55);display:flex;align-items:center;justify-content:center}
+#fmpop[hidden]{display:none}
+#fmpop .fmbox{background:#fff;border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;
+  width:min(760px,96vw);height:min(940px,94vh);overflow:hidden}
+#fmpop .fmhd{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1B3A5C;color:#fff;font-weight:700}
+#fmpop .fmhd span{flex:1}
+#fmpop .fmhd .btn{min-height:30px;padding:0 10px;font-size:13px}
+#fmpop iframe{flex:1;border:0;width:100%;background:#F4F6F8}
 table.lines tr.detail td{background:#EBF4FF;white-space:normal;text-align:left;padding:0}
 .detwrap{display:flex;gap:26px;flex-wrap:wrap;padding:12px 14px}
 .detgrid{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-content:start;font-size:11px}
@@ -1049,7 +1059,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.34 · 19 Dec 2026";
+const BUILD  = "Dealer portal 2.35 · 19 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8981,7 +8991,8 @@ function renderOrder(){
     if(priced) groups.push(["Wholesale", "#3A7ABD", 1]);
     const cols = groups.reduce((n,g) => n + g[2], 0);
 
-    const CW = [30, 86].concat(locked ? [] : [28])
+    const fmOn = fmDoorOn(state.order);     // 2.35
+    const CW = [30, 86 + (fmOn ? 34 : 0)].concat(locked ? [] : [28])
       .concat(COLS.map(c => c[3]))
       .concat([62, 52, 62, 62, 62, 62, 56, 56, 56, 50, 66, 66,
                72, 72, 72, 72, 72, 72, 72, 72,
@@ -9082,6 +9093,9 @@ function renderOrder(){
                     : (c.any ? "check" : "ok")) +
              (state.expanded === r.id ? " ▴" : " ▾") + "</button>" +
              (prob && !locked ? '<button class="pill up" data-upsize="' + r.id + '">up</button>' : "") +
+             /* 2.35, Andrew 19 Dec: this door in Final Measure, in a popup */
+             (fmOn && String(r.opening || "").trim() ? '<button class="pill fm" data-fmdoor="' + esc(String(r.opening).trim()) +
+               '" title="Open door ' + esc(String(r.opening).trim()) + ' in Final Measure">FM</button>' : "") +
            "</td>" +
            (locked ? "" : '<td><button class="del" data-rm="' + r.id + '" title="Remove">&times;</button></td>');
 
@@ -11013,6 +11027,92 @@ const CLICK_KEYS = ["tick","tickall","untick","addpallet","pallets","palrm","pal
                 "alfind","allink","alunlink","alhand",
                 "uedit","usave","ucancel"];
 const CLICK_SEL = CLICK_KEYS.map(k => "[data-" + k + "]").join(",");
+
+/* 2.35 FINAL MEASURE, ONE DOOR, IN A POPUP (Andrew 19 Dec)
+ *
+ * On a Grinyer order made from a sold measurement job, each door has an FM
+ * button beside its check. It opens that door in the Final Measure app
+ * (finalmeasure.gidc.ca/#order=<id>&door=<door number>) in a popup over the
+ * order. Dealers never see it: only an administrator or a Grinyer login, and
+ * only on Grinyer's own orders. A split Part 2 is not a Final Measure job, so
+ * it has no button. Final Measure is its own app with its own sign in; the
+ * first time it may ask for it, and remembers it after that.
+ *
+ * Final Measure writes onto this same order. When it saves it tells this page,
+ * and only the fields Final Measure owns are brought in (the five line fields
+ * it may set, its final readings, the finalMeasure note, the change order and
+ * the status), so nothing typed here and not saved yet is lost, and a later
+ * save here does not put back the old sizes. */
+const FM_URL = "https://finalmeasure.gidc.ca/";
+const FM_ORIGIN = "https://finalmeasure.gidc.ca";
+const FM_LINE_FIELDS = ["width", "height", "hQty", "hSize", "paintColour", "final"];
+const fmDoorOn = o => !!(o && o.id && !o.split_of && o.form && o.form.fromJob && houseOrder(o) && (isAdmin() || isHouse()));
+const fmLinkFor = (o, door) => FM_URL + "#order=" + encodeURIComponent(o.id) + "&door=" + encodeURIComponent(door);
+function fmPop(){
+  let p = document.getElementById("fmpop");
+  if(p) return p;
+  p = document.createElement("div"); p.id = "fmpop"; p.hidden = true;
+  p.innerHTML = '<div class="fmbox" role="dialog" aria-label="Final Measure"><div class="fmhd"><span id="fmpop-t">Final Measure</span>' +
+    '<button class="btn sm" data-fmout="1" title="Open this door in its own browser tab">Open in New Tab</button>' +
+    '<button class="btn sm" data-fmclose="1">Close</button></div>' +
+    '<iframe id="fmpop-f" title="Final Measure" allow="camera; geolocation; clipboard-write"></iframe></div>';
+  document.body.appendChild(p);
+  return p;
+}
+function fmOpen(door){
+  const o = state.order; if(!fmDoorOn(o)) return;
+  const p = fmPop(), f = document.getElementById("fmpop-f"), url = fmLinkFor(o, door);
+  document.getElementById("fmpop-t").textContent = "Final Measure, " + (o.order_ref || "order") + ", Door " + door;
+  p.dataset.url = url;
+  /* the app stays loaded between doors (it may still be saving), so a second
+     door is only a new address after the # and opens straight away */
+  if(f.dataset.order === o.id && f.src) f.contentWindow.location.replace(url);
+  else { f.dataset.order = o.id; f.src = url; }
+  p.hidden = false;
+}
+function fmClose(){
+  const p = document.getElementById("fmpop"); if(p) p.hidden = true;
+  if(state.order && state.order.id) fmPull(state.order.id);
+}
+async function fmPull(id){
+  try{
+    const fresh = await loadOrder(id), o = state.order;
+    if(!o || o.id !== id || !fresh) return;
+    const ff = fresh.form || {}, byId = {};
+    (ff.rows || []).forEach(r => { if(r && r.id) byId[r.id] = r; });
+    let n = 0;
+    (o.form.rows || []).forEach(r => {
+      const x = byId[r.id]; if(!x) return;
+      FM_LINE_FIELDS.forEach(k => { if(JSON.stringify(r[k]) !== JSON.stringify(x[k])){ if(x[k] === undefined) delete r[k]; else r[k] = x[k]; n++; } });
+      setOpening(r);
+    });
+    ["finalMeasure", "changeOrder"].forEach(k => { if(JSON.stringify(o.form[k]) !== JSON.stringify(ff[k])){ if(ff[k] === undefined) delete o.form[k]; else o.form[k] = ff[k]; n++; } });
+    if(fresh.status && fresh.status !== o.status){ o.status = fresh.status; n++; }
+    if(n && state.view === "order") render();
+  }catch(err){ /* the order on screen stays as it is */ }
+}
+window.addEventListener("message", e => {
+  if(e.origin !== FM_ORIGIN || !e.data || e.data.gidcFinalMeasure !== "saved") return;
+  if(state.order && state.order.id === e.data.order) fmPull(e.data.order);
+});
+/* first, before the order's own click handling, so a submitted order's
+   "this is sealed" note never swallows it */
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-fmdoor],[data-fmclose],[data-fmout]");
+  const pop = document.getElementById("fmpop");
+  if(!t){
+    if(pop && !pop.hidden && e.target === pop){ e.stopPropagation(); fmClose(); }
+    return;
+  }
+  e.preventDefault(); e.stopPropagation();
+  if(t.dataset.fmdoor !== undefined) return fmOpen(t.dataset.fmdoor);
+  if(t.dataset.fmclose !== undefined) return fmClose();
+  if(t.dataset.fmout !== undefined && pop){ window.open(pop.dataset.url || FM_URL, "_blank", "noopener"); fmClose(); }
+}, true);
+document.addEventListener("keydown", e => {
+  const pop = document.getElementById("fmpop");
+  if(e.key === "Escape" && pop && !pop.hidden) fmClose();
+});
 
 document.addEventListener("click", async e => {
   /* While the are-you-sure panel is up it is the only thing that answers, so
