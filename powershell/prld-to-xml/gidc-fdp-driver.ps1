@@ -407,7 +407,10 @@ function Escape-Keys([string] $text) { return ($text -replace '([+^%~(){}\[\]])'
 function Wait-Dialog([string] $titleLike, [int] $seconds = 30) {
   $stop = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $stop) {
-    $d = Get-FdpWindows | Where-Object { $_.Current.Name -like $titleLike -and $_.Current.Name -notlike 'Prodim Factory Door Pro*' } | Select-Object -First 1
+    $all = @(Get-FdpWindows)
+    $d = $all | Where-Object { $_.Current.Name -like $titleLike -and $_.Current.Name -notlike 'Prodim Factory Door Pro*' } | Select-Object -First 1
+    # 19 Dec: a Windows file or folder box (class #32770) may carry another title
+    if (-not $d -and $titleLike -in @('*Save*', '*Open*', '*Folder*')) { $d = $all | Where-Object { $_.Current.ClassName -eq '#32770' } | Select-Object -First 1 }
     if (-not $d) {   # a native dialog can also sit under the main window
       $m = Get-FdpMain
       if ($m) {
@@ -418,7 +421,8 @@ function Wait-Dialog([string] $titleLike, [int] $seconds = 30) {
     if ($d) { Start-Sleep -Milliseconds 400; return $d }
     Start-Sleep -Milliseconds 400
   }
-  throw "The '$titleLike' box did not open within $seconds seconds"
+  $seen = @(Get-FdpWindows | ForEach-Object { "'{0}' ({1})" -f $_.Current.Name, $_.Current.ClassName }) -join ', '
+  throw "The '$titleLike' box did not open within $seconds seconds (Factory Door Pro windows: $seen)"
 }
 # The box can take a few seconds to be filled in after the window shows
 # (19 Dec, first real run): keep looking for up to 15 s.
@@ -610,8 +614,8 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   # folder box can come in either order: answer whichever shows.
   $folderDone = $false; $asked = $false; $stop = (Get-Date).AddSeconds(40)
   while ((Get-Date) -lt $stop -and -not ($folderDone -and ($asked -or (Get-Date) -gt $askBy))) {
-    $w = Get-FdpWindows | Where-Object { $_.Current.Name -like '*Folder*' -or $_.Current.Name -eq 'Export PDF' } | Select-Object -First 1
-    if ($w -and $w.Current.Name -like '*Folder*') {
+    $w = Get-FdpWindows | Where-Object { $_.Current.Name -like '*Folder*' -or $_.Current.ClassName -eq '#32770' -or $_.Current.Name -eq 'Export PDF' } | Select-Object -First 1
+    if ($w -and ($w.Current.Name -like '*Folder*' -or $w.Current.ClassName -eq '#32770')) {
       Log 'Folder box: the order folder'
       Set-DialogText $w $folder
       Press-DialogButton $w @('1') @('Select Folder')
@@ -621,9 +625,12 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
       Log 'Export PDF box: Enter (All openings)'
       [GidcFdp]::PostKey([IntPtr]$w.Current.NativeWindowHandle, 0x0D); $asked = $true
       Start-Sleep -Milliseconds 800
-    } else { Assert-NoSurprise 'Export PDF'; Start-Sleep -Milliseconds 500 }
+    } else { Start-Sleep -Milliseconds 500 }
   }
-  if (-not $folderDone) { throw 'The folder box for the PDFs did not open within 40 seconds' }
+  if (-not $folderDone) {
+    $seen = @(Get-FdpWindows | ForEach-Object { "'{0}' ({1})" -f $_.Current.Name, $_.Current.ClassName }) -join ', '
+    throw "The folder box for the PDFs did not open within 40 seconds (Factory Door Pro windows: $seen)"
+  }
   $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
   $stop = (Get-Date).AddSeconds(60 + 15 * $doors)
   while ((Get-Date) -lt $stop) {
