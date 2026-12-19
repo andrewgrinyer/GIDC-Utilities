@@ -393,10 +393,14 @@ function Open-PickedRow([string] $name) {
 # 19 Dec: Factory Door Pro's lists ignore keys sent straight to its window,
 # so typing uses the real keyboard, with Factory Door Pro in front (it needs
 # a live screen: the robot's session on the console, or an open Remote Desktop).
-function Type-Keys([string] $keys, [string] $plain) {
+function Type-Keys([string] $keys, [string] $plain, [switch] $Slow) {
   $h = Get-FdpHandle
   if (-not [GidcFdp]::IsFront($h)) { [void][GidcFdp]::Front($h) }
-  if ([GidcFdp]::IsFront($h)) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400; return }
+  if ([GidcFdp]::IsFront($h)) {
+    if ($Slow) { foreach ($ch in $plain.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait((Escape-Keys ([string]$ch))); Start-Sleep -Milliseconds 120 } }
+    else { [System.Windows.Forms.SendKeys]::SendWait($keys) }
+    Start-Sleep -Milliseconds 400; return
+  }
   # Not in front (Remote Desktop minimised): make Qt think it is active, then
   # post the keys straight to the window.
   Log 'Factory Door Pro is not in front; posting the keys to it instead'
@@ -574,38 +578,49 @@ function Invoke-FdpImport([string] $prldPath) {
 # Pick the project on the Project List: click the first row, then type the
 # name (a Qt list jumps to the row starting with what is typed). Proven
 # afterwards by the name the Save box suggests.
-function Select-FdpProject([string] $project) {
+function Select-FdpProject([string] $project, [switch] $Again) {
   Click-RowBelow 'project-list-header'
-  Type-Keys (Escape-Keys $project) $project
+  Start-Sleep -Milliseconds 600                       # let the list's type ahead forget any old letters
+  if ($Again) {                                       # slower: one key at a time
+    Type-Keys (Escape-Keys $project) $project -Slow
+  } else { Type-Keys (Escape-Keys $project) $project }
   Start-Sleep -Milliseconds 800
+  [void](Save-Shot 'after picking')
 }
 function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
-  # 19 Dec: Export XML asks only for a FOLDER ("Export Project XML") and
-  # names the file after the picked project. So export into an empty work
-  # folder, check the file's name is the project (proves the right row was
-  # picked), then move it to its place (always replacing, Andrew).
-  $work = Join-Path $env:TEMP ('gidc-xml-' + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Force -Path $work | Out-Null
-  try {
+  # 19 Dec: Export XML opens a Save box ("Export Project XML") whose file
+  # name is the picked project: that proves the right row is picked. When it
+  # is not, Cancel, pick again (up to 3 times), and only then give up.
+  $want = Norm ($project -replace '[\\/:*?"<>|]', ' ')
+  for ($try = 1; $try -le 3; $try++) {
+    if ($try -gt 1) { Select-FdpProject $project -Again }
+    $start = Get-Date
     Click-Button 'export-xml'
     $dlg = Wait-Dialog '*XML*' 30
-    Set-DialogText $dlg $work
-    Press-DialogButton $dlg @('1') @('Select Folder')
+    $suggested = [IO.Path]::GetFileNameWithoutExtension((Get-DialogText $dlg))
+    if ((Norm $suggested) -ne $want) {
+      Log "Picked '$suggested', not '$project' (try $try); Cancel and pick again"
+      Press-DialogButton $dlg @('2') @('Cancel')
+      try { Wait-Gone $dlg 10 } catch { }
+      continue
+    }
+    Set-DialogText $dlg $xmlPath
+    Press-DialogButton $dlg @('1') @('Save')
+    try {   # "already exists, replace it?" (Andrew: XMLs are always redone)
+      $c = Wait-Dialog '*Confirm*' 4
+      Press-DialogButton $c @('6', 'CommandButton_6') @('Yes')
+    } catch { }
     try { Wait-Gone $dlg 30 } catch { }
     [void](Wait-FdpReady 120)
     Assert-NoSurprise 'saving the XML'
-    $stop = (Get-Date).AddSeconds(60); $f = $null
-    while ((Get-Date) -lt $stop -and -not $f) {
-      $f = Get-ChildItem -LiteralPath $work -Filter *.xml -ErrorAction SilentlyContinue | Select-Object -First 1
-      if (-not $f) { Start-Sleep -Milliseconds 500 }
+    $stop = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $stop) {
+      if ((Test-Path -LiteralPath $xmlPath) -and (Get-Item -LiteralPath $xmlPath).LastWriteTime -ge $start.AddSeconds(-2)) { return }
+      Start-Sleep -Milliseconds 500
     }
-    if (-not $f) { throw "Factory Door Pro wrote no XML into $work" }
-    Start-Sleep -Seconds 1
-    $made = [IO.Path]::GetFileNameWithoutExtension($f.Name)
-    if ((Norm $made) -ne (Norm ($project -replace '[\\/:*?"<>|]', ' '))) { throw "Factory Door Pro had project '$made' picked, not '$project'" }
-    Log "Factory Door Pro wrote $($f.Name)"
-    Copy-Item -LiteralPath $f.FullName -Destination $xmlPath -Force
-  } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    throw "Factory Door Pro did not write $xmlPath"
+  }
+  throw "Factory Door Pro would not pick project '$project' after 3 tries"
 }
 # Open the picked project (its door list), select every door, Export PDF to
 # the order folder, All openings. Factory Door Pro makes a subfolder named
