@@ -53,8 +53,11 @@ $ErrorActionPreference = 'Stop'
 $script:RobotDir = $RobotDir
 $script:ButtonDir = Join-Path $RobotDir 'buttons'
 if (-not (Test-Path -LiteralPath $script:ButtonDir)) { $script:ButtonDir = Join-Path $PSScriptRoot 'buttons' }
-New-Item -ItemType Directory -Force -Path $RobotDir, 'C:\GIDC\logs\prld-robot', 'C:\GIDC\status' | Out-Null
-$script:LogFile = Join-Path 'C:\GIDC\logs\prld-robot' ((Get-Date).ToString('yyyy-MM-dd') + '.log')
+New-Item -ItemType Directory -Force -Path $RobotDir | Out-Null
+$script:LogDir = 'C:\GIDC\logs\prld-robot'
+try { New-Item -ItemType Directory -Force -Path $script:LogDir, 'C:\GIDC\status' -ErrorAction Stop | Out-Null; [IO.File]::AppendAllText((Join-Path $script:LogDir 'write-test.txt'), '') }
+catch { $script:LogDir = Join-Path $RobotDir 'logs'; New-Item -ItemType Directory -Force -Path $script:LogDir | Out-Null }
+$script:LogFile = Join-Path $script:LogDir ((Get-Date).ToString('yyyy-MM-dd') + '.log')
 
 # ---- settings ------------------------------------------------------------
 $setFile = Join-Path $RobotDir 'settings.json'
@@ -79,7 +82,7 @@ $script:MatchLimit = [double]$cfg.MatchLimit
 $script:FirstRowOffset = [int]$cfg.FirstRowOffset
 
 function Set-Status([string] $text) {
-  Set-Content -LiteralPath 'C:\GIDC\status\prld-robot.txt' -Value ('{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $text)
+  Set-Content -ErrorAction SilentlyContinue -LiteralPath 'C:\GIDC\status\prld-robot.txt' -Value ('{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $text)
 }
 
 # ---- teach: the pictures of the buttons ------------------------------------
@@ -193,6 +196,6 @@ do {
   }
   if ($Once -or $Preview) { break }
   Start-Sleep -Seconds ([int]$cfg.Seconds)
-  $script:LogFile = Join-Path 'C:\GIDC\logs\prld-robot' ((Get-Date).ToString('yyyy-MM-dd') + '.log')
+  $script:LogFile = Join-Path $script:LogDir ((Get-Date).ToString('yyyy-MM-dd') + '.log')
 } while ($true)
 $mutex.ReleaseMutex()
