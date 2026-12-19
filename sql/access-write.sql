@@ -37,6 +37,14 @@
 --                                           job there and then.
 --    gidc_access_dealer_details(rows)       the server's dealer list
 --                                           (service role only).
+--    access_write_server / gidc_access_write_seen(target)
+--                                           what the server writes to now
+--                                           (test, live or nowrite).
+--    gidc_access_write_test_only()          orders written into the TEST
+--                                           copy and never into live.
+--    gidc_access_write_to_live(order)       queue one of those for live
+--                                           Access with its accepted plan
+--                                           (only once the server is live).
 -- =====================================================================
 
 -- ---------- 1. the queue -------------------------------------------------
@@ -276,3 +284,72 @@ revoke all on function public.gidc_access_dealer_details(jsonb) from public, ano
 grant execute on function public.gidc_access_write_take() to service_role;
 grant execute on function public.gidc_access_write_done(bigint, text, text, jsonb) to service_role;
 grant execute on function public.gidc_access_dealer_details(jsonb) to service_role;
+
+-- ---------- 6. TEST only orders and the move to live (Andrew 19 Dec) -----
+-- "what about making sure we're not going to miss sending real orders to
+-- real access": while the server writes only the TEST copy, every order
+-- accepted there is listed, and once the server is switched to live they
+-- can all be written into live Access from the plan that was accepted.
+
+-- what the server program is writing to, as it last said (one row)
+create table if not exists public.access_write_server (
+  id        int primary key default 1 check (id = 1),
+  target    text not null check (target in ('test', 'live', 'nowrite')),
+  seen_at   timestamptz not null default now()
+);
+alter table public.access_write_server enable row level security;
+drop policy if exists access_write_server_read on public.access_write_server;
+create policy access_write_server_read on public.access_write_server for select using (public.can_write_access());
+
+create or replace function public.gidc_access_write_seen(p_target text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_target not in ('test', 'live', 'nowrite') then return; end if;
+  insert into public.access_write_server (id, target, seen_at) values (1, p_target, now())
+  on conflict (id) do update set target = excluded.target, seen_at = excluded.seen_at;
+end $$;
+revoke all on function public.gidc_access_write_seen(text) from public, anon, authenticated;
+grant execute on function public.gidc_access_write_seen(text) to service_role;
+
+-- every order written into the TEST copy and never into live Access
+create or replace function public.gidc_access_write_test_only()
+returns table (order_id uuid, job_id bigint, kind text, written_at timestamptz, message text)
+language sql stable security definer set search_path = public as $$
+  select distinct on (j.order_id) j.order_id, j.id, j.kind, j.done_at, j.message
+    from public.access_write_jobs j
+   where public.can_write_access()
+     and j.status = 'written' and j.result ->> 'target' = 'test'
+     and not exists (select 1 from public.access_write_jobs l where l.order_id = j.order_id
+                      and l.status = 'written' and coalesce(l.result ->> 'target', 'live') <> 'test')
+   order by j.order_id, j.id desc
+$$;
+revoke all on function public.gidc_access_write_test_only() from public, anon;
+grant execute on function public.gidc_access_write_test_only() to authenticated;
+
+-- one TEST only order into live Access, with the plan that was accepted.
+-- Refused unless the server said in the last 15 minutes that it writes live,
+-- so it can never go to the TEST copy a second time by mistake.
+create or replace function public.gidc_access_write_to_live(p_order uuid)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare
+  p jsonb;
+  o public.dealer_orders%rowtype;
+begin
+  if not public.can_write_access() then raise exception 'Only Grinyer administrators can write an order into Access.'; end if;
+  if not exists (select 1 from public.access_write_server s where s.target = 'live' and s.seen_at > now() - interval '15 minutes') then
+    raise exception 'The server is not writing to live Access yet. Nothing sent.';
+  end if;
+  select j.plan into p from public.access_write_jobs j
+   where j.order_id = p_order and j.status = 'written' and j.result ->> 'target' = 'test'
+   order by j.id desc limit 1;
+  if p is null then raise exception 'This order has no TEST write to copy.'; end if;
+  select * into o from public.dealer_orders where id = p_order;
+  -- Part 2 of a split names the first part's job as it is linked now
+  if p ->> 'kind' = 'split' and o.split_of is not null then
+    p := p || jsonb_build_object('parentAccessOrderId',
+           (select d.access_order_id from public.dealer_orders d where d.id = o.split_of));
+  end if;
+  return public.gidc_access_write_queue(p_order, p);
+end $$;
+revoke all on function public.gidc_access_write_to_live(uuid) from public, anon;
+grant execute on function public.gidc_access_write_to_live(uuid) to authenticated;

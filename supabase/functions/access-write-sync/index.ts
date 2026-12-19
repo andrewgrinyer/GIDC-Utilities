@@ -8,7 +8,8 @@
 // (x-gidc-key, the KPI_IMPORT_KEY secret the other syncs use).
 //
 // POST with header x-gidc-key and a JSON body, one of:
-//   { "action": "take" }       the oldest queued plan, now marked taken
+//   { "action": "take", "target": "test" | "live" | "nowrite" }
+//                              the oldest queued plan, now marked taken
 //                              ({ "job": null } when there is none)
 //   { "action": "done", "id": 7, "status": "written" | "refused" | "failed",
 //     "message": "...", "result": { "estimate_id": .., "order_id": .., "order_no": .., ... } }
@@ -57,6 +58,11 @@ Deno.serve(async (req) => {
     const action = String(b.action ?? "");
 
     if (action === "take") {
+      // what the server writes to (Andrew 19 Dec: TEST orders must not be forgotten)
+      const target = String(b.target ?? "");
+      if (["test", "live", "nowrite"].indexOf(target) !== -1) {
+        try { await rpc("gidc_access_write_seen", { p_target: target }); } catch (_) { /* older SQL */ }
+      }
       const rows = await rpc("gidc_access_write_take", {});
       return json({ job: Array.isArray(rows) && rows.length ? rows[0] : null });
     }

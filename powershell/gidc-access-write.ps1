@@ -338,6 +338,14 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $c = $plan.client
         # never twice: the same customer name on a Deal Doors estimate already
         $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($Lk.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ((Str $c.lastName) -replace "'", "''") + "'")
+        if ($dup -and $TestDatabase) {
+          # TEST copy only (Andrew 19 Dec): an order already in Access is written again
+          # beside it as "TST <last name>", so the two can be compared; live still refuses
+          $c = $c | Select-Object *
+          $c.lastName = "TST " + (Str $c.lastName); $c.clientName = ((Str $c.firstName) + " " + $c.lastName).Trim()
+          $made.compare_with_estimate = $dup["EstimateNo"]
+          $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($Lk.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ($c.lastName -replace "'", "''") + "'")
+        }
         if ($dup) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access already has $($c.clientName) as estimate $($dup['EstimateNo']). Nothing written." } }
         $estNo = [int](One $cn "select max(EstimateNo) as M from Estimates")["M"] + 1
         $ordNo = [int](One $cn "select max(OrderNo) as M from Orders")["M"] + 1
@@ -519,7 +527,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as estimate $($made.compare_with_estimate), so written beside it with TST in front of the Last Name)" } else { "" }) } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
 }
 
@@ -599,7 +607,7 @@ function Run {
         Log "dealer details sent: $($r.saved)"
       }
       if (-not $NoWrite -and (Send-Reports)) {
-        $t = Api @{ action = "take" }
+        $t = Api @{ action = "take"; target = $(if ($NoWrite) { "nowrite" } elseif ($TestDatabase) { "test" } else { "live" }) }
         if ($t.job) { Do-Job $t.job }
       }
     } catch {

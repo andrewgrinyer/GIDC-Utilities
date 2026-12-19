@@ -494,6 +494,9 @@ td.acts .btn{margin-left:5px}
 /* 2.33 Accept the Order (Andrew 19 Dec: green) */
 .btn.go{background:var(--lgreen);border-color:var(--lgreen);color:#fff}
 .btn.go:disabled{opacity:.5}
+/* in the TEST copy of Access only, not live yet (Andrew 19 Dec) */
+.chip.awtest{background:#FFF1CC;color:#7A4E00;border:1px solid #E8B84A}
+.awlive{border:2px solid #E8B84A;background:#FFF8E5;border-radius:10px;padding:12px 14px;margin:0 0 12px}
 .btn.danger:hover{background:#F8DADA}
 table.people tbody tr.stranded td{background:#FBF1E7}
 table.people select.needs{border-color:var(--warn);background:#FFF8F0}
@@ -7816,7 +7819,8 @@ function matchesSearch(o){
 
 function listFilters(o){
   if(!matchesSearch(o)) return false;
-  if(state.filter !== "all" && o.status !== state.filter) return false;
+  if(state.filter === "awtest"){ if(!awTestOnly(o)) return false; }
+  else if(state.filter !== "all" && o.status !== state.filter) return false;
   if(o.status === "shipped" && hidingShipped()) return false;
   /* THE DEALER FILTER IS AN ADMINISTRATOR'S FILTER
      Only they are shown the dropdown that sets it, so only they can see
@@ -7911,6 +7915,10 @@ function renderList(){
     h += '<button data-filter="' + k + '" class="' + (state.filter === k ? "on" : "") + '">' +
          label + " (" + counts[k] + ")</button>";
   });
+  const nTest = isAdmin() ? state.orders.filter(awTestOnly).length : 0;
+  if(nTest || state.filter === "awtest")
+    h += '<button data-filter="awtest" class="' + (state.filter === "awtest" ? "on" : "") +
+         '" title="Accepted into the TEST copy of Access, not into live Access yet">In TEST Only (' + nTest + ")</button>";
   /* the switch sits apart from the status chips, and only once there is
      something shipped to hide */
   if(counts.shipped){
@@ -8008,6 +8016,19 @@ function renderList(){
     }
   }
 
+  if(isAdmin() && state.filter === "awtest"){
+    const list = state.orders.filter(awTestOnly);
+    h += '<div class="awlive"><b>' + list.length + (list.length === 1 ? " order is" : " orders are") +
+      " in the TEST copy of Access only, not in live Access.</b> " +
+      (awServerLive()
+        ? "The server now writes to live Access. This writes each one into live Access, one at a time, " +
+          "with the plan you accepted. An order already in live Access (for example done the old Excel way) is refused, never doubled." +
+          (list.length ? '<div class="row" style="margin-top:10px"><button class="btn go" data-awalllive="1">Write All ' +
+            list.length + " Into Live Access</button></div>" : "")
+        : "The server is writing to the TEST copy only, so do these real orders the old Excel way for now. " +
+          "Once live is switched on, a button here writes all of them into live Access in one go.") +
+      "</div>";
+  }
   if(!mine.length){
     /* WHY THE TABLE IS EMPTY, IN THE WORDS OF WHATEVER EMPTIED IT
        A search that matches nothing used to say "no orders with that
@@ -8051,7 +8072,7 @@ function renderList(){
           (state.orders.length === 1 ? " order is" : " orders are") +
           " hidden by the filters</b>" +
           "Showing only " + [
-            state.filter !== "all" ? statusText(state.filter).toLowerCase() : "",
+            state.filter === "awtest" ? "orders in TEST only" : state.filter !== "all" ? statusText(state.filter).toLowerCase() : "",
             state.fDealer && isAdmin()
               ? ((state.dealers.find(d => d.id === state.fDealer) || {}).name || "one dealer")
               : "",
@@ -8105,7 +8126,10 @@ function renderList(){
             ? '<span class="chip redo" title="' +
               esc((REDO_LABEL[o.redo_reason] || "A reorder") +
                   ". The doors came off an earlier shipped order.") + '">redo</span>'
-            : "") + "</td>" +
+            : "") +
+          (isAdmin() && awTestOnly(o)
+            ? ' <span class="chip awtest" title="Accepted into the TEST copy of Access only. Not in live Access.">In TEST Only</span>' : "") +
+          "</td>" +
         (!state.hasAccNo ? ""
           : isAdmin()
           ? '<td data-noopen="1"><input class="inline" type="text" inputmode="numeric" ' +
@@ -10421,6 +10445,8 @@ function awPanel(o){
     (j.result && j.result.order_no ? " \u00b7 " + (test ? "TEST " : "") + "Access job " + esc(j.result.order_no) : "") +
     (test && j.status === "written" ? ". Open it with Grinyer TEST 2.9.4. It is not in live Access yet." : "") + "</p>";
   if(a.live && a.live !== j) h += '<p class="hint" style="margin:0 0 8px"><b>In live Access</b> \u00b7 ' + esc(a.live.message || "") + "</p>";
+  if(!a.live && test && j.status === "written")
+    h += '<p style="margin:0 0 8px"><span class="chip awtest">In TEST Only</span> Not in live Access. Do it the old Excel way for now, or write it to live from the In TEST Only list once live is switched on.</p>';
   const busy = j && (j.status === "queued" || j.status === "taken");
   if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
   else if(!a.live)
@@ -10557,6 +10583,38 @@ document.addEventListener("click", async e => {
     if(!r.ok) toast("Too late to cancel: the server has it.");
     await awLoad(o); render();
   }
+});
+/* every TEST only order into live Access, one at a time (Andrew 19 Dec) */
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("[data-awalllive],[data-awallyes],[data-awclose]");
+  if(!b || !isAdmin()) return;
+  if(b.dataset.awclose !== undefined){ if(!state.order) awShow(""); return; }
+  const list = state.orders.filter(awTestOnly);
+  if(b.dataset.awalllive !== undefined){
+    awShow('<div class="aw-card" style="max-width:560px"><h3>Write All Into Live Access</h3>' +
+      "<p>This writes these " + list.length + " orders into <b>live Access</b>, one at a time, with the plan accepted for each:</p>" +
+      "<p>" + list.map(o => esc((o.customer_name || "") + (o.order_ref ? " " + o.order_ref : ""))).join(", ") + "</p>" +
+      "<p>Any order that is already in live Access is refused and left as it is.</p>" +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button class="btn ghost" data-awclose="1">Go Back</button>' +
+      '<button class="btn go" data-awallyes="1">Yes, Write Them Into Live Access</button></div></div>');
+    return;
+  }
+  b.disabled = true; b.textContent = "Sending\u2026";
+  let ok = 0; const bad = [];
+  for(const o of list){
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_to_live", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id})});
+      const j = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((j && (j.message || j.hint)) || "answered " + r.status);
+      ok++;
+    }catch(err){ bad.push((o.customer_name || o.id) + ": " + err.message); }
+  }
+  awShow("");
+  state.notice = {kind: bad.length ? "warn" : "ok", head: ok + " sent to the server for live Access.",
+    text: bad.length ? "Not sent: " + bad.join("; ") : "Each one shows its result on the order in a few seconds."};
+  await loadAwTestOnly(); render();
 });
 /* while a write is waiting, look again every 4 seconds, for 2 minutes */
 function awPoll(id){
@@ -12030,6 +12088,7 @@ async function afterSignin(){
   try{ state.unlocks = await loadUnlocks(); }catch(err){ state.unlocks = null; }
   const pal = await loadPallets();
   state.pallets = pal.pallets; state.palletOrders = pal.rows;
+  await loadAwTestOnly();
   state.invoices = await loadInvoices();
   state.customs = await loadCustoms();
   /* read what they were last shown, work out what moved, and only then
@@ -12052,6 +12111,22 @@ async function afterSignin(){
   state.view = "list";
   render();
 }
+/* ORDERS IN THE TEST COPY OF ACCESS ONLY (Andrew 19 Dec: "making sure we're
+   not going to miss sending real orders to real access"). Admins only, and
+   soft: no SQL yet means no tags. */
+async function loadAwTestOnly(){
+  state.awTest = {}; state.awServer = null;
+  if(!isAdmin()) return;
+  try{
+    const r = await sb("/rest/v1/rpc/gidc_access_write_test_only", {method: "POST", headers: headers(true), body: "{}"});
+    if(r.ok) (await r.json()).forEach(x => state.awTest[x.order_id] = x);
+    const s = await sb("/rest/v1/access_write_server?select=target,seen_at", {headers: headers()});
+    if(s.ok){ const a = await s.json(); state.awServer = a[0] || null; }
+  }catch(_){}
+}
+const awTestOnly = o => !!(state.awTest && state.awTest[o.id]);
+const awServerLive = () => !!(state.awServer && state.awServer.target === "live" &&
+  Date.now() - new Date(state.awServer.seen_at).getTime() < 15 * 60 * 1000);
 /* kept in step whenever the orders are */
 async function refreshPallets(){
   const pal = await loadPallets();
