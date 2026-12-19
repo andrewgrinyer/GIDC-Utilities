@@ -166,7 +166,11 @@ declare j public.access_write_jobs%rowtype;
 begin
   if p_status not in ('written', 'refused', 'failed') then raise exception 'Unknown status %', p_status; end if;
   update public.access_write_jobs set status = p_status, message = left(p_message, 2000), result = p_result, done_at = now()
-   where id = p_job and status = 'taken' returning * into j;
+   where id = p_job
+     and (status = 'taken'
+          -- a late report (the connection dropped after Access was written) still counts
+          or (status = 'failed' and message like 'The server took this and never reported back.%'))
+  returning * into j;
   if not found then raise exception 'Job % is not waiting for a report.', p_job; end if;
   -- a new order now has its Access job: link it, as the Link button would
   if p_status = 'written' and j.kind = 'new' and (p_result->>'order_id') is not null then

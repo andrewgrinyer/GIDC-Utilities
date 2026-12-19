@@ -109,5 +109,88 @@ foreach ($f in (Get-ChildItem -LiteralPath $Plans -Filter "plan-like-*.json" | S
 }
 Write-Host ""
 Write-Host ("Door lines the same as the old way: {0} of {1}" -f $same, $total) -ForegroundColor Cyan
+
+# ---- connection drop proof (Andrew 19 Dec) ---------------------------------------
+# Everything is downloaded to a file first and Access is written locally in one
+# transaction, so a drop part way must leave Access exactly as it was.
+function Counts {
+  $cn = Open-Db $copy
+  try {
+    $all = Tables $cn
+    $out = [ordered]@{}
+    foreach ($t in @("Clients", "Contacts", "Addresses", "Estimates", "Orders", "ProductsSelected", "ProductsSelectedDetails", "ProductsSelectedList", "DoorOrders", "DoorOrderPanels")) {
+      if ($all -contains $t) { $out[$t] = [int](One $cn "select count(*) as N from [$t]")["N"] }
+    }
+    return $out
+  } finally { $cn.Close() }
+}
+function Same($a, $b) {
+  $d = @(); foreach ($k in $a.Keys) { if ($a[$k] -ne $b[$k]) { $d += "$k $($a[$k]) -> $($b[$k])" } }
+  return $d
+}
+$dropOk = $true
+$first = Get-ChildItem -LiteralPath $Plans -Filter "plan-like-*.json" | Sort-Object Name | Select-Object -First 1
+$dp = Get-Content -LiteralPath $first.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+$dp.client.lastName = "TST Drop"; $dp.client.clientName = (Str $dp.client.firstName) + " TST Drop"
+$dropFile = Join-Path $dir "drop-plan.json"
+[IO.File]::WriteAllText($dropFile, ($dp | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding($false)))
+Write-Host ""
+Write-Host "== Connection drop proof ($(@($dp.lines).Count) door lines)" -ForegroundColor Cyan
+
+# 1. an error (a dropped connection) after 2 door lines, inside the transaction
+$before = Counts
+$FailAfterLines = 2
+try { $r = Write-Plan $dp 0 ""; Write-Host "   1. the writer did not stop: $($r.status)" -ForegroundColor Red; $dropOk = $false }
+catch { Write-Host "   1. stopped part way: $($_.Exception.Message)" }
+$FailAfterLines = -1
+$d = Same $before (Counts)
+if ($d.Count) { $dropOk = $false; Write-Host ("   1. ACCESS CHANGED: " + ($d -join "; ")) -ForegroundColor Red }
+else { Write-Host "   1. Access untouched: every table has the same rows as before" -ForegroundColor Green }
+
+# 2. the program killed outright (power cut, server restart) after 2 door lines
+$flag = Join-Path $dir "inside-transaction.flag"
+Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue
+$before = Counts
+$ps = (Get-Process -Id $PID).Path
+$args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "gidc-access-write.ps1"),
+  "-TestDatabase", $copy, "-PlanFile", $dropFile, "-WorkDir", $dir, "-KeepBackups", "1", "-PauseAfterLines", "2")
+$child = Start-Process -FilePath $ps -ArgumentList $args2 -PassThru -WindowStyle Hidden
+$t0 = Get-Date
+while (-not (Test-Path -LiteralPath $flag) -and -not $child.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep -Milliseconds 500 }
+if (Test-Path -LiteralPath $flag) {
+  Stop-Process -Id $child.Id -Force
+  $child.WaitForExit(30000) | Out-Null
+  Start-Sleep -Seconds 3
+  Write-Host "   2. program killed inside the transaction after 2 door lines"
+  try {
+    $d = Same $before (Counts)
+    if ($d.Count) { $dropOk = $false; Write-Host ("   2. ACCESS CHANGED: " + ($d -join "; ")) -ForegroundColor Red }
+    else { Write-Host "   2. Access untouched: every table has the same rows as before" -ForegroundColor Green }
+  } catch { $dropOk = $false; Write-Host "   2. ACCESS WOULD NOT OPEN after the kill: $($_.Exception.Message)" -ForegroundColor Red }
+} else {
+  $dropOk = $false
+  Write-Host "   2. the program never reached the middle of the transaction (exited: $($child.HasExited))" -ForegroundColor Red
+  if (-not $child.HasExited) { Stop-Process -Id $child.Id -Force }
+}
+
+# 3. the database still works: the same order now writes in full
+try {
+  $r = Write-Plan $dp 0 ""
+  $d = Same $before (Counts)
+  Write-Host ("   3. written again in full after the drops: {0} {1} ({2})" -f $r.status, $r.message, ($d -join "; ")) -ForegroundColor $(if ($r.status -eq "written") { "Green" } else { "Red" })
+  if ($r.status -ne "written") { $dropOk = $false }
+} catch { $dropOk = $false; Write-Host "   3. could not write after the drops: $($_.Exception.Message)" -ForegroundColor Red }
+
+# 4. Access's own repair check (compact into a new file) on the copy
+try {
+  $dao = New-Object -ComObject "DAO.DBEngine.120"
+  $cmp = $copy -replace '\.accdb$', '-compact.accdb'
+  $dao.CompactDatabase($copy, $cmp)
+  Write-Host "   4. Access compact and repair check: good" -ForegroundColor Green
+  Remove-Item -LiteralPath $cmp -Force
+} catch { Write-Host "   4. compact check could not run here: $($_.Exception.Message)" -ForegroundColor Yellow }
+Write-Host ("Connection drop proof: {0}" -f $(if ($dropOk) { "PASSED" } else { "FAILED" })) -ForegroundColor $(if ($dropOk) { "Green" } else { "Red" })
+Remove-Item -LiteralPath $flag, $dropFile -ErrorAction SilentlyContinue
+
 if (-not $Keep) { Remove-Item -LiteralPath $copy -Force; Get-ChildItem -LiteralPath $dir -Filter "*.accdb" -Recurse | Remove-Item -Force; Write-Host "Test copies deleted." }
 Write-Host "The real Grinyer_be.accdb was only read (copied)." -ForegroundColor Green

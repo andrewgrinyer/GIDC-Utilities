@@ -68,7 +68,10 @@ param(
   [int] $KeepBackups = 20,
   [switch] $Once,
   [switch] $NoWrite,
-  [switch] $NoRun
+  [switch] $NoRun,
+  # test only, refused unless -TestDatabase: stop part way inside the transaction
+  [int] $FailAfterLines = -1,    # throw, as a dropped connection or error would
+  [int] $PauseAfterLines = -1    # wait inside the transaction so the test can kill the program
 )
 
 $ErrorActionPreference = "Stop"
@@ -375,6 +378,15 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
             DoorActive = B $p.active; DoorPin = B $p.pin })
           $made.panel_ids += $pid; $logRows.Add("DoorOrderPanels,$pid")
         }
+        if ($FailAfterLines -ge 0 -or $PauseAfterLines -ge 0) {
+          if (-not $TestDatabase) { throw "The stop part way switches only work on a test copy." }
+          $done = @($made.door_order_ids).Count
+          if ($done -eq $PauseAfterLines) {
+            Set-Content -LiteralPath (Join-Path $WorkDir "inside-transaction.flag") -Value $done
+            Start-Sleep -Seconds 600
+          }
+          if ($done -eq $FailAfterLines) { throw "Test: the connection dropped after $done door lines." }
+        }
         # read the line back and compare before going on
         $back = One $cn "select DoorOpeningNumber, DoorTypeID, DoorQuantity, DoorOrderWidth, DoorOrderHeight, DoorPanelCutWidth, DoorReviewed from DoorOrders where DoorOrderID = $doId"
         $np = [int](One $cn "select count(*) as N from DoorOrderPanels where DoorOrderID = $doId")["N"]
@@ -427,11 +439,35 @@ function Do-Job($job) {
   Log "job $($saved.id): $($r.status) $($r.message)"
   Say ("job {0}: {1} {2}" -f $saved.id, $r.status, $r.message) $(if ($r.status -eq "written") { "Green" } else { "Yellow" })
   $res = if ($r.result) { $r.result } else { $null }
-  for ($i = 1; $i -le 5; $i++) {
-    try { [void](Api @{ action = "done"; id = [int]$saved.id; status = $r.status; message = $r.message; result = $res }); break }
-    catch { Log "report try ${i}: $($_.Exception.Message)"; Start-Sleep -Seconds (5 * $i) }
+  $out = $file -replace '\.json$', ".$($r.status).json"
+  Move-Item -LiteralPath $file -Destination $out -Force
+  # the result is kept on disk first, so a dropped connection never loses it
+  $rep = [ordered]@{ id = [int]$saved.id; status = $r.status; message = $r.message; result = $res }
+  $repFile = $out -replace '\.json$', '.unreported.json'
+  [IO.File]::WriteAllText($repFile, ($rep | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
+  [void](Send-Reports)
+}
+
+# results not yet told to the portal: sent again, oldest first, before any new job
+function Send-Reports {
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { return $true }
+  foreach ($f in (Get-ChildItem -LiteralPath $in -Filter "*.unreported.json" | Sort-Object Name)) {
+    $rep = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    $ok = $false
+    for ($i = 1; $i -le 5; $i++) {
+      try { [void](Api @{ action = "done"; id = [int]$rep.id; status = $rep.status; message = $rep.message; result = $rep.result }); $ok = $true; break }
+      catch {
+        $m = $_.Exception.Message
+        Log "report job $($rep.id) try ${i}: $m"
+        if ($m -match 'not waiting for a report') { $ok = $true; Log "job $($rep.id): the portal no longer waits for this report (cancelled by a person)"; break }
+        Start-Sleep -Seconds (5 * $i)
+      }
+    }
+    if (-not $ok) { return $false }
+    Rename-Item -LiteralPath $f.FullName -NewName ($f.Name -replace '\.unreported\.json$', '.reported.json')
   }
-  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', ".$($r.status).json") -Force
+  return $true
 }
 
 function Run {
@@ -457,7 +493,7 @@ function Run {
         $r = Api @{ action = "dealers"; rows = @($d) }
         Log "dealer details sent: $($r.saved)"
       }
-      if (-not $NoWrite) {
+      if (-not $NoWrite -and (Send-Reports)) {
         $t = Api @{ action = "take" }
         if ($t.job) { Do-Job $t.job }
       }
