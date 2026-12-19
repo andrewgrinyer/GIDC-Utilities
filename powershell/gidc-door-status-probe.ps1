@@ -2,6 +2,7 @@
 # sit at each (last 120 days of orders), for the Cutting, Finishing and
 # Packing status writes (19 Dec 2026). Opens Access read only.
 param([string] $Database = "\\SVR-GDDC\GIDC Database\Grinyer_be.accdb")
+$ErrorActionPreference = "Stop"
 $cn = New-Object -ComObject ADODB.Connection
 $cn.Open("Provider=Microsoft.ACE.OLEDB.12.0;Data Source=$Database;Mode=Read;")
 function Rows($sql) { $rs = New-Object -ComObject ADODB.Recordset; $rs.Open($sql, $cn, 0, 1); $out = @()
