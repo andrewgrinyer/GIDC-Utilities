@@ -44,7 +44,8 @@ param(
   [switch] $Preview,
   [switch] $Once,
   [switch] $Teach,
-  [string] $RobotDir = 'C:\GIDC\prld-robot'
+  [string] $RobotDir = 'C:\GIDC\prld-robot',
+  [string] $From = ''          # Preview only: look further back than settings From
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'gidc-prld-common.ps1')
@@ -78,10 +79,15 @@ $cfg = Get-Content -LiteralPath $setFile -Raw | ConvertFrom-Json
 $key = $env:GIDC_KPI_KEY
 if (-not $key) { $key = [Environment]::GetEnvironmentVariable('GIDC_KPI_KEY', 'Machine') }
 $cfg | Add-Member -NotePropertyName Key -NotePropertyValue $key -Force
+if ($From) {
+  if (-not $Preview) { throw '-From is for -Preview only; the robot itself uses From in settings.json' }
+  $cfg.From = $From
+}
 $script:MatchLimit = [double]$cfg.MatchLimit
 $script:RowGap = if ($cfg.PSObject.Properties['RowGap']) { [int]$cfg.RowGap } else { 16 }
 
 function Set-Status([string] $text) {
+  if ($Preview) { return }
   Set-Content -ErrorAction SilentlyContinue -LiteralPath 'C:\GIDC\status\prld-robot.txt' -Value ('{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $text)
 }
 
@@ -110,8 +116,9 @@ if (-not $cfg.Key -and -not $Preview) { throw 'No GIDC_KPI_KEY on this machine' 
 if (-not $cfg.Key) { throw 'No GIDC_KPI_KEY on this machine, even a preview needs it to ask the portal' }
 
 # one robot at a time
+# (a Preview touches nothing, so it may run beside the robot, even a paused one)
 $mutex = New-Object Threading.Mutex($false, 'Global\GidcPrldRobot')
-if (-not $mutex.WaitOne(0)) { Write-Host 'Another PRLD robot is already running.'; exit 0 }
+if (-not $Preview -and -not $mutex.WaitOne(0)) { Write-Host 'Another PRLD robot is already running.'; exit 0 }
 
 # Factory Door Pro, start to finish: import the PRLD, (door PDFs), the XML.
 function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs) {
@@ -236,7 +243,7 @@ function Do-Request($q) {
 
 do {
   try {
-    if (Test-Path -LiteralPath (Join-Path $RobotDir 'PAUSE')) { Set-Status 'Paused (C:\GIDC\prld-robot\PAUSE)' }
+    if (-not $Preview -and (Test-Path -LiteralPath (Join-Path $RobotDir 'PAUSE'))) { Set-Status 'Paused (C:\GIDC\prld-robot\PAUSE)' }
     else {
       $q = Invoke-RobotApi $cfg @{ action = 'queue'; from = [string]$cfg.From }
       $jobs = @($q.jobs | ForEach-Object { $_ })
@@ -259,4 +266,4 @@ do {
   Start-Sleep -Seconds ([int]$cfg.Seconds)
   $script:LogFile = Join-Path $script:LogDir ((Get-Date).ToString('yyyy-MM-dd') + '.log')
 } while ($true)
-$mutex.ReleaseMutex()
+if (-not $Preview) { $mutex.ReleaseMutex() }
