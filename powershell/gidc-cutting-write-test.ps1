@@ -12,6 +12,7 @@ param(
   [string] $TestDir = "C:\GIDC\cutting\test"
 )
 $ErrorActionPreference = "Stop"
+trap { "FAILED: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; if (Test-Path -LiteralPath $TestDir) { Remove-Item -LiteralPath $TestDir -Recurse -Force -ErrorAction SilentlyContinue }; exit 1 }
 $sync = Join-Path $PSScriptRoot "gidc-cutting-sync.ps1"
 New-Item -ItemType Directory -Path $TestDir -Force | Out-Null
 $copy = Join-Path $TestDir "Grinyer_be-copy.accdb"
@@ -23,7 +24,7 @@ function Q($path, $sql) {
   $c.Open("Provider=Microsoft.ACE.OLEDB.12.0;Data Source=$path;Mode=Read;")
   $rs = New-Object -ComObject ADODB.Recordset; $rs.Open($sql, $c, 0, 1); $out = @()
   while (-not $rs.EOF) { $h = @{}; foreach ($f in $rs.Fields) { $h[$f.Name] = $f.Value }; $out += $h; $rs.MoveNext() }
-  $rs.Close(); $c.Close(); return $out
+  $rs.Close(); $c.Close(); return ,$out
 }
 $st = @{}; foreach ($r in (Q $copy "select DoorProductionStatusID as I, DoorProductionStatusName as N from def_DoorProductionStatus where ProductTypeID = 1")) { $st[[int]$r.I] = "$($r.N)" }
 $pending = ($st.GetEnumerator() | Where-Object { $_.Value -eq "Order Pending" }).Key
