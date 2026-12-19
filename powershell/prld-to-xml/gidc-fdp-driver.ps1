@@ -112,6 +112,16 @@ public static class GidcFdp {
   }
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // Every showing top level window of a process, owned popups included
+  // (UI Automation files owned boxes under their owner, so a search of the
+  // desktop's children missed Factory Door Pro's own boxes; 19 Dec).
+  public static IntPtr[] TopWindows(int pid){
+    var list = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h)){ var c = Cls(h); if (c.IndexOf("ToolTip", StringComparison.OrdinalIgnoreCase) < 0 && c.IndexOf("DropShadow", StringComparison.OrdinalIgnoreCase) < 0 && c != "IME") list.Add(h); } return true; }, IntPtr.Zero);
+    return list.ToArray();
+  }
   public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -176,8 +186,9 @@ function Get-FdpProcess { Get-Process -Name 'Prodim Factory Door Pro' -ErrorActi
 # Top level windows of the program in this desktop, as UI Automation sees them
 function Get-FdpWindows {
   $p = Get-FdpProcess; if (-not $p) { return @() }
-  $cond = New-Object System.Windows.Automation.PropertyCondition($script:UIA::ProcessIdProperty, $p.Id)
-  return @($script:UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond))
+  $out = @()
+  foreach ($h in [GidcFdp]::TopWindows($p.Id)) { try { $out += [System.Windows.Automation.AutomationElement]::FromHandle($h) } catch { } }
+  return $out
 }
 function Get-FdpMain {   # the biggest window with the program's name (a popup may carry the name too)
   Get-FdpWindows | Where-Object { $_.Current.Name -like 'Prodim Factory Door Pro*' } |
