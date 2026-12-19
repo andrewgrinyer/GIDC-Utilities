@@ -483,6 +483,10 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorPanelCutWidth = N $l.cutW; DoorPanelCutHeight = N $l.cutH
           DoorAddPine = (($prodId -eq 1 -and [int]$l.typeId -eq 4) -or (B $l.addPine))   # Andrew 19 Dec: on by default for an interior bypass
           DoorAddFloorStrip = B $l.floorStrip
+          # bypass hardware counts (Andrew 19 Dec); left to Access's default when the plan has none
+          DoorTrackNumber = $(if ($dealer -or (Blank $l.tracks)) { $null } else { [int]$l.tracks })
+          DoorFloorGuideNumber = $(if ($dealer -or (Blank $l.floorGuides)) { $null } else { [int]$l.floorGuides })
+          DoorFingerPullNumber = $(if ($dealer -or (Blank $l.fingerPulls)) { $null } else { [int]$l.fingerPulls })
           DoorValanceLength = $(if ($dealer) { $null } else { N $l.valance }); DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
           DoorBumpStops = (-not $dealer) -and (B $l.bumpStops); DoorBumpStopLength_L = $(if ($dealer) { $null } else { N $l.bumpL }); DoorBumpStopLength_R = $(if ($dealer) { $null } else { N $l.bumpR })
           DoorHandleTypeID = [int]$x.hType; DoorHandleFinishID = [int]$x.hFinish; DoorHandleStyleID = [int]$x.hGroup; DoorHandleID = [int]$x.hId; DoorTrimStyleID = [int]$x.hTrim
