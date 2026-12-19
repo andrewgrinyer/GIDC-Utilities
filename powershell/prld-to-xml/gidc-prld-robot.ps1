@@ -71,7 +71,7 @@ if (-not (Test-Path -LiteralPath $setFile)) {
     Anon       = 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
     Seconds    = 60
     MatchLimit = 14
-    FirstRowOffset = 45
+    RowGap     = 16
   } | ConvertTo-Json | Set-Content -LiteralPath $setFile -Encoding UTF8
 }
 $cfg = Get-Content -LiteralPath $setFile -Raw | ConvertFrom-Json
@@ -79,7 +79,7 @@ $key = $env:GIDC_KPI_KEY
 if (-not $key) { $key = [Environment]::GetEnvironmentVariable('GIDC_KPI_KEY', 'Machine') }
 $cfg | Add-Member -NotePropertyName Key -NotePropertyValue $key -Force
 $script:MatchLimit = [double]$cfg.MatchLimit
-$script:FirstRowOffset = [int]$cfg.FirstRowOffset
+$script:RowGap = if ($cfg.PSObject.Properties['RowGap']) { [int]$cfg.RowGap } else { 16 }
 
 function Set-Status([string] $text) {
   Set-Content -ErrorAction SilentlyContinue -LiteralPath 'C:\GIDC\status\prld-robot.txt' -Value ('{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $text)
@@ -113,9 +113,36 @@ if (-not $cfg.Key) { throw 'No GIDC_KPI_KEY on this machine, even a preview need
 $mutex = New-Object Threading.Mutex($false, 'Global\GidcPrldRobot')
 if (-not $mutex.WaitOne(0)) { Write-Host 'Another PRLD robot is already running.'; exit 0 }
 
+# Factory Door Pro, start to finish: import the PRLD, (door PDFs), the XML.
+function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs) {
+  $out = @{ Pdfs = $null; Openings = 0 }
+  [void](Start-Fdp $cfg)
+  Invoke-FdpImport $prldPath
+  if ($pdfs) {
+    Select-FdpProject $prld.Project
+    $out.Pdfs = Invoke-FdpExportPdfs $prld.Project $folder $prld.Openings.Count
+    Log "Made $($out.Pdfs) door PDFs"
+    [void](Start-Fdp $cfg)                     # back to the Project List
+  }
+  Select-FdpProject $prld.Project
+  Invoke-FdpExportXml $prld.Project $xmlPath
+  $out.Openings = Test-FdpXml $xmlPath $prld
+  Log "XML checked: $($out.Openings) openings, project $($prld.Project)"
+  Stop-Fdp
+  return $out
+}
+function Add-Picture($res) {
+  $shot = $script:LastShot
+  if (-not $shot) { $shot = Save-Shot 'failed' }
+  if ($shot -and $res.message -notmatch 'Picture:') { $res.message += " (picture on the server: $shot)" }
+  # the picture goes with the report, so the email after the last try shows it
+  try { if ($shot -and (Get-Item -LiteralPath $shot).Length -lt 3MB) { $res.picture = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shot)) } } catch { }
+}
+
 function Do-Job($job) {
   $tag = '{0} stage {1}' -f $job.order_ref, $job.stage
   $res = @{ action = 'report'; order_id = $job.order_id; stage = [int]$job.stage; prld_path = $job.prld_path; tries = [int]$job.tries; order_ref = $job.order_ref; ok = $false }
+  $script:LastShot = $null
   try {
     Log "== ${tag}: $($job.prld_name)"
     $tmp = Join-Path $env:TEMP ('gidc-prld-' + [guid]::NewGuid().ToString('N') + '.prld')
@@ -138,19 +165,8 @@ function Do-Job($job) {
     }
     $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes
     Log "Saved $prldPath"
-    [void](Start-Fdp $cfg)
-    Invoke-FdpImport $prldPath
-    if ([int]$job.stage -eq 2) {
-      Select-FdpProject $prld.Project
-      $res.pdfs = Invoke-FdpExportPdfs $prld.Project $fold.Path $prld.Openings.Count
-      Log "Made $($res.pdfs) door PDFs"
-      [void](Start-Fdp $cfg)                     # back to the Project List
-    }
-    Select-FdpProject $prld.Project
-    Invoke-FdpExportXml $prld.Project $xmlPath
-    $n = Test-FdpXml $xmlPath $prld
-    Log "XML checked: $n openings, project $($prld.Project)"
-    Stop-Fdp
+    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath ([int]$job.stage -eq 2)
+    $res.pdfs = $done.Pdfs; $n = $done.Openings
     if ([int]$job.stage -eq 1) {
       $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
       $res.xml_name = $safe + '.xml'
@@ -159,8 +175,56 @@ function Do-Job($job) {
     $res.message = if ([int]$job.stage -eq 1) { "XML made and attached ($n openings)" } else { "$($res.pdfs) door PDFs and the final XML saved" }
   } catch {
     $res.message = $_.Exception.Message
-    $shot = Save-Shot 'failed'
-    if ($shot -and $res.message -notmatch 'Picture:') { $res.message += " (picture on the server: $shot)" }
+    Add-Picture $res
+    Log "FAILED ${tag}: $($res.message)"
+    try { Stop-Fdp } catch { }
+  }
+  if (-not $Preview) {
+    try { $a = Invoke-RobotApi $cfg $res; Log ("Reported {0}{1}" -f $(if ($res.ok) { 'done' } else { 'failure' }), $(if ($a.emailed) { ', Andrew emailed' } else { '' })) }
+    catch { Log "Could not report to the portal: $($_.Exception.Message)" }
+  }
+}
+
+# A catch up asked for from the Cutting screen (Andrew 19 Dec): an older
+# order that never had its door PDFs and final XML made. Same as stage 2.
+# The PRLD comes from the portal order, else from the order folder.
+function Do-Request($q) {
+  $tag = 'job {0} {1} (Cutting screen)' -f $q.order_no, $q.client
+  $res = @{ action = 'request_done'; request_id = [int64]$q.request_id; ok = $false }
+  $script:LastShot = $null
+  try {
+    Log "== ${tag}"
+    $acc = Get-AccessOrder $cfg.Database $q.access_order_id
+    Log ("Access order {0} (job {1}), sold {2:yyyy-MM-dd}, {3}, {4}" -f $acc.OrderID, $acc.OrderNo, $acc.SalesDate, $acc.LastName, $acc.FirstName)
+    $fold = Find-OrderFolder $cfg.OrdersRoot $acc -NoCreate
+    $res.folder = $fold.Path
+    if ($q.prld_url) {
+      $tmp = Join-Path $env:TEMP ('gidc-prld-' + [guid]::NewGuid().ToString('N') + '.prld')
+      Invoke-WebRequest -Uri $q.prld_url -UseBasicParsing -TimeoutSec 120 -OutFile $tmp
+      $bytes = [IO.File]::ReadAllBytes($tmp); Remove-Item -LiteralPath $tmp -Force
+      $prld = Read-Prld $bytes
+      Log "PRLD from the portal: $($q.prld_name)"
+      if (-not $Preview) { $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes } else { $prldPath = '(preview)' }
+    } else {
+      # newest .prld in the folder (or one folder down), not the robot's own "replaced" copies
+      $f = @(Get-ChildItem -LiteralPath $fold.Path -Filter *.prld -File -Recurse -Depth 1 -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch ' replaced \d' } | Sort-Object LastWriteTime -Descending) | Select-Object -First 1
+      if (-not $f) { throw "No PRLD for this order, neither on the portal nor in $($fold.Path)" }
+      $prldPath = $f.FullName
+      $prld = Read-Prld ([IO.File]::ReadAllBytes($prldPath))
+      Log "PRLD from the order folder: $prldPath"
+    }
+    Log ("PRLD project '{0}', openings {1}" -f $prld.Project, ($prld.Openings -join ' '))
+    $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
+    $xmlPath = Join-Path $fold.Path ($safe + '.xml')
+    if ($Preview) { Log "PREVIEW: would make $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe) and save $xmlPath"; return }
+    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true
+    $res.pdfs = $done.Pdfs
+    $res.ok = $true
+    $res.message = "$($done.Pdfs) door PDFs and the final XML saved"
+  } catch {
+    $res.message = $_.Exception.Message
+    Add-Picture $res
     Log "FAILED ${tag}: $($res.message)"
     try { Stop-Fdp } catch { }
   }
@@ -182,7 +246,10 @@ do {
       # user, through the popup Factory Door Pro shows when it starts while
       # somebody else has it (Start-Fdp answers it). Nobody is made admin.
       foreach ($j in $jobs) { Do-Job $j }
-      Set-Status ("OK, last look {0}, {1} job(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count)
+      $reqs = @($q.requests | Where-Object { $_ })
+      if ($reqs.Count) { Log "$($reqs.Count) catch up(s) asked for from the Cutting screen" }
+      foreach ($r in $reqs) { Do-Request $r }
+      Set-Status ("OK, last look {0}, {1} job(s), {2} catch up(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count, $reqs.Count)
     }
   } catch {
     Log "Could not ask the portal: $($_.Exception.Message)"
