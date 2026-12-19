@@ -57,6 +57,29 @@ public static class GidcFdp {
   public static bool SetName(IntPtr dlg, string text){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return false; SendMessage(e, 0x000C, IntPtr.Zero, text); return true; }
   public static string GetName(IntPtr dlg){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return null; var b = new System.Text.StringBuilder(1024); SendMessage(e, 0x000D, (IntPtr)1024, b); return b.ToString(); }
   public static void Command(IntPtr dlg, int id){ PostMessage(dlg, 0x0111, (IntPtr)id, IntPtr.Zero); }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+  // 19 Dec: Windows refused to bring Factory Door Pro to the front for the
+  // robot (title bar grey, the click went nowhere). The usual ways round:
+  // a tap of Alt, and borrowing the front window's input for a moment.
+  public static bool Front(IntPtr h){
+    if (IsIconic(h)) ShowWindow(h, 9);
+    if (GetForegroundWindow() == h) return true;
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    uint me = GetCurrentThreadId(), fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+    bool att = fg != 0 && fg != me && AttachThreadInput(me, fg, true);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    if (att) AttachThreadInput(me, fg, false);
+    System.Threading.Thread.Sleep(200);
+    return GetForegroundWindow() == h;
+  }
+  public static bool IsFront(IntPtr h){ return GetForegroundWindow() == h; }
+  public static void HideConsole(){ var c = GetConsoleWindow(); if (c != IntPtr.Zero) ShowWindow(c, 6); }
   public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -211,7 +234,8 @@ function Get-FdpHandle {
   $m = Wait-FdpReady 60; $h = [IntPtr]$m.Current.NativeWindowHandle
   # Andrew 19 Dec: it opened half screen. Maximise whenever it is not.
   if (-not [GidcFdp]::IsZoomed($h)) { [void][GidcFdp]::ShowWindow($h, 3); Start-Sleep -Milliseconds 1200 }
-  [void][GidcFdp]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300; return $h
+  if (-not [GidcFdp]::Front($h)) { Log 'Factory Door Pro would not come to the front' }
+  Start-Sleep -Milliseconds 300; return $h
 }
 
 function Save-Shot([string] $why) {
@@ -251,6 +275,7 @@ function Find-Button([string] $name, [int] $seconds = 15) {
 }
 function Click-Button([string] $name, [int] $dx = 0, [int] $dy = 0, [switch] $Double) {
   $b = Find-Button $name
+  [void][GidcFdp]::Front($b.H)
   Log ("Click {0}{1} at {2},{3} (difference {4:N1})" -f $name, $(if ($dx -or $dy) { " +$dx,$dy" } else { '' }), ($b.X + $dx), ($b.Y + $dy), $b.Score)
   [GidcFdp]::Click($b.X + $dx, $b.Y + $dy, [bool]$Double)
   Start-Sleep -Milliseconds 600
@@ -394,7 +419,8 @@ function Assert-NoSurprise([string] $after) {
 # Import Project: Open box, the full path of the .prld, Open.
 function Invoke-FdpImport([string] $prldPath) {
   Click-Button 'import-project'
-  $dlg = Wait-Dialog '*Open*' 30
+  try { $dlg = Wait-Dialog '*Open*' 12 }
+  catch { Log 'No Open box yet, clicking Import Project again'; Click-Button 'import-project'; $dlg = Wait-Dialog '*Open*' 30 }
   Set-DialogText $dlg $prldPath
   Press-DialogButton $dlg @('1') @('Open')
   Wait-Gone $dlg 30
@@ -450,7 +476,7 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   Press-DialogButton $dlg @('1') @('Select Folder')
   try { Wait-Gone $dlg 20 } catch { }
   $q = Wait-Dialog 'Export PDF' 30                     # the program's own box: All openings is the default
-  [void][GidcFdp]::SetForegroundWindow([IntPtr]$q.Current.NativeWindowHandle)
+  [void][GidcFdp]::Front([IntPtr]$q.Current.NativeWindowHandle)
   Send-Keys '{ENTER}'
   $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
   $stop = (Get-Date).AddSeconds(60 + 15 * $doors)

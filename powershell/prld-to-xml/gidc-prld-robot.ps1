@@ -115,6 +115,9 @@ if ($Teach) {
 if (-not $cfg.Key -and -not $Preview) { throw 'No GIDC_KPI_KEY on this machine' }
 if (-not $cfg.Key) { throw 'No GIDC_KPI_KEY on this machine, even a preview needs it to ask the portal' }
 
+# the robot's own window out of the way, so it never sits over Factory Door Pro
+if (-not $Preview) { [GidcFdp]::HideConsole() }
+
 # one robot at a time
 # (a Preview touches nothing, so it may run beside the robot, even a paused one)
 $mutex = New-Object Threading.Mutex($false, 'Global\GidcPrldRobot')
