@@ -97,6 +97,7 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 #mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
 .mkdraw{width:100%;margin:0 0 8px;padding:7px;border-radius:8px;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer}.mkdraw:disabled{opacity:.5;cursor:default}
 .rb{font-size:12px;font-weight:700;border-radius:6px;padding:2px 6px;margin:3px 0;display:inline-block}.rb.wait{background:#fef9c3;color:#854d0e}.rb.ok{background:#dcfce7;color:#166534}.rb.bad{background:#fee2e2;color:#b91c1c}
+.rbtry{font-size:12px;font-weight:700;border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:6px;padding:2px 8px;cursor:pointer}
 .note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
 </style>
@@ -326,7 +327,7 @@ function renderPane(side){
   var h = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
           '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
-          (ROBOT.can && o.folder_found && missingDrawings(o) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">Make Drawings</button>' : '') +
+          (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
           '<button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
@@ -713,9 +714,12 @@ function robotNote(o){
   var r = ROBOT.req[o.access_order_id], miss = missingDrawings(o);
   if (r && !r.done_at) return '<div class="rb wait">Drawings: asked the robot' + (r.tries ? ', try ' + esc(r.tries) : '') + '</div>';
   if (r && r.ok) return miss ? '<div class="rb bad">Robot done, still ' + miss + ' missing</div>' : '<div class="rb ok">Drawings made by the robot</div>';
-  if (r && r.done_at && !r.ok) return '<div class="rb bad">Robot failed: ' + esc(r.message || 'no reason given') + '</div>';
+  /* Andrew 19 Dec: a failed robot run needs a way to try again; a new request replaces the failed one. */
+  if (r && r.done_at && !r.ok) return '<div class="rb bad">Robot failed: ' + esc(r.message || 'no reason given') + '</div>' +
+    (o.folder_found ? ' <button class="rbtry" data-robot="' + o.access_order_id + '">Try Again</button>' : '');
   return '';
 }
+function robotFailed(o){ var r = ROBOT.req[o.access_order_id]; return !!(r && r.done_at && !r.ok); }
 function robotTargets(){
   var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
   return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && missingDrawings(o) && !(r && !r.done_at); });
