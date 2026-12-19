@@ -50,6 +50,7 @@ header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:
 .brand{flex:none;border:0;background:none;padding:0;cursor:pointer;display:block}
 .brand img{height:34px;width:auto;display:block}
 #hdbtn{flex:none}#hdbtn:empty{display:none}
+.optrow{margin-top:8px;gap:8px}.optrow .chips{margin:0}.optrow .chip{min-height:36px;padding:6px 12px}
 .thickrow{margin-top:6px;gap:8px}.thickrow .chips{margin:0}.thickrow .chip{min-height:32px;padding:4px 12px}
 #submitted{position:fixed;inset:0;z-index:50;background:#1e8e3e;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;cursor:pointer}
 #submitted h2{font-size:40px;margin:8px 0;color:#fff}#submitted p{font-size:20px;margin:6px 0}#submitted .sm{font-size:15px;opacity:.85}#submitted .tick{font-size:84px;line-height:1}
@@ -247,13 +248,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.29.2"></script>
-<script src="prld-codec.js?v=1.29.2"></script>
-<script src="prld-templates.js?v=1.29.2"></script>
-<script src="prld-convert.js?v=1.29.2"></script>
+<script src="fflate.js?v=1.30"></script>
+<script src="prld-codec.js?v=1.30"></script>
+<script src="prld-templates.js?v=1.30"></script>
+<script src="prld-convert.js?v=1.30"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.29.2 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.30 · 19 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -306,6 +307,8 @@ const BIFOLD_OPEN = [['L', 'Folds to the Left'], ['R', 'Folds to the Right'], ['
 const LISTS = {"handleType":["Bifold Knob","Finger Pull Round","Finger Pull Square","Passage","Privacy","Dummy","Keyed","N\\A","Passage/Dummy","Privacy/Dummy","Barn Door","Pocket","Customer Supplied"],"handleStyle":["N/A","R -Latitude Standard","R -Latitude Camelot","R -Latitude Century","R -Latitude Collins","R -Latitude Upland","R - Bowery Standard","R - Bowery Camelot","R - Bowery Century","R - Bowery Collins","R - Bowery Upland","R - Broadway Standard","R - Broadway Camelot","R - Broadway Century","R - Broadway Collins","R - Broadway Upland","R - Accent Standard","R - Accent Camelot","R - Accent Century","R - Accent Collins","R - Accent Upland","R - Bell Standard","R - Bell Camelot","R - Bell Century","R - Bell Collins","R - Bell Upland","R - Georgian Standard","R - Georgian Camelot","R - Georgian Century","R - Georgian Collins","R - Georgian Upland","R - Orbit Standard","R - Orbit Camelot","R - Orbit Century","R - Orbit Collins","R - Orbit Upland","R - Plymouth Standard","R - Plymouth Camelot","R - Plymouth Century","R - Plymouth Collins","R - Plymouth Upland","R - Siena Standard","R - Siena Camelot","R - Siena Century","R - Siena Collins","R - Siena Upland","R - Manhattan Standard","R - Manhattan Camelot","R - Manhattan Century","R - Manhattan Collins","R - Manhattan Upland","R - Andover Standard","R - Andover Camelot","R - Andover Century","R - Andover Collins","R - Andover Upland","R - Merano Standard","R - Merano Camelot","R - Merano Century","R - Merano Collins","R - Merano Upland","R - Northbrook Standard","R - Northbrook Camelot","R - Northbrook Century","R - Northbrook Collins","R - Northbrook Upland","C - Alexandria Standard","C - Alexandria Alden","C - Alexandria Kinsler","C - Alexandria Camelot","C - Alexandria Century","C - Alexandria Collins","C - Alexandria Upland","C - Alexandria Rosewood","C - Andover Standard","C - Andover Alden","C - Andover Kinsler","C - Andover Camelot","C - Andover Century","C - Andover Collins","C - Andover Upland","C - Andover Rosewood","C- Bowery Standard","C- Bowery Alden","C- Bowery Kinsler","C- Bowery Camelot","C- Bowery Century","C- Bowery Collins","C- Bowery Upland","C- Bowery Rosewood","C - Dempsey Standard","C - Dempsey Alden","C - Dempsey Kinsler","C - Dempsey Camelot","C - Dempsey Century","C - Dempsey Collins","C - Dempsey Upland","C - Dempsey Rosewood","C - Eller Standard","C - Eller Alden","C - Eller Kinsler","C - Eller Camelot","C - Eller Century","C - Eller Collins","C - Eller Upland","C - Eller Rosewood","C - Georgian Standard","C - Georgian Alden","C - Georgian Kinsler","C - Georgian Camelot","C - Georgian Century","C - Georgian Collins","C - Georgian Upland","C - Georgian Rosewood","C - Hobson Standard","C - Hobson Alden","C - Hobson Kinsler","C - Hobson Camelot","C - Hobson Century","C - Hobson Collins","C - Hobson Upland","C - Hobson Rosewood","C - Lattitude Standard","C - Lattitude Alden","C - Lattitude Kinsler","C - Lattitude Camelot","C - Lattitude Century","C - Lattitude Collins","C - Lattitude Upland","C - Lattitude Rosewood","C - Northbrook Standard","C - Northbrook Alden","C - Northbrook Kinsler","C - Northbrook Camelot","C - Northbrook Century","C - Northbrook Collins","C - Northbrook Upland","C - Northbrook Rosewood","C - Plymouth Standard","C - Plymouth Alden","C - Plymouth Kinsler","C - Plymouth Camelot","C - Plymouth Century","C - Plymouth Collins","C - Plymouth Upland","C - Plymouth Rosewood","C - Whitney Standard","C - Whitney Alden","C - Whitney Kinsler","C - Whitney Camelot","C - Whitney Century","C - Whitney Collins","C - Whitney Upland","C - Whitney Rosewood"],"hwColour":["N/A","Chrome","Satin Brass","Matte Black","Satin Nickel","Bright Brass","Aged Bronze"],"paintColour":["Extra White","Pure White","Alabaster","Pearly White","Chantilly Lace","Decorators White","Expresso","STD White"]};
 
 const $ = id => document.getElementById(id);
+// 1.30: true inside the dealer portal's Final Measure popup
+const EMBED = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();
 const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -998,6 +1001,7 @@ async function push(apply){
       o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {measuredBy: state.me.name, measuredAt: new Date().toISOString()});
     const back = await rpc('gidc_fm_save', {p_id: o.id, p_rows: rows, p_fm: o.form.finalMeasure || null});
     state.dirty = false; o.status = back && back.status;
+    fmTellPortal(o);                         // 1.30: the portal's popup refreshes its copy
   }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
   state.saving = false; paintSave();
 }
@@ -1156,7 +1160,7 @@ function pineStripHtml(r, gap){
   let h = '';
   if(canPine(r)) h += gap + '<label>Add pine</label>' + chips(YES_NO, pineOn(r) ? 'yes' : 'no', 'addPine', ' data-yn="1"') +
     '<div class="was">Off unless ticked. 3/4" pine, taken off the door height in Access.</div>';
-  if(canStrip(r)) h += gap + '<label>Floor strip</label>' + chips([['yes', 'Add Floor Strip'], ['no', 'No']], stripOn(r) ? 'yes' : 'no', 'floorStrip', ' data-yn="1"') +
+  if(canStrip(r)) h += '<div class="row optrow"><span class="sub">Floor strip</span>' + chips([['yes', 'Add Floor Strip'], ['no', 'No']], stripOn(r) ? 'yes' : 'no', 'floorStrip', ' data-yn="1"') + '</div>' +   // 1.29.2: one line, keeps the drawing big
     (stripOn(r) ? '<div class="was">1/2" thick: Access gets the door length and both bump stops 1/2" shorter.</div>' : '');
   return h;
 }
@@ -1175,11 +1179,11 @@ function optionsHtml(r){
   }
   if(isBypass(r)){
     h += pineStripHtml(r, gap);   // 1.29.1
-    h += gap + '<label>Bump stops</label>' + chips(YES_NO, bumpOn(r) ? 'yes' : 'no', 'bumpStops', ' data-yn="1"');
+    h += '<div class="row optrow"><span class="sub">Bump stops</span>' + chips(YES_NO, bumpOn(r) ? 'yes' : 'no', 'bumpStops', ' data-yn="1"') + '</div>';
     /* 1.29.2, Andrew 19 Dec: with the floor strip the note says Access gets each bump stop 1/2" shorter, and the length */
     /* (kept on the line as the height less 3/4"; the Access writer takes the 1/2" off) */
     const acc = k => stripOn(r) && num(f[k]) != null ? String(num(f[k]) - 0.5) : f[k];
-    const why = side => side + ' height less 3/4" for the top valance pine' + (stripOn(r) ? ' and 1/2" for the floor strip' : '');
+    const why = side => side + ' height less 3/4" pine' + (stripOn(r) ? ', 1/2" floor strip' : '');
     if(bumpOn(r)) h += shown('Bump stop, left', acc('bumpL'), why('left')) + shown('Bump stop, right', acc('bumpR'), why('right'));
     h += shown('Valance width', f.valanceW, 'width at the top');
     if(canMidPull(r)) h += gap + '<label>Finger pulls on the middle door</label>' + chips(YES_NO, midPulls(r) ? 'yes' : 'no', 'midPulls') +
@@ -1440,7 +1444,7 @@ function render(){
      All Jobs (or sign in) back to the GIDC Tools home page, like the logo. */
   $('hdback').innerHTML = state.view === 'boot' ? '' : (state.order && ['door', 'closet', 'confirm', 'colours', 'review'].indexOf(state.view) >= 0
     ? '<button class="btn sm" data-go="job">&#8249; Back</button>' : state.order && state.view === 'job'
-    ? '<button class="btn sm" data-go="list">&#8249; Back</button>' : '<a class="btn sm" href="https://tools.gidc.ca/">&#8249; Back</a>');
+    ? '<button class="btn sm" data-go="list">&#8249; Back</button>' : EMBED ? '' : '<a class="btn sm" href="https://tools.gidc.ca/">&#8249; Back</a>');
   if(state.view === 'boot') h = '<div class="card">Loading</div>';
   else if(state.view === 'signin') h = viewSignin();
   else if(state.view === 'list') h = viewList();
@@ -2233,6 +2237,32 @@ function coCard(){
       esc(x.was || 'none') + ' to <b>' + esc(x.now) + '</b></li>').join('') + '</ul>' +
     '<p class="sub">Sent ' + esc(fmtDate(c.created_at)) + (waiting ? '. A newer change waits for signal.' : '') + '</p></div>';
 }
+/* ---- 1.30, Andrew 19 Dec: one door straight from the dealer portal ----
+   The portal's Final Measure button (Grinyer orders only) opens
+   finalmeasure.gidc.ca/#order=<order id>&door=<door number> in a popup.
+   The door number is the opening number, which never changes. The link is
+   taken off the address once used, so the same door can be asked for again. */
+function fmLink(){
+  const q = new URLSearchParams(String(location.hash || '').replace(/^#/, ''));
+  const order = q.get('order') || '', door = (q.get('door') || '').trim();
+  return /^[0-9a-f-]{36}$/i.test(order) ? {order, door} : null;
+}
+async function openLink(){
+  const L = fmLink(); if(!L || !state.me) return false;
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  if(!(state.order && state.order.id === L.order)) await openOrder(L.order);
+  const o = state.order; if(!o || o.id !== L.order) return true;
+  if(!L.door){ state.view = 'job'; render(); return true; }
+  const i = o.form.rows.findIndex(r => String(r.opening || '').trim().toLowerCase() === L.door.toLowerCase());
+  if(i < 0){ state.view = 'job'; render(); toast('Door ' + L.door + ' is not on this order'); return true; }
+  state.i = i; state.view = 'door'; KB.sel = null; $('kbin').value = ''; window.scrollTo(0, 0); render();
+  return true;
+}
+window.addEventListener('hashchange', () => { if(fmLink() && state.me) openLink(); });
+function fmTellPortal(o){
+  if(!EMBED || !o) return;
+  try{ window.parent.postMessage({gidcFinalMeasure: 'saved', order: o.id}, '*'); }catch(e){}   // only the order id goes
+}
 async function openOrder(id){
   try{
     const o = await loadOrder(id);
@@ -2255,8 +2285,9 @@ async function start(){
     if(!p){ state.view = 'signin'; render(); return toast(r.ok ? 'This login is not set up' : 'Sign in again'); }
     if(!fmAllowed(p)){ state.view = 'signin'; render(); return toast('This app is for the Grinyer office and measure team'); }
     state.me = p;
-    state.view = 'list'; render();
-    state.orders = await loadOrders(); render();
+    if(fmLink()) await openLink();           // 1.30: a door from the dealer portal
+    else { state.view = 'list'; render(); }
+    state.orders = await loadOrders(); if(state.view === 'list') render();
     ccamSend();
   }catch(err){ state.view = 'list'; render(); toast(navigator.onLine === false ? 'No signal. Open a job once there is signal.' : err.message); }
 }

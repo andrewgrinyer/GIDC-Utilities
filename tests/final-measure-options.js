@@ -60,8 +60,8 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('bypass: floorStrip yes saved, no addPine; nothing taken off here (opening height 80.75, bump stops as before)',
     f.floorStrip === 'yes' && f.addPine == null && f.openH === '80.75' && f.bumpL === '80.25' && f.bumpR === '80.5', f);
   const bt = await page.innerText('#app');
-  check('bypass with floor strip: bump stop notes give the 3/4" pine and the Access length 1/2" less (79 3/4, 80)',
-    /Bump stop, left\s*79 3\/4" left height less 3\/4" for the top valance pine and 1\/2" for the floor strip/.test(bt) && /Bump stop, right\s*80" right height less 3\/4" for the top valance pine and 1\/2" for the floor strip/.test(bt), bt.slice(0, 1500));
+  check('bypass with floor strip: bump stops show 1/2" less (79 3/4, 80) with the 3/4" pine and 1/2" floor strip noted',
+    /Bump stop, left\s*79 3\/4" left height less 3\/4" pine, 1\/2" floor strip/.test(bt) && /Bump stop, right\s*80" right height less 3\/4" pine, 1\/2" floor strip/.test(bt), bt.slice(-1500));
   const ch = await page.evaluate(() => changes(curR()));
   check('bypass: the review lists the floor strip, nothing about pine', ch.some(t => /Floor strip added/.test(t)) && !ch.some(t => /pine/i.test(t)), ch);
   if(process.env.SHOTS) await page.locator('.card', {hasText: 'Floor strip'}).screenshot({path: path.join(process.env.SHOTS, 'fm-bypass-options.png')});
@@ -96,6 +96,28 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('saved to the portal first', saves.length > 0 && !!(saves[saves.length - 1].p_fm || {}).confirmedAt, saves.length);
   await page.waitForSelector('[data-open="m1"]', {timeout: 5000}).catch(() => {});
   check('then back on the job list by itself', !!(await page.$('[data-open="m1"]')) && !(await page.$('#submitted')), await page.evaluate(() => state.view));
+  // 1.29.2, Andrew 19 Dec: the new options must not squeeze the bypass drawing (iPad portrait):
+  // nothing else in the drawing's half, floor strip on or off, bump stops on, handle being changed
+  { const c2 = await b.newContext(devices['iPad (gen 7)']); const p2 = await c2.newPage();
+    await p2.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
+      const u = new URL(route.request().url()); const j = x => route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(x)});
+      if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:null, measure_tech:true}]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([JSON.parse(JSON.stringify(O))]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(O)));
+      return j([]); });
+    await p2.goto('http://localhost:8749/');
+    await p2.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
+    await p2.goto('http://localhost:8749/'); await p2.waitForSelector('[data-open="m1"]'); await p2.click('[data-open="m1"]'); await p2.waitForSelector('#dock');
+    const hs = [];
+    for(const st of ['no', 'yes']){
+      const m = await p2.evaluate(st => { state.i = state.order.form.rows.findIndex(r => r.opening === '5'); const r = state.order.form.rows[state.i];
+        r.final = {floorStrip: st, handle: 'changed', wT: '60', wM: '60', wB: '60', hL: '81', hM: '80.75', hR: '81.25'}; threeToOpening(r); state.view = 'door'; render();
+        const t = document.querySelector('.three'), col = t.closest('.tcol');
+        return {kids: col ? col.children.length : -1, h: t.offsetHeight, scroll: document.documentElement.scrollHeight, inner: innerHeight}; }, st);
+      check('iPad portrait bypass, floor strip ' + st + ': the drawing keeps its half to itself (' + m.h + 'px) and the screen does not scroll', m.kids === 1 && m.h >= 600 && m.scroll <= m.inner + 1 && (!hs.length || hs[0] === m.h), m); hs.push(m.h);
+    }
+    if(process.env.SHOTS) await p2.screenshot({path: path.join(process.env.SHOTS, 'fm-ipad-portrait-bypass-strip.png')});
+    await c2.close(); }
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();
