@@ -18,10 +18,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: server
-  cancel-in-progress: false
-
 jobs:
   copy:
     runs-on: [self-hosted, svr-gddc]

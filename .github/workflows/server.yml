@@ -47,9 +47,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: server
-  cancel-in-progress: false
+# No concurrency group: GitHub keeps only ONE waiting run per group and cancels
+# the rest. The server has a single runner, so runs already wait their turn.
 
 jobs:
   server:
@@ -57,6 +56,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Download the branch onto the server
+        timeout-minutes: 10
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +74,7 @@ jobs:
           if ($env:FOLDER) {
             # only one folder, file by file (the whole branch is large and took 9 minutes)
             $root = Join-Path $dir 'repo'
-            $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/git/trees/$br`?recursive=1" -Headers $h -UseBasicParsing
+            $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/git/trees/$br`?recursive=1" -Headers $h -UseBasicParsing -TimeoutSec 120
             $want = $env:FOLDER.Trim('/') + '/'
             $files = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path.StartsWith($want) })
             if (-not $files) { throw "Branch $env:BRANCH has no folder $env:FOLDER" }
@@ -83,7 +83,7 @@ jobs:
               $out = Join-Path $root ($f.path -replace '/', '\')
               New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null
               $p = ($f.path -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
-              Invoke-WebRequest -Uri "https://api.github.com/repos/$env:REPO/contents/$p`?ref=$br" -Headers $hr -OutFile $out -UseBasicParsing
+              Invoke-WebRequest -Uri "https://api.github.com/repos/$env:REPO/contents/$p`?ref=$br" -Headers $hr -OutFile $out -UseBasicParsing -TimeoutSec 120
             }
             Write-Host "$($files.Count) files from $env:FOLDER"
           } else {
