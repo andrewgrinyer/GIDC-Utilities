@@ -76,8 +76,15 @@ public static class GidcFdp {
     BringWindowToTop(h); SetForegroundWindow(h);
     if (att) AttachThreadInput(me, fg, false);
     System.Threading.Thread.Sleep(200);
+    if (GetForegroundWindow() == h) return true;
+    // Still refused: no foreground lock for the robot's own login, then
+    // minimise and maximise again (Windows activates a window it restores).
+    SystemParametersInfo(0x2001, 0, IntPtr.Zero, 2);
+    ShowWindow(h, 6); System.Threading.Thread.Sleep(300); ShowWindow(h, 3); System.Threading.Thread.Sleep(300);
+    SetForegroundWindow(h); System.Threading.Thread.Sleep(300);
     return GetForegroundWindow() == h;
   }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
   public static bool IsFront(IntPtr h){ return GetForegroundWindow() == h; }
   // 19 Dec: when Windows will not put Factory Door Pro in front (the robot's
   // Remote Desktop minimised), tell Qt itself that its window is active, so
