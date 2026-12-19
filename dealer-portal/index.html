@@ -10147,6 +10147,8 @@ function awLastName(order){
 const awIsHouse = (order, dealer) => !!((order && order.form && order.form.fromJob) ||
   (dealer && lc(dealer.slug) === GIDC_SLUG));
 /* Access door type families, by the order form's own type number */
+const AW_FLOOR_STRIP = 0.5;   // Andrew 19 Dec: floor strips are 1/2" thick
+const AW_PINE = 0.75;         // Andrew 19 Dec: Add Pine on a GDL door takes 3/4" off the height
 const AW_SWING = [1, 2, 7, 8], AW_BIFOLD = [3, 11], AW_BYPASS = [4], AW_BARN = [5],
       AW_POCKET = [6], AW_PIVOT = [9, 10];
 let awTpl = null;
@@ -10279,7 +10281,13 @@ function awLine(r, i, order, house){
   const model = lookUp(tp.styles, styleSrc, 2, 10, 300);
   /* Glissade (GDL) lines: Access holds Door Core 0 and Thickness 0 (every GDL line there) */
   const gdlLine = prodId === 2 || prodId === 3;
-  const paint = String(paintOf(r, order) || "").trim();
+  /* Andrew 19 Dec: a colour changed in Final Measure wins over the sold one
+     (it only reaches the line once the measure is confirmed) */
+  const finalPaint = String(((r.final || {}).paintColour) || "").trim();
+  let paint = String(paintOf(finalPaint ? Object.assign({}, r, {paintColour: finalPaint}) : r, order) || "").trim();
+  /* Andrew 19 Dec: STD White means the customer has not chosen a colour yet,
+     so the colour goes into Access blank */
+  if(/^std\.?\s*white$/i.test(paint)) paint = "";
   const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
   /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
   const op = String(r.opening || "").trim();
@@ -10300,7 +10308,21 @@ function awLine(r, i, order, house){
   const hg = awHinge((r.final && r.final.hSize) || r.hSize, r.hRadius);
   const hq = awN((r.final && r.final.hQty) || r.hQty);
   const f = r.final || {};
-  const bump = f.bumpStops === "yes";
+  /* Andrew 19 Dec (Rosalee Williams): lengths measured in Final Measure mean
+     bump stops, unless the tech said no */
+  const bump = f.bumpStops === "yes" || (f.bumpStops !== "no" && (awN(f.bumpL) != null || awN(f.bumpR) != null));
+  /* Andrew 19 Dec: a floor strip (Final Measure) is 1/2" thick and takes that
+     much off the door length and the bump stops */
+  const strip = !!(house && (f.floorStrip === "yes" || f.floorStrip === true));
+  /* Add Pine (Andrew 19 Dec): ticked by default on an interior bypass, as Access
+     does; on a GDL door (never the Glissade line) it is a Final Measure option
+     that takes 3/4" off the door height */
+  const glissade = /gl[ai]ss?ade/i.test(styleName);
+  const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? f.addPine !== "no"
+             : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
+  const pineOff = pine && gdlLine ? AW_PINE : 0;
+  const less = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0));
+  const lessH = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0) - pineOff);
   const noteBits = [];
   const userNote = String(r.note || "").trim();
   if(userNote) noteBits.push(userNote);
@@ -10336,13 +10358,16 @@ function awLine(r, i, order, house){
   else if(!paintId) warn.push("paint \"" + paint + "\" is not on the order form's list: the server looks it up in Access by name");
   if(!styleId && styleName) warn.push("style \"" + styleName + "\" is not on the order form's list: the server looks it up in Access by name");
   if(swing && !lock) warn.push("no lock type in the Proliner file, so Bore Handle Hole is ticked");
+  if(strip) warn.push("floor strip: 1/2 inch off the door length and the bump stops");
+  if(pineOff) warn.push("Add Pine: 3/4 inch off the door height");
   const line = {
     row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
     location: r.location || "", doorType: r.doorType || "", typeId: t,
     productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
     qty: doorsFor(r),
     openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
-    resizedW: sz.resizedW, resizedH: sz.resizedH, cutW: sz.cutW, cutH: sz.cutH,
+    resizedW: sz.resizedW, resizedH: sz.resizedH ? lessH(sz.resizedH) : sz.resizedH,
+    cutW: sz.cutW, cutH: sz.cutH ? lessH(sz.cutH) : sz.cutH,
     overlap: sz.overlap, rollers: sz.rollers,
     style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
     paint: paint, paintIdHint: paintId,
@@ -10357,7 +10382,9 @@ function awLine(r, i, order, house){
     reRail: yes(r.reRail), reStile: yes(r.reStile),
     hingeQty: house && swing ? hq : null, hingeSize: house && swing ? hg.size : null, hingeRadius: house && swing ? hg.radius : null,
     bumpStops: !!(house && bump),
-    bumpL: house && bump ? awN(f.bumpL) : null, bumpR: house && bump ? awN(f.bumpR) : null,
+    bumpL: house && bump ? less(awN(f.bumpL)) : null, bumpR: house && bump ? less(awN(f.bumpR)) : null,
+    addPine: pine,
+    floorStrip: strip,
     valance: house && AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
     note: note,
     panels: awPanels(r, t, styleName, model == null ? "" : String(model)).map((p, k) => {
@@ -10547,6 +10574,7 @@ function awPreviewHtml(p){
       (l.hingeQty != null || l.hingeSize != null ? row("Hinges", (l.hingeQty || "?") + " \u00d7 " + (l.hingeSize || "?") + '" R ' + (l.hingeRadius || "?"), "DoorHingeQuantity, Size, Radius") : "") +
       row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
       (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
+      row("Add Pine", !!l.addPine, "DoorAddPine") + row("Add Floor Strip", !!l.floorStrip, "DoorAddFloorStrip") +
       (l.handleType || l.handle || l.handleFinish ? row("Handle", [l.handleType, l.handleGroup, l.handle, l.trim, l.handleFinish].filter(Boolean).join(", "),
         "DoorHandleTypeID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID, DoorHandleFinishID") : "") +
       (l.frameColour ? row("Frame Colour", l.frameColour, "DoorFrameColourID") : "") +
@@ -10659,7 +10687,9 @@ function awPoll(id){
     const j = (state.aw || {}).job;
     if(!j || ["queued", "taken"].indexOf(j.status) === -1){
       clearInterval(t);
-      if(j && j.status === "written" && j.result && j.result.order_id){
+      /* a TEST copy write never links the order (Andrew 19 Dec: re-accepting a
+         changed test order named the TEST job instead of the real one) */
+      if(j && j.status === "written" && j.result && j.result.order_id && !awIsTest(j)){
         state.order.access_order_id = j.result.order_id;
         if(j.result.order_no) state.order.access_order_no = j.result.order_no;
         await loadAccessLink(state.order);

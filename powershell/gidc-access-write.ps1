@@ -349,10 +349,15 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         if ($dup -and $TestDatabase) {
           # TEST copy only (Andrew 19 Dec): an order already in Access is written again
           # beside it as "TST <last name>", so the two can be compared; live still refuses
+          # accepted again after a change: TST2, TST3 and so on, so every try can be compared
           $c = $c | Select-Object *
-          $c.lastName = "TST " + (Str $c.lastName); $c.clientName = ((Str $c.firstName) + " " + $c.lastName).Trim()
+          $tstBase = Str $c.lastName
           $made.compare_with_estimate = $dup["EstimateNo"]
-          $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($Lk.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ($c.lastName -replace "'", "''") + "'")
+          for ($tn = 1; $tn -le 50 -and $dup; $tn++) {
+            $c.lastName = $(if ($tn -eq 1) { "TST " } else { "TST$tn " }) + $tstBase
+            $c.clientName = ((Str $c.firstName) + " " + $c.lastName).Trim()
+            $dup = One $cn ("select EstimateNo from Estimates where SaleTypeID = $($Lk.saleType) and FirstName = '" + ((Str $c.firstName) -replace "'", "''") + "' and LastName = '" + ($c.lastName -replace "'", "''") + "'")
+          }
         }
         if ($dup) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access already has $($c.clientName) as estimate $($dup['EstimateNo']). Nothing written." } }
         $estNo = [int](One $cn "select max(EstimateNo) as M from Estimates")["M"] + 1
@@ -476,7 +481,8 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorHingeQuantity = $(if ($dealer -or (Blank $l.hingeQty)) { $null } else { [int]$l.hingeQty }); DoorHingeSize = $(if ($dealer) { $null } else { N $l.hingeSize }); DoorHingeRadius = $(if ($dealer) { $null } else { N $l.hingeRadius })
           DoorMagCatch = (-not $dealer) -and (B $l.magCatch); DoorAstragal = B $l.astragal; DoorFlushBolt = (-not $dealer) -and (B $l.flushBolt)
           DoorPanelCutWidth = N $l.cutW; DoorPanelCutHeight = N $l.cutH
-          DoorAddPine = $false; DoorAddFloorStrip = $false
+          DoorAddPine = $(if ($l.PSObject.Properties["addPine"]) { B $l.addPine } else { $prodId -eq 1 -and [int]$l.typeId -eq 4 })   # Andrew 19 Dec: on by default for an interior bypass
+          DoorAddFloorStrip = B $l.floorStrip
           DoorValanceLength = $(if ($dealer) { $null } else { N $l.valance }); DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
           DoorBumpStops = (-not $dealer) -and (B $l.bumpStops); DoorBumpStopLength_L = $(if ($dealer) { $null } else { N $l.bumpL }); DoorBumpStopLength_R = $(if ($dealer) { $null } else { N $l.bumpR })
           DoorHandleTypeID = [int]$x.hType; DoorHandleFinishID = [int]$x.hFinish; DoorHandleStyleID = [int]$x.hGroup; DoorHandleID = [int]$x.hId; DoorTrimStyleID = [int]$x.hTrim
@@ -535,7 +541,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as estimate $($made.compare_with_estimate), so written beside it with TST in front of the Last Name)" } else { "" }) } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as estimate $($made.compare_with_estimate), so written beside it as $($c.lastName))" } else { "" }) } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
 }
 
