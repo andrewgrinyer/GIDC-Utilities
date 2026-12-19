@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.32 · 19 Dec 2026";
+const BUILD  = "Dealer portal 2.34 · 19 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8485,6 +8485,31 @@ function renderOrder(){
           (c.to ? "<b>changed to " + esc(c.to) + "</b>" : "correct")).join("") +
         (/^data:image\/png;base64,/.test(so.sig || "") ? '<br><img alt="Customer signature" src="' + so.sig + '" style="max-width:320px;width:100%;background:#fff;border:1px solid #ddd;border-radius:8px;margin-top:6px">' : "") +
         "</div></div>";
+    /* 2.34, Andrew 19 Dec: hardware the customer changed at the house,
+       signed for on the same sign off */
+    if(so && (so.hardware || []).length)
+      h += '<div class="note ok"><div><b>Hardware changes signed off by ' + esc(so.name || "") + "</b>" +
+        so.hardware.map(x => "<br>Door " + esc(x.opening) + ": <b>" +
+          esc([x.handleType, x.handleStyle, x.hwColour].filter(Boolean).join(", ")) + "</b>").join("") + "</div></div>";
+  }
+
+  /* 2.34, Andrew 19 Dec: a paint colour or hardware change at the final
+     measure is a Change Order. The change order group decides it on the
+     job in the Quotation Utility; where it stands is shown here. */
+  const cho = (o.form || {}).changeOrder;
+  if(cho && (isAdmin() || isHouse())){
+    const st = {waiting:["warn", "Change Order waiting for a decision."],
+                approved:["ok", "Change Order approved, no price change."],
+                sent_to_sign:["warn", "Change Order approved with a new price, sent to the customer to sign."],
+                declined:["bad", "Change Order declined."]}[cho.status] || ["info", "Change Order: " + cho.status + "."];
+    h += '<div class="note ' + st[0] + '"><div><b>' + esc(st[1]) + "</b>" +
+      (cho.at ? " " + (cho.status === "waiting" ? "Sent " : "Decided ") + fmtDate(cho.at) + (cho.by ? " by " + esc(cho.by) : "") + "." : "") +
+      (cho.reason ? "<br>Reason: " + esc(cho.reason) : "") +
+      (cho.changes || []).map(c => "<br>Door " + esc(c.opening) + " " + (c.kind === "colour" ? "paint colour" : "hardware") + ": " +
+        esc(c.was || "none") + " to <b>" + esc(c.now || "") + "</b>").join("") +
+      (cho.status === "waiting" ? "<br>Decide it on the job in the Quotation Utility before accepting this order." : "") +
+      (cho.status === "declined" ? "<br>The doors are back to the contract’s colours and hardware." : "") +
+      "</div></div>";
   }
 
   h += '<div class="cards">' +
