@@ -2,8 +2,8 @@
    seen at once; the saved copy only answers when there is no signal, so the
    app still opens in a basement. Nothing that is not a success is stored.
    Supabase is never cached. */
-const CACHE = 'fm-1.28';  // 1.27.3 GDL bump stops L/R + 1.28 Send PRLD File (Andrew 16 Dec)
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './prld-codec.js', './prld-templates.js', './prld-convert.js'];
+const CACHE = 'fm-1.28.1';  // 1.28.1 PRLD file on older iPad Safari (fflate.js), Andrew 19 Dec
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fflate.js', './prld-codec.js', './prld-templates.js', './prld-convert.js'];
 const keepable = r => !!r && r.ok && r.type !== 'opaque';
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()

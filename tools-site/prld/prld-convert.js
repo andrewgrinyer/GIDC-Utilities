@@ -417,11 +417,14 @@
   // ---------- compression (zlib, as the Proliner writes it) ----------
   async function inflate(u8) {
     if (isNode) return new Uint8Array(require('zlib').inflateSync(u8));
+    // Older Safari (iPad, Andrew 19 Dec) has no DecompressionStream: use fflate.js (MIT, loaded beside this file)
+    if (typeof DecompressionStream === 'undefined') { if (!root.fflate) throw new Error('fflate.js did not load'); return root.fflate.unzlibSync(u8); }
     const ds = new DecompressionStream('deflate');
     return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer());
   }
   async function deflate(u8) {
     if (isNode) return new Uint8Array(require('zlib').deflateSync(u8, { level: 6 }));
+    if (typeof CompressionStream === 'undefined') { if (!root.fflate) throw new Error('fflate.js did not load'); return root.fflate.zlibSync(u8, { level: 6 }); }
     const cs = new CompressionStream('deflate');
     return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(cs)).arrayBuffer());
   }
