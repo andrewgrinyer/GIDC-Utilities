@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.31 · 16 Dec 2026";
+const BUILD  = "Dealer portal 2.32 · 19 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -1925,7 +1925,12 @@ const MANY_OF = {photo: true};
 const hasKind = (o, kind) =>
   (o.files || []).some(f => fileKind(f) === kind) ||
   (o.pending || []).some(f => fileKind(f) === kind);
-const prldGap = o => !!o && hasKind(o, "proliner") && !hasKind(o, "prld");
+/* Andrew, 19 December: a revised .xml needs a revised .prld with it. When a
+ * Proliner .xml arrives on an order that already had one, the .prld already
+ * there is marked out of date (form.prldStale) and the order cannot be
+ * submitted until a new .prld is dropped after it. */
+const prldStale = o => !!(o && o.form && o.form.prldStale);
+const prldGap = o => !!o && hasKind(o, "proliner") && (!hasKind(o, "prld") || prldStale(o));
 const currentFiles = o => (o.files || []).filter(f => !superseded(o, f));
 function tidyFiles(o){
   const old = (o.files || []).filter(f => superseded(o, f));
@@ -4538,7 +4543,9 @@ function renderAsk(){
         (state.ask === "sheet"
           ? "The contract brings the door styles, the paint and the types the Proliner never sees."
           : state.ask === "prld"
-          ? "Every Proliner .xml needs its .prld file with it. The order cannot be submitted without it."
+          ? (prldStale(state.order)
+             ? "A revised Proliner .xml needs the revised .prld file with it. The order cannot be submitted without it."
+             : "Every Proliner .xml needs its .prld file with it. The order cannot be submitted without it.")
           : "The Proliner file measures the swing openings so the checks have something to compare against.") +
         "</p>" : "") +
     dropZone(state.ask, "") +
@@ -8513,9 +8520,13 @@ function renderOrder(){
   /* a Proliner .xml with no .prld beside it */
   const needPrld = !locked && prldGap(o);
   if(needPrld)
-    h += '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
-      "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
-      "button to add it. Until then the order cannot be submitted.</div>";
+    h += (prldStale(o)
+      ? '<div class="note warn"><b>A revised PRLD file is needed.</b> A revised Proliner ' +
+        ".xml was uploaded, so the revised .prld file has to go with it. Use the PRLD file " +
+        "button to add it. Until then the order cannot be submitted.</div>"
+      : '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
+        "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
+        "button to add it. Until then the order cannot be submitted.</div>");
   if(offStep.length){
     h += '<div class="note warn"><b>' + offStep.length + " line" +
       (offStep.length === 1 ? " does" : "s do") +
@@ -11002,7 +11013,9 @@ async function saveOrder(status){
         " not match the slab in the Proliner. Change the blank door size in the " +
         "Proliner to match and upload the file again before submitting.");
     if(prldGap(o))
-      return toast("This order has a Proliner .xml, so its .prld file is needed too. " +
+      return toast((prldStale(o)
+        ? "A revised Proliner .xml was uploaded, so the revised .prld file is needed too. "
+        : "This order has a Proliner .xml, so its .prld file is needed too. ") +
         "Add it with the PRLD file button before submitting.");
     const bad = (o.form.rows || []).filter(r => checks(r).bad).length;
     if(bad && !confirm(bad + " line" + (bad===1?"":"s") + " still ha" + (bad===1?"s":"ve") +
@@ -11701,6 +11714,7 @@ async function readXml(file){
       if(!bytes.length) throw new Error(name + " is empty. Export the .prld again.");
       o.form.sources = o.form.sources || {};
       o.form.sources.prld = name;
+      delete o.form.prldStale;
       o.pending = (o.pending || []).filter(f => f.name !== name && fileKind(f) !== "prld");
       o.pending.push({name: name, bytes: bytes, type: "application/octet-stream", kind: "prld"});
       toast(name + " added. It goes to Grinyer with the order.");
@@ -11708,6 +11722,8 @@ async function readXml(file){
       return render();
     }
     const sheet = /\.xlsx$/i.test(name);
+    /* a revised .xml makes the .prld already on the order out of date */
+    if(!sheet && hasKind(o, "proliner")) o.form.prldStale = true;
     o.form.measured = o.form.measured || [];
     o.form.sources  = o.form.sources  || {};
     o.form.sources[sheet ? "sheet" : "xml"] = name;
