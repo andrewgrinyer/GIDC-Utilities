@@ -119,8 +119,8 @@ try {
   $pe = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($first.order_id)"
   $ne = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($s.result.order_id)"
   Check "Part 2 same customer" ($pe["C"] -eq $ne["C"] -and $pe["L"] -eq $ne["L"]) $true
-  Check "first job doors now" ((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($first.order_id) order by DoorOpeningNumber" | ForEach-Object { $_["N"] }) -join ",") "1,3"
-  Check "Part 2 doors" ((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)" | ForEach-Object { $_["N"] }) -join ",") "2"
+  Check "first job doors now" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($first.order_id) order by DoorOpeningNumber").ToArray() | ForEach-Object { $_["N"] }) -join ",") "1,3"
+  Check "Part 2 doors" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)").ToArray() | ForEach-Object { $_["N"] }) -join ",") "2"
   Check "door number kept (2, not renumbered)" (One $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)")["N"] 2
   Check "deleted copy kept" (Test-Path -LiteralPath $s.result.deleted_copy) $true
   Check "Part 2 product rows" ([int]$s.result.product_details -gt 0) $true
