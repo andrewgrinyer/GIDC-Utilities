@@ -49,7 +49,7 @@ const doors = x => (x.match(/<Measurement Name="[^"]*">[\s\S]*?<\/Measurement>/g
   await page.waitForSelector('[data-plprld]');
   const shot = async n => { if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, n), fullPage:true}); };
   check('PRLD button is ready', !(await page.$eval('[data-plprld]', e => e.disabled)), null);
-  check('version 1.27.2', /Final Measure 1\.27\.2/.test(await page.content()), null);
+  check('version 1.27.3', /Final Measure 1\.27\.3/.test(await page.content()), null);
   for(const lib of ['gidc', 'stock']){
     await page.selectOption('#pl-lib', lib);
     const [dx] = await Promise.all([page.waitForEvent('download'), page.click('[data-plxml]')]);

@@ -148,14 +148,25 @@ const SIZES = [['landscape', 1024, 694], ['portrait', 768, 950], ['home-screen-l
       await goto(page, idx('d-gdl')); await meas(idx('d-gdl')); t = await txt();
       check('GDL bypass: no valance width, bump stops asked', !/Valance width/.test(t) && /Bump stops/.test(t), t.slice(0, 2000));
       await page.click('[data-set="bumpStops"][data-v="yes"]');
-      check('GDL bump stops on: a typed length, still to do until entered', !!(await page.$('[data-padof="bumpLen"]')) && /bump stop length/.test(await txt()), null);
+      check('GDL bump stops on: a typed Left and Right length, still to do until entered (1.27.3)', !!(await page.$('[data-padof="bumpL"]')) && !!(await page.$('[data-padof="bumpR"]')) && !(await page.$('[data-padof="bumpLen"]')) && /left bump stop length/.test(await txt()) && /right bump stop length/.test(await txt()), null);
       await page.evaluate(() => { localStorage.setItem('fm:kb', '0'); render(); });
-      await page.click('[data-padof="bumpLen"]'); await page.waitForSelector('#pad');
-      check('GDL bump stop length opens the number pad, titled', /Bump stop length/.test(await page.innerText('#pad .pad-head b')) && !!(await page.$('#pad [data-pk="7"]')), await page.innerText('#pad'));
-      for(const k of ['7', '9']) await page.click('#pad [data-pk="' + k + '"]'); await page.click('#pad [data-pk="f4"]'); await page.click('#pad [data-pk="done"]');
-      await page.waitForTimeout(150); if(await page.$('#pad')) await page.click('#pad [data-pk="cancel"]');
+      const typeLen = async (key, title, keys) => {
+        await page.click('[data-padof="' + key + '"]'); await page.waitForSelector('#pad');
+        check('GDL ' + title + ' opens the number pad, titled', new RegExp(title).test(await page.innerText('#pad .pad-head b')) && !!(await page.$('#pad [data-pk="7"]')), await page.innerText('#pad'));
+        for(const k of keys) await page.click('#pad [data-pk="' + k + '"]'); await page.click('#pad [data-pk="done"]');
+        await page.waitForTimeout(150); if(await page.$('#pad')) await page.click('#pad [data-pk="cancel"]');
+      };
+      await typeLen('bumpL', 'Bump stop length, left', ['7', '9', 'f4']);
+      await typeLen('bumpR', 'Bump stop length, right', ['8', '0', 'f2']);
+      t = await txt();
+      if(process.env.SHOTS){ await page.waitForTimeout(4000); await page.screenshot({path:path.join(process.env.SHOTS, 'ipad-gdl-bump-stops.png')}); }
       f = await page.evaluate(i => state.order.form.rows[i].final, idx('d-gdl'));
-      check('GDL bump stop length 79 1/2 saved, no left/right worked out', f.bumpLen === '79.5' && f.bumpL === undefined && f.valanceW === undefined, f);
+      check('GDL bump stops left 79 1/2 and right 80 1/4 saved as bumpL / bumpR, no valance', f.bumpL === '79.5' && f.bumpR === '80.25' && f.bumpLen === undefined && f.valanceW === undefined, f);
+      check('GDL bump stops no longer on the to do list', !/bump stop length/.test(t), t.slice(0, 2000));
+      const gch = await page.evaluate(i => changes(state.order.form.rows[i]), idx("d-gdl"));
+      check('GDL review reads "Bump stops left 79 1/2", right 80 1/4""', gch.some(c => c === 'Bump stops left 79 1/2", right 80 1/4"'), gch);
+      f = await page.evaluate(i => { const r = state.order.form.rows[i]; r.final = {bumpStops:'yes', bumpLen:'78'}; touch(r); return r.final; }, idx('d-gdl'));
+      check('a GDL saved by 1.26 to 1.27.2 with one length starts with it in both Left and Right', f.bumpL === '78' && f.bumpR === '78' && f.bumpLen === undefined, f);
       await goto(page, 0); await meas(0); t = await txt();
       check('bifold: trim and top mini valance asked, both off', /Bifold trim/.test(t) && /Top mini valance/.test(t) && !/Trim, left/.test(t), t.slice(0, 2000));
       await page.click('[data-set="bifoldTrim"][data-v="yes"]'); t = await txt();
