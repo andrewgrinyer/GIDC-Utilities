@@ -59,6 +59,9 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   f = await fin();
   check('bypass: floorStrip yes saved, no addPine; nothing taken off here (opening height 80.75, bump stops as before)',
     f.floorStrip === 'yes' && f.addPine == null && f.openH === '80.75' && f.bumpL === '80.25' && f.bumpR === '80.5', f);
+  const bt = await page.innerText('#app');
+  check('bypass with floor strip: bump stop notes give the 3/4" pine and the Access length 1/2" less (79 3/4, 80)',
+    /Bump stop, left\s*79 3\/4" left height less 3\/4" for the top valance pine and 1\/2" for the floor strip/.test(bt) && /Bump stop, right\s*80" right height less 3\/4" for the top valance pine and 1\/2" for the floor strip/.test(bt), bt.slice(0, 1500));
   const ch = await page.evaluate(() => changes(curR()));
   check('bypass: the review lists the floor strip, nothing about pine', ch.some(t => /Floor strip added/.test(t)) && !ch.some(t => /pine/i.test(t)), ch);
   if(process.env.SHOTS) await page.locator('.card', {hasText: 'Floor strip'}).screenshot({path: path.join(process.env.SHOTS, 'fm-bypass-options.png')});

@@ -1157,7 +1157,7 @@ function pineStripHtml(r, gap){
   if(canPine(r)) h += gap + '<label>Add pine</label>' + chips(YES_NO, pineOn(r) ? 'yes' : 'no', 'addPine', ' data-yn="1"') +
     '<div class="was">Off unless ticked. 3/4" pine, taken off the door height in Access.</div>';
   if(canStrip(r)) h += gap + '<label>Floor strip</label>' + chips([['yes', 'Add Floor Strip'], ['no', 'No']], stripOn(r) ? 'yes' : 'no', 'floorStrip', ' data-yn="1"') +
-    (stripOn(r) ? '<div class="was">1/2" thick, taken off the door length and both bump stops in Access.</div>' : '');
+    (stripOn(r) ? '<div class="was">1/2" thick: Access gets the door length and both bump stops 1/2" shorter.</div>' : '');
   return h;
 }
 function optionsHtml(r){
@@ -1176,7 +1176,11 @@ function optionsHtml(r){
   if(isBypass(r)){
     h += pineStripHtml(r, gap);   // 1.29.1
     h += gap + '<label>Bump stops</label>' + chips(YES_NO, bumpOn(r) ? 'yes' : 'no', 'bumpStops', ' data-yn="1"');
-    if(bumpOn(r)) h += shown('Bump stop, left', f.bumpL, 'left height less 3/4"') + shown('Bump stop, right', f.bumpR, 'right height less 3/4"');
+    /* 1.29.2, Andrew 19 Dec: with the floor strip the note says Access gets each bump stop 1/2" shorter, and the length */
+    /* (kept on the line as the height less 3/4"; the Access writer takes the 1/2" off) */
+    const acc = k => stripOn(r) && num(f[k]) != null ? String(num(f[k]) - 0.5) : f[k];
+    const why = side => side + ' height less 3/4" for the top valance pine' + (stripOn(r) ? ' and 1/2" for the floor strip' : '');
+    if(bumpOn(r)) h += shown('Bump stop, left', acc('bumpL'), why('left')) + shown('Bump stop, right', acc('bumpR'), why('right'));
     h += shown('Valance width', f.valanceW, 'width at the top');
     if(canMidPull(r)) h += gap + '<label>Finger pulls on the middle door</label>' + chips(YES_NO, midPulls(r) ? 'yes' : 'no', 'midPulls') +
       '<div class="was">' + (soldOf(r).midPulls ? 'Ticked on the Quotation Utility.' : 'Not on the Quotation Utility. Off unless the customer wants them.') + '</div>';
