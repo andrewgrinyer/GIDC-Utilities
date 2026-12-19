@@ -110,6 +110,8 @@ public static class GidcFdp {
       System.Threading.Thread.Sleep(40);
     }
   }
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   public static void Unaware(){ try { SetThreadDpiAwarenessContext((IntPtr)(-1)); } catch { } }
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -390,10 +392,17 @@ function Press-DialogButton($dlg, [string[]] $ids, [string[]] $names) {
   $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 600
 }
+# 19 Dec: a closed box can still answer UI Automation with an empty name,
+# so ask Windows whether its window is still there and showing.
 function Wait-Gone($dlg, [int] $seconds = 30) {
+  $name = ''; $h = [IntPtr]::Zero
+  try { $name = $dlg.Current.Name; $h = [IntPtr]$dlg.Current.NativeWindowHandle } catch { return }
   $stop = (Get-Date).AddSeconds($seconds)
-  while ((Get-Date) -lt $stop) { try { [void]$dlg.Current.Name; Start-Sleep -Milliseconds 400 } catch { return } }
-  throw "The '$($dlg.Current.Name)' box did not close"
+  while ((Get-Date) -lt $stop) {
+    if ($h -eq [IntPtr]::Zero -or -not [GidcFdp]::IsWindow($h) -or -not [GidcFdp]::IsWindowVisible($h)) { return }
+    Start-Sleep -Milliseconds 400
+  }
+  throw "The '$name' box did not close"
 }
 # ---- error boxes ------------------------------------------------------------
 # Andrew 19 Dec: handle any box Factory Door Pro may pop up. A box the robot
