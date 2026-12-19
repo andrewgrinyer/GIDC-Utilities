@@ -10286,16 +10286,18 @@ function awLine(r, i, order, house){
     style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
     paint: paint, paintIdHint: paintId,
     cutOnRouter: swing, bore: bore,
-    magCatch: t === 7, astragal: t === 8, flushBolt: t === 8, barnTrack: AW_BARN.indexOf(t) !== -1,
+    /* Andrew 19 Dec: dealer orders carry no hardware at all (no barn track,
+       hinges, handles, mag catch, flush bolts, bump stops or valance) */
+    magCatch: house && t === 7, astragal: t === 8, flushBolt: house && t === 8, barnTrack: house && AW_BARN.indexOf(t) !== -1,
     jamb: isPreHung(r), jambThickness: isPreHung(r) ? String(r.jambW || "") : "0",
     routerStop: !!(house && awYes(ex.routerStop)),   // Quotation Utility only; dealers always off (Andrew 14 Dec)
     handleType: hd.type, handleGroup: hd.group, handle: hd.handle, trim: hd.trim, handleFinish: hd.finish,
     frameColour: gdl ? awNone(ex.frameColour) : "", insertType: insert ? insert[0] : "", insertColour: insert ? insert[1] : "",
     reRail: yes(r.reRail), reStile: yes(r.reStile),
-    hingeQty: swing ? hq : null, hingeSize: swing ? hg.size : null, hingeRadius: swing ? hg.radius : null,
-    bumpStops: bump,
-    bumpL: bump ? awN(f.bumpL) : null, bumpR: bump ? awN(f.bumpR) : null,
-    valance: AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
+    hingeQty: house && swing ? hq : null, hingeSize: house && swing ? hg.size : null, hingeRadius: house && swing ? hg.radius : null,
+    bumpStops: !!(house && bump),
+    bumpL: house && bump ? awN(f.bumpL) : null, bumpR: house && bump ? awN(f.bumpR) : null,
+    valance: house && AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
     note: note,
     panels: awPanels(r, t, styleName, model == null ? "" : String(model)).map((p, k) => {
       if(!mix || !mix[k] || !mix[k].style) return p;
@@ -10480,7 +10482,7 @@ function awPreviewHtml(p){
       row("Custom Note", l.note, "DoorNote") +
       row("Door # and Position", l.panels.map(x => x.number + x.position + (x.active ? " Active" : "") + (x.pin ? " Pin" : "") +
         (l.mixed ? " " + x.style : "")).join(", "), "DoorOrderPanels") +
-      row("Door Order Status", "Incomplete", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
+      row("Door Order Status", "Ready to Order", "DoorOrderStatusID") + row("Production Status", "Order Pending", "DoorProductionStatusID") +
       row("Door Order Reviewed", "Ticked, by " + (p.reviewedBy || "you"), "DoorReviewed") +
       (l.problems.length ? '<tr><td colspan="3" class="red-cell">' + l.problems.map(esc).join("<br>") + "</td></tr>" : "") +
       "</table></details>";

@@ -213,7 +213,7 @@ function Lookups($cn) {
   $Lk.ashley         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Ashley"
   $Lk.productDoors   = IdByName $cn "def_ProductTypes" "ProductTypeID" "ProductTypeName" "Doors"
   $Lk.employees = @{}; foreach ($r in (Rows $cn "select EmployeeID as I, EmployeeFirstName as N from def_Employees")) { $Lk.employees[(Loose $r["N"])] = [int]$r["I"] }
-  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $Lk.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Incomplete" }   # what the Excel upload gives every line
+  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $Lk.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Ready to Order" }   # Andrew 19 Dec (the Excel upload gave Incomplete)
   $t = Find-Table $all @("def_DoorProductionStatus"); if ($t) { $Lk.doorProdStatus = IdByName $cn $t "DoorProductionStatusID" "DoorProductionStatusName" "Order Pending" "where ProductTypeID = 1" }
   $Lk.typeTable  = Find-Table $all @("def_DoorTypes", "def_DoorType")
   $Lk.styleTable = Find-Table $all @("def_DoorStyles", "def_DoorStyle")
@@ -293,6 +293,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
     if (-not $reviewer) { $reviewer = $createdBy }
     # every line checked against Access's lists before anything is written
     $resolved = @()
+    $dealer = ($kind -eq "new") -or ($kind -eq "split" -and -not (B $plan.house))
     $bad = @()
     foreach ($l in $lines) {
       $sid = Resolve-Style $Lk $l
@@ -324,6 +325,9 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         }
         $x.panelStyles += $ps
       }
+      # Andrew 19 Dec: dealer orders carry no hardware (barn track, hinges, handles,
+      # mag catch, flush bolts, bump stops, valance); the portal leaves them off too
+      if ($dealer) { $x.hType = 0; $x.hGroup = 0; $x.hId = 0; $x.hTrim = 0; $x.hFinish = 0 }
       $resolved += $x
     }
     if ($bad.Count) { return @{ status = "refused"; message = ($bad -join "; ") } }
@@ -453,15 +457,15 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorResizedWidth = N $l.resizedW; DoorResizedHeight = N $l.resizedH
           DoorCutOnRouter = B $l.cutOnRouter; DoorBoreHandleHole = B $l.bore
           DoorPaintColourID = $(if ($x.colourId) { [int]$x.colourId } else { 0 }); DoorPaintColourName = $(if ($paintName) { $paintName } else { $null })
-          DoorHingeQuantity = $(if (Blank $l.hingeQty) { $null } else { [int]$l.hingeQty }); DoorHingeSize = N $l.hingeSize; DoorHingeRadius = N $l.hingeRadius
-          DoorMagCatch = B $l.magCatch; DoorAstragal = B $l.astragal; DoorFlushBolt = B $l.flushBolt
+          DoorHingeQuantity = $(if ($dealer -or (Blank $l.hingeQty)) { $null } else { [int]$l.hingeQty }); DoorHingeSize = $(if ($dealer) { $null } else { N $l.hingeSize }); DoorHingeRadius = $(if ($dealer) { $null } else { N $l.hingeRadius })
+          DoorMagCatch = (-not $dealer) -and (B $l.magCatch); DoorAstragal = B $l.astragal; DoorFlushBolt = (-not $dealer) -and (B $l.flushBolt)
           DoorPanelCutWidth = N $l.cutW; DoorPanelCutHeight = N $l.cutH
           DoorAddPine = $false; DoorAddFloorStrip = $false
-          DoorValanceLength = N $l.valance; DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
-          DoorBumpStops = B $l.bumpStops; DoorBumpStopLength_L = N $l.bumpL; DoorBumpStopLength_R = N $l.bumpR
+          DoorValanceLength = $(if ($dealer) { $null } else { N $l.valance }); DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
+          DoorBumpStops = (-not $dealer) -and (B $l.bumpStops); DoorBumpStopLength_L = $(if ($dealer) { $null } else { N $l.bumpL }); DoorBumpStopLength_R = $(if ($dealer) { $null } else { N $l.bumpR })
           DoorHandleTypeID = [int]$x.hType; DoorHandleFinishID = [int]$x.hFinish; DoorHandleStyleID = [int]$x.hGroup; DoorHandleID = [int]$x.hId; DoorTrimStyleID = [int]$x.hTrim
           DoorFrameColourID = $(if ($x.frame) { [int]$x.frame } else { $null }); DoorInsertTypeID = $(if ($x.insType) { [int]$x.insType } else { $null }); DoorInsertColourID = $(if ($x.insColour) { [int]$x.insColour } else { $null })
-          DoorBarnTrack = B $l.barnTrack
+          DoorBarnTrack = (-not $dealer) -and (B $l.barnTrack)
           DoorOrderStatusID = $Lk.doorOrderStatus; DoorProductionStatusID = $Lk.doorProdStatus
           DoorReviewed = $true; DateTimeReviewedBy = $now; DoorReviewedBy = $reviewer
           DateTimeCreated = $now; CreatedBy = $createdBy

@@ -83,17 +83,15 @@ function Check($what, $got, $want) {
 $cn = Open-Db $Target
 try {
   $d1 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 1"
-  $h = One $cn "select t.DoorHandleType as T from def_DoorHandleTypes as t where t.DoorHandleTypeID = $([int]$d1['DoorHandleTypeID'])"
-  Check "door 1 handle type" $h["T"] "Passage"
-  Check "door 1 handle style id (Schlage Residential)" $d1["DoorHandleStyleID"] 1
-  Check "door 1 handle finish id (Matte Black)" $d1["DoorHandleFinishID"] 1
-  Check "door 1 handle id set" ([int]$d1["DoorHandleID"] -gt 0) $true
-  Check "door 1 trim id set" ([int]$d1["DoorTrimStyleID"] -gt 0) $true
-  Check "door 1 Router and Stop" $d1["DoorRouterStop"] $true
+  # a dealer order: no hardware at all (Andrew 19 Dec)
+  Check "dealer door 1 handle type" $d1["DoorHandleTypeID"] 0
+  Check "dealer door 1 hinges" (Blank $d1["DoorHingeQuantity"]) $true
+  Check "dealer door 1 Door Order Status (2 Ready to Order)" $d1["DoorOrderStatusID"] 2
   $d2 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 2"
   $ps = Rows $cn "select DoorPosition as P, DoorStyleID as S from DoorOrderPanels where DoorOrderID = $([int]$d2['DoorOrderID']) order by DoorOrderPanelID"
   Check "door 2 panel style ids (A Benton 57, B Rosario 47, C Kingston 46)" (($ps | ForEach-Object { "$($_['P']) $($_['S'])" }) -join ", ") "A 57, B 47, C 46"
-  Check "door 2 handle type id (Finger Pull Round)" $d2["DoorHandleTypeID"] 6
+  Check "dealer door 2 handle type" $d2["DoorHandleTypeID"] 0
+  Check "dealer door 2 bump stops" $d2["DoorBumpStops"] $false
   Check "door 2 note" $d2["DoorNote"] "Door B: Rosario, Door C: Kingston"
   $d3 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 3"
   Check "door 3 style list" $d3["DoorStyleModelList"] ((Str $g["DoorStyleMktgName"]) + " 9")
@@ -104,11 +102,11 @@ try {
 } finally { $cn.Close() }
 
 Write-Host ""
-Write-Host "== 2. Part 2 of a split: door 2 moves to its own job" -ForegroundColor Cyan
+Write-Host "== 2. Part 2 of a Grinyer split: door 1 moves to its own job, with its handle" -ForegroundColor Cyan
 $sp = Copy-Line $plan
 Set-P $sp "kind" "split"; Set-P $sp "order" "00000000-0000-0000-0000-0000000e0002"; Set-P $sp "orderName" "Write TestExtras - 2"
-Set-P $sp "parentAccessOrderId" ([int]$first.order_id); Set-P $sp "moveOpenings" @(2); Set-P $sp "house" $false
-$sp.lines = @($l2)
+Set-P $sp "parentAccessOrderId" ([int]$first.order_id); Set-P $sp "moveOpenings" @(1); Set-P $sp "house" $true
+$sp.lines = @($l1)
 $s = Write-Plan $sp 0 ""
 Write-Host ("   writer: {0}  {1}" -f $s.status, $s.message) -ForegroundColor $(if ($s.status -eq "written") { "Green" } else { "Yellow" })
 $cn = Open-Db $Target
@@ -119,9 +117,16 @@ try {
   $pe = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($first.order_id)"
   $ne = One $cn "select e.ClientID as C, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($s.result.order_id)"
   Check "Part 2 same customer" ($pe["C"] -eq $ne["C"] -and $pe["L"] -eq $ne["L"]) $true
-  Check "first job doors now" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($first.order_id) order by DoorOpeningNumber").ToArray() | ForEach-Object { $_["N"] }) -join ",") "1,3"
-  Check "Part 2 doors" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)").ToArray() | ForEach-Object { $_["N"] }) -join ",") "2"
-  Check "door number kept (2, not renumbered)" (One $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)")["N"] 2
+  Check "first job doors now" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($first.order_id) order by DoorOpeningNumber").ToArray() | ForEach-Object { $_["N"] }) -join ",") "2,3"
+  Check "Part 2 doors (door number 1 kept, not renumbered)" (((Rows $cn "select DoorOpeningNumber as N from DoorOrders where OrderID = $($s.result.order_id)").ToArray() | ForEach-Object { $_["N"] }) -join ",") "1"
+  $p1 = One $cn "select * from DoorOrders where OrderID = $($s.result.order_id)"
+  $h = One $cn "select DoorHandleType as T from def_DoorHandleTypes where DoorHandleTypeID = $([int]$p1['DoorHandleTypeID'])"
+  Check "Grinyer door 1 handle type" $(if ($h) { $h["T"] } else { "" }) "Passage"
+  Check "Grinyer door 1 handle style id (Schlage Residential)" $p1["DoorHandleStyleID"] 1
+  Check "Grinyer door 1 handle finish id (Matte Black)" $p1["DoorHandleFinishID"] 1
+  Check "Grinyer door 1 handle and trim set" ([int]$p1["DoorHandleID"] -gt 0 -and [int]$p1["DoorTrimStyleID"] -gt 0) $true
+  Check "Grinyer door 1 Router and Stop" $p1["DoorRouterStop"] $true
+  Check "Grinyer door 1 hinges" $p1["DoorHingeQuantity"] $l1.hingeQty
   Check "deleted copy kept" (Test-Path -LiteralPath $s.result.deleted_copy) $true
   Check "Part 2 product rows" ([int]$s.result.product_details -gt 0) $true
 } finally { $cn.Close() }
