@@ -113,7 +113,7 @@ $r = $cn.Execute("select top 40 DoorOrderID, OrderID, DoorOpeningNumber, DoorTyp
 $lines = @(); while (-not $r.EOF) { $lines += ,@($r.Fields.Item(0).Value, $r.Fields.Item(1).Value, $r.Fields.Item(2).Value, $r.Fields.Item(3).Value, $r.Fields.Item(4).Value); $r.MoveNext() }; $r.Close()
 foreach ($l in $lines) {
   $p = $cn.Execute("select DoorNumber, DoorPosition, DoorActive, DoorPin, PreviousDoorCount, DoorModel from DoorOrderPanels where DoorOrderID = $($l[0]) order by DoorOrderPanelID")
-  $s = @(); while (-not $p.EOF) { $s += ("{0}{1}{2}{3} prev {4}{5}" -f $p.Fields.Item(0).Value, $p.Fields.Item(1).Value, $(if ($p.Fields.Item(2).Value) { "*" } else { "" }), $(if ($p.Fields.Item(3).Value) { " pin" } else { "" }), $p.Fields.Item(4).Value, $(if ("$($p.Fields.Item(5).Value)") { " model " + $p.Fields.Item(5).Value } else { "" }))); $p.MoveNext() }; $p.Close()
+  $s = @(); while (-not $p.EOF) { $s += ("{0}{1}{2}{3} prev {4}{5}" -f $p.Fields.Item(0).Value, $p.Fields.Item(1).Value, $(if ($p.Fields.Item(2).Value) { "*" } else { "" }), $(if ($p.Fields.Item(3).Value) { " pin" } else { "" }), $p.Fields.Item(4).Value, $(if ("$($p.Fields.Item(5).Value)") { " model " + $p.Fields.Item(5).Value } else { "" })); $p.MoveNext() }; $p.Close()
   Say ("  order {0} opening {1} type {2} qty {3}: {4}" -f $l[1], $l[2], $l[3], $l[4], ($s -join ", "))
 }
 # the product rows the office makes on a new dealer estimate
