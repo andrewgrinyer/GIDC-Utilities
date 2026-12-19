@@ -332,6 +332,15 @@ function Click-RowBelow([string] $name) {
   [GidcFdp]::PostClick($b.H, $b.X, $y, $false)
   Start-Sleep -Milliseconds 600
 }
+# 19 Dec: Factory Door Pro's lists ignore keys sent straight to its window,
+# so typing uses the real keyboard, with Factory Door Pro in front (it needs
+# a live screen: the robot's session on the console, or an open Remote Desktop).
+function Type-Keys([string] $keys, [string] $plain) {
+  $h = Get-FdpHandle
+  if (-not [GidcFdp]::IsFront($h)) { [void][GidcFdp]::Front($h) }
+  if (-not [GidcFdp]::IsFront($h)) { throw 'Factory Door Pro cannot be brought to the front, so it cannot be typed into. Is the robot''s screen live (console, or an open Remote Desktop that is not minimised)?' }
+  [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400
+}
 function Send-Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 300 }
 function Escape-Keys([string] $text) { return ($text -replace '([+^%~(){}\[\]])', '{$1}') }
 
@@ -498,7 +507,7 @@ function Invoke-FdpImport([string] $prldPath) {
 # afterwards by the name the Save box suggests.
 function Select-FdpProject([string] $project) {
   Click-RowBelow 'project-list-header'
-  [GidcFdp]::PostText((Get-FdpHandle), $project)
+  Type-Keys (Escape-Keys $project) $project
   Start-Sleep -Milliseconds 800
 }
 function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
@@ -531,7 +540,7 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
 # after the project with one PDF per door.
 function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors) {
   $start = Get-Date
-  [GidcFdp]::PostKey((Get-FdpHandle), 0x0D)          # Enter opens the picked project
+  Type-Keys '{ENTER}' ''                               # Enter opens the picked project
   [void](Wait-FdpReady 60)
   [void](Find-Button 'door-list-header' 20)            # the door list is open
   Click-RowBelow 'door-list-header'                   # one door picked; the Export PDF box then offers All openings
