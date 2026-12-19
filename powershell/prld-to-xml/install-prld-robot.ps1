@@ -19,9 +19,12 @@ $ErrorActionPreference = 'Stop'
 $dst = 'C:\GIDC\prld-robot'
 $src = $PSScriptRoot
 
-if (Get-LocalUser -Name 'GIDCRobot' -ErrorAction SilentlyContinue) { $acct = "$env:COMPUTERNAME\GIDCRobot" } else { $acct = 'GD\GIDCRobot' }
-try { [void](New-Object Security.Principal.NTAccount($acct)).Translate([Security.Principal.SecurityIdentifier]) }
-catch { throw "Could not find the robot account $acct" }
+# SVR-GDDC is the domain controller, so the account is a domain one (GD\GIDCRobot)
+$acct = $null
+foreach ($c in "$env:USERDOMAIN\GIDCRobot", 'GD\GIDCRobot', "$env:COMPUTERNAME\GIDCRobot") {
+  try { [void](New-Object Security.Principal.NTAccount($c)).Translate([Security.Principal.SecurityIdentifier]); $acct = $c; break } catch { }
+}
+if (-not $acct) { throw 'Could not find the robot account GIDCRobot' }
 Write-Host "Robot account: $acct"
 
 New-Item -ItemType Directory -Force -Path $dst, (Join-Path $dst 'buttons'), 'C:\GIDC\logs\prld-robot', 'C:\GIDC\status' | Out-Null
