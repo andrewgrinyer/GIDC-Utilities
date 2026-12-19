@@ -10665,7 +10665,9 @@ function awPoll(id){
     const j = (state.aw || {}).job;
     if(!j || ["queued", "taken"].indexOf(j.status) === -1){
       clearInterval(t);
-      if(j && j.status === "written" && j.result && j.result.order_id){
+      /* a TEST copy write never links the order (Andrew 19 Dec: re-accepting a
+         changed test order named the TEST job instead of the real one) */
+      if(j && j.status === "written" && j.result && j.result.order_id && !awIsTest(j)){
         state.order.access_order_id = j.result.order_id;
         if(j.result.order_no) state.order.access_order_no = j.result.order_no;
         await loadAccessLink(state.order);
