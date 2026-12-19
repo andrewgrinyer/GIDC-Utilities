@@ -52,8 +52,14 @@ public static class GidcFdp {
       EnumChildWindows(c, (h, l) => { if (Cls(h) == "Edit"){ found = h; return false; } return true; }, IntPtr.Zero);
       if (found != IntPtr.Zero) return found;
     }
-    return IntPtr.Zero;
+    // 19 Dec: a folder picker ("Export Project XML") has a "Folder:" box that
+    // is not 1148/1152: take the last showing Edit inside a ComboBox (the
+    // address bar's own Edit stays hidden until it is clicked).
+    IntPtr last = IntPtr.Zero;
+    EnumChildWindows(dlg, (h, l) => { if (Cls(h) == "Edit" && IsWindowVisible(h)){ var p = GetParent(h); if (p != IntPtr.Zero && Cls(p) == "ComboBox") last = h; } return true; }, IntPtr.Zero);
+    return last;
   }
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
   public static bool SetName(IntPtr dlg, string text){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return false; SendMessage(e, 0x000C, IntPtr.Zero, text); return true; }
   public static string GetName(IntPtr dlg){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return null; var b = new System.Text.StringBuilder(1024); SendMessage(e, 0x000D, (IntPtr)1024, b); return b.ToString(); }
   public static void Command(IntPtr dlg, int id){ PostMessage(dlg, 0x0111, (IntPtr)id, IntPtr.Zero); }
@@ -574,29 +580,32 @@ function Select-FdpProject([string] $project) {
   Start-Sleep -Milliseconds 800
 }
 function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
-  $start = Get-Date
-  Click-Button 'export-xml'
-  $dlg = Wait-Dialog '*Save*' 30
-  $suggested = [IO.Path]::GetFileNameWithoutExtension((Get-DialogText $dlg))
-  if ((Norm $suggested) -ne (Norm $project)) {
-    Press-DialogButton $dlg @('2') @('Cancel')
-    throw "Factory Door Pro had project '$suggested' picked, not '$project'"
-  }
-  Set-DialogText $dlg $xmlPath
-  Press-DialogButton $dlg @('1') @('Save')
-  try {   # "already exists, replace it?" (Andrew: XMLs are always redone)
-    $c = Wait-Dialog '*Confirm*' 4
-    Press-DialogButton $c @('6', 'CommandButton_6') @('Yes')
-  } catch { }
-  try { Wait-Gone $dlg 30 } catch { }
-  [void](Wait-FdpReady 120)
-  Assert-NoSurprise 'saving the XML'
-  $stop = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt $stop) {
-    if ((Test-Path -LiteralPath $xmlPath) -and (Get-Item -LiteralPath $xmlPath).LastWriteTime -ge $start.AddSeconds(-2)) { return }
-    Start-Sleep -Milliseconds 500
-  }
-  throw "Factory Door Pro did not write $xmlPath"
+  # 19 Dec: Export XML asks only for a FOLDER ("Export Project XML") and
+  # names the file after the picked project. So export into an empty work
+  # folder, check the file's name is the project (proves the right row was
+  # picked), then move it to its place (always replacing, Andrew).
+  $work = Join-Path $env:TEMP ('gidc-xml-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path $work | Out-Null
+  try {
+    Click-Button 'export-xml'
+    $dlg = Wait-Dialog '*XML*' 30
+    Set-DialogText $dlg $work
+    Press-DialogButton $dlg @('1') @('Select Folder')
+    try { Wait-Gone $dlg 30 } catch { }
+    [void](Wait-FdpReady 120)
+    Assert-NoSurprise 'saving the XML'
+    $stop = (Get-Date).AddSeconds(60); $f = $null
+    while ((Get-Date) -lt $stop -and -not $f) {
+      $f = Get-ChildItem -LiteralPath $work -Filter *.xml -ErrorAction SilentlyContinue | Select-Object -First 1
+      if (-not $f) { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $f) { throw "Factory Door Pro wrote no XML into $work" }
+    Start-Sleep -Seconds 1
+    $made = [IO.Path]::GetFileNameWithoutExtension($f.Name)
+    if ((Norm $made) -ne (Norm ($project -replace '[\\/:*?"<>|]', ' '))) { throw "Factory Door Pro had project '$made' picked, not '$project'" }
+    Log "Factory Door Pro wrote $($f.Name)"
+    Copy-Item -LiteralPath $f.FullName -Destination $xmlPath -Force
+  } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 # Open the picked project (its door list), select every door, Export PDF to
 # the order folder, All openings. Factory Door Pro makes a subfolder named
