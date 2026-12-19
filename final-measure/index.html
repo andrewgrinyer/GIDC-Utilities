@@ -50,6 +50,7 @@ header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:
 .brand{flex:none;border:0;background:none;padding:0;cursor:pointer;display:block}
 .brand img{height:34px;width:auto;display:block}
 #hdbtn{flex:none}#hdbtn:empty{display:none}
+.thickrow{margin-top:6px;gap:8px}.thickrow .chips{margin:0}.thickrow .chip{min-height:32px;padding:4px 12px}
 #hdback{flex:none}#hdback:empty{display:none}#hdback .btn{padding-left:10px;padding-right:12px}#hdback a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #kbbar{flex:none;display:flex;align-items:center;gap:8px;border:2px solid #2F6DB5;border-radius:10px;padding:1px 3px 1px 10px;margin:-4px 0;background:#F2F6FC;max-width:56%}
 #kbbar[hidden]{display:none}
@@ -244,13 +245,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.28.3"></script>
-<script src="prld-codec.js?v=1.28.3"></script>
-<script src="prld-templates.js?v=1.28.3"></script>
-<script src="prld-convert.js?v=1.28.3"></script>
+<script src="fflate.js?v=1.29.1"></script>
+<script src="prld-codec.js?v=1.29.1"></script>
+<script src="prld-templates.js?v=1.29.1"></script>
+<script src="prld-convert.js?v=1.29.1"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.29 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.29.1 · 19 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -476,7 +477,10 @@ const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
 const inFile = r => /swing/i.test(r.doorType || '') && !/pre[\s-]*hung/i.test(r.doorType || '') &&
   !(((r.sold || {}).cond || r.cond) === 'Rough Opening');
 const isDouble = r => /double/i.test(r.doorType || '');
-const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+/* Final Measure 1.29.1, Andrew 19 Dec: door thickness from the product type
+   (1.75 thick ones 1.750, every other 1.375), unless picked on Final Measure */
+const thickOfType = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+const thick = r => { const t = (r.final || {}).thick; return t === '1.375' || t === '1.750' ? t : thickOfType(r); };
 // our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
 function swingOf(r){
   const s = String((r.final && r.final.swing) || r.swing || (r.sold && r.sold.swing) || '').toUpperCase();
@@ -659,7 +663,7 @@ function gidcPreset(o, when){
     '\t</Project>\n</ProlinerDoor>\n';
 }
 
-return {stockPreset, gidcPreset, GIDC, gidcActiveDefault, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, ASTRAGALS: STOCK_ASTRAGALS, BACKSET: STOCK_BACKSET, FLOOR_REVEALS, FLOOR_REVEAL, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
+return {stockPreset, gidcPreset, GIDC, gidcActiveDefault, thick, thickOfType, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, ASTRAGALS: STOCK_ASTRAGALS, BACKSET: STOCK_BACKSET, FLOOR_REVEALS, FLOOR_REVEAL, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
 })();
 /* PROLINER FILE END */
 /* SIZE PAD ADAPTER
@@ -1004,6 +1008,7 @@ const askSwing = r => isSwing(r) && !PROLINER.inFile(r);
    also pick the astragal (library list, 0 unless picked). Final Measure only. */
 const SLAB_W = Array.from({length: 13}, (_, i) => 12 + i * 2), SLAB_H = [80, 84, 90, 96];
 const isSlab = r => PROLINER.inFile(r);
+const thickText = t => t === '1.750' ? '1 3/4"' : '1 3/8"';   // 1.29.1
 /* 1.22, Andrew 16 Dec: single and double swing doors take the measured
    opening (jamb to jamb, floor to the head jamb), typed or from the laser,
    and the slab is worked out with the Quotation Utility's own swing door
@@ -1190,6 +1195,7 @@ function changes(r){
   sz('openW', 'Opening width', s.openW); sz('openH', 'Opening height', s.openH);
   sz('doorH', 'Door height', s.height != null ? s.height : r.height);
   sz('slabW', 'Slab width', s.slabW);
+  if(isSlab(r) && f.thick && f.thick !== PROLINER.thickOfType(r)) out.push('Door thickness ' + thickText(PROLINER.thickOfType(r)) + ' to ' + thickText(f.thick));   // 1.29.1
   if(f.paintColour && f.paintColour !== r.paintColour) out.push('Colour ' + (r.paintColour ? r.paintColour + ' to ' : '') + f.paintColour);
   if(f.swing && f.swing !== s.swing) out.push('Swing ' + (s.swing ? dirName(SWING_DIRS, s.swing) + ' to ' : '') + dirName(SWING_DIRS, f.swing));
   // 1.26: the door type options, for the review
@@ -1749,7 +1755,10 @@ function viewDoor(){
         ' <span class="sub">sold ' + esc(inch(s.slabW) + ' x ' + inch(s.height != null ? s.height : r.height)) + '</span></span></div>' +
       (SP.soW || SP.soH ? '<div class="flag bad">' + esc([SP.soW, SP.soH].filter(Boolean).join('. ')) + '</div>' : '') +
       [SP.upW, SP.upH].filter(Boolean).map(t => '<div class="flag warn">' + esc(t) + '.</div>').join('') +
-      '<div class="was">Worked out by the slab size rules: up to 0.400" over a width or 1" over a height keeps the size. The Proliner measures the rest.</div></div>';
+      '<div class="was">Slab size rules: up to 0.400" over a width or 1" over a height keeps the size.</div>' +   // 1.29.1 shorter, to fit the thickness on the iPad
+      /* 1.29.1, Andrew 19 Dec: door thickness, from the product type (1.75 thick 1 3/4", every other 1 3/8"), into the Proliner file */
+      '<div class="row thickrow"><span class="sub">Door thickness</span>' + chips([['1.375', '1 3/8"'], ['1.750', '1 3/4"']], PROLINER.thick(r), 'thick') + '</div>' +
+      (f.thick && f.thick !== PROLINER.thickOfType(r) ? '<div class="was">Changed here: the product type ' + esc(r.productType || '') + ' gives ' + thickText(PROLINER.thickOfType(r)) + '.</div>' : '') + '</div>';
     /* 1.15: the floor reveal (gap under the door) as quick picks, into the Proliner file; 1/2" unless picked.
        1.19: the reveal around the door shown beside it, preset (what the Proliner file carries) */
     h += '<div class="card"><h3>Reveals</h3><label>Floor reveal (gap under the door)</label>' +
