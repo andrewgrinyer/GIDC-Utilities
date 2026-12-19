@@ -249,7 +249,7 @@ body.padding{overflow:hidden}
 <script src="prld-convert.js"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.28.2 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.29 · 19 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -980,8 +980,8 @@ async function push(apply){
   }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
   state.saving = false; paintSave();
 }
-window.addEventListener('online', () => { if(state.dirty) push(); ccamSend(); });
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ if(state.dirty) push(); ccamSend(); } });
+window.addEventListener('online', () => { if(state.dirty) push(); ccamSend(); coRetry(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ if(state.dirty) push(); ccamSend(); coRetry(); } });
 function paintSave(){
   const el = $('savestate'); if(!el) return;
   el.textContent = state.saving ? 'Saving to the portal' : state.dirty
@@ -1533,9 +1533,13 @@ function viewJob(){
   h += ccamCard();
   h += prolinerCard();
   const so = (o.form.finalMeasure || {}).colourSignOff;
-  h += '<div class="card"><h3>Door Colours and Customer Sign Off</h3>' +
+  const hwOpen = hwUnsigned();
+  h += '<div class="card"><h3>Door Colours, Hardware and Customer Sign Off</h3>' +
     (so ? '<div class="flag ok">Signed by ' + esc(so.name) + ' on ' + esc(fmtDate(so.at)) + '</div>' : '<p class="sub">Check each colour with the customer, then the customer signs.</p>') +
+    (so && hwOpen.length ? '<div class="flag warn">Hardware changed on door' + (hwOpen.length > 1 ? 's ' : ' ') + esc(hwOpen.map(x => x.opening).join(', ')) +
+      ' since the customer signed. The customer signs again.</div>' : '') +
     '<button class="btn" data-go="colours">' + (so ? 'Open Again' : 'Door Colours and Sign Off') + '</button></div>';
+  h += coCard();                             // 1.29: the change order, once filed
   h += '<div class="card"><h3>Doors</h3><div class="steps">' + rows.map((r, i) => {
     const cls = bigDiffs(r).length ? 'flagged' : (r.final && !todo(r).length ? 'done' : '');
     return '<button class="btn sm ' + cls + '" data-door="' + i + '">' + esc(r.opening || i + 1) + '</button>'; }).join('') + '</div>' +
@@ -1833,6 +1837,34 @@ function colGroups(){
     let x = g.find(y => y.colour === c); if(!x) g.push(x = {colour: c, rows: []}); x.rows.push(r); });
   return g;
 }
+/* 1.29, Andrew 19 Dec: CHANGE ORDERS. A paint colour or hardware change made
+   here becomes a change order request (sql/change-orders.sql): the customer
+   signs for the colours AND the hardware at the house (Andrew: hardware needs
+   the signature too), and when the final measure is confirmed the request
+   goes to the change order group with the salesperson copied (the
+   send-change-order function). Nothing on the signed quote changes until the
+   office decides in the Quotation Utility. The database works out the changes
+   itself from the signed contract; these helpers only show them and check
+   the customer signed for the hardware as it is now. */
+const HW_KEYS = ['handleType', 'handleStyle', 'hwColour'];
+function hwChange(r){                     // the new hardware on a door, or null
+  const f = r.final || {}; if(f.handle !== 'changed' || !f.newHandle) return null;
+  const s = soldOf(r), nh = f.newHandle, was = {}, now = {};
+  HW_KEYS.forEach(k => { was[k] = String(s[k] || r[k] || ''); now[k] = String(nh[k] || '').trim() || was[k]; });
+  if(HW_KEYS.every(k => now[k] === was[k])) return null;
+  const words = o => HW_KEYS.map(k => o[k]).filter(Boolean).join(', ');
+  return {opening: r.opening, location: r.location || '', was: words(was), now: words(now),
+          pick: Object.fromEntries(HW_KEYS.map(k => [k, String(nh[k] || '')]))};
+}
+const hwChanges = () => state.order.form.rows.map(hwChange).filter(Boolean);
+// hardware changes the customer has not signed for, as it is now
+function hwUnsigned(){
+  const so = (state.order.form.finalMeasure || {}).colourSignOff, signedHw = (so && so.sig && so.hardware) || [];
+  return hwChanges().filter(h => !signedHw.some(x => String(x.opening) === String(h.opening) &&
+    HW_KEYS.every(k => String(x[k] || '') === h.pick[k])));
+}
+// colour changes on the doors (set only at the sign off, so always signed for)
+const colourChanges = () => state.order.form.rows.filter(r => r.final && String(r.final.paintColour || '').trim());
 function colStart(){
   const fm = state.order.form.finalMeasure || {}, so = fm.colourSignOff, fj = state.order.form.fromJob || {};
   if(state.col && state.col.id === state.order.id) return;
@@ -1847,7 +1879,7 @@ function viewColours(){
   const c = state.col, groups = colGroups();
   // 1.11, Andrew 10 Dec: the new colour is one of the Quotation Utility's own paint colours (scripts/port-lists.js)
   const all = LISTS.paintColour || [];
-  let h = '<div class="card"><h2>Door Colours</h2><p class="sub">Check each colour with the customer, then the customer signs below.</p></div>' +
+  let h = '<div class="card"><h2>Door Colours' + (hwChanges().length ? ', Hardware' : '') + ' and Sign Off</h2><p class="sub">Check each colour' + (hwChanges().length ? ' and the hardware changes' : '') + ' with the customer, then the customer signs below.</p></div>' +
     '<div class="card"><h3>Colours on the Contract</h3>';
   groups.forEach((g, i) => {
     const d = c.dec[g.colour] || {}, nos = g.rows.map(r => r.opening), locs = g.rows.map(r => r.location).filter(Boolean);
@@ -1865,7 +1897,15 @@ function viewColours(){
         '<div class="flag warn" style="margin-top:8px">Changed from ' + esc(g.colour) + '. The office sees the change on the order.</div>';
   });
   h += '</div>';
-  h += '<div class="card"><h3>Customer Sign Off</h3><p style="font-size:17px;margin:0 0 10px">I Confirm the Door Colours Above Are Correct. My Doors Will Be Painted in These Colours, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
+  // 1.29: hardware changed on a door is signed for here too (Andrew 19 Dec)
+  const hw = hwChanges();
+  if(hw.length) h += '<div class="card"><h3>Hardware Changes</h3>' + hw.map(x =>
+      '<div class="chg"><b>Door ' + esc(x.opening) + (x.location ? ', ' + esc(x.location) : '') + '</b>' +
+      '<div class="sub">Was ' + esc(x.was || 'no handle') + '</div><div><b>Now ' + esc(x.now) + '</b></div></div>').join('') +
+    '<p class="sub">Changed on the door screens. The office sees the change and decides on the contract.</p></div>';
+  h += '<div class="card"><h3>Customer Sign Off</h3><p style="font-size:17px;margin:0 0 10px">I Confirm the Door Colours' + (hw.length ? ' and Hardware' : '') +
+    ' Above Are Correct. My Doors Will Be Painted in These Colours' + (hw.length ? ' With This Hardware' : '') +
+    ', and a Colour Cannot Be Changed Once the Doors Are in Production. A Change From My Contract Is a Change Order, Reviewed by Grinyer.</p>' +
     '<label>Customer Name</label><input type="text" id="cname" value="' + esc(c.name || '') + '">' +
     '<div style="position:relative;margin-top:12px"><canvas id="sig" style="width:100%;height:180px;border:2px dashed var(--rule);border-radius:12px;background:#fff;touch-action:none;display:block"></canvas>' +
     (c.sig ? '' : '<span id="sighint" style="position:absolute;left:14px;bottom:10px;color:#9AA0A6;pointer-events:none">Customer signs here with a finger</span>') + '</div>' +
@@ -1901,7 +1941,8 @@ async function colSave(){
     by: (state.me || {}).name || '', colours: groups.map(g => { const d = c.dec[g.colour];
       return {colour: g.colour, doors: g.rows.map(r => r.opening), ok: d.pick === 'ok',
         to: d.pick === 'change' ? (d.to === CUSTOM_PAINT ? customText(cu) : d.to.trim()) : undefined}; }),
-    custom: anyCustom ? cu : undefined}});
+    custom: anyCustom ? cu : undefined,
+    hardware: hwChanges().map(x => Object.assign({opening: x.opening}, x.pick))}});   // 1.29
   state.dirty = true; draftPut(o); clearTimeout(saveT);
   await push(!!(o.form.finalMeasure || {}).confirmedAt);      // once confirmed, the colour goes onto the order too
   toast(state.dirty ? 'Signed on this phone. It goes to the portal when there is signal.' : 'Customer sign off saved to the portal');
@@ -1934,11 +1975,20 @@ function viewConfirm(){
       (left.length ? '<div class="sub" style="color:var(--warn)">Still to do: ' + esc(left.join(', ')) + '</div>' : '') + '</div>';
   });
   h += clConfirmHtml();
-  h += '</div><div class="card">';
+  h += '</div>';
+  // 1.29: colour and hardware changes are a change order, signed for at the house
+  const coRows = coPreview(), unsigned = coBlocked();
+  if(coRows.length) h += '<div class="card"><h3>Change Order</h3>' +
+    '<p class="sub">These differ from the signed contract. When you confirm, a change order request goes to the office, ' +
+    'copying the salesperson (' + esc((o.form.fromJob || {}).rep || 'not on the job') + '). Nothing on the signed quote changes until the office decides.</p>' +
+    '<ul>' + coRows.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
+    (unsigned ? '<div class="flag bad">' + esc(unsigned) + '</div><button class="btn primary" data-go="colours">Customer Signs for the Changes</button>'
+              : '<div class="flag ok">Signed for by ' + esc((fm.colourSignOff || {}).name || '') + ' at the house.</div>') + '</div>';
+  h += '<div class="card">';
   if(fm.confirmedAt) h += '<div class="flag ok">Confirmed by ' + esc(fm.confirmedBy || '') + ' on ' + esc(fmtDate(fm.confirmedAt)) + '. Change a door and confirm again if needed.</div>';
   h += '<label style="display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink);margin:6px 0 12px"><input type="checkbox" id="ck" style="width:24px;height:24px"' + (open.length ? ' disabled' : '') + '>' +
     'I have checked every change above' + (flagged.length ? ', including the doors in red' : '') + '.</label>' +
-    '<button class="btn ok" data-confirm="1" style="width:100%"' + (open.length ? ' disabled' : '') + '>Confirm the Final Measure</button>' +
+    '<button class="btn ok" data-confirm="1" style="width:100%"' + (open.length || unsigned ? ' disabled' : '') + '>Confirm the Final Measure' + (coRows.length ? ' and Send the Change Order' : '') + '</button>' +
     '<div class="sub" id="savestate" style="margin-top:8px"></div></div>';
   return h;
 }
@@ -1999,6 +2049,7 @@ document.addEventListener('click', async e => {
   }
   if(d.confirm){
     if(!$('ck') || !$('ck').checked) return toast('Tick the box once you have checked every change');
+    if(coBlocked()) return toast(coBlocked());   // 1.29
     const fm = state.order.form.finalMeasure = Object.assign({}, state.order.form.finalMeasure,
       {confirmedAt: new Date().toISOString(), confirmedBy: (state.me || {}).name || '', at: Date.now(),
        changes: state.order.form.rows.map(r => ({opening: r.opening, changes: changes(r), flags: bigDiffs(r)})).filter(x => x.changes.length || x.flags.length)});
@@ -2006,6 +2057,7 @@ document.addEventListener('click', async e => {
     state.dirty = true; draftPut(state.order); clearTimeout(saveT);
     await push(true);
     toast(state.dirty ? 'Confirmed on this phone. It goes to the portal when there is signal.' : 'Final measure confirmed and saved to the portal');
+    if(coPreview().length || state.co){ coPending(state.order.id, true); if(!state.dirty) await coSend(); }   // 1.29
     return render();
   }
 });
@@ -2053,12 +2105,78 @@ async function signIn(){
     await start();
   }catch(err){ toast(err.message); }
 }
+/* ---- 1.29 the change order request ----
+   Filed by the database from the order as saved (gidc_fm_change_order), so
+   it is sent only once the order is in the portal. A request that could not
+   go (no signal) is remembered on the phone and tried again. */
+const CO_FN = '/functions/v1/send-change-order';
+const CO_WORDS = {waiting: 'Waiting for the office to review it', approved: 'Approved, no price change',
+                  sent_to_sign: 'Approved, sent to the customer to sign', declined: 'Declined'};
+const coKey = id => 'fm:copend:' + id;
+function coPending(id, on){ try{ on ? localStorage.setItem(coKey(id), '1') : localStorage.removeItem(coKey(id)); }catch(e){} }
+const coIsPending = id => { try{ return !!localStorage.getItem(coKey(id)); }catch(e){ return false; } };
+// what the request will hold, in words (the database works it out again)
+function coPreview(){
+  if(!state.order) return [];
+  const out = [];
+  colourChanges().forEach(r => out.push('Door ' + r.opening + ' colour to ' + (String(r.final.paintColour) === CUSTOM_PAINT
+    ? customText(((state.order.form.finalMeasure || {}).colourSignOff || {}).custom || state.order.form.custom || {}) : r.final.paintColour)));
+  hwChanges().forEach(x => out.push('Door ' + x.opening + ' hardware ' + (x.was ? x.was + ' to ' : '') + x.now));
+  return out;
+}
+// why it cannot go yet, or ''
+function coBlocked(){
+  if(!state.order) return '';
+  const so = (state.order.form.finalMeasure || {}).colourSignOff;
+  if(hwChanges().length && !(so && so.sig)) return 'The customer signs for the hardware change first (Door Colours, Hardware and Sign Off).';
+  const open = hwUnsigned();
+  if(open.length) return 'Hardware changed on door' + (open.length > 1 ? 's ' : ' ') + open.map(x => x.opening).join(', ') +
+    ' after the customer signed. The customer signs again.';
+  return '';
+}
+async function coLoad(o){
+  try{ const c = await rpc('gidc_fm_co_status', {p_order: o.id}); if(state.order === o){ state.co = c; if(['job', 'confirm'].indexOf(state.view) >= 0) render(); } }
+  catch(e){ /* sql/change-orders.sql not in yet: nothing to show */ }
+  if(coIsPending(o.id)) coRetry();
+}
+let coBusy = false;
+async function coSend(){
+  const o = state.order; if(!o || coBusy) return;
+  coBusy = true;
+  try{
+    const res = await rpc('gidc_fm_change_order', {p_order: o.id});
+    if(res && res.id && (res.created || !res.emailed)){
+      const r = await sb(CO_FN, {method:'POST', headers: sbHeaders(true), body: JSON.stringify({id: res.id, kind: 'request'})});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(j.error || ('The change order email did not send (' + r.status + ')'));
+      if(!j.already) toast('Change order sent to the office' + (j.rep ? ', copied to ' + j.rep : ''));
+    }
+    coPending(o.id, false);
+    state.co = await rpc('gidc_fm_co_status', {p_order: o.id}).catch(() => state.co);
+  }catch(err){ toast((err.message || err) + '. It is kept on this phone and tried again.'); }
+  coBusy = false;
+  if(state.order === o && ['job', 'confirm'].indexOf(state.view) >= 0) render();
+}
+function coRetry(){ const o = state.order; if(o && coIsPending(o.id) && !state.dirty && navigator.onLine !== false) coSend(); }
+function coCard(){
+  const c = state.co, waiting = state.order && coIsPending(state.order.id);
+  if(!c && !waiting) return '';
+  if(!c) return '<div class="card"><h3>Change Order</h3><div class="flag warn">Not sent yet. It goes to the office when there is signal.</div></div>';
+  const cls = c.status === 'declined' ? 'bad' : c.status === 'waiting' ? 'warn' : 'ok';
+  return '<div class="card"><h3>Change Order</h3><div class="flag ' + cls + '">' + esc(CO_WORDS[c.status] || c.status) +
+    (c.decided_by_name ? ' by ' + esc(c.decided_by_name) + ' on ' + esc(fmtDate(c.decided_at)) : '') + '</div>' +
+    (c.reason ? '<p><b>Reason:</b> ' + esc(c.reason) + '</p>' : '') +
+    '<ul>' + (c.changes || []).map(x => '<li>Door ' + esc(x.opening) + ' ' + (x.kind === 'colour' ? 'colour' : 'hardware') + ': ' +
+      esc(x.was || 'none') + ' to <b>' + esc(x.now) + '</b></li>').join('') + '</ul>' +
+    '<p class="sub">Sent ' + esc(fmtDate(c.created_at)) + (waiting ? '. A newer change waits for signal.' : '') + '</p></div>';
+}
 async function openOrder(id){
   try{
     const o = await loadOrder(id);
     o.form = o.form || {rows:[]}; o.form.rows = o.form.rows || [];
     draftApply(o);
-    state.order = o; state.view = 'job'; render();
+    state.order = o; state.co = null; state.view = 'job'; render();
+    coLoad(o);                               // 1.29: the change order, if any
     clLoad(o).then(() => { if(state.order === o && ['job', 'confirm'].indexOf(state.view) >= 0) render(); });   // 1.27
     if(draftGet(o.id) && JSON.stringify(draftGet(o.id).rows) !== '{}') { state.dirty = true; push(); }
     ccamEnsure();
