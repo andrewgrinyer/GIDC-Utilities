@@ -247,7 +247,7 @@ body.padding{overflow:hidden}
 <script src="prld-convert.js"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.27.3 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.27.4 · 19 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1094,7 +1094,10 @@ const soldOf = r => r.sold || {};
    width is the measured door opening, the height is the door (2.86) */
 function finalFields(r){
   const f = r.final || {}, out = {};
-  if(num(f.openW) != null) out.width = num(f.openW);
+  /* 1.27.4, Andrew 19 Dec: the portal row holds each door's width, so a
+     double swing's measured opening goes in halved (the order form doubles it) */
+  if(num(f.openW) != null) out.width = /double\s*swing|french/i.test(r.doorType || '')
+    ? Math.round(num(f.openW) / 2 * 10000) / 10000 : num(f.openW);
   if(num(f.doorH) != null) out.height = num(f.doorH);
   if(isSwing(r) && f.hQty) out.hQty = String(f.hQty);
   if(isSwing(r) && f.hSize) out.hSize = f.hSize;
