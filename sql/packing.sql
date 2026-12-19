@@ -20,6 +20,9 @@
 --  pallet_orders, dealer_orders). The stickers are the Access
 --  DoorOrderPanelID, the same sticker Cutting and Finishing scan, found
 --  through cut_orders (sql/cutting.sql) by dealer_orders.access_order_id.
+--  Tools 3.34 (Andrew 19 Dec): each sticker also carries its door's stage,
+--  from finish_stage() in sql/finishing.sql (run that file first; it is
+--  live), so the screen shows where every door is (Cut, Sanded, Painted...).
 --  The packing order itself is worked out on the page, with the portal's
 --  own packing list rules (tools-site/packing-screen/packseq.js).
 --
@@ -143,7 +146,13 @@ begin
                          'access', (select jsonb_build_object('order_no', c.order_no, 'lines',
                                       (select coalesce(jsonb_agg(jsonb_build_object(
                                                 'id', l->'id', 'opening', l->'opening', 'type_id', l->'type_id',
-                                                'status', l->'status', 'panels', l->'panels')), '[]'::jsonb)
+                                                'status', l->'status',
+                                                -- Tools 3.34 (Andrew 19 Dec): each door's stage, the
+                                                -- same one the Finishing screen shows (finish_stage,
+                                                -- sql/finishing.sql: Access plus the shop's own marks)
+                                                'panels', (select coalesce(jsonb_agg(pp || jsonb_build_object(
+                                                             'stage', public.finish_stage((pp->>'id')::int))), '[]'::jsonb)
+                                                             from jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb)) pp))), '[]'::jsonb)
                                          from jsonb_array_elements(c.lines) l))
                                       from cut_orders c where c.access_order_id = d.access_order_id)
                        ) order by po.position nulls last, d.id), '[]'::jsonb)

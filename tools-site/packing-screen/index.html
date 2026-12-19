@@ -86,6 +86,10 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
 .tk.half.p2{color:#7c3aed;border-color:#7c3aed}
 .tk.off{cursor:default;opacity:.35}
 .flag{color:#b45309;font-weight:800;font-size:12.5px}
+.st{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:800;font-size:12.5px;white-space:nowrap}
+.st.big{font-size:15px;padding:4px 10px}
+.st-ok{background:#dcfce7;color:#166534;border:1px solid #16a34a}.st-paint{background:#e0f2fe;color:#075985;border:1px solid #0284c7}
+.st-early{background:#fef3c7;color:#92400e;border:1px solid #f59e0b}.st-hold{background:#fee2e2;color:#991b1b;border:1px solid #dc2626}
 .nost{color:#991b1b;font-weight:700;font-size:12.5px}
 .foot{display:flex;gap:10px;align-items:center}
 .foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit;background:#e5e7eb;color:#374151}
@@ -166,7 +170,7 @@ function build(p){
       var q = (l.panels || []).slice();
       if (DOUBLE.indexOf(l.type_id) !== -1) q.sort(function(a, b){ return (b.active ? 1 : 0) - (a.active ? 1 : 0); });
       else q.sort(function(a, b){ return String(a.position || '').localeCompare(String(b.position || '')) || (a.number || 0) - (b.number || 0); });
-      q.forEach(function(x){ ps.push({ id: Number(x.id), pos: x.position || '', line: l }); });
+      q.forEach(function(x){ ps.push({ id: Number(x.id), pos: x.position || '', line: l, stage: x.stage == null ? null : Number(x.stage) }); });
     });
     var need = rs.reduce(function(s, r){ return s + (r.panels || 1); }, 0), at = 0;
     rs.forEach(function(r){ for (var j = 0; j < (r.panels || 1) && at < ps.length; j++) r.stickers.push(ps[at++]); });
@@ -189,6 +193,7 @@ function build(p){
   }
   function full(pass, r){ var need = r.stickers.length || 1; return count(pass, r) >= need; }
   rows.forEach(function(r){
+    stageRow(r);
     r.on = full('on', r); r.chk = full('check', r);
     r.onN = count('on', r); r.chkN = count('check', r);
     r.flag = !!(t.on[r.key] && t.on[r.key].list.some(function(m){ return m.out_of_order; }));
@@ -200,6 +205,23 @@ function build(p){
   return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
            next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
            doors: rows.reduce(function(s, r){ return s + (r.panels || 1); }, 0) };
+}
+
+/* Tools 3.34 (Andrew 19 Dec): where each door is, the same stages as the
+   Finishing screen (finish_stage in sql/finishing.sql). A row of two panels
+   shows the one further behind. Before Cut, the Access status itself. */
+var WORD = ['Not Cut', 'Cut', 'Initial Sanded', 'Primed', 'Final Sanded', 'Painted', 'QC Passed', 'Quality Hold'];
+function stageRow(r){
+  var st = r.stickers.filter(function(x){ return x.stage != null; }).map(function(x){ return x.stage; });
+  if (!st.length) { r.stage = null; r.stageWord = ''; return; }
+  var hold = st.indexOf(7) !== -1;
+  r.stage = hold ? 7 : Math.min.apply(null, st);
+  r.stageWord = r.stage === 0 ? (String(r.stickers[0].line.status || '').trim() || WORD[0]) : WORD[r.stage];
+}
+function stageChip(r){
+  if (r.stage == null) return '';
+  var c = r.stage === 6 ? 'st-ok' : 'st-hold';   // Andrew 19 Dec: green for QC Passed, red for anything else
+  return '<span class="st ' + c + '">' + esc(r.stageWord) + '</span>';
 }
 
 var built = [], sticker = {};
@@ -265,6 +287,7 @@ function render(){
       (r.panels > 1 ? ' \u00b7 <b>' + r.panels + ' panels, scan both</b>' : '') + '</div></div>' +
       '<div class="sc"><span class="badge ' + (r.core === 'SC' ? 'b-sc">SOLID CORE' : 'b-hc">HOLLOW CORE') + '</span>' +
       (r.note ? '<span class="badge b-n">' + esc(r.note) + '</span>' : '') +
+      (r.stage != null ? stageChip(r).replace('class="st ', 'class="st big ') : '') +
       (!r.stickers.length ? '<span class="badge b-x">No sticker: tap its box</span>' : '') + '</div></div>';
   } else if (b.phase === 'check') {
     var left = b.rows.filter(function(r){ return !r.chk; });
@@ -279,10 +302,10 @@ function render(){
     x += '<div class="next"><div><div class="who">This pallet has no door lines on it.</div></div></div>';
   }
 
-  x += '<div class="list" id="list"><table><tr><th>#</th><th>Customer</th><th>Opening</th><th>Location</th><th>Type</th><th>Style</th><th>W</th><th>H</th><th>Core</th><th>Note</th><th>On</th><th>Check</th></tr>';
+  x += '<div class="list" id="list"><table><tr><th>#</th><th>Customer</th><th>Opening</th><th>Location</th><th>Type</th><th>Style</th><th>W</th><th>H</th><th>Core</th><th>Status</th><th>Note</th><th>On</th><th>Check</th></tr>';
   var band = null;
   b.rows.forEach(function(r){
-    if (r.hband !== band) { band = r.hband; x += '<tr class="band"><td colspan="12">' + esc(band) + '</td></tr>'; }
+    if (r.hband !== band) { band = r.hband; x += '<tr class="band"><td colspan="13">' + esc(band) + '</td></tr>'; }
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
@@ -293,7 +316,7 @@ function render(){
     }
     x += '<tr class="' + cls + '" data-row="' + esc(r.key) + '"><td><b>' + r.pack + '</b></td><td>' + esc(r.customer) + '</td><td><b>' + esc(r.openLabel) + '</b></td>' +
       '<td>' + esc(r.location) + '</td><td>' + esc(r.dtype) + '</td><td>' + esc(r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
-      '<td>' + esc(r.core) + '</td><td>' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
+      '<td>' + esc(r.core) + '</td><td>' + stageChip(r) + '</td><td>' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
       (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + '</td>' +
       '<td>' + box('on', r.on, r.onN) + '</td><td>' + box('check', r.chk, r.chkN) + '</td></tr>';
   });
