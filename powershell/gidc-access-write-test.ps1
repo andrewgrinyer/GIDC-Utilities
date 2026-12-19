@@ -8,7 +8,7 @@
 #  This:
 #   1. copies Grinyer_be.accdb to C:\GIDC\access-write\test\ (the real file
 #      is only read, by the copy);
-#   2. writes each test plan in tests\fixtures\access-write\ into the COPY
+#   2. writes each test plan in powershell\access-write-plans\ into the COPY
 #      with the real writer (gidc-access-write.ps1), as a new dealer order
 #      under the made up customer "TST Test<order>";
 #   3. compares every door line and door panel it wrote with the same
@@ -32,7 +32,7 @@ param(
   [switch] $Keep
 )
 $ErrorActionPreference = "Stop"
-if (-not $Plans) { $Plans = Join-Path (Split-Path $PSScriptRoot -Parent) "tests\fixtures\access-write" }
+if (-not $Plans) { $Plans = Join-Path $PSScriptRoot "access-write-plans" }   # inside powershell\ (the server Action downloads only that folder)
 $dir = "C:\GIDC\access-write\test"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 if ($Target -and (Test-Path -LiteralPath $Target)) {
