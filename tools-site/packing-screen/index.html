@@ -100,6 +100,34 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
   body.palopen .back{display:block}
   .next .who{font-size:22px}
 }
+/* Andrew 19 Dec: phones get smaller text, and the tools bar (All tools,
+   who is signed in) is hidden to save room. Phone = a touch screen under
+   700 wide, or under 500 high (a phone on its side). */
+@media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 500px){
+  #gidc-bar{display:none !important}
+  .top{min-height:44px;padding:0 8px;gap:8px}
+  .logo{font-size:15px;gap:6px}.logo img{height:22px;padding:1px 4px}
+  #scanbox{flex:0 0 110px;width:110px;min-width:0;height:34px;font-size:14px;border-width:2px;padding:4px 6px}
+  #toast{font-size:12.5px;padding:6px 8px;white-space:normal;max-height:40px;overflow:hidden}
+  .side{width:100%;flex:1 1 auto;padding:8px}.side h3{font-size:14px}
+  .o{padding:8px;font-size:12.5px}.o .n{font-size:14px}.chip{font-size:11px}
+  .pane{padding:6px;gap:6px;overflow:auto;-webkit-overflow-scrolling:touch}
+  .list{flex:0 0 auto;overflow:visible}
+  .ph{padding:6px 8px;gap:8px;flex-wrap:wrap}.ph .t{font-size:15px}.ph .s{font-size:11.5px}
+  .back{font-size:13px;padding:7px 9px}
+  .steps{margin-left:0;gap:4px}.steps span{font-size:12px;padding:5px 8px}
+  .warnbox{font-size:11.5px;padding:5px 8px}
+  .next{padding:6px 10px;gap:10px;border-width:3px;flex-wrap:wrap}
+  .next .big{font-size:11px}.next .pk{font-size:30px;min-width:44px}
+  .next .who{font-size:15px}.next .det{font-size:12px}
+  .next .sc{margin-left:0;flex-direction:row;flex-wrap:wrap;gap:5px}
+  .badge,.st.big{font-size:11px;padding:3px 7px}
+  table{font-size:12px}th{font-size:11px;padding:5px 4px}td{padding:4px}
+  tr.band td{font-size:11px;padding:3px 4px}
+  .st{font-size:10.5px;padding:2px 5px}
+  .tk{min-width:24px;height:24px;line-height:20px;font-size:12px}
+  .foot{gap:6px}.foot button{font-size:13px;padding:7px 10px}.foot .hint{font-size:11px}
+}
 .nost{color:#991b1b;font-weight:700;font-size:12.5px}
 .foot{display:flex;gap:10px;align-items:center}
 .foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit;background:#e5e7eb;color:#374151}
