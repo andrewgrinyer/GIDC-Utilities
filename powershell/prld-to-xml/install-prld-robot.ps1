@@ -14,7 +14,7 @@
 #      kept: an "interactive only" task.
 #  -Unpause takes the PAUSE file away (only with Andrew watching).
 # =====================================================================
-param([switch] $Unpause)
+param([switch] $Unpause, [string] $Only = '')
 $ErrorActionPreference = 'Stop'
 $dst = 'C:\GIDC\prld-robot'
 $src = $PSScriptRoot
@@ -29,6 +29,15 @@ Write-Host "Robot account: $acct"
 
 New-Item -ItemType Directory -Force -Path $dst, (Join-Path $dst 'buttons'), 'C:\GIDC\logs\prld-robot', 'C:\GIDC\status' | Out-Null
 if ($Unpause) {
+  # -Only "5296": the robot works on that job number only (comma separated list); -Only all clears it
+  $set = Join-Path $dst 'settings.json'
+  if ($Only -and (Test-Path -LiteralPath $set)) {
+    $c = Get-Content -LiteralPath $set -Raw | ConvertFrom-Json
+    $list = if ($Only -eq 'all') { @() } else { @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    $c | Add-Member -NotePropertyName Only -NotePropertyValue $list -Force
+    $c | ConvertTo-Json | Set-Content -LiteralPath $set -Encoding UTF8
+    Write-Host ("Only: " + $(if ($list.Count) { $list -join ', ' } else { 'every order' }))
+  }
   Remove-Item -LiteralPath (Join-Path $dst 'PAUSE') -Force -ErrorAction SilentlyContinue
   Write-Host 'PAUSE removed: the robot works on its next look (about a minute).'
   exit 0

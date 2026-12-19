@@ -247,6 +247,13 @@ do {
     else {
       $q = Invoke-RobotApi $cfg @{ action = 'queue'; from = [string]$cfg.From }
       $jobs = @($q.jobs | ForEach-Object { $_ })
+      # settings "Only": a list of Access job numbers or portal order refs. While it
+      # has anything in it, the robot works on those orders only (first tries with Andrew watching).
+      $only = @($cfg.PSObject.Properties['Only'] | ForEach-Object { $_.Value } | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { "$_".Trim().ToLower() })
+      if ($only.Count) {
+        $jobs = @($jobs | Where-Object { $only -contains "$($_.access_order_no)".ToLower() -or $only -contains "$($_.order_ref)".Trim().ToLower() })
+        $q.requests = @($q.requests | Where-Object { $_ -and $only -contains "$($_.order_no)".ToLower() })
+      }
       if ($jobs.Count) { Log "$($jobs.Count) job(s) waiting" }
       # ONE DONGLE, ONE COPY. Factory Door Pro runs in one session at a time
       # (Andrew 16 Dec). Andrew 19 Dec: the robot takes it over, as a normal
