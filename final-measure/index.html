@@ -51,6 +51,8 @@ header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:
 .brand img{height:34px;width:auto;display:block}
 #hdbtn{flex:none}#hdbtn:empty{display:none}
 .thickrow{margin-top:6px;gap:8px}.thickrow .chips{margin:0}.thickrow .chip{min-height:32px;padding:4px 12px}
+#submitted{position:fixed;inset:0;z-index:50;background:#1e8e3e;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;cursor:pointer}
+#submitted h2{font-size:40px;margin:8px 0;color:#fff}#submitted p{font-size:20px;margin:6px 0}#submitted .sm{font-size:15px;opacity:.85}#submitted .tick{font-size:84px;line-height:1}
 #hdback{flex:none}#hdback:empty{display:none}#hdback .btn{padding-left:10px;padding-right:12px}#hdback a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #kbbar{flex:none;display:flex;align-items:center;gap:8px;border:2px solid #2F6DB5;border-radius:10px;padding:1px 3px 1px 10px;margin:-4px 0;background:#F2F6FC;max-width:56%}
 #kbbar[hidden]{display:none}
@@ -969,6 +971,20 @@ function draftApply(o){
 let saveT = null;
 function touch(r){ if(r){ r.final = r.final || {}; applyOptions(r); r.final.at = Date.now(); r.final.by = (state.me || {}).name || ''; }
   state.dirty = true; draftPut(state.order); clearTimeout(saveT); saveT = setTimeout(push, 1500); paintSave(); }
+/* 1.29.1, Andrew 19 Dec: once the order is confirmed and saved to the portal the
+   screen turns green, says Order Submitted, and goes back to the job list (a tap
+   goes at once). Kept on the phone with no signal, it stays on the confirm screen. */
+function submitted(){
+  const ref = (state.order || {}).order_ref || '';
+  const el = document.createElement('div'); el.id = 'submitted'; el.setAttribute('role', 'status');
+  el.innerHTML = '<div><div class="tick">&#10003;</div><h2>Order Submitted</h2><p>' + esc(ref) + '</p><p class="sm">Back to the job list</p></div>';
+  document.body.appendChild(el); window.scrollTo(0, 0);
+  let done = false;
+  const go = async () => { if(done) return; done = true; el.remove();
+    state.view = 'list'; state.order = null; render();
+    try{ state.orders = await loadOrders(); render(); }catch(err){ toast(err.message); } };
+  el.addEventListener('click', go); setTimeout(go, 2500);
+}
 async function push(apply){
   const o = state.order; if(!o || state.saving) return;
   if(navigator.onLine === false){ paintSave(); return; }
@@ -1071,7 +1087,22 @@ const isPocket = r => /pocket/i.test(typeOf(r));
 const isGdl = r => /^gdl/i.test(typeOf(r)) || String(r.productType || '') === 'GDL' || /glissade/i.test(String(r.doorStyle || ''));
 const isBarn = r => /barn/i.test(typeOf(r));
 const BUMP_LESS = 0.75, MINI_VAL = 0.75, LEDGER_DEF = '75';
+/* 1.29.1, Andrew 19 Dec: Add Floor Strip on a bypass (a 1/2" strip) and Add Pine
+   (3/4") on an interior bypass, on by default as in Access, and on a GDL door that
+   is not the Glissade line, off unless ticked. Kept as final.floorStrip and
+   final.addPine 'yes' / 'no'. Nothing is taken off here: the Access writer takes
+   the strip off the door length and the bump stops, and the pine off a GDL door's
+   height (Access writer thread, 19 Dec). */
+const isGlissade = r => /glissade|futura|moderna|inspira/i.test(String(r.doorStyle || ''));
+const canStrip = r => isBypass(r) && !isGdl(r);
+const canPine = r => (isBypass(r) && !isGdl(r)) || (isGdl(r) && !isGlissade(r) && (isBypass(r) || isBifold(r)));
+const pineOn = r => { const v = (r.final || {}).addPine; return canPine(r) && (v === 'yes' || (v !== 'no' && !isGdl(r))); };
+const stripOn = r => canStrip(r) && (r.final || {}).floorStrip === 'yes';
 const OPT_KEYS = ['bumpStops', 'bifoldTrim', 'miniValance'];
+/* 1.29.1, Andrew 19 Dec: bump stops are on by default on every opening that has them
+   (bypass, GDL bypass and bifold); No takes them off (final.bumpStops 'no') */
+const canBump = r => (isBypass(r) && !isGdl(r)) || (isGdl(r) && (isBypass(r) || isBifold(r)));
+const bumpOn = r => canBump(r) && (r.final || {}).bumpStops !== 'no';
 /* 1.27.1, Andrew 18 Dec: finger pulls on the middle door of a 3 door bypass.
    Shown ticked when the Quotation Utility ticked it (sold.midPulls), else
    off. The tech's answer is final.midPulls 'yes' / 'no' (blank = as sold).
@@ -1084,7 +1115,7 @@ function applyOptions(r){
   const v = k => num(f[k]), less = (k, d) => v(k) != null ? String(v(k) - d) : '';
   if(isBypass(r) && !isGdl(r)){
     f.valanceW = v('wT') != null ? String(v('wT')) : '';
-    if(f.bumpStops === 'yes'){ f.bumpL = less('hL', BUMP_LESS); f.bumpR = less('hR', BUMP_LESS); }
+    if(bumpOn(r)){ f.bumpL = less('hL', BUMP_LESS); f.bumpR = less('hR', BUMP_LESS); }
     else { delete f.bumpL; delete f.bumpR; }
   }
   if(isBifold(r) && !isGdl(r)){
@@ -1119,21 +1150,32 @@ function finalFields(r){
 }
 /* 1.26: the door type options, shown in the type's card */
 const LEN_TITLES = {bumpL: 'Bump stop length, left', bumpR: 'Bump stop length, right', ledgerLen: 'Ledger board length'};
+/* 1.29.1: Add Pine and Add Floor Strip chips (see canPine / canStrip) */
+function pineStripHtml(r, gap){
+  let h = '';
+  if(canPine(r)) h += gap + '<label>Add pine</label>' + chips(YES_NO, pineOn(r) ? 'yes' : 'no', 'addPine', ' data-yn="1"') +
+    '<div class="was">' + (isGdl(r) ? 'Off unless ticked. ' : 'On unless taken off, as in Access. ') + '3/4" pine, taken off the door height in Access.</div>';
+  if(canStrip(r)) h += gap + '<label>Floor strip</label>' + chips([['yes', 'Add Floor Strip'], ['no', 'No']], stripOn(r) ? 'yes' : 'no', 'floorStrip', ' data-yn="1"') +
+    (stripOn(r) ? '<div class="was">1/2" thick, taken off the door length and both bump stops in Access.</div>' : '');
+  return h;
+}
 function optionsHtml(r){
   const f = r.final || {}, gap = '<div style="height:12px"></div>', yn = k => f[k] === 'yes' ? 'yes' : 'no';
   const shown = (l, v, why) => '<div class="kv" style="margin-top:8px"><span>' + l + '</span><span><b>' + (num(v) != null ? esc(sizeText(v)) + '"' : 'measure first') + '</b>' + (why ? ' <span class="sub">' + why + '</span>' : '') + '</span></div>';
   let h = '';
   if(isGdl(r)){
+    h += pineStripHtml(r, gap);   // 1.29.1: Add Pine on GDL doors, not the Glissade line
     if(isBypass(r) || isBifold(r)){
-      h += gap + '<label>Bump stops</label>' + chips(YES_NO, yn('bumpStops'), 'bumpStops');
-      if(f.bumpStops === 'yes') h += '<div class="grid2" style="margin-top:8px">' + padBox('bumpL', 'Bump stop, left', f.bumpL, true, 'Tap to enter the length') +
+      h += gap + '<label>Bump stops</label>' + chips(YES_NO, bumpOn(r) ? 'yes' : 'no', 'bumpStops', ' data-yn="1"');
+      if(bumpOn(r)) h += '<div class="grid2" style="margin-top:8px">' + padBox('bumpL', 'Bump stop, left', f.bumpL, true, 'Tap to enter the length') +
         padBox('bumpR', 'Bump stop, right', f.bumpR, true, 'Tap to enter the length') + '</div>';   // 1.27.3: Left and Right
     }
     return h;
   }
   if(isBypass(r)){
-    h += gap + '<label>Bump stops</label>' + chips(YES_NO, yn('bumpStops'), 'bumpStops');
-    if(f.bumpStops === 'yes') h += shown('Bump stop, left', f.bumpL, 'left height less 3/4"') + shown('Bump stop, right', f.bumpR, 'right height less 3/4"');
+    h += pineStripHtml(r, gap);   // 1.29.1
+    h += gap + '<label>Bump stops</label>' + chips(YES_NO, bumpOn(r) ? 'yes' : 'no', 'bumpStops', ' data-yn="1"');
+    if(bumpOn(r)) h += shown('Bump stop, left', f.bumpL, 'left height less 3/4"') + shown('Bump stop, right', f.bumpR, 'right height less 3/4"');
     h += shown('Valance width', f.valanceW, 'width at the top');
     if(canMidPull(r)) h += gap + '<label>Finger pulls on the middle door</label>' + chips(YES_NO, midPulls(r) ? 'yes' : 'no', 'midPulls') +
       '<div class="was">' + (soldOf(r).midPulls ? 'Ticked on the Quotation Utility.' : 'Not on the Quotation Utility. Off unless the customer wants them.') + '</div>';
@@ -1167,7 +1209,7 @@ function todo(r){
     if(!g.size) out.push('hinge size and radius'); }
   if(isBypass(r) && !f.front) out.push('which door is in front');
   if(isBifold(r) && !f.open) out.push('which way it folds');
-  if(isGdl(r) && f.bumpStops === 'yes'){   // 1.27.3: a Left and a Right length
+  if(isGdl(r) && bumpOn(r)){   // 1.27.3: a Left and a Right length
     if(num(f.bumpL) == null) out.push('left bump stop length');
     if(num(f.bumpR) == null) out.push('right bump stop length'); }
   if(!f.handle) out.push('handle confirmed');
@@ -1200,11 +1242,13 @@ function changes(r){
   if(f.swing && f.swing !== s.swing) out.push('Swing ' + (s.swing ? dirName(SWING_DIRS, s.swing) + ' to ' : '') + dirName(SWING_DIRS, f.swing));
   // 1.26: the door type options, for the review
   const L = k => num(f[k]) != null ? sizeText(f[k]) + '"' : '?';
-  if(f.bumpStops === 'yes') out.push('Bump stops left ' + L('bumpL') + ', right ' + L('bumpR'));   // 1.27.3: GDL too
+  if(bumpOn(r)) out.push('Bump stops left ' + L('bumpL') + ', right ' + L('bumpR'));   // 1.27.3: GDL too
   if(isBypass(r) && !isGdl(r) && num(f.valanceW) != null) out.push('Valance width ' + L('valanceW'));
   if(canMidPull(r) && midPulls(r) !== !!soldOf(r).midPulls) out.push('Middle door finger pulls ' + (midPulls(r) ? 'added' : 'taken off'));   // 1.27.1
   if(isBifold(r) && f.bifoldTrim === 'yes') out.push('Bifold trim left ' + L('trimL') + ', right ' + L('trimR'));
   if(isBifold(r) && f.miniValance === 'yes') out.push('Top mini valance (opening height 3/4" less)');
+  if(stripOn(r)) out.push('Floor strip added (1/2", off the door length and bump stops)');   // 1.29.1
+  if(canPine(r) && pineOn(r) !== !isGdl(r)) out.push(pineOn(r) ? 'Add pine (3/4" off the door height)' : 'No pine');
   if(isBarn(r)) out.push('Ledger board ' + sizeText(f.ledgerLen || LEDGER_DEF) + '"');
   if(f.handle === 'changed'){
     const h = f.newHandle || {};
@@ -2055,7 +2099,7 @@ document.addEventListener('click', async e => {
     if(d.set === 'hinge'){ const g = hingeOf(r);                 // 1.6: size and radius make the one hinge
       const L = libLists(r); g[d.part] = v; r.final.hSize = hingeText(g.size || (d.part === 'rad' ? L.sizes[0] : ''), g.rad || (d.part === 'size' ? L.radii[0] : ''));
       touch(r); return render(); }
-    r.final[d.set] = String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);
+    r.final[d.set] = d.yn ? v : String(r.final[d.set]) === String(v) ? '' : (d.set === 'hQty' ? +v : v);   // 1.29.1: yes / no chips keep their answer
     if(d.set === 'floorReveal') applySlab(r);   // 1.22: the floor reveal changes the slab height
     if(OPT_KEYS.indexOf(d.set) >= 0 && isThree(r)) threeToOpening(r);   // 1.26: mini valance changes the height used
     touch(r); return render();
@@ -2071,6 +2115,7 @@ document.addEventListener('click', async e => {
     await push(true);
     toast(state.dirty ? 'Confirmed on this phone. It goes to the portal when there is signal.' : 'Final measure confirmed and saved to the portal');
     if(coPreview().length || state.co){ coPending(state.order.id, true); if(!state.dirty) await coSend(); }   // 1.29
+    if(!state.dirty) return submitted();   // 1.29.1: saved, so green Order Submitted, then the job list
     return render();
   }
 });
