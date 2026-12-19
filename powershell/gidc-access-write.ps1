@@ -372,10 +372,10 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $doId = Insert $cn "DoorOrders" $v
         $made.door_order_ids += $doId; $logRows.Add("DoorOrders,$doId")
         foreach ($p in @($l.panels)) {
-          $pid = Insert $cn "DoorOrderPanels" ([ordered]@{ DoorOrderID = $doId; DoorStyleID = [int]$x.styleId
+          $panelId = Insert $cn "DoorOrderPanels" ([ordered]@{ DoorOrderID = $doId; DoorStyleID = [int]$x.styleId
             DoorModel = $(if (Str $p.model) { Str $p.model } else { $null }); DoorNumber = [int]$p.number; DoorPosition = Str $p.position
             DoorActive = B $p.active; DoorPin = B $p.pin })
-          $made.panel_ids += $pid; $logRows.Add("DoorOrderPanels,$pid")
+          $made.panel_ids += $panelId; $logRows.Add("DoorOrderPanels,$panelId")
         }
         if ($FailAfterLines -ge 0 -or $PauseAfterLines -ge 0) {
           if (-not $TestDatabase) { throw "The stop part way switches only work on a test copy." }
