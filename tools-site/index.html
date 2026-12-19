@@ -557,6 +557,11 @@ var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'admin'];
    access of its own. Ticked with no team access, the login opens the Final
    Measure app and nothing else. Administrators always can. */
 function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech' in u; }); }
+/* 3.33, Andrew 19 Dec: the change order group. Ticked people (and every
+   administrator) decide the change orders that come in from the final
+   measure: Approve No Price Change, Approve and Send to Sign, or Decline,
+   on the job in the Quotation Utility (profiles.change_order). */
+function hasCoCol(){ return PEOPLE.rows.some(function(u){ return 'change_order' in u; }); }
 var DEALER_LABEL = {dealer:'Dealer', dealer_admin:'Dealer administrator'};
 var DEALER_PICK = ['dealer', 'dealer_admin'];
 /* Also on the screen for anybody who reads it later: a dealer
@@ -718,15 +723,16 @@ function drawPeople(loading, err){
   /* One line per person: name with the address under it, then the two
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
-  var tech = hasTechCol();
+  var tech = hasTechCol(), coCol = hasCoCol();
   if(PEOPLE.rows.length && !tech)
     h += '<p class="note bad">The Measure Tech column appears once final-measure.sql has run in Supabase.</p>';
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
     (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
+    (coCol ? '<th title="Decides the change orders that come in from the final measure">Change Orders</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
     (PEOPLE.seen ? '<th title="When they last signed in, and whether they have chosen a password">Last sign in</th>' : '') +
     '<th></th></tr></thead><tbody>';
-  if(!PEOPLE.rows.length) h += '<tr><td colspan="7">Nobody yet.</td></tr>';
+  if(!PEOPLE.rows.length) h += '<tr><td colspan="8">Nobody yet.</td></tr>';
   PEOPLE.rows.forEach(function(u){
     var self = ME && u.id === ME.id;
     var editing = PEOPLE.editing === u.id;
@@ -749,6 +755,9 @@ function drawPeople(loading, err){
       (tech ? '<td class="tick" data-l="Measure Tech"><label><input type="checkbox" data-mtech="' + esc(u.id) + '"' +
         (u.measure_tech ? ' checked' : '') + (self && u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
         '><span class="lbl"> Final Measure</span></label></td>' : '') +
+      (coCol ? '<td class="tick" data-l="Change Orders"><label><input type="checkbox" data-cotick="' + esc(u.id) + '"' +
+        (u.change_order || u.role === 'admin' ? ' checked' : '') + (u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
+        '><span class="lbl"> Change Order Group</span></label></td>' : '') +
       '<td data-l="Dealer access"><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
@@ -948,10 +957,11 @@ document.addEventListener('click', function(e){
 document.addEventListener('change', function(e){
   var t = e.target, d = t.dataset || {};
   if(!PEOPLE.open) return;
-  var id = d.team || d.dealerrole || d.dealerof || d.mtech;
+  var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick;
   if(!id) return;
   var u = rowOf(id), change;
   if(d.mtech !== undefined) change = {measure_tech: !!t.checked};
+  if(d.cotick !== undefined) change = {change_order: !!t.checked};
 
   if(d.team !== undefined) change = {role: t.value || null};
   if(d.dealerrole !== undefined){
@@ -1016,6 +1026,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.32 · 18 Dec 2026</div>
+<div class="gidc-build">Tools 3.33 · 19 Dec 2026</div>
 </body>
 </html>

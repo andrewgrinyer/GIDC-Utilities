@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProlinerDoor Version="GIDC Options 5.0" Unit="inch">
+	<Project Name="KOPPENWALLER 1880" DateTime="09/19/2026 00:35:15">
+		<Measurements>
+			<Measurement Name="1">
+				<CornerPoints>No</CornerPoints>
+				<Interior>
+					<TemplateName/>
+					<OpeningTolerance Approved="Yes">0.4000</OpeningTolerance>
+					<OpeningBottomTolerance>0.7500</OpeningBottomTolerance>
+					<OpeningTopTolerance>0.4000</OpeningTopTolerance>
+					<DoorTolerance Approved="Yes">0.4000</DoorTolerance>
+					<DoorBottomTolerance>0.7500</DoorBottomTolerance>
+					<DoorTopTolerance>0.4000</DoorTopTolerance>
+					<ProlinerPosition>Outside</ProlinerPosition>
+					<SwingDirection>Inside</SwingDirection>
+					<Handing>Left</Handing>
+					<Style>Powder</Style>
+					<Thickness>1.375</Thickness>
+					<Reveal>0.0940</Reveal>
+					<TopReveal>0.0940</TopReveal>
+					<FloorReveal>0.5000</FloorReveal>
+					<FloorOffset>0.0000</FloorOffset>
+					<FloorReference>Existing</FloorReference>
+					<Hinges>
+						<Quantity>2</Quantity>
+						<Backset>0.2188</Backset>
+						<Type>3.5 Inch 0.625 R</Type>
+						<Measure>Yes</Measure>
+						<Side>Right</Side>
+					</Hinges>
+					<Locks>
+						<Quantity>1</Quantity>
+						<Backset>2.375</Backset>
+						<Type>Standard 2.375 BKST</Type>
+						<Measure>Yes</Measure>
+					</Locks>
+				</Interior>
+				<MeasurementData DateTime="2026-09-18 20:36">
+					<Layer Name="Opening">
+						<Contour Name="Active">
+							<Move>0.0992,0.0528</Move>
+							<Line>0.0846,21.5566</Line>
+							<Line>0.0886,45.9558</Line>
+							<Line>0.1006,67.1218</Line>
+							<Line>0.0981,78.8887</Line>
+							<Line>15.5362,78.9747</Line>
+							<Line>30.0814,78.9193</Line>
+							<Line>30.1654,57.7568</Line>
+							<Line>30.0948,33.7941</Line>
+							<Line>30.0580,15.5578</Line>
+							<Line>30.0803,0.0253</Line>
+							<Line>0.0992,0.0528</Line>
+						</Contour>
+					</Layer>
+					<Layer Name="Hinges">
+						<Contour Name="Active">
+							<Point>30.1099,71.7363</Point>
+							<Point>30.0612,13.3541</Point>
+						</Contour>
+					</Layer>
+					<Layer Name="Locks">
+						<Contour>
+							<Point>0.0868,34.9362</Point>
+						</Contour>
+					</Layer>
+					<BlankDoor Name="768.35x2006.60" Type="Active" Width="30.2500" Height="79.0000"/>
+					<BlankDoor Name="Minimum" Type="Active" Width="29.9575" Height="78.8359"/>
+				</MeasurementData>
+				<BlankDoorWxH_WxH>30x80</BlankDoorWxH_WxH>
+				<HingePos/>
+				<LockPos>37</LockPos>
+			</Measurement>
+		</Measurements>
+		<ProjectNumber/>
+		<Customer/>
+		<Street/>
+		<City/>
+		<Phone/>
+		<SiteContact/>
+	</Project>
+</ProlinerDoor>
+

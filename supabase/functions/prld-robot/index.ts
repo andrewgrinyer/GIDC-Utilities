@@ -27,6 +27,14 @@
 //     Stage 1 with ok and an XML: the XML goes on the order as its
 //     Proliner file (kind "proliner"), replacing the one before it.
 //     Every report is a row in prld_robot_runs.
+//       {action:"request_done", request_id, ok, message, folder, pdfs}
+//     A catch up asked for from the Cutting screen (prld_robot_requests,
+//     Andrew 19 Dec): door PDFs and the final XML for an older order.
+//     The queue answer carries these as "requests"; prld_url is empty when
+//     the portal has no PRLD for that Access order (the robot then looks
+//     for one in the order folder).
+//   A failed report may carry picture:<base64 PNG>, the screen when it
+//   failed; the email after the last try carries it.
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -104,24 +112,29 @@ Deno.serve(async (req) => {
   /* One email when the robot gives up on a PRLD (MAX_TRIES failures), so
      nothing sits waiting without anybody knowing. Same Resend account and
      sender as the order emails. */
-  async function alert(row: Record<string, unknown>, ref: string): Promise<boolean> {
+  async function alert(row: Record<string, unknown>, ref: string, picture = ""): Promise<boolean> {
     const key = Deno.env.get("RESEND_API_KEY") ?? "";
     const from = Deno.env.get("ORDER_EMAIL_FROM") ?? "";
     const to = Deno.env.get("PRLD_ROBOT_ALERT_TO") ?? "andrew@grinyer.ca";
     if (!key || !from) return false;
-    const stage = row.stage === 1 ? "make the XML from the Final Measure PRLD" : "make the door PDFs and final XML (Doors Ordered)";
+    const stage = row.stage === 1 ? "make the XML from the Final Measure PRLD"
+      : row.stage === 3 ? "make the door PDFs and final XML asked for from the Cutting screen"
+      : "make the door PDFs and final XML (Doors Ordered)";
     const text = [
       `The PRLD robot on the server could not ${stage} for ${ref || "an order"}, after ${MAX_TRIES} tries, and has stopped trying this file.`,
       "", `Why: ${row.message ?? "no reason given"}`,
       row.folder ? `Order folder: ${row.folder}` : "",
       row.project ? `Factory Door Pro project: ${row.project}` : "",
-      "", "Sending the PRLD again (Final Measure or the portal) makes it try again.",
+      picture ? "The picture attached is the Factory Door Pro screen when it stopped." : "",
+      "", row.stage === 3 ? "Pressing the button on the Cutting screen again makes it try again."
+        : "Sending the PRLD again (Final Measure or the portal) makes it try again.",
       "Ask Claude in the GIDC project to look; it can read the robot's log on the server.",
     ].filter((x) => x !== null).join("\n");
     try {
       const r = await fetch("https://api.resend.com/emails", { method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: [to], subject: `PRLD robot stopped: ${ref || "an order"}`, text }) });
+        body: JSON.stringify({ from, to: [to], subject: `PRLD robot stopped: ${ref || "an order"}`, text,
+          ...(picture && picture.length < 4_000_000 ? { attachments: [{ filename: "factory-door-pro-screen.png", content: picture }] } : {}) }) });
       return r.ok;
     } catch { return false; }
   }
@@ -199,7 +212,48 @@ Deno.serve(async (req) => {
           });
         }
       }
-      return json({ ok: true, jobs });
+      // catch ups asked for from the Cutting screen
+      const requests = [];
+      const qr = await rest(`prld_robot_requests?done_at=is.null&tries=lt.${MAX_TRIES}&order=requested_at&limit=50` +
+        `&select=id,access_order_id,order_no,client,tries`);
+      if (qr.ok) {
+        for (const q of await qr.json()) {
+          const pr = await rest(`dealer_orders?access_order_id=eq.${Number(q.access_order_id)}` +
+            `&files=cs.${encodeURIComponent('[{"kind":"prld"}]')}&select=id,order_ref,files&order=created_at.desc&limit=1`);
+          const po: Order[] = pr.ok ? await pr.json() : [];
+          const prld = (po[0]?.files ?? []).filter((f) => f.kind === "prld")
+            .sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? ""))).pop();
+          let prldUrl = "";
+          if (prld) {
+            const s = await fetch(`${url}/storage/v1/object/sign/${BUCKET}/${encodeURI(prld.path)}`,
+              { method: "POST", headers: svc({ "Content-Type": "application/json" }), body: JSON.stringify({ expiresIn: 3600 }) });
+            if (s.ok) prldUrl = `${url}/storage/v1${(await s.json()).signedURL}`;
+          }
+          requests.push({ request_id: q.id, access_order_id: q.access_order_id, order_no: q.order_no, client: q.client,
+            tries: q.tries, order_id: po[0]?.id ?? null, order_ref: po[0]?.order_ref ?? null,
+            prld_name: prld?.name ?? null, prld_path: prld?.path ?? null, prld_url: prldUrl });
+        }
+      }
+      return json({ ok: true, jobs, requests });
+    }
+
+    if (action === "request_done") {
+      const id = Number(body.request_id);
+      if (!id) return json({ error: "request_id" }, 400);
+      const g = await rest(`prld_robot_requests?id=eq.${id}&select=id,order_no,client,tries`);
+      const q = g.ok ? (await g.json())[0] : null;
+      if (!q) return json({ error: "No such request" }, 404);
+      const ok = body.ok === true;
+      const tries = Number(q.tries ?? 0) + 1;
+      const giveUp = !ok && tries >= MAX_TRIES;
+      const row = { tries, ok, message: String(body.message ?? "").slice(0, 2000) || null,
+        folder: String(body.folder ?? "") || null, pdfs: body.pdfs == null ? null : Number(body.pdfs),
+        done_at: ok || giveUp ? new Date().toISOString() : null };
+      const u = await rest(`prld_robot_requests?id=eq.${id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
+      if (!u.ok) return json({ error: `Could not note the result: ${u.status} ${await u.text()}` }, 500);
+      let emailed = false;
+      if (giveUp) emailed = await alert({ ...row, stage: 3 }, `job ${q.order_no ?? ""} ${q.client ?? ""}`.trim(), String(body.picture ?? ""));
+      return json({ ok: true, emailed });
     }
 
     if (action === "report") {
@@ -226,7 +280,7 @@ Deno.serve(async (req) => {
       if (!ins.ok) return json({ error: `Could not note the run: ${ins.status} ${await ins.text()}` }, 500);
       // the last try on this PRLD failed: the robot stops trying it, so tell Andrew
       let emailed = false;
-      if (!ok && Number(body.tries ?? 0) + 1 >= MAX_TRIES) emailed = await alert(row, String(body.order_ref ?? ""));
+      if (!ok && Number(body.tries ?? 0) + 1 >= MAX_TRIES) emailed = await alert(row, String(body.order_ref ?? ""), String(body.picture ?? ""));
       return json({ ok: true, xml_path: xmlPath, emailed });
     }
 

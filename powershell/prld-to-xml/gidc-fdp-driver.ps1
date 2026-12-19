@@ -93,7 +93,10 @@ function Get-FdpWindows {
   $cond = New-Object System.Windows.Automation.PropertyCondition($script:UIA::ProcessIdProperty, $p.Id)
   return @($script:UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond))
 }
-function Get-FdpMain { Get-FdpWindows | Where-Object { $_.Current.Name -like 'Prodim Factory Door Pro*' } | Select-Object -First 1 }
+function Get-FdpMain {   # the biggest window with the program's name (a popup may carry the name too)
+  Get-FdpWindows | Where-Object { $_.Current.Name -like 'Prodim Factory Door Pro*' } |
+    Sort-Object { $r = $_.Current.BoundingRectangle; - ($r.Width * $r.Height) } | Select-Object -First 1
+}
 function Wait-FdpReady([int] $seconds = 60) {
   # busy shows as "(Not Responding)" in the title; ready = not busy for 2 s
   $stop = (Get-Date).AddSeconds($seconds); $calm = 0
@@ -111,13 +114,48 @@ function Wait-FdpReady([int] $seconds = 60) {
 function Stop-Fdp {
   $p = Get-FdpProcess
   if ($p) { Log "Closing Factory Door Pro (pid $($p.Id))"; Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+  Close-CrashBoxes
 }
-function Start-Fdp($cfg) {
+# Andrew 19 Dec: when somebody else has Factory Door Pro open, starting it
+# here shows a popup to take the dongle over, which a normal user may do.
+# Teach mode saves a picture of that popup (0-takeover-popup.png); the robot
+# then presses the button in buttons\takeover.png on it.
+function Get-FdpPopups { @(Get-FdpWindows | Where-Object { $_.Current.Name -notlike 'Prodim Factory Door Pro*' -or ($_.Current.BoundingRectangle.Width -lt 700 -and $_.Current.BoundingRectangle.Height -lt 500) }) }
+function Start-Fdp($cfg, [switch] $Teach) {
   Stop-Fdp
   Log 'Starting Factory Door Pro'
   Start-Process -FilePath $cfg.FdpExe -WorkingDirectory (Split-Path $cfg.FdpExe -Parent) | Out-Null
-  $stop = (Get-Date).AddSeconds(90)
-  while (-not (Get-FdpMain) -and (Get-Date) -lt $stop) { Start-Sleep -Milliseconds 500 }
+  $stop = (Get-Date).AddSeconds(90); $took = $false
+  while ((Get-Date) -lt $stop) {
+    $pop = Get-FdpPopups | Select-Object -First 1
+    if ($pop -and -not $took) {
+      $h = [IntPtr]$pop.Current.NativeWindowHandle
+      Start-Sleep -Seconds 1
+      $name = $pop.Current.Name
+      Log "Factory Door Pro shows a popup '$name' (dongle in use elsewhere?)"
+      if ($Teach) {
+        $b = [GidcFdp]::Capture($h); $f = Join-Path $script:TeachDir '0-takeover-popup.png'; $b.Save($f, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+        Set-Content -LiteralPath (Join-Path $script:TeachDir '0-takeover-popup.txt') -Value ("title: " + $name + "`r`nrect: " + (([GidcFdp]::Rect($h)) -join ','))
+        Write-Host "  saved $f"
+        Read-Host 'Now click the button on that popup that takes Factory Door Pro over, then come back here and press Enter'
+      } else {
+        $file = Join-Path $script:ButtonDir 'takeover.png'
+        if (-not (Test-Path -LiteralPath $file)) { throw "Factory Door Pro is in use elsewhere and the robot has no picture of the take over button yet (teach mode)" }
+        $tpl = [Drawing.Bitmap]::FromFile($file); $img = [GidcFdp]::Capture($h)
+        $r = [GidcFdp]::Find($img, $tpl); $img.Dispose()
+        if ($r[2] -gt $script:MatchLimit) { $tpl.Dispose(); $shot = Save-Shot 'popup'; throw "Factory Door Pro showed '$name' and the take over button is not on it. Picture: $shot" }
+        $rect = [GidcFdp]::Rect($h)
+        [void][GidcFdp]::SetForegroundWindow($h)
+        [GidcFdp]::Click($rect[0] + $r[0] + [int]($tpl.Width / 2), $rect[1] + $r[1] + [int]($tpl.Height / 2), $false)
+        $tpl.Dispose()
+        Log 'Took Factory Door Pro over from the other session'
+      }
+      $took = $true
+    }
+    $m = Get-FdpMain
+    if ($m -and -not (Get-FdpPopups) -and $m.Current.BoundingRectangle.Width -ge 700) { break }
+    Start-Sleep -Milliseconds 500
+  }
   $m = Wait-FdpReady 90
   $h = [IntPtr]$m.Current.NativeWindowHandle
   [void][GidcFdp]::ShowWindow($h, 3)          # maximised, so the buttons sit where the pictures expect
@@ -137,7 +175,11 @@ function Save-Shot([string] $why) {
 }
 
 # Find a button picture on the program's window and click its middle.
+# Some pictures need a closer match: a greyed out (disabled) Export PDF is
+# only about 13 away from the live one, so it gets its own limit.
+$script:ButtonLimits = @{ 'export-pdf' = 7 }
 function Find-Button([string] $name, [int] $seconds = 15) {
+  $limit = if ($script:ButtonLimits.ContainsKey($name)) { [double]$script:ButtonLimits[$name] } else { $script:MatchLimit }
   $file = Join-Path $script:ButtonDir ($name + '.png')
   if (-not (Test-Path -LiteralPath $file)) { throw "The robot has no picture of '$name' yet (teach mode)" }
   $tpl = [Drawing.Bitmap]::FromFile($file)
@@ -147,10 +189,11 @@ function Find-Button([string] $name, [int] $seconds = 15) {
       $h = Get-FdpHandle
       $img = [GidcFdp]::Capture($h)
       $r = [GidcFdp]::Find($img, $tpl); $img.Dispose()
-      if ($r[2] -le $script:MatchLimit) {
+      if ($r[2] -le $limit) {
         $rect = [GidcFdp]::Rect($h)
         return [pscustomobject]@{ X = $rect[0] + $r[0] + [int]($tpl.Width / 2); Y = $rect[1] + $r[1] + [int]($tpl.Height / 2); Score = $r[2]; H = $h; W = $tpl.Width; Ht = $tpl.Height }
       }
+      Assert-NoSurprise "looking for '$name'"     # an error box in the way: stop now, not after the wait
       Start-Sleep -Milliseconds 700
     } while ((Get-Date) -lt $stop)
     throw "Could not find '$name' on the Factory Door Pro screen (best difference $([math]::Round($r[2],1)))"
@@ -160,6 +203,15 @@ function Click-Button([string] $name, [int] $dx = 0, [int] $dy = 0, [switch] $Do
   $b = Find-Button $name
   Log ("Click {0}{1} at {2},{3} (difference {4:N1})" -f $name, $(if ($dx -or $dy) { " +$dx,$dy" } else { '' }), ($b.X + $dx), ($b.Y + $dy), $b.Score)
   [GidcFdp]::Click($b.X + $dx, $b.Y + $dy, [bool]$Double)
+  Start-Sleep -Milliseconds 600
+}
+# Click the first row under a list header picture (rows are 30 high, so the
+# middle of the first row is 16 below the bottom of the header).
+function Click-RowBelow([string] $name) {
+  $b = Find-Button $name
+  $y = $b.Y - [int]($b.Ht / 2) + $b.Ht + $script:RowGap
+  Log ("Click first row under {0} at {1},{2}" -f $name, $b.X, $y)
+  [GidcFdp]::Click($b.X, $y, $false)
   Start-Sleep -Milliseconds 600
 }
 function Send-Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 300 }
@@ -210,13 +262,54 @@ function Wait-Gone($dlg, [int] $seconds = 30) {
   while ((Get-Date) -lt $stop) { try { [void]$dlg.Current.Name; Start-Sleep -Milliseconds 400 } catch { return } }
   throw "The '$($dlg.Current.Name)' box did not close"
 }
-# Any box the program put up that the robot did not ask for: named in the error
+# ---- error boxes ------------------------------------------------------------
+# Andrew 19 Dec: handle any box Factory Door Pro may pop up. A box the robot
+# did not ask for is never guessed at: the robot reads what it can (title, and
+# the text of an ordinary Windows message box), takes a picture, closes it
+# (OK, Close, Cancel, No, else the window's own close, else Escape), stops
+# that order and reports it. The order is tried again next round; after the
+# third failed try Andrew gets an email with the box's words and picture.
+# Boxes the robot expects (Open, Save, Select Folder, Export PDF, the replace
+# question) are handled where they are asked for and never reach here.
+function Get-BoxText($w) {
+  $t = @()
+  try {
+    $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      (New-Object System.Windows.Automation.PropertyCondition($script:UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)))
+    foreach ($e in $all) { $n = $e.Current.Name; if ($n -and $n.Trim()) { $t += $n.Trim() } }
+  } catch { }
+  return (($t | Select-Object -Unique) -join ' ')
+}
+function Close-Box($w) {
+  try { Press-DialogButton $w @('1', '2', '7') @('OK', 'Ok', 'Close', 'Cancel', 'No'); return 'pressed a button' } catch { }
+  try { $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 600; return 'closed the window' } catch { }
+  try { [void][GidcFdp]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Send-Keys '{ESC}'; return 'pressed Escape' } catch { }
+  return 'could not close it'
+}
+# Windows' own "has stopped working" box after a crash (WerFault) belongs to
+# another program; the robot closes its own session's copies.
+function Close-CrashBoxes {
+  foreach ($p in @(Get-Process -Name WerFault, WerFaultSecure -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-MySession) })) {
+    if ($p.MainWindowTitle -like '*Prodim*' -or $p.MainWindowTitle -like '*Factory Door*') {
+      Log "Closing Windows crash box '$($p.MainWindowTitle)'"; try { Stop-Process -Id $p.Id -Force } catch { }
+    }
+  }
+}
 function Assert-NoSurprise([string] $after) {
   $odd = @(Get-FdpWindows | Where-Object { $_.Current.Name -notlike 'Prodim Factory Door Pro*' })
-  if ($odd.Count) {
-    $shot = Save-Shot "surprise after $after"
-    throw ("After {0} Factory Door Pro showed a box '{1}'. Picture: {2}" -f $after, (($odd | ForEach-Object { $_.Current.Name }) -join "', '"), $shot)
+  $p = Get-FdpProcess
+  if (-not $p) { Close-CrashBoxes; throw "Factory Door Pro closed by itself while $after (crashed?)" }
+  if (-not $odd.Count) { return }
+  $shot = Save-Shot "box while $after"
+  $words = @()
+  foreach ($w in $odd) {
+    $title = $w.Current.Name; $text = Get-BoxText $w
+    $how = Close-Box $w
+    $words += ("'{0}'{1} ({2})" -f $title, $(if ($text) { ' saying "' + $text + '"' } else { '' }), $how)
+    Log ("Box while {0}: '{1}' {2}; {3}" -f $after, $title, $text, $how)
   }
+  $script:LastShot = $shot
+  throw ("While {0} Factory Door Pro showed {1}. Picture: {2}" -f $after, ($words -join ', '), $shot)
 }
 
 # ---- the steps ------------------------------------------------------------
@@ -234,7 +327,7 @@ function Invoke-FdpImport([string] $prldPath) {
 # name (a Qt list jumps to the row starting with what is typed). Proven
 # afterwards by the name the Save box suggests.
 function Select-FdpProject([string] $project) {
-  Click-Button 'project-list-header' 0 $script:FirstRowOffset
+  Click-RowBelow 'project-list-header'
   Send-Keys (Escape-Keys $project)
   Start-Sleep -Milliseconds 800
 }
@@ -271,7 +364,7 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   Send-Keys '{ENTER}'
   [void](Wait-FdpReady 60)
   [void](Find-Button 'door-list-header' 20)            # the door list is open
-  Click-Button 'door-list-header' 0 $script:FirstRowOffset
+  Click-RowBelow 'door-list-header'
   Send-Keys '^a'
   Click-Button 'export-pdf'
   $dlg = Wait-Dialog '*Folder*' 30
