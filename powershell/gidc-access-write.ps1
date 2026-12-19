@@ -213,7 +213,7 @@ function Lookups($cn) {
   $Lk.ashley         = IdByName $cn "def_Employees" "EmployeeID" "EmployeeFirstName" "Ashley"
   $Lk.productDoors   = IdByName $cn "def_ProductTypes" "ProductTypeID" "ProductTypeName" "Doors"
   $Lk.employees = @{}; foreach ($r in (Rows $cn "select EmployeeID as I, EmployeeFirstName as N from def_Employees")) { $Lk.employees[(Loose $r["N"])] = [int]$r["I"] }
-  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $Lk.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Ready to Order" }
+  $t = Find-Table $all @("def_DoorOrderStatus"); if ($t) { $Lk.doorOrderStatus = IdByName $cn $t "DoorOrderStatusID" "DoorOrderStatusName" "Incomplete" }   # what the Excel upload gives every line
   $t = Find-Table $all @("def_DoorProductionStatus"); if ($t) { $Lk.doorProdStatus = IdByName $cn $t "DoorProductionStatusID" "DoorProductionStatusName" "Order Pending" "where ProductTypeID = 1" }
   $Lk.typeTable  = Find-Table $all @("def_DoorTypes", "def_DoorType")
   $Lk.styleTable = Find-Table $all @("def_DoorStyles", "def_DoorStyle")
@@ -228,7 +228,7 @@ function Lookups($cn) {
   return $Lk
 }
 function StyleName($row) {
-  foreach ($k in @("DoorStyleMktgName", "DoorStyleMfgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
+  foreach ($k in @("DoorStyleMktgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
   return ""
 }
 function ColourName($row) {

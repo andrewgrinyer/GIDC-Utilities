@@ -163,7 +163,9 @@ $before = Counts
 $ps = (Get-Process -Id $PID).Path
 $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "gidc-access-write.ps1"),
   "-TestDatabase", $copy, "-PlanFile", $dropFile, "-WorkDir", $dir, "-KeepBackups", "1", "-PauseAfterLines", "2")
-$child = Start-Process -FilePath $ps -ArgumentList $args2 -PassThru -WindowStyle Hidden
+$args2 = $args2 | ForEach-Object { if ("$_" -match '\s') { '"' + $_ + '"' } else { $_ } }   # paths with spaces
+$cOut = Join-Path $dir "child-out.txt"; $cErr = Join-Path $dir "child-err.txt"
+$child = Start-Process -FilePath $ps -ArgumentList $args2 -PassThru -WindowStyle Hidden -RedirectStandardOutput $cOut -RedirectStandardError $cErr
 $t0 = Get-Date
 while (-not (Test-Path -LiteralPath $flag) -and -not $child.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep -Milliseconds 500 }
 if (Test-Path -LiteralPath $flag) {
@@ -179,6 +181,7 @@ if (Test-Path -LiteralPath $flag) {
 } else {
   $dropOk = $false
   Write-Host "   2. the program never reached the middle of the transaction (exited: $($child.HasExited))" -ForegroundColor Red
+  foreach ($cf in @($cOut, $cErr)) { if (Test-Path -LiteralPath $cf) { Get-Content -LiteralPath $cf | Select-Object -First 15 | ForEach-Object { Write-Host "      $_" } } }
   if (-not $child.HasExited) { Stop-Process -Id $child.Id -Force }
 }
 
@@ -199,7 +202,7 @@ try {
   Remove-Item -LiteralPath $cmp -Force
 } catch { Write-Host "   4. compact check could not run here: $($_.Exception.Message)" -ForegroundColor Yellow }
 Write-Host ("Connection drop proof: {0}" -f $(if ($dropOk) { "PASSED" } else { "FAILED" })) -ForegroundColor $(if ($dropOk) { "Green" } else { "Red" })
-Remove-Item -LiteralPath $flag, $dropFile -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $flag, $dropFile, $cOut, $cErr -ErrorAction SilentlyContinue
 
 if (-not $Keep) { Remove-Item -LiteralPath $copy -Force; Write-Host "Test copy deleted." }
 Get-ChildItem -LiteralPath $dir -Filter "*.accdb" -Recurse | Where-Object { $_.FullName -ne $copy } | Remove-Item -Force
