@@ -10282,7 +10282,10 @@ function awLine(r, i, order, house){
   /* Andrew 19 Dec: a colour changed in Final Measure wins over the sold one
      (it only reaches the line once the measure is confirmed) */
   const finalPaint = String(((r.final || {}).paintColour) || "").trim();
-  const paint = String(paintOf(finalPaint ? Object.assign({}, r, {paintColour: finalPaint}) : r, order) || "").trim();
+  let paint = String(paintOf(finalPaint ? Object.assign({}, r, {paintColour: finalPaint}) : r, order) || "").trim();
+  /* Andrew 19 Dec: STD White means the customer has not chosen a colour yet,
+     so the colour goes into Access blank */
+  if(/^std\.?\s*white$/i.test(paint)) paint = "";
   const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
   /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
   const op = String(r.opening || "").trim();
