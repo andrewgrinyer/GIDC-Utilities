@@ -222,18 +222,17 @@ function Lookups($cn) {
     if (-not $Lk[$k]) { throw "Access has no '$k' where this program expects it; nothing written." }
   }
   # the lists themselves, keyed by id, with their columns as they are
-  $Lk.types = @{};  foreach ($r in (Rows $cn "select * from [$($Lk.typeTable)]"))  { $Lk.types[[int]$r[(@($r.Keys) | Where-Object { $_ -match '^DoorTypeID$' })[0]]] = $r }
+  $Lk.types = @{};  foreach ($r in (Rows $cn "select * from [$($Lk.typeTable)]"))  { $Lk.types[[int]$r["DoorTypeID"]] = $r }
   $Lk.styles = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.styleTable)]")) { $Lk.styles[[int]$r["DoorStyleID"]] = $r }
-  $Lk.colours = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.colourTable)]")) { $idk = (@($r.Keys) | Where-Object { $_ -match 'ColourID$|ColorID$' })[0]; if ($idk) { $Lk.colours[[int]$r[$idk]] = $r } }
+  $Lk.colours = @{}; foreach ($r in (Rows $cn "select * from [$($Lk.colourTable)]")) { $Lk.colours[[int]$r["DoorColourID"]] = $r }
   return $Lk
 }
 function StyleName($row) {
-  foreach ($k in @("DoorStyleMarketingName", "DoorStyleName", "DoorStyleMfgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
+  foreach ($k in @("DoorStyleMktgName", "DoorStyleMfgName")) { if ($row.ContainsKey($k) -and -not (Blank $row[$k])) { return Str $row[$k] } }
   return ""
 }
 function ColourName($row) {
-  foreach ($k in @($row.Keys)) { if ($k -match 'Colou?rName$' -and -not (Blank $row[$k])) { return Str $row[$k] } }
-  return ""
+  return Str $row["DoorColourName"]
 }
 function Resolve-Style($Lk, $line) {
   $hint = [int]$line.styleIdHint
@@ -241,7 +240,7 @@ function Resolve-Style($Lk, $line) {
   $w = Loose $line.style
   foreach ($id in $Lk.styles.Keys) {
     $r = $Lk.styles[$id]
-    foreach ($k in @("DoorStyleMarketingName", "DoorStyleName", "DoorStyleMfgName")) { if ($r.ContainsKey($k) -and (Loose $r[$k]) -eq $w -and $w) { return [int]$id } }
+    foreach ($k in @("DoorStyleMktgName", "DoorStyleMfgName")) { if ($r.ContainsKey($k) -and (Loose $r[$k]) -eq $w -and $w) { return [int]$id } }
   }
   return $null
 }
