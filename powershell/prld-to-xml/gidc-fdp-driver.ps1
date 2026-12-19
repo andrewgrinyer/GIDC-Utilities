@@ -145,6 +145,17 @@ public static class GidcFdp {
     using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
     return bmp;
   }
+  // 19 Dec: the middle row (window y) of the picked (blue, 51 153 255) row
+  // in the column at window x, at or below window y "from"; -1 when none.
+  public static int SelectedRowY(Bitmap b, int x, int from){
+    int start = -1, end = -1;
+    for (int y = Math.Max(0, from); y < b.Height; y++){
+      var c = b.GetPixel(x, y);
+      bool blue = Math.Abs(c.R - 51) < 30 && Math.Abs(c.G - 153) < 30 && c.B > 225;
+      if (blue){ if (start < 0) start = y; end = y; } else if (start >= 0 && y - end > 2) break;
+    }
+    return (start < 0 || end - start < 8) ? -1 : (start + end) / 2;
+  }
   public static void Click(int x, int y, bool dbl){
     Unaware(); SetCursorPos(x, y); System.Threading.Thread.Sleep(80);
     for (int i = 0; i < (dbl ? 2 : 1); i++){ mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); }
@@ -341,6 +352,20 @@ function Click-RowBelow([string] $name) {
   Log ("Click first row under {0} at {1},{2}" -f $name, $b.X, $y)
   [GidcFdp]::PostClick($b.H, $b.X, $y, $false)
   Start-Sleep -Milliseconds 600
+}
+# Andrew 19 Dec: a project opens with a double click on its row (Enter does
+# nothing). Find the picked (blue) row under the list header and double click it.
+function Open-PickedRow([string] $name) {
+  $b = Find-Button $name
+  $rect = [GidcFdp]::Rect($b.H)
+  $x = $b.X - $rect[0] + 100                    # inside the Project Name column
+  $img = [GidcFdp]::Capture($b.H)
+  try { $y = [GidcFdp]::SelectedRowY($img, $x, ($b.Y - $rect[1]) + [int]($b.Ht / 2)) } finally { $img.Dispose() }
+  if ($y -lt 0) { throw 'No project is picked on the Project List, so there is nothing to open' }
+  Log ("Double click the picked row at {0},{1}" -f ($rect[0] + $x), ($rect[1] + $y))
+  [GidcFdp]::FakeActive($b.H)
+  [GidcFdp]::PostClick($b.H, $rect[0] + $x, $rect[1] + $y, $true)
+  Start-Sleep -Milliseconds 800
 }
 # 19 Dec: Factory Door Pro's lists ignore keys sent straight to its window,
 # so typing uses the real keyboard, with Factory Door Pro in front (it needs
@@ -555,7 +580,7 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
 # after the project with one PDF per door.
 function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors) {
   $start = Get-Date
-  Type-Keys '{ENTER}' ''                               # Enter opens the picked project
+  Open-PickedRow 'project-list-header'                # a double click opens the picked project
   [void](Wait-FdpReady 60)
   [void](Find-Button 'door-list-header' 20)            # the door list is open
   Click-RowBelow 'door-list-header'                   # one door picked; the Export PDF box then offers All openings
