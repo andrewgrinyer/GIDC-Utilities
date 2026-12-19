@@ -19,10 +19,13 @@
 #
 #  Safe to run twice: a second run copies the file again and changes
 #  nothing else.
-#    -Writes   set the job to write Access (only with Andrew's own yes)
+#    -Test     set the job to take portal jobs and write ONLY the TEST copy
+#              (D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb,
+#              Andrew 19 Dec: try real orders there first)
+#    -Writes   set the job to write live Access (only with Andrew's own yes)
 #    -Off      switch the job off again (gidc-job-switch -To old)
 # =====================================================================
-param([switch] $Writes, [switch] $Off)
+param([switch] $Test, [switch] $Writes, [switch] $Off)
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
 $name = 'access write'
@@ -43,7 +46,12 @@ $raw = Get-Content -LiteralPath $p -Raw
 $o = $raw | ConvertFrom-Json
 $jobs = New-Object System.Collections.ArrayList
 foreach ($j in $o.jobs) { [void]$jobs.Add($j) }   # PS 5.1: unroll, never @(x | ConvertFrom-Json)
-$args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-access-write.ps1"' + $(if ($Writes) { '' } else { ' -NoWrite' })
+if ($Test -and $Writes) { throw 'Pick -Test or -Writes, not both.' }
+$testDb = 'D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb'
+if ($Test -and -not (Test-Path -LiteralPath $testDb)) { throw "No TEST copy at $testDb (run gidc-access-test-setup.ps1 first)." }
+$args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-access-write.ps1"' +
+  $(if ($Test) { ' -TestDatabase "' + $testDb + '"' } elseif ($Writes) { '' } else { ' -NoWrite' })
+Write-Host ("Mode: " + $(if ($Test) { "TEST copy only" } elseif ($Writes) { "LIVE Access" } else { "read only (dealer details)" }))
 $have = $jobs | Where-Object { $_.name -eq $name } | Select-Object -First 1
 if ($have -and $have.arguments -eq $args2) {
   Write-Host "jobs.json already has '$name' as wanted."

@@ -43,7 +43,7 @@
 create table if not exists public.access_write_jobs (
   id            bigserial primary key,
   order_id      uuid not null references public.dealer_orders(id) on delete cascade,
-  kind          text not null check (kind in ('new', 'doors')),
+  kind          text not null,
   plan          jsonb not null,
   status        text not null default 'queued'
                 check (status in ('queued', 'taken', 'written', 'refused', 'failed', 'cancelled')),
@@ -54,6 +54,9 @@ create table if not exists public.access_write_jobs (
   taken_at      timestamptz,
   done_at       timestamptz
 );
+-- 'split' (Part 2 of a split order) added 19 Dec: the check is set here so a rerun updates it
+alter table public.access_write_jobs drop constraint if exists access_write_jobs_kind_check;
+alter table public.access_write_jobs add constraint access_write_jobs_kind_check check (kind in ('new', 'doors', 'split'));
 create index if not exists access_write_jobs_order on public.access_write_jobs (order_id, id desc);
 -- one open job per order at a time
 create unique index if not exists access_write_jobs_one_open
@@ -106,18 +109,29 @@ begin
   if coalesce(p_plan->>'order', '') <> p_order::text then
     raise exception 'The plan is for a different order.';
   end if;
-  if k is null or k not in ('new', 'doors') then raise exception 'The plan has no kind.'; end if;
+  if k is null or k not in ('new', 'doors', 'split') then raise exception 'The plan has no kind.'; end if;
   if jsonb_typeof(p_plan->'lines') <> 'array' or jsonb_array_length(p_plan->'lines') = 0 then
     raise exception 'The plan has no doors.';
   end if;
   if jsonb_typeof(p_plan->'problems') = 'array' and jsonb_array_length(p_plan->'problems') > 0 then
     raise exception 'The plan still has things to fix.';
   end if;
-  if exists (select 1 from public.access_write_jobs j where j.order_id = p_order and j.status = 'written') then
+  -- a write into the TEST copy (result.target = 'test', Andrew 19 Dec) never counts
+  if exists (select 1 from public.access_write_jobs j where j.order_id = p_order and j.status = 'written'
+              and coalesce(j.result ->> 'target', 'live') <> 'test') then
     raise exception 'This order has already been written into Access.';
   end if;
   if exists (select 1 from public.access_write_jobs j where j.order_id = p_order and j.status in ('queued', 'taken')) then
     raise exception 'This order is already waiting for the server.';
+  end if;
+  if k = 'split' then
+    -- Part 2 of a split: its own new Access job; the parent must be in Access already
+    if o.split_of is null then raise exception 'This order is not a split part.'; end if;
+    if o.access_order_id is not null then raise exception 'This split part is already linked to an Access job.'; end if;
+    if coalesce((p_plan->>'parentAccessOrderId')::bigint, -1) is distinct from
+       (select p.access_order_id::bigint from public.dealer_orders p where p.id = o.split_of) then
+      raise exception 'Write the first part into Access first (the plan names a different parent job).';
+    end if;
   end if;
   if k = 'new' and o.access_order_id is not null then
     raise exception 'This order is already linked to an Access job.';
@@ -173,7 +187,9 @@ begin
   returning * into j;
   if not found then raise exception 'Job % is not waiting for a report.', p_job; end if;
   -- a new order now has its Access job: link it, as the Link button would
-  if p_status = 'written' and j.kind = 'new' and (p_result->>'order_id') is not null then
+  -- only a write into live Access links the order (a TEST write leaves it free to write again)
+  if p_status = 'written' and j.kind in ('new', 'split') and (p_result->>'order_id') is not null
+     and coalesce(p_result ->> 'target', 'live') <> 'test' then
     update public.dealer_orders
        set access_order_id = (p_result->>'order_id')::bigint,
            access_order_no = nullif(p_result->>'order_no', '')
@@ -197,6 +213,58 @@ begin
   end loop;
   return n;
 end $$;
+
+-- ---------- 5. what the Quotation Utility job adds (Grinyer orders) -------
+-- Andrew 19 Dec: router and stop, mixed door picks (A to D), Glissade frame and
+-- insert, handles come from the job the order was made from. The signed copy
+-- (portalLines, Quotation Utility 2.99.20 on) wins; older jobs fall back to
+-- the opening's ticked door type. Keyed by opening number. Admins only.
+create or replace function public.gidc_access_job_extras(p_order uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  root uuid;
+  d jsonb;
+  out_ jsonb := '{}'::jsonb;
+  op jsonb; o jsonb; l jsonb; e jsonb; k text;
+begin
+  if not public.can_write_access() then raise exception 'Not allowed.'; end if;
+  select coalesce(x.split_of, x.id) into root from public.dealer_orders x where x.id = p_order;
+  select j.data into d
+    from public.measurement_portal_orders m join public.jobs j on j.id = m.job_id
+   where m.order_id = root limit 1;
+  if d is null then return out_; end if;
+  for op in select * from jsonb_array_elements(coalesce(d -> 'openings', '[]'::jsonb)) loop
+    for o in select * from jsonb_array_elements(coalesce(op -> 'options', '[]'::jsonb)) loop
+      continue when not coalesce((o ->> 'include')::boolean, false);
+      e := jsonb_build_object(
+        'routerStop',   coalesce(o -> 'v' ->> 'routerStop', ''),
+        'handleType',   coalesce(o -> 'v' ->> 'handleType', ''),
+        'handleStyle',  coalesce(o -> 'v' ->> 'handleStyle', ''),
+        'hwColour',     coalesce(o -> 'v' ->> 'hwColour', ''),
+        'frameColour',  coalesce(o -> 'v' ->> 'frameColour', ''),
+        'insertColour', coalesce(o -> 'v' ->> 'insertColour', ''),
+        'mix', case when coalesce((o -> 'v' ->> 'mixTypes')::boolean, false)
+                     and jsonb_typeof(o -> 'v' -> 'mix') = 'array' then o -> 'v' -> 'mix' end,
+        'from', 'openings');
+      out_ := out_ || jsonb_build_object(op ->> 'number', jsonb_strip_nulls(e));
+    end loop;
+  end loop;
+  -- the signed copy, where it carries the field
+  for l in select * from jsonb_array_elements(coalesce(d -> 'portalLines' -> 'lines', '[]'::jsonb)) loop
+    e := coalesce(out_ -> (l ->> 'opening'), '{}'::jsonb);
+    foreach k in array array['routerStop', 'handleType', 'handleStyle', 'hwColour', 'frameColour', 'insertColour'] loop
+      if l ? k then e := e || jsonb_build_object(k, coalesce(l ->> k, '')); end if;
+    end loop;
+    if l ? 'mix' then
+      e := (e - 'mix') || case when jsonb_typeof(l -> 'mix') = 'array' then jsonb_build_object('mix', l -> 'mix') else '{}'::jsonb end;
+    end if;
+    if l ? 'routerStop' then e := e || '{"from": "signed"}'::jsonb; end if;
+    out_ := out_ || jsonb_build_object(l ->> 'opening', e);
+  end loop;
+  return out_;
+end $$;
+revoke all on function public.gidc_access_job_extras(uuid) from public, anon;
+grant execute on function public.gidc_access_job_extras(uuid) to authenticated;
 
 revoke all on function public.gidc_access_write_queue(uuid, jsonb) from public, anon;
 revoke all on function public.gidc_access_write_cancel(bigint) from public, anon;

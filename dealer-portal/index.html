@@ -10292,8 +10292,14 @@ async function awLoad(o){
   if(!isAdmin() || !o || !o.id) return;
   try{
     const r = await sb("/rest/v1/access_write_jobs?select=id,kind,status,message,result,requested_at,done_at&order_id=eq." +
-      encodeURIComponent(o.id) + "&order=id.desc&limit=1", {headers: headers()});
-    if(r.ok){ const j = await r.json(); state.aw.job = (j && j[0]) || null; }
+      encodeURIComponent(o.id) + "&order=id.desc&limit=20", {headers: headers()});
+    if(r.ok){
+      const j = await r.json();
+      state.aw.job = (j && j[0]) || null;
+      /* Andrew 19 Dec: a write into the TEST copy never counts as done; only a
+         write into live Access stops the button */
+      state.aw.live = (j || []).find(x => x.status === "written" && !awIsTest(x)) || null;
+    }
     else state.aw.missing = true;                 // access-write.sql not run yet
     const code = String(o.customer_name || "").trim();
     if(code){
@@ -10305,18 +10311,22 @@ async function awLoad(o){
 }
 const AW_WORDS = {queued: "Waiting for the server", taken: "The server is writing it",
   written: "Written into Access", refused: "Refused by the server", failed: "Failed", cancelled: "Cancelled"};
+const awIsTest = j => !!(j && j.result && j.result.target === "test");
 function awPanel(o){
   if(!isAdmin() || !o.id) return "";
   const a = state.aw || {};
   let h = '<div class="alink"><label class="rlab">Write To Access</label>';
   if(a.missing) return h + '<p class="hint" style="margin:0">Not set up yet: sql/access-write.sql has not been run.</p></div>';
   const j = a.job;
-  if(j) h += '<p class="hint" style="margin:0 0 8px"><b>' + esc(AW_WORDS[j.status] || j.status) + "</b>" +
+  const test = j && awIsTest(j);
+  if(j) h += '<p class="hint" style="margin:0 0 8px"><b>' + esc(AW_WORDS[j.status] || j.status) + (test ? " into the TEST copy of Access" : "") + "</b>" +
     (j.message ? " \u00b7 " + esc(j.message) : "") +
-    (j.result && j.result.order_no ? " \u00b7 Access job " + esc(j.result.order_no) : "") + "</p>";
+    (j.result && j.result.order_no ? " \u00b7 " + (test ? "TEST " : "") + "Access job " + esc(j.result.order_no) : "") +
+    (test && j.status === "written" ? ". Open it with Grinyer TEST 2.9.4. It is not in live Access yet." : "") + "</p>";
+  if(a.live && a.live !== j) h += '<p class="hint" style="margin:0 0 8px"><b>In live Access</b> \u00b7 ' + esc(a.live.message || "") + "</p>";
   const busy = j && (j.status === "queued" || j.status === "taken");
   if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
-  else if(!(j && j.status === "written"))
+  else if(!a.live)
     h += '<p class="hint" style="margin:0 0 8px">Shows exactly what goes where in Access first. Nothing is written until you press Write on that screen.</p>' +
          '<button class="btn" data-awprev="1">Write To Access\u2026</button>';
   return h + "</div>";

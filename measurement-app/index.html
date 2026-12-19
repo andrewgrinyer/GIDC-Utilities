@@ -4629,7 +4629,12 @@ function portalLines(job){
         swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || '',
         // 2.99.19, Andrew 18 Dec: middle door finger pulls go on to Final Measure and the Cutting screen
         // (default off; never shown on the dealer portal)
-        midPulls: !!(o.v.midPulls && canMidPull(op, o))
+        midPulls: !!(o.v.midPulls && canMidPull(op, o)),
+        // 2.99.20, Andrew 19 Dec: Write To Access fills these on Grinyer orders
+        routerStop: f('routerStop'),
+        frameColour: isGdl(o) ? (o.v.frameColour || '') : '',
+        insertColour: isGdl(o) ? (o.v.insertColour || '') : '',
+        mix: isMix(op, o) ? o.v.mix.map(m => ({style: m.style || '', product: m.product || '', insert: m.insert || ''})) : null
       });
     }));
     return out;
@@ -10222,6 +10227,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.19 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.20 · 19 Dec 2026</div>
 </body>
 </html>

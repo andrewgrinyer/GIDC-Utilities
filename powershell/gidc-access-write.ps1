@@ -265,7 +265,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $backup = Backup $jobId
   Log "job ${jobId}: backup $backup"
   $cn = Open-Db $WriteDatabase -Write
-  $made = [ordered]@{ backup = $backup; door_order_ids = @(); panel_ids = @() }
+  $made = [ordered]@{ target = $(if ($TestDatabase) { "test" } else { "live" }); database = $WriteDatabase; backup = $backup; door_order_ids = @(); panel_ids = @() }
   $logRows = New-Object System.Collections.Generic.List[string]
   try {
     $Lk = Lookups $cn
@@ -435,6 +435,7 @@ function Do-Job($job) {
   } catch {
     $r = @{ status = "failed"; message = "Nothing written (the transaction was rolled back): " + $_.Exception.Message }
   }
+  if ($TestDatabase) { $r.message = "TEST copy: " + $r.message }
   Log "job $($saved.id): $($r.status) $($r.message)"
   Say ("job {0}: {1} {2}" -f $saved.id, $r.status, $r.message) $(if ($r.status -eq "written") { "Green" } else { "Yellow" })
   $res = if ($r.result) { $r.result } else { $null }
