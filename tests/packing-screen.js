@@ -117,6 +117,8 @@ function rest(url, body) {
   await shot('8-wrong-pallet-built.png');
   await scan('99999');
   ok(/not on any open pallet/.test(await toast()), 'an unknown sticker is refused');
+  await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(700);
+  ok(/Only a door with no sticker/.test(await toast()) && (await nextNo()) === '2', 'tapping a door that has a sticker is refused: ' + await toast());
   await scan(L(5001, '4')[1]);
   // the rest of the loading in packing list order
   const order = await page.$$eval('tr[data-row]', e => e.map(x => x.getAttribute('data-row')));
@@ -134,6 +136,7 @@ function rest(url, body) {
   ok(/Benech 1P/.test(await toast()), 'the passive leaf sticker ticks 1P');
   await scan(L(5001, '2')[0]); await scan(L(5002, '3')[0]); await scan(L(5002, '7')[0]);
   ok(/Pattani/.test(await page.textContent('.next .who')), 'only Pattani is left, with no sticker');
+  // a door with a sticker cannot be ticked by hand
   // Pattani by hand
   await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(900);
   ok(/All 10 on/.test(await toast()), 'hand tick on the last row: all 10 on: ' + await toast());

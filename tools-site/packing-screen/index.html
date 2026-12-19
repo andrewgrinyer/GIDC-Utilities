@@ -26,8 +26,10 @@
   shipped). The packing order is the portal's own packing list
   (packseq.js, copied from the portal). The stickers are the Access
   DoorOrderPanelID, found through cut_orders by the order's Access link;
-  a row with no sticker found can be ticked by tapping its box.
-  Everything is kept in Supabase (sql/packing.sql). Access is not written.
+  only a row with no sticker in Access can be ticked by tapping its box
+  (Andrew 18 Dec: the scan proves the door is there).
+  Everything is kept in Supabase (sql/packing.sql). A packed pallet's door lines go to
+  Ready for Install in Access through the cutting server program (sql/door-status.sql, 19 Dec).
 -->
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
@@ -284,7 +286,7 @@ function render(){
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
-      var off = pass === 'check' && !r.on;
+      var off = (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
       var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
       return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
@@ -385,8 +387,9 @@ function scan(code){
   return mark(b, r, 'check', s, code, '');
 }
 
-/* tapping a box: an empty box ticks the row by hand (for a door with no
-   sticker, or one that will not scan); a ticked box takes its ticks back */
+/* tapping a box: an empty box ticks the row by hand ONLY when Access has no
+   sticker for that door (Andrew 18 Dec: the scan proves the door is there);
+   a ticked box takes its ticks back */
 function tap(key, pass){
   var b = cur(); if (!b) return Promise.resolve();
   var r = b.rows.filter(function(x){ return x.key === key; })[0]; if (!r) return Promise.resolve();
@@ -399,7 +402,9 @@ function tap(key, pass){
   if (b.phase === 'packed') { toast('info', 'Pallet ' + b.p.name + ' is packed. Undo the last check to open it again.'); return Promise.resolve(); }
   if (pass === 'check' && !r.on) { beep(false); toast('bad', 'Put ' + r.pack + ' on first'); return Promise.resolve(); }
   if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
-  if (r.stickers.length && !confirm('Tick ' + desc(r) + ' by hand, without scanning its sticker?')) return Promise.resolve();
+  /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be
+     ticked by hand only when Access has no sticker for that door */
+  if (r.stickers.length) { beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve(); }
   var warn = pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
   return mark(b, r, pass, null, null, warn);
 }

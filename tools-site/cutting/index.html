@@ -95,6 +95,8 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 #mis input{font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px}
 #mis .mb{display:flex;justify-content:flex-end;gap:10px}#mis .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
 #mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
+.mkdraw{width:100%;margin:0 0 8px;padding:7px;border-radius:8px;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer}.mkdraw:disabled{opacity:.5;cursor:default}
+.rb{font-size:12px;font-weight:700;border-radius:6px;padding:2px 6px;margin:3px 0;display:inline-block}.rb.wait{background:#fef9c3;color:#854d0e}.rb.ok{background:#dcfce7;color:#166534}.rb.bad{background:#fee2e2;color:#b91c1c}
 .note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
 </style>
@@ -108,7 +110,7 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 </div>
 <div id="stale"></div>
 <div class="main">
-  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><div id="orders"></div>
+  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><button id="mkdraw" class="mkdraw" style="display:none">Make Missing Drawings</button><div id="orders"></div>
     <p class="note">Arrows go to earlier and later cut days. A scan finds its own order: it does not matter which side is open.</p></div>
   <div class="pane" id="paneL"></div>
   <div class="pane" id="paneR"></div>
@@ -242,6 +244,7 @@ function load(){
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
     loadMid();
+    loadRobot();
   });
 }
 // Middle door finger pulls on 3 door bypass (Quotation Utility tick, Final Measure wins).
@@ -298,12 +301,13 @@ function render(){
     h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(o.client) + '</div>' +
          (words.length ? '<div class="m"><b>Cut ' + esc(nice(o.cut_date)) + '</b></div>' : '') +
          '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
-         '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
+         robotNote(o) + '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
          (side ? '<span class="tag" style="background:' + SIDES[side].colour + '">OPEN ' + SIDES[side].name + '</span>'
                : '<div class="btns"><button data-open="L" data-id="' + o.access_order_id + '">Open Left (manual)</button><button data-open="R" data-id="' + o.access_order_id + '">Open Right (CNC)</button></div>') +
          '</div>';
   });
   var ol = document.getElementById('orders'); if (ol._h !== h) { ol._h = h; ol.innerHTML = h; }
+  robotButton();
   renderPane('L'); renderPane('R');
 }
 function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
@@ -321,7 +325,9 @@ function renderPane(side){
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
   var h = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
           '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
-          '<div class="p">' + p.n + ' / ' + p.of + ' cut</div><button class="x" data-close="' + side + '">Close</button></div>';
+          '<div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
+          (ROBOT.can && o.folder_found && missingDrawings(o) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">Make Drawings</button>' : '') +
+          '<button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
        (cutN + misN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(' and ') : 'Show all (' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(', ') + ')') + '</button>' : '') + '</div>';
@@ -630,8 +636,10 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('#mkdraw,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
+  if (t.id === 'mkdraw') return robotAsk(robotTargets());
+  if (t.dataset.robot) { var ro = orderById(Number(t.dataset.robot)); return robotAsk(ro ? [ro] : []); }
   if (t.dataset.miscut) return misOpen(t.dataset.miscut, t.dataset.key);
   if (t.dataset.mreason) { MIS.reason = t.dataset.mreason; return misDraw(); }
   if (t.id === 'missend') return misSend();
@@ -679,6 +687,51 @@ function tick(side, key){
   var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
   modal = false;
   if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null);
+}
+
+/* ---------- Make Missing Drawings (Andrew 19 Dec, admins only) --------------------
+   Older orders never went through the PRLD robot, so their swing door PDFs are
+   missing. The button asks the server robot to make them (sql/prld-robot.sql);
+   each order shows where its request is at. */
+var ROBOT = { can: null, req: {} };
+function missingDrawings(o){
+  return (o.lines || []).filter(function(l){ return inList(SWING, l.type_id) && !filePath(o, l); }).length;
+}
+function loadRobot(){
+  var first = ROBOT.can === null ? rpc('can_request_prld_robot', {}).then(function(v){ ROBOT.can = v === true; }).catch(function(){ ROBOT.can = false; }) : Promise.resolve();
+  first.then(function(){
+    if (!ROBOT.can) return;
+    return rpc('gidc_prld_robot_requests', {}).then(function(rows){
+      var m = {}; (rows || []).forEach(function(r){ var k = r.access_order_id; if (!m[k] || String(r.requested_at) > String(m[k].requested_at)) m[k] = r; });
+      var was = JSON.stringify(ROBOT.req); ROBOT.req = m;
+      if (JSON.stringify(m) !== was) render(); else robotButton();
+    });
+  }).catch(function(){});
+}
+function robotNote(o){
+  if (!ROBOT.can) return '';
+  var r = ROBOT.req[o.access_order_id], miss = missingDrawings(o);
+  if (r && !r.done_at) return '<div class="rb wait">Drawings: asked the robot' + (r.tries ? ', try ' + esc(r.tries) : '') + '</div>';
+  if (r && r.ok) return miss ? '<div class="rb bad">Robot done, still ' + miss + ' missing</div>' : '<div class="rb ok">Drawings made by the robot</div>';
+  if (r && r.done_at && !r.ok) return '<div class="rb bad">Robot failed: ' + esc(r.message || 'no reason given') + '</div>';
+  return '';
+}
+function robotTargets(){
+  var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
+  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && missingDrawings(o) && !(r && !r.done_at); });
+}
+function robotButton(){
+  var b = document.getElementById('mkdraw'); if (!b) return;
+  var n = ROBOT.can ? robotTargets().length : 0;
+  b.style.display = ROBOT.can ? '' : 'none';
+  b.disabled = !n; b.textContent = n ? 'Make Missing Drawings (' + n + ' order' + (n > 1 ? 's' : '') + ')' : 'No Drawings Missing';
+}
+function robotAsk(orders){
+  if (!orders.length) return;
+  rpc('gidc_prld_robot_request', { p_orders: orders.map(function(o){ return { order_id: o.access_order_id, order_no: o.order_no, client: o.client }; }) })
+    .then(function(r){ toast('ok', 'The robot will make the missing drawings for ' + orders.length + ' order' + (orders.length > 1 ? 's' : '') + '. It checks about every minute.'); loadRobot(); })
+    .catch(function(e){ toast('bad', e.message); });
+  box.focus();
 }
 
 /* ---------- mis-cut, reorder required (Andrew 18 Dec) ---------------------------
@@ -740,7 +793,7 @@ function misSettle(how, id){
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
-  load().then(function(){ poll(); setInterval(poll, 5000); }).catch(function(e){ toast('bad', 'Could not load the cut schedule: ' + e.message); });
+  load().then(function(){ poll(); setInterval(poll, 5000); setInterval(loadRobot, 30000); }).catch(function(e){ toast('bad', 'Could not load the cut schedule: ' + e.message); });
   box.focus();
 }
 start();
