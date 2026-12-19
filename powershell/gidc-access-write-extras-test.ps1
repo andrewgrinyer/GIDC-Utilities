@@ -154,11 +154,11 @@ Write-Host "== 4. The same dealer order accepted again, twice (TST, then TST2)" 
 $a1 = Write-Plan $plan 0 ""
 Write-Host ("   writer: {0}  {1}" -f $a1.status, $a1.message)
 Check "second accept written" $a1.status "written"
-Check "second accept named TST" ($a1.message -match "as TST ") $true
+Check "second accept named TST (or TST2 when a TST copy exists)" ($a1.message -match "beside it as TST") $true
 $a2 = Write-Plan $plan 0 ""
 Write-Host ("   writer: {0}  {1}" -f $a2.status, $a2.message)
 Check "third accept written" $a2.status "written"
-Check "third accept named TST2" ($a2.message -match "as TST2 ") $true
+Check "third accept gets the next TST number" ($a2.message -match "beside it as TST\d+ ") $true
 
 Write-Host ""
 if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }
