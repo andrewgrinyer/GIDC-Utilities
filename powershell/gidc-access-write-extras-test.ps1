@@ -132,4 +132,22 @@ try {
 } finally { $cn.Close() }
 
 Write-Host ""
+Write-Host "== 3. A Grinyer order into a job that already has doors (TEST copy beside it)" -ForegroundColor Cyan
+$dp = Copy-Line $plan
+Set-P $dp "kind" "doors"; Set-P $dp "order" "00000000-0000-0000-0000-0000000e0003"; Set-P $dp "accessOrderId" ([int]$first.order_id); Set-P $dp "house" $true
+$dp.lines = @($l1)
+$t = Write-Plan $dp 0 ""
+Write-Host ("   writer: {0}  {1}" -f $t.status, $t.message) -ForegroundColor $(if ($t.status -eq "written") { "Green" } else { "Yellow" })
+Check "written beside it" $t.status "written"
+if ($t.status -eq "written") {
+  $cn = Open-Db $Target
+  try {
+    Check "first job untouched (2 lines)" ([int](One $cn "select count(*) as N from DoorOrders where OrderID = $($first.order_id)")["N"]) 2
+    $ce = One $cn "select e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($t.result.order_id)"
+    Check "copy's Last Name starts with TST TST" ((Str $ce["L"]).StartsWith("TST TST")) $true
+    Check "copy job has 1 line" ([int](One $cn "select count(*) as N from DoorOrders where OrderID = $($t.result.order_id)")["N"]) 1
+  } finally { $cn.Close() }
+}
+
+Write-Host ""
 if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }
