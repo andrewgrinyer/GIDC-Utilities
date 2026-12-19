@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProlinerDoor Version="GIDC Options 5.0" Unit="inch">
+	<Project Name="SMITH 8999" DateTime="10-12-2026 02:25:04">
+		<Measurements>
+			<Measurement Name="3">
+				<CornerPoints>No</CornerPoints>
+				<Interior>
+					<TemplateName/>
+					<OpeningTolerance Approved="Yes">0.4000</OpeningTolerance>
+					<OpeningBottomTolerance>0.7500</OpeningBottomTolerance>
+					<OpeningTopTolerance>0.4000</OpeningTopTolerance>
+					<DoorTolerance Approved="Yes">0.4000</DoorTolerance>
+					<DoorBottomTolerance>0.7500</DoorBottomTolerance>
+					<DoorTopTolerance>0.4000</DoorTopTolerance>
+					<ProlinerPosition>Outside</ProlinerPosition>
+					<SwingDirection>Inside</SwingDirection>
+					<Handing>Left</Handing>
+					<Style>Bed 1</Style>
+					<Thickness>1.375</Thickness>
+					<Reveal>0.0940</Reveal>
+					<TopReveal>0.0940</TopReveal>
+					<FloorReveal>0.5000</FloorReveal>
+					<FloorOffset>0.0000</FloorOffset>
+					<FloorReference>Existing</FloorReference>
+					<Hinges>
+						<Quantity>2</Quantity>
+						<Backset>0.2188</Backset>
+						<Type>3 Inch 0.625 R</Type>
+						<Measure>Yes</Measure>
+						<Side>Right</Side>
+					</Hinges>
+					<Locks>
+						<Quantity>1</Quantity>
+						<Backset>2.375</Backset>
+						<Type>Standard 2.375 BKST</Type>
+						<Measure>Yes</Measure>
+					</Locks>
+				</Interior>
+				<HingePos/>
+				<LockPos>36</LockPos>
+			</Measurement>
+			<Measurement Name="4">
+				<CornerPoints>No</CornerPoints>
+				<InteriorDouble>
+					<TemplateName/>
+					<OpeningTolerance Approved="Yes">0.4000</OpeningTolerance>
+					<OpeningBottomTolerance>0.7500</OpeningBottomTolerance>
+					<OpeningTopTolerance>0.4000</OpeningTopTolerance>
+					<DoorTolerance ActiveApproved="Yes" PassiveApproved="Yes">0.4000</DoorTolerance>
+					<DoorBottomTolerance>0.7500</DoorBottomTolerance>
+					<DoorTopTolerance>0.4000</DoorTopTolerance>
+					<ProlinerPosition>Outside</ProlinerPosition>
+					<SwingDirection>Outside</SwingDirection>
+					<Handing>Left</Handing>
+					<Style>Den</Style>
+					<Thickness>1.375</Thickness>
+					<Reveal>0.0940</Reveal>
+					<TopReveal>0.0940</TopReveal>
+					<FloorReveal>0.5000</FloorReveal>
+					<FloorOffset>0.0000</FloorOffset>
+					<FloorReference>Existing</FloorReference>
+					<Hinges>
+						<Quantity>2</Quantity>
+						<Backset>0.2188</Backset>
+						<Type>3 Inch 0.625 R</Type>
+						<Measure>Yes</Measure>
+					</Hinges>
+					<Locks>
+						<Quantity>1</Quantity>
+						<Backset>2.375</Backset>
+						<Type>Dummy Sch Cust 2.375 BKST</Type>
+						<PassiveType>Dummy Sch Cust 2.375 BKST</PassiveType>
+					</Locks>
+					<ActiveSide>Left</ActiveSide>
+					<SwingType/>
+					<Type>Symmetrical</Type>
+					<Split>0.0000</Split>
+					<Astragal>0.0000</Astragal>
+				</InteriorDouble>
+				<HingePos/>
+				<LockPos>36</LockPos>
+			</Measurement>
+			<Measurement Name="5">
+				<CornerPoints>No</CornerPoints>
+				<Interior>
+					<TemplateName/>
+					<OpeningTolerance Approved="Yes">0.4000</OpeningTolerance>
+					<OpeningBottomTolerance>0.7500</OpeningBottomTolerance>
+					<OpeningTopTolerance>0.4000</OpeningTopTolerance>
+					<DoorTolerance Approved="Yes">0.4000</DoorTolerance>
+					<DoorBottomTolerance>0.7500</DoorBottomTolerance>
+					<DoorTopTolerance>0.4000</DoorTopTolerance>
+					<ProlinerPosition>Outside</ProlinerPosition>
+					<SwingDirection>Inside</SwingDirection>
+					<Handing>Right</Handing>
+					<Style>Bath</Style>
+					<Thickness>1.375</Thickness>
+					<Reveal>0.0940</Reveal>
+					<TopReveal>0.0940</TopReveal>
+					<FloorReveal>0.5000</FloorReveal>
+					<FloorOffset>0.0000</FloorOffset>
+					<FloorReference>Existing</FloorReference>
+					<Hinges>
+						<Quantity>3</Quantity>
+						<Backset>0.2188</Backset>
+						<Type>3.5 Inch 0.625 R</Type>
+						<Measure>Yes</Measure>
+						<Side>Left</Side>
+					</Hinges>
+					<Locks>
+						<Quantity>1</Quantity>
+						<Backset>2.375</Backset>
+						<Type>Standard 2.375 BKST</Type>
+						<Measure>Yes</Measure>
+					</Locks>
+				</Interior>
+				<HingePos/>
+				<LockPos>36</LockPos>
+			</Measurement>
+		</Measurements>
+		<ProjectNumber>8999</ProjectNumber>
+		<Customer>Mary Smith</Customer>
+		<Street>12 Elm St</Street>
+		<City>Barrie</City>
+		<Phone/>
+		<SiteContact/>
+	</Project>
+</ProlinerDoor>

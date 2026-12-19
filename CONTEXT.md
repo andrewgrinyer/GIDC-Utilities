@@ -280,6 +280,11 @@ DISANTI order. Still open: whether the measurer numbers to match the
 contract's opening numbers or counts sequentially over what they
 measured. The DISANTI widths fit the sequential reading perfectly.
 
+**Proliner PRLD files (18 Dec 2026).** The newer Proliner on the GIDC
+Options 5.0 library takes and gives only PRLD. The format is worked out in
+`docs/prld-format.md`; `tools-site/prld/` converts PRLD to XML (identical to
+Factory Door Pro's export) and XML to PRLD, swing doors only.
+
 **Astragals.** A double swing dummy gets none. A double swing gets an
 astragal. A double swing with a value above zero in the astragal field
 gets a T astragal. Doors with no price in the hollow section of the list
@@ -331,6 +336,13 @@ not an error, which hid two silent failures. An RPC without
 - Access cannot push, so gidc-production-board-sync.ps1 runs all the time (task "GIDC production board", at start up and checked every 10 minutes), reads every 20 s, sends a snapshot only when it changed, a heartbeat every 3 min. The page polls production_board_state.revision every 5 s (no supabase-js on the tools site) and shows red when the heartbeat is over 10 min old.
 
 - Schedule Viewer (Tools 3.19, Andrew 15 Dec 2026): tools.gidc.ca/schedule/, tile under Project Management, who: team. A copy of the board (Board 1.7) with arrows at the top: each press moves both weeks one week back or forward (left and right arrow keys too, T or This Week goes back; #w=N in the address keeps the place). Andrew: the board itself gets no arrows, so board/index.html is untouched. The sync's window is now 4 weeks back to 8 weeks ahead (-WeeksBack, -WeeksAhead in gidc-production-board-sync.ps1; it was this week and next), the arrows stop at production_board_state.window_from / window_to, and the board still reads only its two weeks.
+
+### Finishing screen (Tools 3.27, Andrew 18 Dec 2026; 3.29 Final Sand; 3.31 Prime and Paint are separate tabs)
+- tools.gidc.ca/finishing/, Production tile, admin, user, manufacturing (can_use_finishing()). Made for an iPad with a barcode scanner (scan box has inputmode none so the iPad keyboard stays down; keys anywhere go to it). Doors are sanded twice (Andrew 18 Dec): tabs in shop order: Initial Sand (scan or tap each door; tap again takes it back), Prime (one button per order: initial sanded doors to Primed; Done Today with Undo), Final Sand (like Initial Sand, for primed doors), Paint (one button per order: final sanded doors to Painted; Done Today with Undo), QC (scan passes; Pass or Fail per door; Fail = Repaint (back to Final Sand, then Paint) or Quality Hold, optional note).
+- Orders and stickers come from the Cutting screen's cut_orders and cut_scans (sticker = DoorOrderPanelID). Marks in finish_marks (sql/finishing.sql), one row per door; finish_stage(): 0 not cut, 1 cut, 2 initial sanded, 3 primed (Primed, Repaint), 4 final sanded, 5 painted, 6 QC passed (Final QC Completed, Hardware Installed, Ready for Install), 7 Quality Hold; the newest live mark wins over Access except it never moves a door back, but a QC fail does. Initial sand refuses a door not marked cut.
+- Andrew 18 Dec: only orders marked as cut show (any door scanned on Cutting, or Access at Cut or later), until every door passed QC. Lists sort by Prime day (production_board_lines), else cut day.
+- ACCESS IS NOT WRITTEN YET (Andrew 18 Dec: he tests first). Next: a server step, the 16 Dec way, that writes finish_marks state new into DoorOrders.DoorProductionStatusID when every panel of a line has reached the step.
+- Tests: sql/tests/finishing.sh after; tests/finishing-screen.js drives the page against that local database.
 
 ## 5. Open items
 

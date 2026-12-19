@@ -56,6 +56,7 @@ body.fs .sched{display:none}
 .empty{color:#666;font-size:14px;padding:8px 2px}
 .pane{flex:1;display:flex;flex-direction:column;padding:8px 10px;min-width:0;min-height:0}
 .pane+.pane{padding-left:0}
+.ptop{display:contents}
 .ph{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:7px 10px}
 .side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
 .ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
@@ -82,6 +83,18 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 .info{flex:1;font-size:14.5px;display:flex;flex-direction:column;gap:7px;min-width:180px;overflow:hidden}
 .info .big{font-size:21px;font-weight:800}.chip{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:700;margin:2px 4px 2px 0;background:#eef2f7}
 .pg{display:flex;gap:6px;flex-wrap:wrap}.pg button{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer}.pg button.on{background:#111;color:#fff}
+.misbtn{align-self:flex-start;background:#fff;color:#C80000;border:2px solid #C80000;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer}
+.misbox{background:#C80000;color:#fff;border-radius:8px;padding:8px 10px;font-weight:600}.misbox b{font-size:17px}.misbox .s{font-size:12.5px;opacity:.9}
+.misbox .mb{display:flex;gap:6px;margin-top:6px}.misbox button{background:#fff;color:#C80000;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer}
+tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#C80000;color:#fff}tr.mis .acc{background:#C80000;color:#fff}
+#mis{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+#mis .mcard{background:#fff;border-radius:14px;padding:22px 24px;width:min(560px,92vw);display:flex;flex-direction:column;gap:12px}
+#mis h2{margin:0;color:#C80000}#mis .s{color:#555;font-size:14px}
+#mis .rs{display:flex;flex-wrap:wrap;gap:8px}#mis .rs button{border:2px solid #ccc;background:#fff;border-radius:9px;padding:9px 14px;font-size:16px;font-weight:700;cursor:pointer}
+#mis .rs button.on{border-color:#C80000;background:#C80000;color:#fff}
+#mis input{font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px}
+#mis .mb{display:flex;justify-content:flex-end;gap:10px}#mis .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
+#mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
 .note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
 </style>
@@ -109,7 +122,7 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-worker-3.11
 var SIDES = { L: { name: 'LEFT · MANUAL', colour: '#9333ea' }, R: { name: 'RIGHT · CNC', colour: '#2563eb' } };
 var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], BYPASS = [4], PIVOT = [9, 10];
 var state = { orders: [], scans: [], files: {}, day: null, open: { L: null, R: null }, sel: { L: null, R: null },
-              rev: -1, lastSeen: null, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
+              rev: -1, lastSeen: null, dsig: { L: null, R: null }, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
 try { var saved = JSON.parse(localStorage.getItem('gidc:cutting') || '{}'); state.open = saved.open || state.open; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:cutting', JSON.stringify({ open: state.open })); } catch (e) {} }
 
@@ -179,6 +192,8 @@ function cutInAccess(l){ var s = String(l.status || '').trim().toLowerCase(); re
 function doneOf(it){
   var live = liveScans();
   if (cutInAccess(it.line)) return { n: it.kind === 'door' ? 1 : it.need, of: it.kind === 'door' ? 1 : it.need, scans: [], access: it.line.status };
+  /* Andrew 18 Dec: a mis-cut door leaves this order (it is remade as a Part 2) */
+  if (it.kind === 'door' && state.mis && state.mis[it.panel.id]) return { n: 0, of: 0, scans: [], miscut: state.mis[it.panel.id] };
   if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
   var t = live.filter(function(x){ return x.kind === 'trim' && x.door_order_id === it.line.id; });
   return { n: Math.min(t.length, it.need), of: it.need, scans: t };
@@ -212,9 +227,17 @@ function load(){
   return Promise.all([
     api('/rest/v1/cut_orders?select=*&order=cut_date,order_no').then(function(r){ return r.ok ? r.json() : []; }),
     api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
-    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; })
+    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_miscuts?select=*&state=eq.open').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; })
   ]).then(function(res){
+    /* Andrew 18 Dec: the screen flickered. The server pulls Access every
+       minute and that always bumps the revision; nothing is redrawn unless
+       something really changed. */
+    var sig = JSON.stringify(res, function(k, v){ return k === 'pulled_at' ? undefined : v; });
+    if (sig === state.dataSig && state.day) return;
+    state.dataSig = sig;
     state.orders = res[0]; state.scans = res[1]; state.files = {};
+    state.mis = {}; (res[3] || []).forEach(function(m){ state.mis[m.panel_id] = m; });
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
@@ -280,7 +303,7 @@ function render(){
                : '<div class="btns"><button data-open="L" data-id="' + o.access_order_id + '">Open Left (manual)</button><button data-open="R" data-id="' + o.access_order_id + '">Open Right (CNC)</button></div>') +
          '</div>';
   });
-  document.getElementById('orders').innerHTML = h;
+  var ol = document.getElementById('orders'); if (ol._h !== h) { ol._h = h; ol.innerHTML = h; }
   renderPane('L'); renderPane('R');
 }
 function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
@@ -288,10 +311,11 @@ function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.
 
 function renderPane(side){
   var el = document.getElementById('pane' + side), o = orderById(state.open[side]);
-  if (!o) { el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
+  if (!o) { el._order = null; el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
   var items = itemsOf(o), p = progress(o);
   /* Andrew 18 Dec: cut items drop out of the list; a button shows them all. */
-  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of; }).length;
+  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of && !d.miscut; }).length;
+  var misN = items.filter(function(it){ return doneOf(it).miscut; }).length;
   var shown = state.all[side] ? items : items.filter(function(it){ var d = doneOf(it); return d.n < d.of; });
   var sel = shown.filter(function(it){ return it.key === state.sel[side]; })[0];
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
@@ -300,28 +324,39 @@ function renderPane(side){
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div><button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
-       (cutN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + cutN + ' cut' : 'Show all (' + cutN + ' cut)') + '</button>' : '') + '</div>';
+       (cutN + misN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(' and ') : 'Show all (' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(', ') + ')') + '</button>' : '') + '</div>';
   h += '<div class="list"><table><colgroup><col style="width:34px"><col style="width:22%"><col style="width:17%"><col style="width:22%"><col><col style="width:92px"></colgroup><tr><th class="ck"></th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Cut</th></tr>';
   shown.forEach(function(it){
     var d = doneOf(it), l = it.line, full = d.n >= d.of;
-    var acc = d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
-    h += '<tr class="' + (full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
-         '<td class="ck"><span class="cbx' + (full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (full ? '&#10003;' : '') + '</span></td>' +
+    var acc = d.miscut ? 'REORDER' : d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
+    h += '<tr class="' + (d.miscut ? 'mis ' : full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
+         '<td class="ck"><span class="cbx' + (d.miscut ? ' x' : full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (d.miscut ? '&#10007;' : full ? '&#10003;' : '') + '</span></td>' +
          '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
          '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
-         '<td>' + d.n + '/' + d.of + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
+         '<td>' + (d.miscut ? '' : d.n + '/' + d.of) + (acc ? ' <span class="acc">' + acc + '</span>' : '') + '</td></tr>';
   });
-  h += '</table></div><div class="draw" id="draw' + side + '"></div>';
-  el.innerHTML = h;
-  var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
-  if (sel) renderDrawing(side, o, sel);
+  h += '</table></div>';
+  /* only the parts that changed are redrawn, so the drawing never blinks */
+  var top = document.getElementById('ptop' + side);
+  if (el._order !== o.access_order_id || !top) {
+    el._order = o.access_order_id;
+    el.innerHTML = '<div class="ptop" id="ptop' + side + '">' + h + '</div><div class="draw" id="draw' + side + '"></div>';
+    top = document.getElementById('ptop' + side); top._h = h; state.dsig[side] = null;
+    var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
+  } else if (top._h !== h) {
+    var keep = (top.querySelector('.list') || {}).scrollTop || 0;
+    top._h = h; top.innerHTML = h;
+    var ls = top.querySelector('.list'); if (ls) ls.scrollTop = keep;
+    var row2 = el.querySelector('tr.sel'); if (row2) row2.scrollIntoView({ block: 'nearest' });
+  }
+  if (sel) renderDrawing(side, o, sel); else { document.getElementById('draw' + side).innerHTML = ''; state.dsig[side] = null; }
 }
 
 function banner(l, o){
   var bits = [String(l.type || 'DOOR').toUpperCase() + (l.qty > 1 && inList(BYPASS, l.type_id) ? ' ' + l.qty + ' DOORS' : ''), coreWord(l.core) + ' ' + thick(l.thick), styleOf(l).toUpperCase()];
   if (l.restile) bits.push('RE-STILE');
   if (inList(BYPASS, l.type_id) && finger(l)) bits.push('FINGER PULL ' + finger(l).toUpperCase());
-  if (inList(BYPASS, l.type_id) && o && (state.mid || {})[o.access_order_id + "|" + String(l.opening).trim()]) bits.push('MIDDLE DOOR FINGER PULLS');
+  if (inList(BYPASS, l.type_id) && Number((l.panels || []).length || l.qty) === 3 && o && (state.mid || {})[o.access_order_id + "|" + String(l.opening).trim()]) bits.push('MIDDLE DOOR FINGER PULLS');
   return bits.join('  ·  ');
 }
 function sheetOpts(o, l){
@@ -351,10 +386,17 @@ function ourSheet(o, l){
 
 function renderDrawing(side, o, it){
   var box = document.getElementById('draw' + side), l = it.line;
+  var sig = [it.key, o.order_no, o.client, o.cut_date, JSON.stringify(l), JSON.stringify(state.page[side] || null),
+             it.kind === 'trim' ? JSON.stringify(doneOf(it).n) : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
+             (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : '',
+             it.kind === 'door' && state.mis && state.mis[it.panel.id] ? 'x' + state.mis[it.panel.id].id : ''].join('#');
+  if (state.dsig[side] === sig && box.firstChild) return;
+  state.dsig[side] = sig;
   var info = '<div class="info"><div class="big">' + esc(it.label) + '</div><div>' +
     [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
       .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
   if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
+  info += misBox(side, it);
   if (it.kind === 'trim') {
     var d = doneOf(it);
     box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
@@ -588,8 +630,13 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
+  if (t.dataset.miscut) return misOpen(t.dataset.miscut, t.dataset.key);
+  if (t.dataset.mreason) { MIS.reason = t.dataset.mreason; return misDraw(); }
+  if (t.id === 'missend') return misSend();
+  if (t.id === 'misclose') return misClose();
+  if (t.dataset.mdone || t.dataset.mcancel) return misSettle(t.dataset.mdone ? 'done' : 'cancel', Number(t.dataset.mdone || t.dataset.mcancel));
   if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
   if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
@@ -612,13 +659,14 @@ function fullScreen(on){
     if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
   } catch (e) {}
-  setTimeout(function(){ renderPane('L'); renderPane('R'); box.focus(); }, 250);
+  setTimeout(function(){ state.dsig = { L: null, R: null }; renderPane('L'); renderPane('R'); box.focus(); }, 250);
 }
 document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
 function tick(side, key){
   var o = orderById(state.open[side]); if (!o) return;
   var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
   var d = doneOf(it);
+  if (d.miscut) { toast('info', it.label + ' is reported as a mis-cut. Use Remade or Take Back beside the drawing.'); return; }
   modal = true;
   if (d.access) { modal = false; toast('info', it.label + ' is already at ' + d.access + ' in Access.'); return; }
   if (d.n >= d.of) {
@@ -631,6 +679,61 @@ function tick(side, key){
   var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
   modal = false;
   if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null);
+}
+
+/* ---------- mis-cut, reorder required (Andrew 18 Dec) ---------------------------
+   A door cut wrong: say why, the office (Ashley and Andrew) is emailed to order
+   a replacement, the door shows REORDER REQUIRED here and SHORT 1 DOOR on the
+   order's install on the Production Board and Schedule Viewer until it is
+   remade. Splitting it into its own Access job comes with the Access writes. */
+var MIS_REASONS = ['Wrong Size', 'Damaged', 'Wrong Style', 'Miscut'];   // Andrew 18 Dec
+var MIS = null;
+function misBox(side, it){
+  if (it.kind !== 'door') return '';
+  var m = state.mis && state.mis[it.panel.id];
+  if (!m) return '<button class="misbtn" data-miscut="' + side + '" data-key="' + it.key + '">Mis-Cut, Reorder</button>';
+  return '<div class="misbox"><b>REORDER REQUIRED</b><div>' + esc(m.reason) + (m.note ? ': ' + esc(m.note) : '') + '</div>' +
+    '<div class="s">' + esc(m.reported_name || '') + ' · ' + esc(new Date(m.reported_at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
+    (m.emailed_at ? ' · office emailed' : ' · email not sent') + '</div>' +
+    '<div class="mb"><button data-mdone="' + m.id + '">Remade</button><button data-mcancel="' + m.id + '">Take Back</button></div></div>';
+}
+function misOpen(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it || it.kind !== 'door') return;
+  modal = true; MIS = { it: it, o: o, reason: '', busy: false };
+  misDraw();
+}
+function misDraw(){
+  var el = document.getElementById('mis');
+  if (!el) { el = document.createElement('div'); el.id = 'mis'; document.body.appendChild(el); }
+  var note = (document.getElementById('misnote') || {}).value || '';
+  el.innerHTML = '<div class="mcard"><h2>Mis-Cut: ' + esc(MIS.it.label) + '</h2><div class="s">' + esc(MIS.o.order_no + ' ' + MIS.o.client) +
+    '. Ashley and Andrew are emailed to order a replacement, and the install shows the order is short this door.</div>' +
+    '<div class="rs">' + MIS_REASONS.map(function(r){ return '<button data-mreason="' + esc(r) + '"' + (MIS.reason === r ? ' class="on"' : '') + '>' + esc(r) + '</button>'; }).join('') + '</div>' +
+    '<input id="misnote" maxlength="500" placeholder="Note (optional): what went wrong" value="' + esc(note) + '">' +
+    '<div class="mb"><button id="misclose">Cancel</button><button id="missend" class="go"' + (MIS.reason && !MIS.busy ? '' : ' disabled') + '>' + (MIS.busy ? 'Sending…' : 'Report Mis-Cut') + '</button></div></div>';
+}
+function misClose(){ var el = document.getElementById('mis'); if (el) el.remove(); MIS = null; modal = false; box.focus(); }
+function misSend(){
+  if (!MIS || !MIS.reason || MIS.busy) return;
+  var note = document.getElementById('misnote').value, it = MIS.it;
+  MIS.busy = true; misDraw();
+  rpc('cut_miscut', { p_panel: it.panel.id, p_reason: MIS.reason, p_note: note }).then(function(r){
+    if (!r.ok) throw new Error(r.message);
+    misClose(); beep(true); toast('ok', r.message + '. Emailing the office…');
+    load();
+    return api('/functions/v1/cut-miscut-alert', { method: 'POST', body: JSON.stringify({ id: r.id }) })
+      .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){
+        if (!x.ok) throw new Error(j.error || 'The email would not send');
+        toast('ok', it.label + ': reported. Ashley and Andrew have been emailed.'); load(); }); })
+      .catch(function(e){ toast('bad', it.label + ' is reported, but ' + e.message + '. Tell Ashley directly.'); });
+  }).catch(function(e){ if (MIS) { MIS.busy = false; misDraw(); } toast('bad', e.message); });
+}
+function misSettle(how, id){
+  var go = confirm(how === 'done' ? 'The new door is made? The SHORT tag comes off the install.' : 'Take back this mis-cut? It was reported by mistake.');
+  box.focus(); if (!go) return;
+  rpc(how === 'done' ? 'cut_miscut_done' : 'cut_miscut_cancel', { p_id: id })
+    .then(function(r){ toast(r.ok ? 'ok' : 'bad', r.message); load(); }).catch(function(e){ toast('bad', e.message); });
 }
 
 /* ---------- start ---------------------------------------------------------------- */
