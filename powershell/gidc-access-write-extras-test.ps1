@@ -91,8 +91,8 @@ try {
   Check "door 1 trim id set" ([int]$d1["DoorTrimStyleID"] -gt 0) $true
   Check "door 1 Router and Stop" $d1["DoorRouterStop"] $true
   $d2 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 2"
-  $ps = Rows $cn "select p.DoorPosition as P, s.DoorStyleMktgName as S from DoorOrderPanels as p inner join def_DoorStyles as s on s.DoorStyleID = p.DoorStyleID where p.DoorOrderID = $([int]$d2['DoorOrderID']) order by p.DoorOrderPanelID"
-  Check "door 2 panel styles" (($ps | ForEach-Object { "$($_['P']) $($_['S'])" }) -join ", ") "A Benton, B Rosario, C Kingston"
+  $ps = Rows $cn "select DoorPosition as P, DoorStyleID as S from DoorOrderPanels where DoorOrderID = $([int]$d2['DoorOrderID']) order by DoorOrderPanelID"
+  Check "door 2 panel style ids (A Benton 57, B Rosario 47, C Kingston 46)" (($ps | ForEach-Object { "$($_['P']) $($_['S'])" }) -join ", ") "A 57, B 47, C 46"
   Check "door 2 handle type id (Finger Pull Round)" $d2["DoorHandleTypeID"] 6
   Check "door 2 note" $d2["DoorNote"] "Door B: Rosario, Door C: Kingston"
   $d3 = One $cn "select * from DoorOrders where OrderID = $($first.order_id) and DoorOpeningNumber = 3"
@@ -111,6 +111,8 @@ Set-P $sp "parentAccessOrderId" ([int]$first.order_id); Set-P $sp "moveOpenings"
 $sp.lines = @($l2)
 $s = Write-Plan $sp 0 ""
 Write-Host ("   writer: {0}  {1}" -f $s.status, $s.message) -ForegroundColor $(if ($s.status -eq "written") { "Green" } else { "Yellow" })
+$cn = Open-Db $Target
+try { Check "first job door count after the split" ([int](One $cn "select count(*) as N from DoorOrders where OrderID = $($first.order_id)")["N"]) $(if ($s.status -eq "written") { 2 } else { 3 }) } finally { $cn.Close() }
 if ($s.status -ne "written") { exit 1 }
 $cn = Open-Db $Target
 try {
