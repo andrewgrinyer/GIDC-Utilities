@@ -10318,7 +10318,7 @@ function awLine(r, i, order, house){
      does; on a GDL door (never the Glissade line) it is a Final Measure option
      that takes 3/4" off the door height */
   const glissade = /gl[ai]ss?ade/i.test(styleName);
-  const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? f.addPine !== "no"
+  const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // always, no option (Andrew 19 Dec)
              : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
   const pineOff = pine && gdlLine ? AW_PINE : 0;
   const less = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0));

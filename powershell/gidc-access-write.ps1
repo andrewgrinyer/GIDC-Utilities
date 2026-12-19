@@ -481,7 +481,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorHingeQuantity = $(if ($dealer -or (Blank $l.hingeQty)) { $null } else { [int]$l.hingeQty }); DoorHingeSize = $(if ($dealer) { $null } else { N $l.hingeSize }); DoorHingeRadius = $(if ($dealer) { $null } else { N $l.hingeRadius })
           DoorMagCatch = (-not $dealer) -and (B $l.magCatch); DoorAstragal = B $l.astragal; DoorFlushBolt = (-not $dealer) -and (B $l.flushBolt)
           DoorPanelCutWidth = N $l.cutW; DoorPanelCutHeight = N $l.cutH
-          DoorAddPine = $(if ($l.PSObject.Properties["addPine"]) { B $l.addPine } else { $prodId -eq 1 -and [int]$l.typeId -eq 4 })   # Andrew 19 Dec: on by default for an interior bypass
+          DoorAddPine = (($prodId -eq 1 -and [int]$l.typeId -eq 4) -or (B $l.addPine))   # Andrew 19 Dec: on by default for an interior bypass
           DoorAddFloorStrip = B $l.floorStrip
           DoorValanceLength = $(if ($dealer) { $null } else { N $l.valance }); DoorRollerSetNumber = $(if (Blank $l.rollers) { 0 } else { [int]$l.rollers })
           DoorBumpStops = (-not $dealer) -and (B $l.bumpStops); DoorBumpStopLength_L = $(if ($dealer) { $null } else { N $l.bumpL }); DoorBumpStopLength_R = $(if ($dealer) { $null } else { N $l.bumpR })
