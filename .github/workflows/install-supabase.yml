@@ -180,6 +180,9 @@ jobs:
             rm -rf /tmp/dep && mkdir -p /tmp/dep/supabase/functions && cp -r "$src" /tmp/dep/supabase/functions/
             echo "project_id = \"$PROJECT_REF\"" > /tmp/dep/supabase/config.toml
             flag=""; [ "$vjwt" = false ] && flag="--no-verify-jwt"
+            # A NEW function with an empty no-verify-jwt file beside index.ts is
+            # created with Verify JWT off (it checks its own key). Live ones keep theirs.
+            if [ "$exists" != 1 ] && [ -f "$src/no-verify-jwt" ]; then flag="--no-verify-jwt"; vjwt=false; fi
             if (cd /tmp/dep && npx --yes "$SUPABASE_CLI" functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes $flag); then
               /tmp/q.sh "insert into gidc_ops.install_log(kind,name,commit_hash,branch) values ('function','$fn','$HEAD','$(echo "$BRANCH" | sed "s/'/''/g")'); select 1;" > /dev/null
               echo "Installed $fn (verify JWT kept as $vjwt)."
