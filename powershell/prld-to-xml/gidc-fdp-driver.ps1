@@ -350,7 +350,10 @@ function Click-RowBelow([string] $name) {
   $b = Find-Button $name
   $y = $b.Y - [int]($b.Ht / 2) + $b.Ht + $script:RowGap
   Log ("Click first row under {0} at {1},{2}" -f $name, $b.X, $y)
-  [GidcFdp]::PostClick($b.H, $b.X, $y, $false)
+  # A real click also brings Factory Door Pro to the front (typing needs it);
+  # when the screen is not live it goes nowhere, so post the click as well.
+  [GidcFdp]::Click($b.X, $y, $false); Start-Sleep -Milliseconds 400
+  if (-not [GidcFdp]::IsFront($b.H)) { [GidcFdp]::PostClick($b.H, $b.X, $y, $false) }
   Start-Sleep -Milliseconds 600
 }
 # Andrew 19 Dec: a project opens with a double click on its row (Enter does

@@ -128,16 +128,16 @@ function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPa
   $out = @{ Pdfs = $null; Openings = 0 }
   [void](Start-Fdp $cfg)
   Invoke-FdpImport $prldPath
-  if ($pdfs) {
-    Select-FdpProject $prld.Project
-    $out.Pdfs = Invoke-FdpExportPdfs $prld.Project $folder $prld.Openings.Count
-    Log "Made $($out.Pdfs) door PDFs"
-    [void](Start-Fdp $cfg)                     # back to the Project List
-  }
+  # 19 Dec: the XML first, because its Save box proves the right project is
+  # picked (the name it suggests); the PDFs then open that same picked row.
   Select-FdpProject $prld.Project
   Invoke-FdpExportXml $prld.Project $xmlPath
   $out.Openings = Test-FdpXml $xmlPath $prld
   Log "XML checked: $($out.Openings) openings, project $($prld.Project)"
+  if ($pdfs) {
+    $out.Pdfs = Invoke-FdpExportPdfs $prld.Project $folder $prld.Openings.Count
+    Log "Made $($out.Pdfs) door PDFs"
+  }
   Stop-Fdp
   return $out
 }
