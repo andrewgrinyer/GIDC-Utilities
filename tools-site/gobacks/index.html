@@ -281,7 +281,7 @@ function detailFor(g){
       cell('Amount held back', money(g.amount_held)) +
       cell('Photos in Company Cam',
         g.photos_in_cam === true ? 'Yes' : g.photos_in_cam === false ? 'No' : 'Not answered') +
-      cell('Filed by', orDash(g.filed_by_name) + ' on ' + esc(whenLong(g.created_at))) +
+      cell('Created by', orDash(g.filed_by_name) + ' on ' + esc(whenLong(g.created_at))) +
       cell('Emailed', g.emailed_at ? esc(whenLong(g.emailed_at)) : 'Not emailed') +
     '</div>' +
     longer('What happened', g.cause) +
@@ -336,6 +336,8 @@ function draw(){
       '<div class="meta">' + orDash(cause) +
         ((g.installer_names || []).length ? ' · ' + esc(g.installer_names.join(', ')) : '') +
         (g.amount_held ? ' · ' + money(g.amount_held) + ' held' : '') +
+        /* Tools 3.17, Andrew 10 Dec: who created it, on every row. */
+        ' · Created by ' + orDash(g.filed_by_name) +
       '</div>' +
       (g.status_note ? '<div class="note"><b>Latest:</b> ' + esc(g.status_note) + '</div>' : '') +
       (open ? detailFor(g) : '') +

@@ -1033,7 +1033,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.30 · 10 Dec 2026";
+const BUILD  = "Dealer portal 2.32 · 19 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -1925,7 +1925,12 @@ const MANY_OF = {photo: true};
 const hasKind = (o, kind) =>
   (o.files || []).some(f => fileKind(f) === kind) ||
   (o.pending || []).some(f => fileKind(f) === kind);
-const prldGap = o => !!o && hasKind(o, "proliner") && !hasKind(o, "prld");
+/* Andrew, 19 December: a revised .xml needs a revised .prld with it. When a
+ * Proliner .xml arrives on an order that already had one, the .prld already
+ * there is marked out of date (form.prldStale) and the order cannot be
+ * submitted until a new .prld is dropped after it. */
+const prldStale = o => !!(o && o.form && o.form.prldStale);
+const prldGap = o => !!o && hasKind(o, "proliner") && (!hasKind(o, "prld") || prldStale(o));
 const currentFiles = o => (o.files || []).filter(f => !superseded(o, f));
 function tidyFiles(o){
   const old = (o.files || []).filter(f => superseded(o, f));
@@ -4538,7 +4543,9 @@ function renderAsk(){
         (state.ask === "sheet"
           ? "The contract brings the door styles, the paint and the types the Proliner never sees."
           : state.ask === "prld"
-          ? "Every Proliner .xml needs its .prld file with it. The order cannot be submitted without it."
+          ? (prldStale(state.order)
+             ? "A revised Proliner .xml needs the revised .prld file with it. The order cannot be submitted without it."
+             : "Every Proliner .xml needs its .prld file with it. The order cannot be submitted without it.")
           : "The Proliner file measures the swing openings so the checks have something to compare against.") +
         "</p>" : "") +
     dropZone(state.ask, "") +
@@ -8513,9 +8520,13 @@ function renderOrder(){
   /* a Proliner .xml with no .prld beside it */
   const needPrld = !locked && prldGap(o);
   if(needPrld)
-    h += '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
-      "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
-      "button to add it. Until then the order cannot be submitted.</div>";
+    h += (prldStale(o)
+      ? '<div class="note warn"><b>A revised PRLD file is needed.</b> A revised Proliner ' +
+        ".xml was uploaded, so the revised .prld file has to go with it. Use the PRLD file " +
+        "button to add it. Until then the order cannot be submitted.</div>"
+      : '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
+        "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
+        "button to add it. Until then the order cannot be submitted.</div>");
   if(offStep.length){
     h += '<div class="note warn"><b>' + offStep.length + " line" +
       (offStep.length === 1 ? " does" : "s do") +
@@ -10150,7 +10161,10 @@ function packXlsx(pallet, seq){
  * it gives you whatever the page happened to look like, at whatever
  * margins the printer dialog was last set to.
  */
-const PACK_CHAR = [32,34,37], PACK_OAK = [154,106,58], PACK_BAND_BG = [245,242,236];
+/* Colours are the house ones the portal, the tools site and the
+   Quotation Utility all use: ink #17171A, Grinyer red #C80000, muted
+   #6E6E76, rules #E2E2E6, paper #F6F6F7. */
+const PACK_CHAR = [23,23,26], PACK_OAK = [200,0,0], PACK_BAND_BG = [246,246,247];
 const PACK_COLS = [
   {k:"pack",      t:"Pack",      w:0.46, a:"c"},
   {k:"customer",  t:"Customer",  w:1.05, a:"l", wrap:1},
@@ -10212,11 +10226,11 @@ function packPdf(pallet, seq, orders){
   doc.setFont("helvetica","bold"); doc.setFontSize(15);
   doc.setTextColor.apply(doc, PACK_OAK);
   doc.text(pallet.name, PW - M, 42, {align:"right"});
-  doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(107,114,128);
+  doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(110,110,118);
   doc.text((pallet.dealer || "") + "   ·   " + orders + (orders === 1 ? " order" : " orders") +
            "   ·   " + seq.length + " pallet levels   ·   " + panels + " total panels" +
            "   ·   generated " + today, titleX, 56);
-  /* a rule in the house charcoal, which is what carries the colour on a
+  /* a rule in the house red, which is what carries the colour on a
      page that is mostly a table */
   doc.setDrawColor.apply(doc, PACK_OAK); doc.setLineWidth(1.6);
   doc.line(M, 64, PW - M, 64);
@@ -10249,12 +10263,12 @@ function packPdf(pallet, seq, orders){
     if(r.w !== prevW){ shade = !shade; prevW = r.w; }
     doc.setFillColor.apply(doc, shade ? PACK_BAND_BG : [255,255,255]);
     doc.rect(M, y, tableW, rowH, "F");
-    doc.setDrawColor(228,224,216); doc.setLineWidth(0.4);
+    doc.setDrawColor(226,226,230); doc.setLineWidth(0.4);
     cw.forEach((w, i) => doc.rect(cx[i], y, w, rowH, "S"));
     /* the rule under a width change, so a stack of the same width reads
        as one block without needing the shading to carry it alone */
     if(r.w !== prevW){
-      doc.setDrawColor(190,186,178); doc.setLineWidth(0.8);
+      doc.setDrawColor(166,166,174); doc.setLineWidth(0.8);
       doc.line(M, y, M + tableW, y);
     }
     doc.setFontSize(FS);
@@ -10263,7 +10277,7 @@ function packPdf(pallet, seq, orders){
       if(c.k === "pack"){ doc.setFont("helvetica","bold"); doc.setTextColor.apply(doc, PACK_CHAR); }
       else if(isSC){ doc.setFont("helvetica","bold"); doc.setTextColor.apply(doc, PACK_OAK); }
       else if(c.k === "note"){ doc.setFont("helvetica","normal"); doc.setTextColor.apply(doc, PACK_OAK); }
-      else { doc.setFont("helvetica","normal"); doc.setTextColor(35,38,43); }
+      else { doc.setFont("helvetica","normal"); doc.setTextColor(23,23,26); }
       const tx = c.a === "c" ? cx[i] + cw[i]/2 : cx[i] + pad;
       cells[i].forEach((ln, li) =>
         doc.text(ln, tx, y + vpad + LH*li + LH - 2.2, {align: c.a === "c" ? "center" : "left"}));
@@ -10275,7 +10289,7 @@ function packPdf(pallet, seq, orders){
     "SC = solid core, one on top of each width and any others on the bottom. HC = hollow core.  " +
     "Panel sizes are finished sizes, worked out with the portal's own deduction table.";
   if(y + 18 > PH - 20){ doc.addPage(); y = 40; }
-  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(107,114,128);
+  doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(110,110,118);
   doc.text(legend, M, y + 14, {maxWidth: tableW});
   doc.save(pallet.name.replace(/[^\w]+/g, "_") + "_Packing_List.pdf");
 }
@@ -10999,7 +11013,9 @@ async function saveOrder(status){
         " not match the slab in the Proliner. Change the blank door size in the " +
         "Proliner to match and upload the file again before submitting.");
     if(prldGap(o))
-      return toast("This order has a Proliner .xml, so its .prld file is needed too. " +
+      return toast((prldStale(o)
+        ? "A revised Proliner .xml was uploaded, so the revised .prld file is needed too. "
+        : "This order has a Proliner .xml, so its .prld file is needed too. ") +
         "Add it with the PRLD file button before submitting.");
     const bad = (o.form.rows || []).filter(r => checks(r).bad).length;
     if(bad && !confirm(bad + " line" + (bad===1?"":"s") + " still ha" + (bad===1?"s":"ve") +
@@ -11698,6 +11714,7 @@ async function readXml(file){
       if(!bytes.length) throw new Error(name + " is empty. Export the .prld again.");
       o.form.sources = o.form.sources || {};
       o.form.sources.prld = name;
+      delete o.form.prldStale;
       o.pending = (o.pending || []).filter(f => f.name !== name && fileKind(f) !== "prld");
       o.pending.push({name: name, bytes: bytes, type: "application/octet-stream", kind: "prld"});
       toast(name + " added. It goes to Grinyer with the order.");
@@ -11705,6 +11722,8 @@ async function readXml(file){
       return render();
     }
     const sheet = /\.xlsx$/i.test(name);
+    /* a revised .xml makes the .prld already on the order out of date */
+    if(!sheet && hasKind(o, "proliner")) o.form.prldStale = true;
     o.form.measured = o.form.measured || [];
     o.form.sources  = o.form.sources  || {};
     o.form.sources[sheet ? "sheet" : "xml"] = name;

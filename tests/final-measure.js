@@ -99,7 +99,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     await page.waitForSelector('#pad', {state:'detached'});
   };
   const red = await page.$$eval('.padbox.need', b => b.map(x => x.textContent));
-  check('bifold: three widths and three heights on the drawing, all red until entered (1.7)', red.join('|') === 'Top W|Middle W|Bottom W|Left H|Middle H|Right H', red);
+  check('bifold: three widths, three heights and two diagonals, all red until entered, diagonals on the drawing (1.7, 1.16, 1.20)', red.join('|') === 'Top W|Middle W|Bottom W|Left H|Middle H|Right H|Diag A|Diag B' && !(await page.$('.diags')), red);
   await page.click('[data-padof="openW:wT"]');
   const picks = await page.$$eval('#pad .pk-whole button', b => b.map(x => x.textContent));
   check('the Quotation Utility picker opens: inches 12 to 72', picks[0] === '12' && picks[picks.length - 1] === '72', picks);
@@ -119,8 +119,17 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const labels = [];
   await page.click('[data-padof="openW:wT"]');
   for(const v of [49, 48.5, 49.25, 80.5, 80.25, 80.75]){ await page.waitForSelector('#pad'); labels.push(await page.innerText('#pad .pad-head b')); await inPad(v); }
-  check('the six open one after another, each labelled', labels.join('|') === 'Width at the Top, 1 of 6|Width in the Middle, 2 of 6|Width at the Bottom, 3 of 6|Height on the Left, 4 of 6|Height in the Middle, 5 of 6|Height on the Right, 6 of 6', labels);
-  check('the pad closes after the sixth', !(await page.$('#pad')), null);
+  // 1.16, Andrew 14 Dec: then the two diagonals, typed on the number pad; 3/4" apart is out of square
+  const typeIn = async v => { const w = Math.floor(v), e = Math.round((v - w) * 8);
+    for(const k of String(w)) await page.click('#pad [data-pk="' + k + '"]'); if(e) await page.click('#pad [data-pk="f' + e + '"]');
+    await page.click('#pad [data-pk="done"]'); await page.waitForTimeout(150); };
+  for(const v of [93.5, 94.25]){ await page.waitForSelector('#pad'); labels.push(await page.innerText('#pad .pad-head b')); await typeIn(v); }
+  check('the six then the two diagonals open one after another, each labelled', labels.join('|') === 'Width at the Top, 1 of 8|Width in the Middle, 2 of 8|Width at the Bottom, 3 of 8|Height on the Left, 4 of 8|Height in the Middle, 5 of 8|Height on the Right, 6 of 8|Diagonal, Top Left to Bottom Right, 7 of 8|Diagonal, Top Right to Bottom Left, 8 of 8', labels);
+  check('the pad closes after the last diagonal', !(await page.$('#pad')), null);
+  check('diagonals 3/4" apart: both red, out of square warning (1.16)', (await page.$$('.three .padbox.dg.need')).length === 2 && /Out of square: the diagonals are 93\.5" and 94\.25", 0\.75" apart/.test(await page.innerText('#square')), await page.innerText('#app'));
+  await page.click('[data-padof="openW:dgB"]'); await page.waitForSelector('#pad'); await typeIn(93.75);
+  await page.waitForTimeout(100); if(await page.$('#pad')) await page.click('#pad [data-pk="cancel"]');
+  check('1/4" apart is square: no warning, not red', !(await page.$('.three .padbox.dg.need')) && !(await page.innerText('#square')).trim(), await page.innerText('#square'));
   const flag = await page.innerText('#diffs');
   const used = await page.$$eval('.three .padbox.used', b => b.map(x => x.textContent));
   check('the sizes used are green on the drawing (48 1/2 and 80 1/4)', used.join('|') === '48 1/2"|80 1/4"', used);
@@ -132,11 +141,23 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('door 1 done', /This door is done/.test(await page.innerText('#app')), await page.innerText('#app'));
   await page.click('#dock .primary');                            // Next door (3)
   check('next door is door 3 (contract number kept)', /Door 3, Bed 1/.test(await page.innerText('#app')), await page.innerText('#app'));
-  // 1.9: a single swing is asked only the slab width and height, whole inches
-  const sw = await page.$$eval('[data-set="slabW"]', b => b.map(x => x.dataset.v)), sh = await page.$$eval('[data-set="doorH"]', b => b.map(x => x.dataset.v));
-  check('single swing: slab widths 12 to 36 by 2, heights 80 84 90 96, no opening boxes', sw.join() === '12,14,16,18,20,22,24,26,28,30,32,34,36' && sh.join() === '80,84,90,96' &&
-    !(await page.$('[data-padof]')) && !(await page.$('[data-set="astragal"]')), [sw, sh]);
-  await page.click('[data-set="slabW"][data-v="32"]'); await page.click('[data-set="doorH"][data-v="84"]');
+  // 1.22: a single swing takes the measured opening; the slab is worked out by the slab size rules
+  check('single swing: opening width and height boxes, no slab chips', !!(await page.$('[data-padof="openW"]')) && !!(await page.$('[data-padof="openH"]')) &&
+    !(await page.$('[data-set="slabW"]')) && !(await page.$('[data-set="doorH"]')) && !(await page.$('[data-set="astragal"]')), null);
+  await size('openW', 32.25); await size('openH', 85);
+  const slabLine = await page.evaluate(() => [...document.querySelectorAll('.kv span')].map(x => x.textContent).join('|'));
+  check('opening 32 1/4 x 85 makes a 32 x 84 slab (0.4 over a stock width hangs uncut, up to 3/4 extra floor gap)', /32" x 84"/.test(slabLine), slabLine);
+  await page.click('[data-set="floorReveal"][data-v="0.2500"]');
+  check('a 1/4 floor reveal on 85 still 84 (84.66 door, 0.66 gap)', /32" x 84"/.test(await page.innerText('#app')), null);
+  await page.click('[data-set="floorReveal"][data-v="0.5000"]');
+  // 1.23, Andrew 16 Dec: more than 0.400 over a width or 1" over a height moves up a size, flagged
+  await size('openW', 30.5); await size('openH', 81.25);
+  const up = await page.innerText('#app');
+  check('30 1/2 x 81 1/4 moves up to 32 x 84 with both flags', /32" x 84"/.test(up) && /Width 30 1\/2" is 0\.5" over 30", more than 0\.400", so the slab moved up to 32"/.test(up) && /Height 81 1\/4" is 1\.25" over 80", more than 1", so the slab moved up to 84"/.test(up), up.slice(0, 1500));
+  await size('openW', 30.375); await size('openH', 81);
+  const keep = await page.innerText('#app');
+  check('30 3/8 x 81 stays 30 x 80, no flag', /30" x 80"/.test(keep) && !/moved up/.test(keep), keep.slice(0, 1500));
+  await size('openW', 32.25); await size('openH', 85);
   check('a swing slab is now asked swing, hinges, backset and handle (1.6)', !!(await page.$('[data-set="hQty"]')) && !!(await page.$('[data-set="lock"]')), null);
   const hs = await page.$$eval('[data-set="hinge"][data-part="size"]', b => b.map(x => x.textContent));
   const bs = await page.$$eval('[data-set="hBackset"]', b => b.map(x => x.textContent));
@@ -145,6 +166,10 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.click('[data-set="hQty"][data-v="2"]');
   await page.click('[data-set="hinge"][data-part="size"][data-v="3.0"]');
   await page.click('[data-set="hBackset"][data-v="0.1875"]');
+  // 1.15, Andrew 14 Dec: the floor reveal (gap under the door) as quick picks, 1/2 unless picked
+  const fr = await page.$$eval('[data-set="floorReveal"]', b => b.map(x => x.textContent + (x.classList.contains('on') ? '*' : '')));
+  check('floor reveal quick picks, 1/2 on until picked (1.15)', fr.join() === '1/4",3/8",1/2"*,5/8",3/4",1"', fr);
+  await page.click('[data-set="floorReveal"][data-v="0.7500"]');
   await page.click('[data-set="lock"][data-v="None"]');
   await page.click('[data-set="handle"][data-v="changed"]');
   await page.selectOption('[data-h="handleType"]', 'Privacy');
@@ -179,15 +204,15 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const px = fs.readFileSync(await dl2.path(), 'utf8'), m3 = (px.match(/<Measurement Name="3">[\s\S]*?<\/Measurement>/) || [''])[0],
         m5 = (px.match(/<Measurement Name="5">[\s\S]*?<\/Measurement>/) || [''])[0];
   if(process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'fm-after.xml'), px);
-  check('XML door 3: Carpet, reveal 0.094, floor 0.5, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
-    /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0940</.test(m3) && /<FloorReveal>0\.5000</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
+  check('XML door 3: Carpet, reveal 0.0938, floor 0.75 as picked, 2 hinges 3.0_R0.2500 backset 0.1875, lock None, Left In',
+    /<FloorReference>Carpet</.test(m3) && /<Reveal>0\.0938</.test(m3) && /<FloorReveal>0\.7500</.test(m3) && /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3\.0_R0\.2500</.test(m3) &&
     /<Type>None<\/Type>/.test(m3) && /<Handing>Left</.test(m3) && /<SwingDirection>Inside</.test(m3) && /<Location>Bed 1</.test(m3), m3);
   check('pre hung door 5 is not in the file', !m5, m5);
   await page.evaluate(() => localStorage.setItem('fm:plLib', 'gidc'));
   const [dl3] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => prolinerDownload())]);
   const g3 = fs.readFileSync(await dl3.path(), 'utf8');
   check('GIDC file door 3 after the final measure: 2 hinges, backset 0.1875, 3 Inch 0.25 R, Side Right, blank 32x84',
-    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>32x84</.test(g3), g3.slice(0, 2500));
+    /<Quantity>2<\/Quantity>\s*<Backset>0\.1875<\/Backset>\s*<Type>3 Inch 0\.25 R<\/Type>\s*<Measure>Yes<\/Measure>\s*<Side>Right</.test(g3) && /<BlankDoorWxH_WxH>32x84</.test(g3) && /<FloorReveal>0\.7500</.test(g3) && /<Reveal>0\.0940</.test(g3), g3.slice(0, 2500));
   check('door 5 (pre hung) gets 3 hinges 3.5 Inch 0.625 R, Right In', r5 && r5.hQty === '3' && r5.hSize === '3.5 Inch 0.625 R' && r5.final.swing === 'RI', r5);
   check('what the office typed meanwhile is kept', r3 && r3.pinStop === 'office typed this', r3 && r3.pinStop);
   check('door numbers unchanged', last.form.rows.map(r => r.opening).join() === '1,3,5', last.form.rows.map(r => r.opening));
