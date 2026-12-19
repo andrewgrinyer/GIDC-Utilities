@@ -727,6 +727,27 @@ body.signing{overflow:hidden}
 .rv-remote{background:#F2F2F2;border:1px solid #C8C8C8;border-radius:10px;padding:8px 12px;font-size:13px;margin:0 0 10px}
 .rv-remote .btn{margin-left:6px}
 @media print{ .rv-remote{display:none!important} }
+/* 2.99.21 change orders from Final Measure */
+.co-card{border:2px solid var(--brass)}
+.co-ban{background:var(--brass);color:#fff;font-weight:700;border-radius:8px;padding:10px 12px;margin:0 0 8px}
+.co-sub,.co-note{font-size:13px;color:#555;margin:6px 0}
+.co-t{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 10px}
+.co-t th{text-align:left;color:#666;font-weight:600;padding:5px 6px;border-bottom:1px solid #ddd}
+.co-t td{padding:6px;border-bottom:1px solid #eee;vertical-align:top}
+.co-was{color:#777;text-decoration:line-through}.co-now{color:var(--brass);font-weight:700}
+.co-sig{display:flex;align-items:center;gap:12px;margin:6px 0 10px;font-size:13px;color:#555}
+.co-sig img{height:54px;max-width:200px;background:#fff;border:1px solid #ddd;border-radius:6px}
+.co-price{display:flex;gap:8px;margin:8px 0}
+.co-price div{flex:1;background:#F2F2F2;border-radius:8px;padding:8px;text-align:center;font-size:12px;color:#666}
+.co-price b{display:block;font-size:18px;color:#1a1a1a}.co-price b.co-ok{color:#1E7B45}
+.co-good{background:#E6F4EC;color:#1E7B45;border:1px solid #BFE0CB;border-radius:8px;padding:8px 10px;font-size:13px}
+.co-warn{background:#FFF4E0;color:#9A5B13;border:1px solid #F0D3A0;border-radius:8px;padding:8px 10px;font-size:13px}
+.co-card .btn{display:block;width:100%;margin-top:8px}
+.co-go{background:#1E7B45;color:#fff;border-color:#1E7B45}.co-go:disabled{opacity:.45}
+.co-no{background:#fff;color:var(--brass);border:2px solid var(--brass)}
+#co-reason{width:100%;box-sizing:border-box;margin-top:6px;min-height:46px}
+.co-line{font-size:13px;color:#555;margin:0 0 10px}
+@media print{ .co-card,.co-line{display:none!important} }
 /* 2.26: the customer's signing page */
 body.remote #app{max-width:1100px;margin:0 auto}
 .rs-head .lh{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #2A2A2A;padding:4px 0 8px;margin:4px 0 12px}
@@ -2860,6 +2881,55 @@ async function contractPdf(job, opts){
       'as it was sent is kept by Grinyer with this record.', W - 56, 9).forEach((l, i) => text(pg, l, 28, y - i * 12, {size:9, color:INK}));
     foot(pg, W);
   }
+  /* 6. 2.99.21: a Change Order approved with no price change, signed for by
+     the customer at the final measure. Says so plainly: the signature from
+     the house, what changed, who approved it, and that the other signatures
+     are the customer's from the contract it replaces. */
+  const co = !blank && signedOk(job) && job.signed.where === 'change order' && job.signed.changeOrder;
+  if(co){
+    const W = 612, H = 792, pg = pdf.addPage([W, H]), s = job.signed;
+    let y = head(pg, W, H, revLabel(s.rev) + ' at the Final Measure', quoteRef(job));
+    const rows = [
+      ['Customer', (job.customer || '') + ', ' + docAddress(job)],
+      ['Signed for by', (co.name || '') + ' at the house' + (co.signedAt ? ', ' + stampTime(co.signedAt) : '')],
+      ['Measured by', co.measuredBy || ''],
+      ['Approved by', (co.approvedBy || '') + ', ' + stampTime(co.approvedAt) + ', no price change'],
+      ['Replaces', 'The contract signed ' + signDay(co.contractAt)],
+    ];
+    const wrapT = (t, w, sz) => { const out = ['']; safe(t).split(' ').forEach(wd => { const c = (out[out.length - 1] + ' ' + wd).trim();
+      if(F.widthOfTextAtSize(c, sz) <= w || !out[out.length - 1]) out[out.length - 1] = c; else out.push(wd); }); return out; };
+    y -= 10;
+    rows.forEach(([k, v]) => {
+      const ls = wrapT(v, W - 56 - 140, 9.5);
+      pg.drawLine({start:{x:28, y:y + 12}, end:{x:W - 28, y:y + 12}, thickness:0.4, color:RULE});
+      text(pg, k.toUpperCase(), 28, y, {size:7, font:FB, color:GREY});
+      ls.forEach((l, i) => text(pg, l, 168, y - i * 12, {size:9.5}));
+      y -= Math.max(1, ls.length) * 12 + 10;
+    });
+    y -= 8; text(pg, 'THE CHANGES', 28, y, {size:7, font:FB, color:GREY}); y -= 16;
+    const cols = [28, 140, 230, 400];
+    ['Door', 'Change', 'Was', 'Now'].forEach((h, i) => text(pg, h, cols[i], y, {size:8, font:FB}));
+    y -= 6; pg.drawLine({start:{x:28, y}, end:{x:W - 28, y}, thickness:0.6, color:RULE}); y -= 13;
+    (co.changes || []).forEach(x => {
+      text(pg, fitText(x.opening + (x.location ? ' ' + x.location : ''), F, 9, 108), cols[0], y, {size:9});
+      text(pg, x.kind === 'colour' ? 'Paint Colour' : 'Hardware', cols[1], y, {size:9});
+      text(pg, fitText(x.was || 'none', F, 9, 165), cols[2], y, {size:9, color:GREY});
+      text(pg, fitText(x.now || '', FB, 9, W - 28 - cols[3]), cols[3], y, {size:9, font:FB});
+      y -= 15;
+    });
+    y -= 12;
+    wrapT('The customer checked these changes with the measure tech at the house and signed for them below. The price did not change, so ' +
+      'Grinyer approved them as ' + revLabel(s.rev) + ' on this signature. The other signatures and initials in this contract are the ' +
+      'customer\'s, from the contract signed ' + signDay(co.contractAt) + ', which this one replaces.', W - 56, 9)
+      .forEach((l, i) => text(pg, l, 28, y - i * 12, {size:9, color:INK}));
+    y -= 60;
+    let img = null; try{ img = co.sig ? await pdf.embedPng(co.sig) : null; }catch(e){ img = null; }
+    if(img){ const sc = Math.min(260 / img.width, 90 / img.height); pg.drawImage(img, {x:28, y:y - img.height * sc, width:img.width * sc, height:img.height * sc}); }
+    y -= 100;
+    pg.drawLine({start:{x:28, y}, end:{x:300, y}, thickness:0.6, color:INK});
+    text(pg, (co.name || '') + (co.signedAt ? ', signed ' + stampTime(co.signedAt) : ''), 28, y - 12, {size:8.5, color:GREY});
+    foot(pg, W);
+  }
   return await pdf.save();
 }
 
@@ -3060,7 +3130,7 @@ function historyBanner(job){
   const cs = job.contracts || [];
   if(!cs.length || !canSeePrices() || state.remote) return '';
   return '<div class="rv-history"><b>Earlier contracts</b><ul>' + cs.map((c, i) => '<li>' +
-    esc((c.rev ? revLabel(c.rev) : 'Original') + ', signed ' + (c.where === 'remote' ? 'remotely ' : '') + 'by ' + (c.name || '') +
+    esc((c.rev ? revLabel(c.rev) : 'Original') + ', signed ' + (c.where === 'remote' ? 'remotely ' : c.where === 'change order' ? 'at the final measure ' : '') + 'by ' + (c.name || '') +
       ' on ' + signDay(c.at) + '. Superseded ' + signDay(c.supersededAt) + ' by ' + revLabel(c.supersededBy) + '.') +
     (SB && (c.path || c.request) ? ' <button class="btn btn-sm" data-oldpdf="' + i + '">' + (c.stampedPath ? 'Superseded PDF' : 'Stored PDF') + '</button>'
       : ' <span class="hint">No stored copy.</span>') + '</li>').join('') + '</ul></div>';
@@ -7749,6 +7819,7 @@ function render(){
   if(state.view === 'setup')  return renderSetup();
   if(state.view === 'signin') return renderSignin();
   if(state.view === 'users')  return renderUsers();
+  if(state.view === 'jobs' && !CO.linkDone && /[#&]co=/.test(location.hash || '')){ CO.linkDone = true; setTimeout(coFromLink, 0); }   // 2.99.21
   if(state.view === 'jobs')   return renderJobs();
   if(state.view === 'closets') return renderClosets();
   if(state.view === 'acclink') return renderAccLink();
@@ -8242,7 +8313,7 @@ function renderJob(){
     '<span class="crumb">' + (mine ? included(job) + ' to export'
                                    : esc(job.owner) + "'s job") + '</span>';
 
-  let h = '';
+  let h = coJobCard(job);                    // 2.99.21: a change order from Final Measure, waiting, sits above everything
   /* The tick sits above everything, because what it does is decide how much of
      everything below there is. */
   h += '<label class="homecheck' + (inHome(job) ? ' on' : '') + '">' +
@@ -10196,6 +10267,267 @@ document.addEventListener('change', e => {
   if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
     if(a){ a.on = t.checked; persistBg(); if(!baState.step) render(); } }
 }, true);
+/* ==================================================================
+   CHANGE ORDERS FROM FINAL MEASURE (2.99.21, Andrew 19 Dec 2026)
+   A paint colour or hardware change made in Final Measure arrives as a
+   change order request (sql/change-orders.sql, worked out by the database
+   against the signed contract, signed for by the customer at the house).
+   The job shows it in red at the top. Nothing on the signed quote changes
+   until somebody who may decide (an administrator, or the Change Order tick)
+   picks one of three:
+     Approve, No Price Change   only when the price is the same: the doors
+                                get the new colour and hardware, and the next
+                                Change Order (001, 002...) is issued with the
+                                customer's signature from the house (Andrew:
+                                that is enough when the price does not
+                                change), emailed to the customer, and the
+                                contract it replaces is kept, superseded.
+     Approve and Send to Sign   the doors get the changes and are repriced,
+                                and the Change Order goes to the customer to
+                                sign by link (Send to Sign, as today).
+     Decline                    nothing changes; the reason goes to the
+                                measure tech and the salesperson.
+   The decision is recorded (gidc_co_decide, which also brings the portal
+   order into line) and emailed by send-change-order to the change order
+   group, the salesperson and the tech. Door numbers never change; only the
+   colour and hardware fields of the doors named are touched, and the
+   workbook gets nothing new (those columns are already there).
+   ================================================================== */
+const CO = {job: null, may: false, items: [], open: null, price: null, busy: false, linkDone: false};
+const CO_FN = '/functions/v1/send-change-order';
+const CO_WORDS = {waiting: 'Waiting for review', approved: 'Approved, no price change',
+                  sent_to_sign: 'Approved and sent to the customer to sign', declined: 'Declined'};
+const CO_KIND = {colour: 'Paint Colour', hardware: 'Hardware'};
+async function coRpc(fn, args){
+  const r = await sb('/rest/v1/rpc/' + fn, {method: 'POST', headers: sbHeaders(true), body: JSON.stringify(args || {})});
+  const j = await r.json().catch(() => null);
+  if(!r.ok) throw new Error((j && (j.message || j.error)) || ('The database answered ' + r.status));
+  return j;
+}
+async function coLoad(job, force){
+  if(!SB || !job || !canSeePrices() || state.remote) return;
+  if(CO.job === job.id && !force) return;
+  CO.job = job.id; if(!force){ CO.items = []; CO.may = false; CO.open = null; CO.price = null; }
+  try{
+    const res = await coRpc('gidc_co_list', {p_job: job.id});
+    if(CO.job !== job.id) return;
+    CO.items = res.items || []; CO.may = !!res.may_decide;
+  }catch(e){ CO.items = []; }        // change-orders.sql not in yet: nothing to show
+  if(state.job === job && state.view === 'job') render();
+  if(CO.open && state.job === job) coPriceShow(job);
+}
+// the link in the email: #co=<id> opens that job with the review open
+async function coFromLink(){
+  const m = /[#&]co=([0-9a-f-]{36})/i.exec(location.hash || ''); if(!m || !SB) return;
+  try{
+    const res = await coRpc('gidc_co_list', {p_id: m[1]});
+    const c = (res.items || [])[0];
+    if(!c || !c.job_id) return toast('That change order is not there any more');
+    const j = await loadJob(c.job_id);
+    state.job = j; state.view = 'job'; state.repOpen = false; state.custOpen = false;
+    CO.job = j.id; CO.items = []; await coLoad(j, true); CO.open = c.id;
+    history.replaceState(null, '', location.pathname + location.search);
+    render(); coPriceShow(j);
+  }catch(err){ toast(err.message); }
+}
+// the doors' colour and hardware set as the request says, on the included choices of each door
+function coApply(job, c){
+  const miss = [];
+  (c.changes || []).forEach(ch => {
+    const os = [];
+    (job.openings || []).filter(op => String(op.number) === String(ch.opening))
+      .forEach(op => op.options.filter(o => o.include).forEach(o => os.push(o)));
+    if(!os.length){ miss.push(ch.opening); return; }
+    os.forEach(o => Object.keys(ch.set || {}).forEach(k => {
+      if(['paintColour', 'handleType', 'handleStyle', 'hwColour'].indexOf(k) < 0) return;
+      const v = String(ch.set[k] == null ? '' : ch.set[k]).trim();
+      if(v) o.v[k] = v;
+    }));
+  });
+  return miss;
+}
+// the quote's price as it is, and with the changes (worked out on a copy)
+async function coPrice(job, c){
+  await getCalc();
+  const keep = state.job;
+  try{
+    state.job = job; calcJob(job);
+    const was = cv('U54');
+    const copy = deep(job), miss = coApply(copy, c);
+    state.job = copy; calcJob(copy);
+    return {was, now: cv('U54'), miss};
+  } finally { state.job = keep; if(keep) calcJob(keep); }
+}
+async function coPriceShow(job){
+  const c = CO.items.find(x => x.id === CO.open); if(!c || c.status !== 'waiting') return;
+  CO.price = {busy: true}; render();
+  try{ CO.price = await coPrice(job, c); }catch(err){ CO.price = {err: err.message || String(err)}; }
+  if(state.job === job) render();
+}
+const coSame = p => p && typeof p.was === 'number' && typeof p.now === 'number' && Math.abs(p.was - p.now) < 0.005;
+// why the job cannot take the change yet, or ''
+function coWhyNot(job){
+  if(job.signed && job.signed.at && (job.signed.opt || 'A') !== activeOpt(job))
+    return 'Open Option ' + (job.signed.opt || 'A') + ', the signed one, first.';
+  return '';
+}
+function coTable(c){
+  return '<table class="co-t"><tr><th>Door</th><th>Change</th><th>Was</th><th>Now</th></tr>' + (c.changes || []).map(x =>
+    '<tr><td>' + esc(x.opening) + (x.location ? ' ' + esc(x.location) : '') + '</td><td>' + esc(CO_KIND[x.kind] || x.kind) + '</td>' +
+    '<td class="co-was">' + esc(x.was || 'none') + '</td><td class="co-now">' + esc(x.now) + '</td></tr>').join('') + '</table>';
+}
+function coJobCard(job){
+  if(!SB || state.remote || !canSeePrices()) return '';
+  if(CO.job !== job.id){ setTimeout(() => coLoad(job), 0); return ''; }
+  const waiting = CO.items.filter(c => c.status === 'waiting');
+  let h = '';
+  waiting.forEach(c => {
+    const so = c.sign_off || {}, open = CO.open === c.id, p = open ? CO.price : null, why = coWhyNot(job);
+    h += '<div class="card co-card"><div class="co-ban">Change Order Request from Final Measure, waiting for review</div>' +
+      '<p class="co-sub">Measured by ' + esc(c.sent_by_name || 'the measure tech') + ' on ' + esc(stampTime(c.created_at)) +
+      '. Sold By ' + esc(c.rep_name || 'not on the job') + '. Nothing on the signed quote has changed.</p>' + coTable(c) +
+      (so.name ? '<div class="co-sig">' + (so.sig ? '<img src="' + esc(so.sig) + '" alt="">' : '') +
+        '<span>Signed for by ' + esc(so.name) + ' at the house' + (so.at ? ', ' + esc(stampTime(so.at)) : '') + '</span></div>' : '');
+    if(!open){ h += '<button class="btn btn-primary" data-co="open" data-coid="' + esc(c.id) + '">Review This Change Order</button></div>'; return; }
+    h += '<div class="co-price">' +
+      '<div><span>Quote Now</span><b>' + esc(p && !p.busy && !p.err ? money(p.was) : '...') + '</b></div>' +
+      '<div><span>With the Changes</span><b>' + esc(p && !p.busy && !p.err ? money(p.now) : '...') + '</b></div>' +
+      '<div><span>Difference</span><b class="' + (coSame(p) ? 'co-ok' : '') + '">' +
+        esc(p && typeof p.was === 'number' && typeof p.now === 'number' ? money(p.now - p.was) : '...') + '</b></div></div>';
+    if(p && p.err) h += '<p class="co-warn">The price could not be worked out: ' + esc(p.err) + '</p>';
+    if(p && p.miss && p.miss.length) h += '<p class="co-warn">Door' + (p.miss.length > 1 ? 's ' : ' ') + esc(p.miss.join(', ')) + ' not found on this option.</p>';
+    if((c.changes || []).some(x => /^Custom\b/.test(x.now))) h += '<p class="co-warn">A custom colour is not on the price list. Check the price before approving.</p>';
+    if(!CO.may){ h += '<p class="co-warn">An administrator or the change order group decides this one.</p></div>'; return; }
+    if(why){ h += '<p class="co-warn">' + esc(why) + '</p></div>'; return; }
+    const sameOk = coSame(p) && signedOk(job) && !(p.miss || []).length && !!so.name;
+    const sameWhy = !p || p.busy ? 'Working out the price...' : !signedOk(job) ? 'The quote has changed since it was signed, so the customer signs again.'
+      : !coSame(p) ? 'The price changes, so the customer signs the Change Order.' : '';
+    h += (coSame(p) && !sameWhy ? '<p class="co-good">Same price. Approve, No Price Change is suggested.</p>' : '') +
+      '<button class="btn co-go"' + (sameOk && !CO.busy ? '' : ' disabled') + ' data-co="same" data-coid="' + esc(c.id) + '">Approve, No Price Change</button>' +
+      '<p class="co-note">' + esc(sameWhy || ('The quote is updated and ' + revLabel(nextRev(job) || 1) + ' is issued with the customer\'s signature from the house, emailed to the customer. The contract it replaces is kept, superseded.')) + '</p>' +
+      '<button class="btn btn-primary"' + (CO.busy || (p && p.busy) ? ' disabled' : '') + ' data-co="sign" data-coid="' + esc(c.id) + '">Approve and Send to Sign</button>' +
+      '<p class="co-note">The quote is updated and repriced, and ' + esc(revLabel(nextRev(job) || 1)) + ' is emailed to the customer to sign.</p>' +
+      '<button class="btn co-no"' + (CO.busy ? ' disabled' : '') + ' data-co="decline" data-coid="' + esc(c.id) + '">Decline</button>' +
+      '<textarea id="co-reason" placeholder="Reason (goes to the measure tech and the salesperson)"></textarea></div>';
+  });
+  // the newest decided one, as a line
+  const last = CO.items.find(c => c.status !== 'waiting');
+  if(last && !waiting.length) h += '<p class="co-line">Change order from Final Measure: ' + esc(CO_WORDS[last.status] || last.status) +
+    (last.decided_by_name ? ' by ' + esc(last.decided_by_name) : '') + (last.decided_at ? ', ' + esc(stampTime(last.decided_at)) : '') +
+    (last.reason ? '. Reason: ' + esc(last.reason) : '') + '.</p>';
+  return h;
+}
+async function coDecide(c, decision, reason, p, rev){
+  return coRpc('gidc_co_decide', {p_id: c.id, p_decision: decision, p_reason: reason || null,
+    p_price_was: p && typeof p.was === 'number' ? p.was : null, p_price_now: p && typeof p.now === 'number' ? p.now : null, p_rev: rev || null});
+}
+async function coMail(id){
+  try{
+    const r = await sb(CO_FN, {method: 'POST', headers: sbHeaders(true), body: JSON.stringify({id, kind: 'decision'})});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(j.error || ('The email did not send (' + r.status + ')'));
+    return '';
+  }catch(err){ return ' The decision email did not send: ' + (err.message || err); }
+}
+// still waiting, as the database has it now (somebody else may have decided)
+async function coFresh(job, id){
+  await coLoad(job, true);
+  const c = CO.items.find(x => x.id === id);
+  if(!c || c.status !== 'waiting'){ toast('This change order was already decided' + (c && c.decided_by_name ? ' by ' + c.decided_by_name : '')); render(); return null; }
+  return c;
+}
+const coWords = c => (c.changes || []).map(x => 'Door ' + x.opening + ' ' + (x.kind === 'colour' ? 'colour' : 'hardware') + ' to ' + x.now).join('; ');
+async function coApproveSame(job, id){
+  let c = CO.items.find(x => x.id === id); if(!c) return;
+  const p = await coPrice(job, c);
+  if(!coSame(p) || p.miss.length || !signedOk(job)) return toast('The price changes or the quote changed since signing: use Approve and Send to Sign');
+  const rev = nextRev(job), old = job.signed;
+  if(!await sure({title: 'Approve with no price change?', what: coWords(c) + '.',
+      why: revLabel(rev) + ' is issued with ' + (c.sign_off.name || 'the customer') + '\'s signature from the house and emailed to ' + (job.email || 'the customer') +
+        '. The contract signed ' + signDay(old.at) + ' is kept, marked superseded.', go: 'Approve', goClass: 'btn-primary', final: ' '})) return;
+  if(!(c = await coFresh(job, id))) return;
+  CO.busy = true; render();
+  try{
+    const now = new Date().toISOString();
+    coApply(job, c); calcJob(job);
+    if(!coSame({was: p.was, now: cv('U54')})) throw new Error('The price moved once the changes were on. Nothing was saved; use Approve and Send to Sign');
+    job.specialOrder = specialOrders(job).map(x => x.text);
+    supersede(job, rev);
+    job.signed = {v: old.v, at: now, name: c.sign_off.name || old.name || '', by: (state.me && state.me.name) || '', where: 'change order',
+      fp: signFp(job), marks: old.marks, rev, opt: activeOpt(job), qrev: quoteRev(job),
+      changeOrder: {id: c.id, signedAt: c.sign_off.at || '', name: c.sign_off.name || '', sig: c.sign_off.sig || '', changes: c.changes,
+        measuredBy: c.sent_by_name || '', approvedBy: (state.me && state.me.name) || '', approvedAt: now, contractAt: old.at}};
+    markSigned(job);
+    await persist();
+    await coDecide(c, 'approved', null, p, rev);
+  }catch(err){ CO.busy = false; Object.assign(job, await loadJob(job.id).catch(() => ({}))); render(); return toast(err.message || String(err)); }
+  CO.busy = false; CO.open = null; render();
+  let msg = revLabel(rev) + ' approved.';
+  try{
+    toast('Making ' + revLabel(rev) + '...');
+    const bytes = await contractPdf(job);
+    saveBytes(bytes, contractName(job), 'application/pdf');
+    const res = await emailContract(job, bytes);
+    job.signed.emailed = {at: new Date().toISOString(), to: res.to || []};
+    if(res.stored) job.signed.path = res.stored;
+    await persist();
+    msg += ' Emailed to ' + ((res.to || []).join(' and ') || 'the customer') + '.';
+  }catch(err){ job.signed.emailError = String(err.message || err); persistBg(); msg += ' The contract email did not go: ' + (err.message || err) + '.'; }
+  stampSuperseded(job);
+  msg += await coMail(id);
+  await coLoad(job, true); render(); toast(msg);
+}
+async function coApproveSign(job, id){
+  let c = CO.items.find(x => x.id === id); if(!c) return;
+  const to = String(job.email || '').trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return toast('Put the customer email on the job first');
+  const p = await coPrice(job, c), rev = nextRev(job) || 1;
+  if(p.miss.length) return toast('Door ' + p.miss.join(', ') + ' is not on this option');
+  if(!await sure({title: 'Approve and send to sign?', what: coWords(c) + '. New total ' + money(p.now) + ' (was ' + money(p.was) + ').',
+      why: 'The quote is updated and ' + revLabel(rev) + ' is emailed to ' + to + ' to sign. Once they sign, the contract signed before is kept, marked superseded.',
+      go: 'Approve and Send', goClass: 'btn-primary', final: ' '})) return;
+  if(!(c = await coFresh(job, id))) return;
+  CO.busy = true; render();
+  const before = deep(job), sentBefore = job.remoteSign && job.remoteSign.sentAt;
+  coApply(job, c); calcJob(job);
+  await sendToSign(job, true);
+  const sent = job.remoteSign && job.remoteSign.status === 'sent' && job.remoteSign.sentAt !== sentBefore;
+  if(!sent){
+    Object.keys(job).forEach(k => delete job[k]); Object.assign(job, before); calcJob(job);
+    await persist().catch(() => {});
+    CO.busy = false; render(); return toast('Not sent, so nothing was changed on the quote');
+  }
+  let msg = 'Approved and sent to ' + to + ' to sign.';
+  try{ await coDecide(c, 'sent_to_sign', null, p, rev); msg += await coMail(id); }
+  catch(err){ msg += ' The decision was not recorded: ' + (err.message || err); }
+  CO.busy = false; CO.open = null; await coLoad(job, true); render(); toast(msg);
+}
+async function coDecline(job, id){
+  let c = CO.items.find(x => x.id === id); if(!c) return;
+  const reason = String(($('#co-reason') || {}).value || '').trim();
+  if(!reason) return toast('Type the reason it is declined');
+  if(!await sure({title: 'Decline this change order?', what: coWords(c) + '.',
+      why: 'Nothing on the quote changes. The dealer portal order goes back to the contract colour. The reason goes to the measure tech and the salesperson.',
+      go: 'Decline', final: ' '})) return;
+  if(!(c = await coFresh(job, id))) return;
+  CO.busy = true; render();
+  let msg = 'Declined.';
+  try{ await coDecide(c, 'declined', reason, null, null); msg += await coMail(id); }
+  catch(err){ msg = err.message || String(err); }
+  CO.busy = false; CO.open = null; await coLoad(job, true); render(); toast(msg);
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-co]');
+  if(!t || !state.job) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = t.dataset.co, id = t.dataset.coid, job = state.job;
+  if(a === 'open'){ CO.open = id; CO.price = null; render(); return coPriceShow(job); }
+  if(CO.busy) return;
+  if(a === 'same') return coApproveSame(job, id);
+  if(a === 'sign') return coApproveSign(job, id);
+  if(a === 'decline') return coDecline(job, id);
+});
+
 document.addEventListener('click', async e => {
   const t = e.target.closest && e.target.closest('[data-ba]');
   if(!t) return;
@@ -10222,6 +10554,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.19 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.21 · 19 Dec 2026</div>
 </body>
 </html>
