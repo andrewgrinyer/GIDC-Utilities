@@ -79,6 +79,16 @@ public static class GidcFdp {
     return GetForegroundWindow() == h;
   }
   public static bool IsFront(IntPtr h){ return GetForegroundWindow() == h; }
+  // 19 Dec: when Windows will not put Factory Door Pro in front (the robot's
+  // Remote Desktop minimised), tell Qt itself that its window is active, so
+  // keys posted to the window reach the list that has focus. Qt only hands
+  // keys to a focused widget in an active window.
+  public static void FakeActive(IntPtr h){
+    PostMessage(h, 0x0086, (IntPtr)1, IntPtr.Zero);      // WM_NCACTIVATE
+    PostMessage(h, 0x0006, (IntPtr)1, IntPtr.Zero);      // WM_ACTIVATE, WA_ACTIVE
+    PostMessage(h, 0x0007, IntPtr.Zero, IntPtr.Zero);    // WM_SETFOCUS
+    System.Threading.Thread.Sleep(300);
+  }
   public static void HideConsole(){ var c = GetConsoleWindow(); if (c != IntPtr.Zero) ShowWindow(c, 6); }
   [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
   [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref PT p);
@@ -338,8 +348,13 @@ function Click-RowBelow([string] $name) {
 function Type-Keys([string] $keys, [string] $plain) {
   $h = Get-FdpHandle
   if (-not [GidcFdp]::IsFront($h)) { [void][GidcFdp]::Front($h) }
-  if (-not [GidcFdp]::IsFront($h)) { throw 'Factory Door Pro cannot be brought to the front, so it cannot be typed into. Is the robot''s screen live (console, or an open Remote Desktop that is not minimised)?' }
-  [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400
+  if ([GidcFdp]::IsFront($h)) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400; return }
+  # Not in front (Remote Desktop minimised): make Qt think it is active, then
+  # post the keys straight to the window.
+  Log 'Factory Door Pro is not in front; posting the keys to it instead'
+  [GidcFdp]::FakeActive($h)
+  if ($keys -eq '{ENTER}') { [GidcFdp]::PostKey($h, 0x0D) } else { [GidcFdp]::PostText($h, $plain) }
+  Start-Sleep -Milliseconds 600
 }
 function Send-Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 300 }
 function Escape-Keys([string] $text) { return ($text -replace '([+^%~(){}\[\]])', '{$1}') }
