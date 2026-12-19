@@ -58,7 +58,9 @@ param(
   [int] $WeeksAhead = 4,
   [int] $ReadSeconds = 30,
   [int] $ScanSeconds = 5,
-  [int] $KeepBackups = 5,
+  [int] $KeepBackups = 24,          # one copy per hour that has a write
+  [string] $TestDatabase = "",       # write (and read) this COPY of Access instead
+  [string] $ScanFile = "",           # test: write the scans in this file, report nothing to Supabase
   [int] $FolderMinutes = 10,
   [switch] $Once,
   [switch] $NoWrite,
@@ -67,6 +69,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
+if ($TestDatabase) { $WriteDatabase = $TestDatabase; $Database = $TestDatabase }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 $dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
 
@@ -305,7 +308,7 @@ function Send-Drawings($files) {
 function Backup-Today {
   $dir = Join-Path $WorkDir "backups"
   if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd") + ".accdb"
+  $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd-HH") + ".accdb"
   $to = Join-Path $dir $name
   if (Test-Path -LiteralPath $to) { return }
   Copy-Item -LiteralPath $WriteDatabase -Destination $to
@@ -318,8 +321,13 @@ function Write-Scans($scans) {
   $in = Join-Path $WorkDir "incoming"
   if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
   $file = Join-Path $in ("scans-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
-  [IO.File]::WriteAllText($file, ($scans | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
-  $scans = @(Get-Content -LiteralPath $file -Raw | ConvertFrom-Json | ForEach-Object { $_ })   # work from the file, not the download
+  $text = ConvertTo-Json -InputObject @($scans) -Depth 6
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The scans file did not read back whole: $file" }
+  $scans = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })   # work from the file, not the download
 
   # trim scans and doors on a line not yet complete need no write at all
   $results = New-Object System.Collections.ArrayList
@@ -357,6 +365,8 @@ function Write-Scans($scans) {
             $back = $s.line_old_status
             if ($null -ne $back -and "$back" -ne "" -and $now -eq $cutId) {
               [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$back) where DoorOrderID = $lid and DoorProductionStatusID = $cutId")
+              $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+              if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$back) { throw "Read back failed on door line $lid: not put back" }
               $logRows += ('{0},{1},{2},{3},{4},undo' -f (Get-Date).ToString("s"), $s.id, $lid, $now, [int]$back)
               [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Access put back to what it was" })
             } else {
@@ -366,6 +376,8 @@ function Write-Scans($scans) {
           }
           if ($now -eq 0 -or $beforeIds -contains $now) {
             [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $cutId where DoorOrderID = $lid")
+            $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+            if (-not $chk.Count -or [int]$chk[0]["S"] -ne $cutId) { throw "Read back failed on door line $lid: not Cut after the write" }
             $logRows += ('{0},{1},{2},{3},{4},cut' -f (Get-Date).ToString("s"), $s.id, $lid, $now, $cutId)
             [void]$results.Add(@{ id = $s.id; state = "written"; note = "Access: door line set to Cut"; old_status = $(if ($now) { $now } else { $null }) })
           } else {
@@ -378,12 +390,27 @@ function Write-Scans($scans) {
         throw
       }
     } finally { $cn.Close() }
+    # 3. check again with Access opened fresh, read only, before reporting Written
+    $want = @{}
+    foreach ($r in $results) { if ($r.state -eq "written" -or ($r.state -eq "undone" -and $r.note -like "Access put back*")) { $sc = $needDb | Where-Object { $_.id -eq $r.id } | Select-Object -First 1; if ($sc) { $want[[int]$sc.line] = $r } } }
+    if ($want.Count) {
+      $ro = Open-Db $WriteDatabase
+      try {
+        foreach ($lid in @($want.Keys)) {
+          $r = $want[$lid]; $sc = $needDb | Where-Object { $_.id -eq $r.id } | Select-Object -First 1
+          $got = Rows $ro "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+          $should = if ($r.state -eq "written") { $cutId } else { [int]$sc.line_old_status }
+          if (-not $got.Count -or [int]$got[0]["S"] -ne $should) { $r.state = "error"; $r.note = "Written, but Access did not show it when checked again. Look at door line $lid" }
+        }
+      } finally { $ro.Close() }
+    }
     if ($logRows.Count) {
       if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
       Add-Content -LiteralPath $csv -Value $logRows
     }
   }
-  [void](Api @{ action = "report"; results = @($results) })
+  if ($ScanFile) { foreach ($r in $results) { Say ("  scan {0}: {1}, {2}" -f $r.id, $r.state, $r.note) "Green" } }
+  else { [void](Api @{ action = "report"; results = @($results) }) }
   Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
   return $results.Count
 }
@@ -437,4 +464,10 @@ function Run {
   }
 }
 
-if (-not $NoRun) { Run }
+if ($ScanFile) {
+  # test on a copy: .\gidc-cutting-sync.ps1 -TestDatabase <copy.accdb> -ScanFile scans.json
+  if (-not $TestDatabase) { throw "-ScanFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Scans @(Get-Content -LiteralPath $ScanFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n scans dealt with on the copy" "Cyan"
+} elseif (-not $NoRun) { Run }
