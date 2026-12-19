@@ -93,7 +93,10 @@ function Get-FdpWindows {
   $cond = New-Object System.Windows.Automation.PropertyCondition($script:UIA::ProcessIdProperty, $p.Id)
   return @($script:UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond))
 }
-function Get-FdpMain { Get-FdpWindows | Where-Object { $_.Current.Name -like 'Prodim Factory Door Pro*' } | Select-Object -First 1 }
+function Get-FdpMain {   # the biggest window with the program's name (a popup may carry the name too)
+  Get-FdpWindows | Where-Object { $_.Current.Name -like 'Prodim Factory Door Pro*' } |
+    Sort-Object { $r = $_.Current.BoundingRectangle; - ($r.Width * $r.Height) } | Select-Object -First 1
+}
 function Wait-FdpReady([int] $seconds = 60) {
   # busy shows as "(Not Responding)" in the title; ready = not busy for 2 s
   $stop = (Get-Date).AddSeconds($seconds); $calm = 0
@@ -112,12 +115,46 @@ function Stop-Fdp {
   $p = Get-FdpProcess
   if ($p) { Log "Closing Factory Door Pro (pid $($p.Id))"; Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
 }
-function Start-Fdp($cfg) {
+# Andrew 19 Dec: when somebody else has Factory Door Pro open, starting it
+# here shows a popup to take the dongle over, which a normal user may do.
+# Teach mode saves a picture of that popup (0-takeover-popup.png); the robot
+# then presses the button in buttons\takeover.png on it.
+function Get-FdpPopups { @(Get-FdpWindows | Where-Object { $_.Current.Name -notlike 'Prodim Factory Door Pro*' -or ($_.Current.BoundingRectangle.Width -lt 700 -and $_.Current.BoundingRectangle.Height -lt 500) }) }
+function Start-Fdp($cfg, [switch] $Teach) {
   Stop-Fdp
   Log 'Starting Factory Door Pro'
   Start-Process -FilePath $cfg.FdpExe -WorkingDirectory (Split-Path $cfg.FdpExe -Parent) | Out-Null
-  $stop = (Get-Date).AddSeconds(90)
-  while (-not (Get-FdpMain) -and (Get-Date) -lt $stop) { Start-Sleep -Milliseconds 500 }
+  $stop = (Get-Date).AddSeconds(90); $took = $false
+  while ((Get-Date) -lt $stop) {
+    $pop = Get-FdpPopups | Select-Object -First 1
+    if ($pop -and -not $took) {
+      $h = [IntPtr]$pop.Current.NativeWindowHandle
+      Start-Sleep -Seconds 1
+      $name = $pop.Current.Name
+      Log "Factory Door Pro shows a popup '$name' (dongle in use elsewhere?)"
+      if ($Teach) {
+        $b = [GidcFdp]::Capture($h); $f = Join-Path $script:TeachDir '0-takeover-popup.png'; $b.Save($f, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+        Set-Content -LiteralPath (Join-Path $script:TeachDir '0-takeover-popup.txt') -Value ("title: " + $name + "`r`nrect: " + (([GidcFdp]::Rect($h)) -join ','))
+        Write-Host "  saved $f"
+        Read-Host 'Now click the button on that popup that takes Factory Door Pro over, then come back here and press Enter'
+      } else {
+        $file = Join-Path $script:ButtonDir 'takeover.png'
+        if (-not (Test-Path -LiteralPath $file)) { throw "Factory Door Pro is in use elsewhere and the robot has no picture of the take over button yet (teach mode)" }
+        $tpl = [Drawing.Bitmap]::FromFile($file); $img = [GidcFdp]::Capture($h)
+        $r = [GidcFdp]::Find($img, $tpl); $img.Dispose()
+        if ($r[2] -gt $script:MatchLimit) { $tpl.Dispose(); $shot = Save-Shot 'popup'; throw "Factory Door Pro showed '$name' and the take over button is not on it. Picture: $shot" }
+        $rect = [GidcFdp]::Rect($h)
+        [void][GidcFdp]::SetForegroundWindow($h)
+        [GidcFdp]::Click($rect[0] + $r[0] + [int]($tpl.Width / 2), $rect[1] + $r[1] + [int]($tpl.Height / 2), $false)
+        $tpl.Dispose()
+        Log 'Took Factory Door Pro over from the other session'
+      }
+      $took = $true
+    }
+    $m = Get-FdpMain
+    if ($m -and -not (Get-FdpPopups) -and $m.Current.BoundingRectangle.Width -ge 700) { break }
+    Start-Sleep -Milliseconds 500
+  }
   $m = Wait-FdpReady 90
   $h = [IntPtr]$m.Current.NativeWindowHandle
   [void][GidcFdp]::ShowWindow($h, 3)          # maximised, so the buttons sit where the pictures expect

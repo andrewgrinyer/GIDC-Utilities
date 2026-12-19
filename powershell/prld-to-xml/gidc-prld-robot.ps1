@@ -93,8 +93,10 @@ if ($Teach) {
     $h = Get-FdpHandle; $b = [GidcFdp]::Capture($h); $f = Join-Path $dir $name; $b.Save($f, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
     $r = [GidcFdp]::Rect($h); Write-Host "  saved $f (window $($r -join ','))"
   }
-  Write-Host 'Teach mode: changes nothing. Starting Factory Door Pro on this screen.'
-  [void](Start-Fdp $cfg)
+  Write-Host 'Teach mode: changes nothing in any order. Starting Factory Door Pro on this screen.'
+  Write-Host 'Factory Door Pro should be OPEN on your own screen first, so its take over popup shows here.'
+  $script:TeachDir = $dir
+  [void](Start-Fdp $cfg -Teach)
   & $shot '1-project-list.png'
   Read-Host 'Now double click any project in Factory Door Pro so its door list shows, then come back here and press Enter'
   & $shot '2-door-list.png'
@@ -176,30 +178,11 @@ do {
       $jobs = @($q.jobs | ForEach-Object { $_ })
       if ($jobs.Count) { Log "$($jobs.Count) job(s) waiting" }
       # ONE DONGLE, ONE COPY. Factory Door Pro runs in one session at a time
-      # (Andrew 16 Dec). Andrew 19 Dec: "The robot should have the authority to
-      # kick anyone else out." So when work is waiting, a copy open in anybody
-      # else's session is closed (anything unsaved in it is lost), and who it
-      # was is logged. That needs the robot account in Administrators; without
-      # it the robot waits and the status says why.
-      $other = @(Get-Process -Name 'Prodim Factory Door Pro' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne (Get-MySession) })
-      if ($jobs.Count -and $other.Count -and -not $Preview) {
-        $who = ($other | ForEach-Object { 'session ' + $_.SessionId }) -join ', '
-        try { $who = (@(Get-Process -Id ($other | ForEach-Object { $_.Id }) -IncludeUserName -ErrorAction Stop) | ForEach-Object { $_.UserName }) -join ', ' } catch { }
-        try {
-          $other | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Stop }
-          Start-Sleep -Seconds 3
-          Log "Closed Factory Door Pro for $who so the robot can use the dongle"
-          $other = @()
-        } catch { Log "Could not close Factory Door Pro for ${who}: $($_.Exception.Message)" }
-      }
-      if ($jobs.Count -and $other.Count -and -not $Preview) {
-        if (-not $script:busySince) { $script:busySince = Get-Date; Log "Waiting: Factory Door Pro is open for $who and the robot may not close it (needs Administrators)" }
-        Set-Status ("Waiting since {0}: Factory Door Pro is open for {1}; {2} job(s) waiting" -f $script:busySince.ToString('HH:mm'), $who, $jobs.Count)
-      } else {
-        $script:busySince = $null
-        foreach ($j in $jobs) { Do-Job $j }
-        Set-Status ("OK, last look {0}, {1} job(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count)
-      }
+      # (Andrew 16 Dec). Andrew 19 Dec: the robot takes it over, as a normal
+      # user, through the popup Factory Door Pro shows when it starts while
+      # somebody else has it (Start-Fdp answers it). Nobody is made admin.
+      foreach ($j in $jobs) { Do-Job $j }
+      Set-Status ("OK, last look {0}, {1} job(s)" -f (Get-Date).ToString('HH:mm'), $jobs.Count)
     }
   } catch {
     Log "Could not ask the portal: $($_.Exception.Message)"
