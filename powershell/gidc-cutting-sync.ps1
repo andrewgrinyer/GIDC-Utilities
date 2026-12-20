@@ -204,7 +204,8 @@ function Read-Snapshot {
                                 from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
         $orders[[int]$r["OrderID"]] = $r
       }
-      foreach ($r in (Rows $cn "select * from DoorOrders where DoorProductTypeID = 1 and OrderID in ($chunk)")) {
+      # Andrew 20 Dec: GDL doors (product type 3) are not cut here, but their bump stops are
+      foreach ($r in (Rows $cn "select * from DoorOrders where (DoorProductTypeID = 1 or (DoorProductTypeID = 3 and (DoorBumpStops or DoorBumpStopLength_L > 0 or DoorBumpStopLength_R > 0))) and OrderID in ($chunk)")) {
         $oid = [int]$r["OrderID"]; if (-not $lines.ContainsKey($oid)) { $lines[$oid] = New-Object System.Collections.Generic.List[object] }
         $lines[$oid].Add($r)
       }
@@ -247,6 +248,8 @@ function Read-Snapshot {
       $tid = if (Blank $l["DoorTypeID"]) { 0 } else { [int]$l["DoorTypeID"] }
       $hid = if (Blank $l["DoorHandleTypeID"]) { 0 } else { [int]$l["DoorHandleTypeID"] }
       $sid = if (Blank $l["DoorProductionStatusID"]) { 0 } else { [int]$l["DoorProductionStatusID"] }
+      $gdl = (-not (Blank $l["DoorProductTypeID"])) -and [int]$l["DoorProductTypeID"] -eq 3
+      if ($gdl) { $ps = @() }   # no doors to cut on a GDL line
       [void]$ls.Add([ordered]@{
         id = $lid; opening = Str $l["DoorOpeningNumber"]; location = Str $l["DoorLocation"]
         type_id = $tid; type = $types[$tid]; qty = Num $l["DoorQuantity"]
@@ -260,8 +263,10 @@ function Read-Snapshot {
         overlap = Num $l["DoorOrderOverlap"]
         restile = Bool $l["DoorReStile"]; rerail = Bool $l["DoorReRail"]
         astragal = Bool $l["DoorAstragal"]; flush_bolt = Bool $l["DoorFlushBolt"]; mag_catch = Bool $l["DoorMagCatch"]
-        bump_stops = Bool $l["DoorBumpStops"]; bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
-        valance = Num $l["DoorValanceLength"]
+        gdl = $gdl
+        bump_stops = (Bool $l["DoorBumpStops"]) -or ($gdl -and ((Num $l["DoorBumpStopLength_L"]) -gt 0 -or (Num $l["DoorBumpStopLength_R"]) -gt 0)); bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
+        valance = $(if ($gdl) { $null } else { Num $l["DoorValanceLength"] })
+        floor_strip = $(if ($l.ContainsKey("DoorAddFloorStrip")) { Bool $l["DoorAddFloorStrip"] } else { $false })   # Andrew 20 Dec: drawn under bypass doors
         handle_type_id = $hid; handle_type = $handles[$hid]; bore = Bool $l["DoorBoreHandleHole"]
         router = Bool $l["DoorCutOnRouter"]; router_stop = Bool $l["DoorRouterStop"]
         jamb = Bool $l["DoorJamb"]; jamb_thick = Str $l["DoorJambThickness"]

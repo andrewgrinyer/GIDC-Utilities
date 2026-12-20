@@ -50,6 +50,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     select o.access_order_id, (l->>'id')::int as line,
            array(select (p->>'id')::int from jsonb_array_elements(l->'panels') p) as panels
       from cut_orders o, jsonb_array_elements(o.lines) l
+     where jsonb_array_length(coalesce(l->'panels', '[]'::jsonb)) > 0   -- 20 Dec: GDL lines (bump stops only) never get a status
   ),
   last_mark as (
     select distinct on (panel_id) panel_id, step

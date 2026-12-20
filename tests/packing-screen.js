@@ -45,13 +45,15 @@ portal.forEach((o, i) => {
 });
 // ---- what the cutting server holds for them: Access lines and stickers
 let pid = 30000, lid = 9500;
+const STATUS = { '5001:4': 'Final QC Completed', '5001:1': 'Quality Hold', '5002:3': 'Primed', '5002:7': 'Ordered' };
+let curOrder = 0;
 function line(opening, type_id, n) {
   const ps = []; for (let i = 0; i < n; i++) ps.push({ id: ++pid, number: Number(opening), position: String.fromCharCode(65 + i), active: type_id === 2 ? i === 1 : false });
-  return { id: ++lid, opening, type_id, qty: n, status: 'Painted', panels: ps };
+  return { id: ++lid, opening, type_id, qty: n, status: STATUS[curOrder + ':' + opening] || 'Painted', panels: ps };
 }
 const access = [
-  { order_id: 5001, order_no: 'SFD 1218', client: 'Benech', cut_date: '2026-12-15', lines: [line('1', 2, 2), line('2', 1, 1), line('4', 4, 3), line('5', 3, 2)] },
-  { order_id: 5002, order_no: 'SFD 1219', client: 'Mason', cut_date: '2026-12-15', lines: [line('3', 1, 1), line('7', 1, 1)] },
+  { order_id: 5001, order_no: 'SFD 1218', client: 'Benech', cut_date: '2026-12-15', lines: [(curOrder = 5001, 0) || line('1', 2, 2), line('2', 1, 1), line('4', 4, 3), line('5', 3, 2)] },
+  { order_id: 5002, order_no: 'SFD 1219', client: 'Mason', cut_date: '2026-12-15', lines: [(curOrder = 5002, 0) || line('3', 1, 1), line('7', 1, 1)] },
   { order_id: 5003, order_no: 'SFD 1220', client: 'Other', cut_date: '2026-12-15', lines: [line('6', 1, 1)] }
 ];
 sql(`set role service_role; select cut_load(${lit(JSON.stringify(access))}::jsonb, '2026-10-01', '2027-01-30') \\g /dev/null`);
@@ -102,6 +104,17 @@ function rest(url, body) {
   console.log('     packing order: ' + seq.join(', '));
   ok(seq.length === 10, '10 packing list rows: 2 double swing leaves, single, 3 bypass, bifold pair, 2 Mason, Pattani');
   ok(/^1 SFD - Benech 4A/.test(seq[0]) && /^2 SFD - Benech 4B/.test(seq[1]), 'tallest band first: the 96 bypass doors at the bottom');
+  const st = await page.$$eval('tr[data-row]', e => e.map(x => x.children[1].textContent.replace('SFD - ', '') + ' ' + x.children[2].textContent + '=' + x.children[9].textContent));
+  console.log('     statuses: ' + st.join(', '));
+  ok(st.includes('Benech 4A=QC Passed') && st.includes('Benech 1A=Quality Hold') && st.includes('Mason 3=Primed') && st.includes('Mason 7=Ordered') && st.includes('Benech 2=Painted') && st.includes('Pattani 1='),
+     'Status column: QC Passed, Quality Hold, Primed, Access status before cut, Painted, blank with no sticker');
+  // a shop mark newer than Access moves the status (Finishing screen sanded the Ordered door? no: QC pass on a Painted door)
+  sql(`insert into finish_marks(step, how, access_order_id, door_order_id, panel_id, by_name) values ('qc_pass','hand',5001,${access[0].lines[1].id},${access[0].lines[1].panels[0].id},'Kevin')`);
+  sql(`update pack_state set revision = revision + 1`);
+  await page.waitForTimeout(5000);
+  const st2 = await page.$$eval('tr[data-row]', e => e.map(x => x.children[1].textContent.replace('SFD - ', '') + ' ' + x.children[2].textContent + '=' + x.children[9].textContent));
+  ok(st2.includes('Benech 2=QC Passed'), 'a QC pass from the Finishing screen shows as QC Passed');
+  await shot('9-door-status.png');
   ok(/No Access stickers found for SFD - Pattani/.test(await page.textContent('.pane')), 'warns that Pattani has no Access stickers');
 
   // load in order
