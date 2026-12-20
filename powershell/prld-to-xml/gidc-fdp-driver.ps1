@@ -196,6 +196,16 @@ public static class GidcFdp {
   // grey difference (0 = identical). Coarse at a quarter size, then exact.
   public static double[] Find(Bitmap img, Bitmap tpl){
     int aw, ah, tw, th, step = 4;
+    // 19 Dec: for a small, thin picture (the list header text) the coarse pass
+    // (every 4th pixel) ranked the wrong place first (39 there, 8 at the right
+    // place), so small pictures are searched pixel by pixel everywhere.
+    if (tpl.Width * tpl.Height <= 4000){
+      var A0 = Gray(img, 1, out aw, out ah); var T0 = Gray(tpl, 1, out tw, out th);
+      double b0 = 60; int x0 = -1, y0 = -1;
+      for (int y = 0; y + th <= ah; y++) for (int x = 0; x + tw <= aw; x++){
+        double d = Diff(A0, aw, T0, tw, th, x, y, b0); if (d < b0){ b0 = d; x0 = x; y0 = y; } }
+      return x0 < 0 ? new double[]{ -1, -1, 999 } : new double[]{ x0, y0, b0 };
+    }
     var a = Gray(img, step, out aw, out ah); var t = Gray(tpl, step, out tw, out th);
     double best = 999; int bx = -1, by = -1;
     for (int y = 0; y + th <= ah; y++) for (int x = 0; x + tw <= aw; x++){
