@@ -84,5 +84,36 @@ AS $function$
      and not coalesce(wp.special_order, false);
 $function$;
 
-select style, count(*) as cells, bool_and(special_order) as special_order
-  from public.wholesale_prices where special_order group by style order by style;
+
+-- ---------------------------------------------------------------------
+--  Saved totals (Andrew 20 Dec: "you need to change their saved total
+--  right away, update the two shipped orders as well"). The five open CDC
+--  orders and the two shipped, not invoiced orders with Masonite lines get
+--  their order_total worked out again, so the Masonite lines are left out.
+--  The old totals are kept in dealer_orders_total_backup_masonite first
+--  (only the first run writes the copy). Invoiced orders are not touched.
+-- ---------------------------------------------------------------------
+create table if not exists public.dealer_orders_total_backup_masonite (
+  order_id uuid primary key, order_ref text, old_total numeric, saved_at timestamptz not null default now());
+alter table public.dealer_orders_total_backup_masonite enable row level security;
+revoke all on public.dealer_orders_total_backup_masonite from anon, authenticated;
+
+with t as (
+  select o.id, o.order_ref, o.order_total from public.dealer_orders o
+   where o.order_ref in ('paap114','bigus1850','siegel1114','nayak57','McDevitt','perry1304','wynne111')
+     and not exists (select 1 from public.dealer_invoices i where i.order_id = o.id and i.voided_at is null))
+insert into public.dealer_orders_total_backup_masonite (order_id, order_ref, old_total)
+select id, order_ref, order_total from t
+on conflict (order_id) do nothing;
+
+update public.dealer_orders o
+   set order_total = public.gidc_order_total(o.form)
+  from public.dealer_orders_total_backup_masonite b
+ where b.order_id = o.id
+   and o.order_total is distinct from public.gidc_order_total(o.form)
+   and not exists (select 1 from public.dealer_invoices i where i.order_id = o.id and i.voided_at is null);
+
+select b.order_ref, b.old_total, o.order_total as new_total,
+       (select string_agg(distinct style, ', ') from public.wholesale_prices where special_order) as ticked
+  from public.dealer_orders_total_backup_masonite b join public.dealer_orders o on o.id = b.order_id
+ order by b.order_ref;
