@@ -298,7 +298,13 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   else if (rec.currency && cust.CurrencyRef?.value && cust.CurrencyRef.value !== rec.currency)
     problems.push(`"${rec.customer}" is a ${cust.CurrencyRef.value} customer in QuickBooks, but this invoice is in ${rec.currency}.`);
   const po = String(rec.lines?.[0]?.po ?? "").trim();
-  const project = cust ? await findProject(c, cust.Id, po) : null;
+  let project = cust ? await findProject(c, cust.Id, po) : null;
+  // Test company only: stands in for the project the office would make, so
+  // the sample shows "Dealer:Job" at the top like a real invoice.
+  if (cust && !project && po && opts.makeMissing) project = (await qboPost(c, "customer", {
+    DisplayName: po.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
+    CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
+  })).Customer;
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
