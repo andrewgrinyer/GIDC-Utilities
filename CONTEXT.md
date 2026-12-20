@@ -357,6 +357,12 @@ not an error, which hid two silent failures. An RPC without
 - `door_history_kpi(from, to)` rebuilds kpi_daily rows (dim = person, Toronto day, entered_by "door history") for doors_cut, doors_painted, doors_qc, doors_packed, remakes, remakes_cut, remakes_paint, after every change. From 20 Dec 2026 (door_history_from()) these replace the numbers typed on the Daily Production page, which is retired; typed days before stay.
 - Tests: sql/tests/door-history.sh.
 
+### Cleared for Packing (Tools 3.39 + dealer portal 2.36, Andrew 20 Dec 2026)
+- Andrew: stop partial pallets getting packed. The Packing screen shows every open pallet and its doors, but refuses every On and Check scan and every tap until an admin presses Clear for Packing on that pallet in the dealer portal (Andrew: both passes blocked). Status on both screens: Waiting for Clearance, Cleared for Packing, Packing (portal, once a door is on), Packed.
+- sql/packing.sql: pallets.cleared_at / cleared_by, can_clear_pallet() (admin only), pallet_clear(pallet, clear) RPC, pack_mark and pack_done refuse an uncleared pallet, trigger pallet_orders_unclear: an order added, taken off or moved on a pallet that is not packed takes its clearance off (ticks already made stay). On the run that adds the column only, pallets already packed or with any tick were marked cleared ("Already packing when clearance began").
+- The portal reads the clearance from the pallets table itself (pallet_totals is not in the repo, so its columns are unknown) and pack_marks for the Packing chip; a database without the columns shows nothing.
+- Tests: sql/tests/packing.sh, tests/packing-screen.js, tests/portal-pallet-clearance.js.
+
 ## 5. Open items
 
 - Rotate the service role key pasted in a transcript in September.
