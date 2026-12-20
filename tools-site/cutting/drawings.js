@@ -285,6 +285,13 @@
     return t;
   }
 
+  // Bifold Top Mini Valance (Andrew 20 Dec): door stop 11 mm x 1 1/4" as the face,
+  // narrow part down, pine 1/4" shorter behind it, full opening width.
+  function miniValance(openW) {
+    return { title: 'MINI VALANCE', valance: openW, valanceH: 1.25, valanceT: 0.4331, valanceTLabel: '11 mm', face: 'stop',
+             valanceName: 'Door stop 11 mm x 1 1/4"', valanceNote: 'top mini valance, narrow part down' };
+  }
+
   function pivot(o) {
     var widths = []; for (var i = 0; i < (o.doors || 1); i++) widths.push(o.panelW);
     var letters = o.letters || 'ABCD'.slice(0, o.doors || 1).split('');
@@ -331,5 +338,5 @@
     return best[1] + ' T-ASTRAGAL REQUIRED';
   }
 
-  root.GidcDrawings = { frac: frac, bifoldCuts: bifoldCuts, bifold: bifold, bypass: bypass, pivot: pivot, plain: plain, bifoldFromLine: bifoldFromLine, trimFromLine: trimFromLine, astragalNote: astragalNote };
+  root.GidcDrawings = { frac: frac, bifoldCuts: bifoldCuts, bifold: bifold, bypass: bypass, pivot: pivot, plain: plain, bifoldFromLine: bifoldFromLine, trimFromLine: trimFromLine, miniValance: miniValance, astragalNote: astragalNote };
 })(typeof window !== 'undefined' ? window : globalThis);

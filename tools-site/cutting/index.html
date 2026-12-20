@@ -244,7 +244,7 @@ function load(){
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
-    loadMid(); loadBuildDown();
+    loadMid(); loadBuildDown(); loadMiniValance();
     loadRobot();
   });
 }
@@ -270,6 +270,17 @@ function loadBuildDown(){
   rpc('cut_build_down', { p_orders: ids }).then(function(rows){
     var m = {}; (rows || []).forEach(function(r){ m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
     var was = JSON.stringify(state.bd || {}); state.bd = m;
+    if (JSON.stringify(m) !== was) render();
+  }).catch(function(){});
+}
+/* Andrew 20 Dec: bifold Top Mini Valance, from Final Measure (sql/cut-mini-valance.sql) */
+function loadMiniValance(){
+  var ids = state.orders.filter(function(o){ return (o.lines || []).some(function(l){ return inList(BIFOLD, l.type_id); }); })
+                        .map(function(o){ return o.access_order_id; });
+  if (!ids.length) return;
+  rpc('cut_mini_valance', { p_orders: ids }).then(function(rows){
+    var m = {}; (rows || []).forEach(function(r){ m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
+    var was = JSON.stringify(state.mv || {}); state.mv = m;
     if (JSON.stringify(m) !== was) render();
   }).catch(function(){});
 }
@@ -391,6 +402,7 @@ function ourSheet(o, l){
     base.panels = b.panels; base.nominalW = b.nominalW; base.factoryW = b.factoryW; base.openingW = b.openingW; base.height = b.height;
     base.factoryH = l.order_h - 1; base.offH = b.offH;
     base.pins = ps.filter(function(p){ return p.pin; }).map(function(p){ return p.position; });
+    if ((state.mv || {})[o.access_order_id + '|' + String(l.opening).trim()] && l.open_w > 0) { base.trim = D.miniValance(l.open_w); base.banner += '  ·  TOP MINI VALANCE'; }
     return D.bifold(base);
   }
   var sz = sizeOf(l);
