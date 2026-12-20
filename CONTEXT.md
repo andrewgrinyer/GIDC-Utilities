@@ -344,6 +344,13 @@ not an error, which hid two silent failures. An RPC without
 - ACCESS IS NOT WRITTEN YET (Andrew 18 Dec: he tests first). Next: a server step, the 16 Dec way, that writes finish_marks state new into DoorOrders.DoorProductionStatusID when every panel of a line has reached the step.
 - Tests: sql/tests/finishing.sh after; tests/finishing-screen.js drives the page against that local database.
 
+### Receiving (Tools 3.37, Andrew 20 Dec 2026)
+- tools.gidc.ca/receiving/, Production tile, admin and manufacturing only (can_use_receiving()). For a phone: photo of the supplier packing slip (only Elmira Door + Trim sends doors; GDL and hardware maybe later). The receiving edge function keeps the photo (private bucket recv-slips) and reads it with Gemini (GEMINI_API_KEY, GEMINI_VISION_MODEL optional).
+- P.O. No. = dealer code + order last name + house number ("CDC MUKHOPADHYAYA 1110"); dealer jobs have LastName "CDC Mukhopadhyaya" and FirstName "1110". No code = a Grinyer order, house number from Address1. Dealer codes are learned from the open orders themselves (match.js dealerCodes).
+- Elmira sizes are feet/inches: 2/4 x 8/0 = 28 x 96. Matching (match.js): same size first, then up to 2.5 wide / 3.5 high over, thickness and style words as tie breakers; fewest fits go first. Up to Ordered doors per line; the first Invoiced are received, the rest back ordered. Unmatched lines are red with a pick list; any door can be ticked by hand.
+- Andrew 20 Dec rules: received doors = Received (DoorProductionStatusID by name); order Ordered (or To Be Ordered) to In Production on the first delivery, back orders or not; a line with 2 doors moves only when both arrived; back ordered doors stay Ordered until a later slip.
+- Server: powershell/gidc-receiving-sync.ps1, job "receiving sync" in GIDC live (gidc-receiving-install.ps1: none = no writes, -Test = TEST copy, -Writes = live). Reads orders sold in the last 9 months with an Interior Doors line at Order Pending, Ordered or Reordered; writes forward only, local path, one transaction, read back, hourly backup in C:\GIDC\receiving\backups, log access-writes.csv. Tests: sql/tests/receiving.sh, tests/receiving-match.js, tests/receiving-screen.js, powershell/gidc-receiving-write-test.ps1 (throwaway copy of TEST on the server).
+
 ## 5. Open items
 
 - Rotate the service role key pasted in a transcript in September.
