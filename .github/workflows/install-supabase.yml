@@ -140,6 +140,8 @@ jobs:
           set +e -uo pipefail
           HEAD=$(git rev-parse HEAD)
           live=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/functions" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
+          echo "Every live function, Verify JWT setting:"
+          echo "$live" | jq -r '.[] | "  \(.slug)  version \(.version)  verify JWT \(.verify_jwt | tostring)"' 2>/dev/null || true
           fail=0
           IFS=',' read -ra fns <<< "$FUNCTIONS"
           for fn in "${fns[@]}"; do
