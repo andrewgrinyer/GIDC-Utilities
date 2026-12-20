@@ -65,7 +65,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','manufacturing'));
+                        and p.role in ('admin','user','manufacturing','painting'));
     $b$ $f$, act);
 
   -- Andrew, 20 Dec 2026: a Sanding team role that has only the Initial Sand
@@ -79,7 +79,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','manufacturing','sanding'));
+                        and p.role in ('admin','user','manufacturing','sanding','painting'));
     $b$ $f$, act);
   execute format($f$
     create or replace function public.can_finish_step(p_step text)

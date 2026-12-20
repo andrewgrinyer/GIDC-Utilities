@@ -15,7 +15,8 @@
 --
 --  WHAT IS HERE
 --    1. profiles_guard   'sanding' becomes a team role a login may hold
---                        (the same function is in sql/two-sided-access.sql).
+--                        (the same function is in sql/two-sided-access.sql),
+--                        and the live profiles_role_check list gets it too.
 --    2. can_use_supply_list(list)  the supplies people for every list, the
 --                        sanding role for the sanding list only (the same
 --                        helper is in sql/supplies.sql).
@@ -59,7 +60,7 @@ begin
     raise exception 'Unknown dealer access: %', new.dealer_role;
   end if;
   if new.role is not null
-     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding') then
+     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting') then
     raise exception 'Unknown team role: %', new.role;
   end if;
   return new;
@@ -69,6 +70,25 @@ drop trigger if exists profiles_guard_trg on public.profiles;
 create trigger profiles_guard_trg
   before insert or update on public.profiles
   for each row execute function public.profiles_guard();
+
+-- ---------- 1b. the old role list on the live table -------------------------
+-- The live profiles table also carries a check constraint, profiles_role_check,
+-- that no file here made (found 20 Dec 2026 when Zak Simpson could not be set
+-- to Sanding). It held user, admin, sales, manufacturing, installer, dealer,
+-- dealer_admin. Rebuilt with sanding added and every word it had kept, so no
+-- login that passes it today stops passing. A null role still passes.
+do $$
+begin
+  if exists (select 1 from pg_constraint
+              where conrelid = 'public.profiles'::regclass and conname = 'profiles_role_check')
+     and not exists (select 1 from pg_constraint
+              where conrelid = 'public.profiles'::regclass and conname = 'profiles_role_check'
+                and pg_get_constraintdef(oid) like '%''sanding''%') then
+    alter table public.profiles drop constraint profiles_role_check;
+    alter table public.profiles add constraint profiles_role_check check (role = any (array[
+      'user', 'admin', 'sales', 'manufacturing', 'installer', 'sanding', 'painting', 'dealer', 'dealer_admin']));
+  end if;
+end $$;
 
 -- ---------- 2. one supplies list at a time ----------------------------------
 -- Andrew, 20 Dec 2026: the Sanding team role orders sanding supplies and

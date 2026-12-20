@@ -12,7 +12,8 @@
      database refuses the write whatever the page shows. Who counts as
      staff for reading is kpi_may_read() in kpi-staff-read-only.sql, not
      this line, so changing your mind is one word in one place there. -->
-<script>window.GIDC_TOOL = {who: 'staff'};</script>
+<!-- Tools 3.50: the painting role too; the figures are kpi_may_read(). -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'sales', 'manufacturing', 'painting']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 
