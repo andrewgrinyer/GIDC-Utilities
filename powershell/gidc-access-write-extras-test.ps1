@@ -10,6 +10,7 @@
 #    door 3  Glissade bypass, frame and insert from Access's own lists
 #  then writes Part 2 of a split that moves door 2 to its own new job and
 #  deletes it from the first job, and reads everything back.
+#  Section 7 (20 Dec): Accept the Changes on a TEST job.
 #
 #  Only the TEST back end is opened. The live Grinyer_be.accdb is not touched.
 # =====================================================================
@@ -194,6 +195,54 @@ if ($fr.status -eq "written") {
     Check "TEST First Name = live First Name" ((Str $ce["F"]) -eq (Str $lo["FirstName"])) $true
   } finally { $cn.Close() }
 }
+
+Write-Host ""
+Write-Host "== 7. Accept the Changes (Andrew 20 Dec): preview, rewrite, refuse once a door is cut" -ForegroundColor Cyan
+$job7 = [int]$a1.result.order_id
+$cp = Copy-Line $plan
+Set-P $cp "kind" "replace"; Set-P $cp "order" "00000000-0000-0000-0000-0000000e0007"; Set-P $cp "accessOrderId" $job7; Set-P $cp "house" $false
+$c1 = Copy-Line $l1; $w1 = [double]$c1.orderW + 1; Set-P $c1 "orderW" $w1
+$c4 = Copy-Line $l1; Set-P $c4 "opening" 4; Set-P $c4 "openingText" "4"; Set-P $c4 "location" "Added Door"
+$cp.lines = @($c1, $l2, $c4)
+$lineNos = { param($id) $c = Open-Db $Target; try { return (((Rows $c "select DoorOpeningNumber as N from DoorOrders where OrderID = $id order by DoorOpeningNumber").ToArray() | ForEach-Object { $_["N"] }) -join ",") } finally { $c.Close() } }
+Set-P $cp "preview" $true
+$pv = Write-Plan $cp 0 ""
+Write-Host ("   preview: {0}  {1}" -f $pv.status, $pv.message)
+Check "preview status" $pv.status "previewed"
+Check "preview finds 3 doors changed" @($pv.result.diff).Count 3
+Check "preview changes (door 1 changed, 3 removed, 4 added)" ((@($pv.result.diff) | ForEach-Object { "$($_.opening) $($_.change)" }) -join ", ") "1 changed, 3 removed, 4 added"
+Check "preview names Order Slab Width on door 1" ((@(@($pv.result.diff)[0].fields) | ForEach-Object { $_.label }) -contains "Order Slab Width") $true
+Check "preview wrote nothing (doors still 1,2,3)" (& $lineNos $job7) "1,2,3"
+foreach ($d in @($pv.result.diff)) { Write-Host ("      " + $d.text) }
+Set-P $cp "preview" $false
+$wr = Write-Plan $cp 0 ""
+Write-Host ("   write: {0}  {1}" -f $wr.status, $wr.message)
+Check "rewrite status" $wr.status "written"
+Check "doors now 1,2,4 (numbers kept)" (& $lineNos $job7) "1,2,4"
+Check "old lines copy kept" (Test-Path -LiteralPath $wr.result.deleted_copy) $true
+Check "backup taken" (Test-Path -LiteralPath $wr.result.backup) $true
+$cn = Open-Db $Target
+try { Check "door 1 width rewritten" ([double](One $cn "select DoorOrderWidth as W from DoorOrders where OrderID = $job7 and DoorOpeningNumber = 1")["W"]) $w1 } finally { $cn.Close() }
+Set-P $cp "preview" $true
+$same = Write-Plan $cp 0 ""
+Check "nothing changed now" $same.message "Access already matches the order"
+# door 2 cut (TEST copy only), then another change is refused and listed
+$cn = Open-Db $Target -Write
+try {
+  $cutId = [int](One $cn "select DoorProductionStatusID as I from def_DoorProductionStatus where ProductTypeID = 1 and DoorProductionStatusName = 'Cut'")["I"]
+  [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $cutId where OrderID = $job7 and DoorOpeningNumber = 2")
+} finally { $cn.Close() }
+$c1b = Copy-Line $c1; Set-P $c1b "orderW" ($w1 + 1)
+$cp.lines = @($c1b, $l2, $c4)
+Set-P $cp "preview" $false
+$bz = Write-Plan $cp 0 ""
+Write-Host ("   with door 2 cut: {0}  {1}" -f $bz.status, $bz.message)
+Check "refused once a door is cut" $bz.status "refused"
+Check "says door 2 is Cut" ($bz.message -match "Door 2 is already Cut") $true
+Check "lists the change for the office" ($bz.message -match "Order Slab Width") $true
+$cn = Open-Db $Target
+try { Check "door 1 width unchanged" ([double](One $cn "select DoorOrderWidth as W from DoorOrders where OrderID = $job7 and DoorOpeningNumber = 1")["W"]) $w1 } finally { $cn.Close() }
+Check "doors still 1,2,4" (& $lineNos $job7) "1,2,4"
 
 Write-Host ""
 if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }
