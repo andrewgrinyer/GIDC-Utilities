@@ -30,10 +30,12 @@ const STUB = `window.GIDCAuth = { load(){}, api(p, o){
   if (p.startsWith('/rest/v1/recv_slips')) return J(window.__slips || [{ id: 7, client: 'SFD Andruczyk, 2685', received: 4, backordered: 2, received_by_name: 'Kevin', received_at: '2026-12-19T14:10:00Z', state: 'written', slip_no: '32098' }]);
   if (p.startsWith('/rest/v1/recv_backorders')) return J([{ slip_id: 7, panel_id: 999, access_order_id: 5100 }]);
   if (p.startsWith('/rest/v1/recv_state')) return J([{ revision: 3, last_seen: new Date().toISOString() }]);
+  if (p === '/functions/v1/receiving' && JSON.parse(o.body).action === 'damage_photo') { window.__photos = (window.__photos || 0) + 1; return J({ ok: true, project: '9', url: 'https://app.companycam.com/projects/9' }); }
+  if (p === '/functions/v1/receiving' && JSON.parse(o.body).action === 'damage_email') { window.__mail = JSON.parse(o.body).slip; return J({ ok: true, sent: 2 }); }
   if (p === '/functions/v1/receiving') return new Promise(r => setTimeout(() => r(new Response(JSON.stringify({ photo: '2026-12-20/x.jpg', read: ${JSON.stringify(READ)} }))), 300));
   if (p === '/rest/v1/rpc/recv_receive') { window.__sent = JSON.parse(o.body); window.__got = window.__sent.p_panels.map(x => ({ panel_id: x }));
     window.__slips = [{ id: 8, client: 'CDC Mukhopadhyaya, 1110', received: window.__sent.p_panels.length, backordered: window.__sent.p_back.length, received_by_name: 'Kevin', received_at: new Date().toISOString(), state: 'new', slip_no: '32161' }];
-    return J({ slip: 8, received: window.__sent.p_panels.length, already: 0, backordered: window.__sent.p_back.length }); }
+    return J({ slip: 8, received: window.__sent.p_panels.length, already: 0, backordered: window.__sent.p_back.length, damaged: (window.__sent.p_damaged || []).length }); }
   return J({ error: 'not stubbed ' + p }, 404);
 } };`;
 (async () => {
@@ -76,8 +78,24 @@ const STUB = `window.GIDCAuth = { load(){}, api(p, o){
   ok('gdl: sets shown by opening', gt.includes('GDL set · opening 42.75 x 80.25') && gt.includes('GDL set · opening 43.625 x 80.375'));
   ok('gdl: receive 4 doors', (await pg.textContent('[data-do=receive]')).trim() === 'Receive 4 Doors');
   await pg.screenshot({ path: out + '/4-gdl-check.png', fullPage: true });
+  // damaged (Andrew 20 Dec): tap Door 2B twice (Back Ordered, then Damaged); note, photo to CompanyCam, then Receive sends p_damaged and the email
+  const chip = () => pg.locator('[data-chip]', { hasText: 'Door 2B' });
+  await chip().click(); await chip().click();
+  ok('gdl: chip cycles to Damaged', (await chip().textContent()).includes('Damaged'));
+  await pg.fill('[data-dnote]', 'Mirror cracked');
+  const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-dphoto]')]);
+  await fc.setFiles(path.join(__dirname, '..', 'docs', 'receiving-mockup', 'sample-slip-crop.jpg'));
+  await pg.waitForFunction(() => document.body.textContent.includes('1 photo in CompanyCam'));
+  ok('damaged: photo sent', (await pg.evaluate(() => window.__photos)) === 1);
+  ok('damaged: button counts', (await pg.textContent('[data-do=receive]')).trim() === 'Receive 3 Doors, 1 Damaged');
+  await pg.screenshot({ path: out + '/5-damaged.png', fullPage: true });
   await pg.click('[data-do=receive]'); await pg.waitForSelector('.ok');
   const gs = await pg.evaluate(() => window.__sent);
-  ok('gdl: sent both sets', JSON.stringify(gs.p_panels.slice().sort()) === JSON.stringify([9011, 9012, 9021, 9022]) && gs.p_order === 4952);
+  ok('gdl: sent 3 received, 1 damaged with its note', JSON.stringify(gs.p_panels.slice().sort()) === JSON.stringify([9011, 9012, 9021]) && gs.p_order === 4952 &&
+     gs.p_back.length === 0 && gs.p_damaged.length === 1 && gs.p_damaged[0].panel === 9022 && gs.p_damaged[0].note === 'Mirror cracked' && gs.p_damaged[0].door === 'Door 2B');
+  await pg.waitForFunction(() => window.__mail === 8);
+  await pg.waitForFunction(() => document.body.textContent.includes('Andrew sent.'));
+  ok('damaged: email asked for and shown sent', true);
+  await pg.screenshot({ path: out + '/6-damaged-done.png', fullPage: true });
   await b.close(); console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
 })();

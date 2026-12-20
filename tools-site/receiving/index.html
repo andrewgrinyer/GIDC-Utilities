@@ -54,7 +54,8 @@ h2{font-size:17px;margin:0 0 8px}
 .g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}.s{background:#64748b}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{border:0;border-radius:20px;padding:6px 11px;font-size:14px;font-weight:700;color:#fff;cursor:pointer}
-.chip.rec{background:#16a34a}.chip.back{background:#d97706}
+.chip.rec{background:#16a34a}.chip.back{background:#d97706}.chip.dmg{background:#dc2626}
+.dmgbox{border:2px solid #dc2626;border-radius:10px;padding:10px;margin:8px 0}.dmgbox input[type=text]{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:6px 0}
 select,input[type=search]{width:100%;font-size:16px;padding:8px;border-radius:8px;border:2px solid #cbd5e1;margin-top:6px;background:#fff}
 select.need{border-color:#dc2626}
 .st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex-wrap:wrap}.st span{background:#e2e8f0;border-radius:8px;padding:5px 9px}.st .n{background:#dcfce7;color:#166534}
@@ -66,7 +67,7 @@ select.need{border-color:#dc2626}
 .photo{max-width:100%;border-radius:10px;display:block;margin-top:8px}
 .lnk{background:none;border:0;color:#2563eb;font-weight:700;font-size:14px;padding:4px 0;cursor:pointer}
 .warn{background:#fef3c7;border-color:#fcd34d}
-#file,#file2{display:none}
+#file,#file2,#file3{display:none}
 </style>
 </head>
 <body>
@@ -74,11 +75,12 @@ select.need{border-color:#dc2626}
 <div class="wrap" id="app"><div class="spin"></div></div>
 <input type="file" id="file" accept="image/*" capture="environment">
 <input type="file" id="file2" accept="image/*">
+<input type="file" id="file3" accept="image/*" capture="environment">
 <script>
 (function(){
 'use strict';
 var R = window.GidcRecv;
-var S = { view: 'home', orders: [], received: {}, slips: [], back: [], rev: -1, last_seen: null,
+var S = { dmg: {}, view: 'home', orders: [], received: {}, slips: [], back: [], rev: -1, last_seen: null,
           read: null, photo: '', photoUrl: '', order: null, cands: [], m: null, extra: {}, busy: false, msg: '', done: null, search: '' };
 var app = document.getElementById('app');
 
@@ -174,13 +176,21 @@ function gotFile(f){
 function noPhoto(){ S.read = { supplier: '', po: '', lines: [] }; S.photo = ''; S.photoUrl = ''; S.cands = []; S.order = null; S.search = ''; rematch(); S.view = 'check'; render(); }
 
 function rematch(){
-  S.extra = {};
+  S.extra = {}; S.dmg = {};
   S.m = S.order ? R.matchSlip(S.read, S.order, S.received) : null;
 }
 function doorBy(pid){ var d = S.m && S.m.doors; for (var i = 0; d && i < d.length; i++) if (d[i].panel === pid) return d[i]; return null; }
 function usedSet(){ var u = {}; if (S.m) S.m.lines.forEach(function(x){ x.picks.forEach(function(p){ u[p.panel] = true; }); }); Object.keys(S.extra).forEach(function(k){ u[k] = true; }); return u; }
 function decisions(){
   var d = S.m ? R.decisions(S.m) : { panels: [], back: [] };
+  // Andrew 20 Dec: a damaged door is neither received nor back ordered; its line goes to QC Failed
+  d.damaged = [];
+  if (S.m) S.m.lines.forEach(function(x){ x.picks.forEach(function(pk){
+    if (!pk.damaged) return;
+    d.back = d.back.filter(function(b){ return b.panel !== pk.panel; });
+    var dd = doorBy(pk.panel), m = S.dmg[pk.panel] || {};
+    d.damaged.push({ panel: pk.panel, door: dd ? R.doorName(dd) : '', description: x.description, note: m.note || '' });
+  }); });
   Object.keys(S.extra).forEach(function(k){ if (S.extra[k]) d.panels.push(+k); });
   return d;
 }
@@ -269,13 +279,14 @@ function check(){
       var p = x.parsed, size = p.w ? (p.w + ' x ' + p.h) : '';
       var first = i ? '' : ' first';
       if (!x.door) { h += '<div class="row' + first + '"><div class="tick t0">·</div><div class="d"><b>' + esc(x.description) + '</b><div class="q">Not a door</div></div></div>'; return; }
-      var rec = x.picks.filter(function(pk){ return pk.received; }).length, back = x.picks.length - rec;
-      var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || x.short > 0 ? 't2' : 't1');
+      var rec = x.picks.filter(function(pk){ return pk.received; }).length, nd = x.picks.filter(function(pk){ return pk.damaged; }).length, back = x.picks.length - rec - nd;
+      var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || nd > 0 || x.short > 0 ? 't2' : 't1');
       var sym = cls === 't3' ? '?' : cls === 't2' ? '!' : '✓';
       h += '<div class="row' + first + '"><div class="tick ' + cls + '">' + sym + '</div><div class="d"><b>' + esc(x.description) + '</b>' +
            '<div class="q">' + (x.gdl ? 'GDL set · opening ' + size + ' · ' + x.ordered + ' set' + (x.ordered > 1 ? 's' : '') + (x.picks.length ? ' (' + x.picks.length + ' doors)' : '') :
              (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced) + (x.unsure ? ' <b style="color:#b45309">(numbers not read clearly: check)</b>' : '') + '</div><div class="chips">' +
-           x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>';
+           x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.damaged ? 'dmg' : pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.damaged ? ' Damaged' : pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>' +
+           x.picks.filter(function(pk){ return pk.damaged; }).map(function(pk){ return dmgBox(pk.panel); }).join('');
       if (back) h += '<span class="tag o">' + back + ' Back Ordered: stays Ordered</span> ';
       if (x.short > 0) {
         h += '<span class="tag r">' + x.short + (x.gdl ? ' Set' + (x.short > 1 ? 's' : '') : '') + ' Not Matched</span>';
@@ -283,7 +294,7 @@ function check(){
       }
       h += '</div></div>';
     });
-    h += '<div class="muted">Tap a door to switch it between Received and Back Ordered.</div></div>';
+    h += '<div class="muted">Tap a door to switch it between Received, Back Ordered and Damaged.</div></div>';
   }
   // any other door on the order, ticked by hand
   var others = S.m.doors.filter(function(d){ return !d.done && !(used[d.panel] && !(d.panel in S.extra)); });
@@ -300,8 +311,10 @@ function check(){
   if (done) h += '<div class="muted" style="margin:0 4px 10px">' + done + ' door' + (done > 1 ? 's' : '') + ' on this order already received.</div>';
   h += '<div class="card"><h2>Order Status</h2><div class="st"><span>' + esc(S.order.order_status || 'Order Sent') + '</span> → <span class="n">In Production</span></div>' +
        '<div class="q">Only an order at Order Sent or To Be Ordered is moved.</div></div>';
-  var dec = decisions(), n = dec.panels.length;
-  h += '<button class="big go" data-do="receive"' + (n || dec.back.length ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's')) + '</button>';
+  var dec = decisions(), n = dec.panels.length, nd = dec.damaged.length;
+  var sending = dec.damaged.some(function(d){ return (S.dmg[d.panel] || {}).busy; });
+  h += '<button class="big go" data-do="receive"' + (n || dec.back.length || nd ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's') + (nd ? ', ' + nd + ' Damaged' : '')) + '</button>';
+  if (sending) h += '<div class="muted" style="text-align:center">Photos are still going to CompanyCam; they carry on after Receive.</div>';
   return h;
 }
 function doneView(){
@@ -309,9 +322,41 @@ function doneView(){
   return '<div class="card" style="text-align:center"><div class="ok">✅</div><h2>' + esc(d.client) + ' Received</h2>' +
     '<div class="q">' + d.received + ' door' + (d.received === 1 ? '' : 's') + ' set to Received, order set to In Production.' +
     (d.backordered ? '<br>' + d.backordered + ' back ordered: they stay Ordered.' : '') +
+    (d.damaged ? '<br><b style="color:#dc2626">' + d.damaged + ' damaged: QC Failed in Access. Email to Ashley and Andrew ' + (d.mail === 'sent' ? 'sent.' : d.mail === 'sending' ? 'sending…' : esc(d.mail || '')) + '</b>' : '') +
     (d.already ? '<br>' + d.already + ' were already received before.' : '') +
     '<br>Access is updated by the server within a minute.</div></div>' +
     '<button class="big" data-do="camera">Next Packing Slip</button><button class="big gray" data-do="home">Done</button>';
+}
+
+/* ---------- damaged doors (Andrew 20 Dec): note, photos to CompanyCam, email ---------- */
+function dmgBox(pid){
+  var d = doorBy(pid), m = S.dmg[pid] || (S.dmg[pid] = { note: '', sent: 0, failed: 0, busy: 0 });
+  var st = (m.sent ? m.sent + ' photo' + (m.sent > 1 ? 's' : '') + ' in CompanyCam ✓' : '') + (m.busy ? (m.sent ? ', ' : '') + m.busy + ' sending…' : '') +
+           (m.failed ? ' <b style="color:#dc2626">' + m.failed + ' not sent: ' + esc(m.err || '') + '</b>' : '');
+  return '<div class="dmgbox"><b style="color:#dc2626">' + esc(d ? R.doorName(d) : 'Door') + ' Damaged</b>' +
+    '<div class="q">The door line goes to QC Failed in Access and Ashley and Andrew get an email.</div>' +
+    '<input type="text" data-dnote="' + pid + '" placeholder="What is wrong (optional)" value="' + esc(m.note) + '">' +
+    '<button class="chip dmg" data-dphoto="' + pid + '">📷 Take a Photo for CompanyCam</button>' +
+    (st ? '<div class="q" style="margin-top:6px">' + st + '</div>' : '') + '</div>';
+}
+function shrink(file){
+  return new Promise(function(ok, bad){
+    var img = new Image(), u = URL.createObjectURL(file);
+    img.onload = function(){ var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.82)); };
+    img.onerror = function(){ URL.revokeObjectURL(u); bad(new Error('That photo could not be opened')); };
+    img.src = u;
+  });
+}
+function sendDamagePhoto(pid, file){
+  var m = S.dmg[pid] || (S.dmg[pid] = { note: '', sent: 0, failed: 0, busy: 0 }), d = doorBy(pid), r = S.read || {}, order = S.order;
+  m.busy++; render();
+  shrink(file).then(function(img){
+    return fn({ action: 'damage_photo', order: order.access_order_id, panel: pid, door: d ? R.doorName(d) : '', note: m.note,
+                supplier: r.supplier || '', slip_no: r.slip_no || '', image: img });
+  }).then(function(){ m.sent++; }).catch(function(e){ m.failed++; m.err = e.message; })
+    .then(function(){ m.busy--; if (S.view === 'check') render(); });
 }
 
 /* ---------- actions ----------------------------------------------------------- */
@@ -322,18 +367,25 @@ function receive(){
     received: x.picks.filter(function(p){ return p.received; }).map(function(p){ return p.panel; }),
     back: x.picks.filter(function(p){ return !p.received; }).map(function(p){ return p.panel; }), not_matched: x.short }; });
   S.busy = true; render();
-  rpc('recv_receive', { p_order: S.order.access_order_id, p_panels: dec.panels, p_back: dec.back,
+  rpc('recv_receive', { p_order: S.order.access_order_id, p_panels: dec.panels, p_back: dec.back, p_damaged: dec.damaged,
     p_slip: { supplier: r.supplier || '', slip_no: r.slip_no || '', slip_date: r.slip_date || '', po: r.po || '', photo: S.photo,
               read: S.read, lines: { slip: lines, by_hand: Object.keys(S.extra).filter(function(k){ return S.extra[k]; }).map(Number) } } })
   .then(function(res){
-    S.busy = false; S.done = { client: clientOf(S.order), received: res.received, backordered: res.backordered, already: res.already };
+    S.busy = false; S.done = { client: clientOf(S.order), received: res.received, backordered: res.backordered, already: res.already, damaged: res.damaged || 0 };
+    if (res.damaged) {   // the email waits a little for photos still going to CompanyCam, so it can count them
+      S.done.mail = 'sending';
+      var wait = function(n){ var busy = dec.damaged.some(function(x){ return (S.dmg[x.panel] || {}).busy; }); return busy && n > 0 ? new Promise(function(r){ setTimeout(r, 1000); }).then(function(){ return wait(n - 1); }) : null; };
+      Promise.resolve(wait(45)).then(function(){ return fn({ action: 'damage_email', slip: res.slip }); })
+        .then(function(){ S.done.mail = 'sent'; }).catch(function(e){ S.done.mail = 'failed: ' + e.message; })
+        .then(function(){ if (S.view === 'done') render(); });
+    }
     S.view = 'done'; render(); return load();
   }).catch(function(e){ S.busy = false; alertBox(e.message); });
 }
 function alertBox(m){ S.msg = m; var c = document.createElement('div'); c.className = 'card err'; c.textContent = m; app.insertBefore(c, app.firstChild); window.scrollTo(0, 0); }
 
 app.addEventListener('click', function(e){
-  var t = e.target.closest('[data-do],[data-chip],[data-extra],[data-order],[data-undo]'); if (!t) return;
+  var t = e.target.closest('[data-do],[data-chip],[data-extra],[data-order],[data-undo],[data-dphoto]'); if (!t) return;
   if (t.dataset.do === 'camera') return document.getElementById('file').click();
   if (t.dataset.do === 'pick') return document.getElementById('file2').click();
   if (t.dataset.do === 'nophoto') return noPhoto();
@@ -341,7 +393,14 @@ app.addEventListener('click', function(e){
   if (t.dataset.do === 'change') { S.order = null; S.bySize = false; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
   if (t.dataset.do === 'receive') return receive();
   if (t.dataset.order) { S.order = orderById(+t.dataset.order); rematch(); return render(); }
-  if (t.dataset.chip) { var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]]; pk.received = !pk.received; return render(); }
+  if (t.dataset.chip) {   // Received -> Back Ordered -> Damaged -> Received
+    var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]];
+    if (pk.damaged) { pk.damaged = false; pk.received = true; }
+    else if (pk.received) pk.received = false;
+    else { pk.damaged = true; pk.received = false; }
+    return render();
+  }
+  if (t.dataset.dphoto) { S.photoFor = +t.dataset.dphoto; return document.getElementById('file3').click(); }
   if (t.dataset.extra) { var id = +t.dataset.extra; if (S.extra[id]) delete S.extra[id]; else S.extra[id] = true; return render(); }
   if (t.dataset.undo) {
     if (!confirm('Take this slip back? Nothing has been written into Access yet.')) return;
@@ -363,12 +422,14 @@ app.addEventListener('change', function(e){
   }
 });
 app.addEventListener('input', function(e){
+  if (e.target.dataset.dnote) { var dm = S.dmg[+e.target.dataset.dnote] || (S.dmg[+e.target.dataset.dnote] = { note: '', sent: 0, failed: 0, busy: 0 }); dm.note = e.target.value; return; }
   if (e.target.hasAttribute('data-search')) {
     S.search = e.target.value; var pos = e.target.selectionStart; render();
     var s = app.querySelector('[data-search]'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (er) {} }
   }
 });
 document.getElementById('topbtn').addEventListener('click', function(){ S.view = 'home'; S.msg = ''; render(); });
+(function(){ var el = document.getElementById('file3'); el.addEventListener('change', function(){ var f = el.files && el.files[0]; el.value = ''; if (f && S.photoFor) sendDamagePhoto(S.photoFor, f); }); })();
 ['file', 'file2'].forEach(function(id){ var el = document.getElementById(id); el.addEventListener('change', function(){ var f = el.files && el.files[0]; el.value = ''; gotFile(f); }); });
 
 function start(){
