@@ -10652,7 +10652,7 @@ function awLine(r, i, order, house){
 }
 /* the whole plan for one order. dd = the dealer's details as Access holds
    them (street, city, province, phone), read off its last order there. */
-function accessPlan(order, dealer, dd, me, extras, parent){
+function accessPlan(order, dealer, dd, me, extras, parent, changes){
   const o = asBuilt(order);
   const house = awIsHouse(order, dealer) || !!(parent && awIsHouse(parent, dealer));
   awExtrasNow = extras || null;
@@ -10665,7 +10665,11 @@ function accessPlan(order, dealer, dd, me, extras, parent){
   lines.forEach(l => { if(l.opening != null){ if(seen[l.opening]) l.problems.push("door number " + l.opening + " is on two lines"); seen[l.opening] = 1; } });
   let client = null;
   const split = !!order.split_of;
-  if(split){
+  if(changes){
+    /* Accept the Changes (Andrew 20 Dec): the order is already in Access; only
+       its own job's door lines are rewritten, so no customer is needed */
+    if(!order.access_order_id) problems.push("this order is not in Access yet: use Accept the Order");
+  } else if(split){
     /* Andrew 11 Dec: Part 2 gets its own new Access job (under the same
        customer), and its doors are deleted from the first part's job */
     if(!parent) problems.push("the first part of this split is not loaded");
@@ -10699,12 +10703,12 @@ function accessPlan(order, dealer, dd, me, extras, parent){
     l.problems.forEach(p => problems.push("Door " + (l.openingText || "?") + ": " + p));
     l.warnings.forEach(p => warnings.push("Door " + (l.openingText || "?") + ": " + p));
   });
-  const moved = split ? lines.map(l => l.opening).filter(n => n != null) : [];
-  if(split && parent && parent.access_order_id)
+  const moved = split && !changes ? lines.map(l => l.opening).filter(n => n != null) : [];
+  if(split && !changes && parent && parent.access_order_id)
     warnings.push("doors " + moved.join(", ") + " will be deleted from Access job " + (parent.access_order_no || parent.access_order_id) +
                   " (the first part); a full copy of each deleted row is kept so it can be put back");
   return {
-    v: AW_VERSION, kind: split ? "split" : (house ? "doors" : "new"), order: order.id,
+    v: AW_VERSION, kind: changes ? "replace" : (split ? "split" : (house ? "doors" : "new")), order: order.id,
     parentOrder: split && parent ? parent.id : null,
     parentAccessOrderId: split && parent ? (parent.access_order_id || null) : null,
     moveOpenings: moved, house: house,
@@ -10737,6 +10741,7 @@ async function awLoad(o){
       /* Andrew 19 Dec: a write into the TEST copy never counts as done; only a
          write into live Access stops the button */
       state.aw.live = (j || []).find(x => x.status === "written" && !awIsTest(x)) || null;
+      state.aw.hasLines = (j || []).some(x => x.status === "refused" && /already has \d+ door lines/.test(x.message || ""));
     }
     else state.aw.missing = true;                 // access-write.sql not run yet
     const code = awDealerCode(o, null);
@@ -10748,7 +10753,7 @@ async function awLoad(o){
   }catch(err){ }
 }
 const AW_WORDS = {queued: "Waiting for the server", taken: "The server is writing it",
-  written: "Written into Access", refused: "Refused by the server", failed: "Failed", cancelled: "Cancelled"};
+  written: "Written into Access", previewed: "Changes checked against Access (nothing written)", refused: "Refused by the server", failed: "Failed", cancelled: "Cancelled"};
 const awIsTest = j => !!(j && j.result && j.result.target === "test");
 function awPanel(o){
   if(!isAdmin() || !o.id) return "";
@@ -10766,6 +10771,8 @@ function awPanel(o){
     h += '<p style="margin:0 0 8px"><span class="chip awtest">In TEST Only</span> Not in live Access. Do it the old Excel way for now, or write it to live from the In TEST Only list once live is switched on.</p>';
   const busy = j && (j.status === "queued" || j.status === "taken");
   if(busy) h += '<button class="btn ghost" data-awcancel="' + esc(j.id) + '"' + (j.status === "taken" ? " disabled" : "") + ">Cancel</button>";
+  else if(awInAccess(o))
+    h += '<p class="hint" style="margin:0">Changed since it went into Access? Press <b>Accept the Changes</b> at the bottom of the screen. It shows what changed, door by door, against Access first, and nothing is written until you confirm.</p>';
   else if(!a.live)
     h += '<p class="hint" style="margin:0">Press <b>Accept the Order</b> at the bottom of the screen. It shows exactly what goes where in Access first, and nothing is written until you confirm you have fully reviewed the order.</p>';
   return h + "</div>";
@@ -10775,10 +10782,62 @@ function awPanel(o){
 function awDockButton(o, rows){
   if(!isAdmin() || !o.id || !rows.length) return "";
   const a = state.aw || {};
-  if(a.missing || a.live) return "";
+  if(a.missing) return "";
   const j = a.job;
   if(j && (j.status === "queued" || j.status === "taken")) return "";
+  if(awInAccess(o)) return '<button class="btn go" data-awchg="1">Accept the Changes</button>';
+  if(a.live) return "";
   return '<button class="btn go" data-awprev="1">Accept the Order</button>';
+}
+/* Accept the Changes (Andrew 20 Dec): an order whose doors are already in Access.
+   That is one written into live Access, a dealer order or split part linked to
+   its Access job (entered the old way), or a Grinyer order whose job already has
+   door lines (the server said so) */
+function awInAccess(o){
+  const a = state.aw || {};
+  if(!o.access_order_id) return false;
+  if(a.live) return true;
+  const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
+  if(!awIsHouse(o, dealer)) return !(state.awServer && state.awServer.target === "test") || !!o.split_of;
+  return !!(a.hasLines);
+}
+const awFmt = v => v == null || v === "" ? "blank" : String(v);
+function awChangesHtml(p, j){
+  const r = (j && j.result) || {};
+  const diff = r.diff || [], busy = r.busy || [];
+  let h = '<div class="aw-card"><h3>Accept the Changes: ' + esc(p.orderName || "") + "</h3>" +
+    '<p class="hint">Checked against Access job ' + esc(r.order_no || p.accessOrderId || "?") + ". Only this job's door lines change; " +
+    "the customer, estimate and job stay as they are, and the door numbers are never changed.</p>";
+  if(p.warnings.length) h += '<div class="note info"><b>Check:</b><ul>' + p.warnings.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+  if(busy.length) h += '<div class="note warn"><b>These cannot be changed automatically:</b><ul>' + busy.map(x => "<li>" + esc(x) + "</li>").join("") +
+    "</ul>Make the changes below by hand in Access.</div>";
+  if(!diff.length) h += '<div class="note info"><b>Access already matches this order.</b> Nothing to change.</div>';
+  diff.forEach(d => {
+    const tag = d.change === "added" ? '<span class="pill">Added</span>' : d.change === "removed" ? '<span class="pill red">Removed</span>' : '<span class="pill">Changed</span>';
+    h += '<div class="aw-line" style="margin:8px 0"><b>Opening # ' + esc(d.opening) + "</b> " + esc(d.location || "") + " " + tag;
+    if(d.change === "changed")
+      h += '<table class="aw"><tr><td class="muted">What</td><td class="muted">In Access now</td><td class="muted">Changes to</td></tr>' +
+        (d.fields || []).map(f => "<tr><td>" + esc(f.label) + "</td><td>" + esc(awFmt(f.was)) + "</td><td><b>" + esc(awFmt(f.now)) + "</b></td></tr>").join("") + "</table>";
+    else h += '<p class="hint" style="margin:4px 0">' + esc(d.text || "") + "</p>";
+    h += "</div>";
+  });
+  const can = diff.length && !busy.length;
+  h += '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+    '<button class="btn ghost" data-awclose="1">Close</button>' +
+    (can ? '<button class="btn go" data-awchgask="1">Accept the Changes</button>' : "") + "</div></div>";
+  return h;
+}
+/* one job, looked at every 2 seconds until the server has answered (2 minutes at most) */
+async function awWait(id){
+  for(let n = 0; n < 60; n++){
+    await new Promise(res => setTimeout(res, 2000));
+    const r = await sb("/rest/v1/access_write_jobs?select=id,kind,status,message,result&id=eq." + encodeURIComponent(id), {headers: headers()});
+    if(!r.ok) continue;
+    const j = ((await r.json()) || [])[0];
+    if(j && ["queued", "taken"].indexOf(j.status) === -1) return j;
+    if(!document.getElementById("awbox") || document.getElementById("awbox").style.display === "none") return null;
+  }
+  return null;
 }
 const awV = v => v == null || v === "" ? "\u2014" : (typeof v === "boolean" ? (v ? "Ticked" : "No") : String(v));
 function awPreviewHtml(p){
@@ -10859,10 +10918,68 @@ function awShow(html){
 }
 document.addEventListener("click", async e => {
   if(e.target.id === "awbox"){ awShow(""); return; }        // the dark outside is Close
-  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel],[data-awask],[data-awback]");
+  const b = e.target.closest && e.target.closest("[data-awprev],[data-awclose],[data-awgo],[data-awcancel],[data-awask],[data-awback],[data-awchg],[data-awchgask],[data-awchggo],[data-awchgback]");
   if(!b || !state.order) return;
   const d = b.dataset, o = state.order;
   if(d.awclose !== undefined){ awShow(""); return; }
+  /* Accept the Changes (Andrew 20 Dec): the server compares the order with its
+     Access job and answers door by door, writing nothing; then, on a yes, rewrites
+     only that job's door lines (refused when any door is ordered or cut) */
+  if(d.awchg !== undefined){
+    const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
+    const p = accessPlan(o, dealer, (state.aw || {}).dd, state.me, (state.aw || {}).extras,
+      o.split_of ? (state.orders || []).find(x => x.id === o.split_of) : null, true);
+    state.awPlan = p; state.awChg = null;
+    if(p.problems.length){
+      awShow('<div class="aw-card"><h3>Accept the Changes: ' + esc(p.orderName || "") + '</h3><div class="note warn"><b>Cannot be checked yet:</b><ul>' +
+        p.problems.map(x => "<li>" + esc(x) + "</li>").join("") + '</ul></div><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-awclose="1">Close</button></div></div>');
+      return;
+    }
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_queue", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id, p_plan: Object.assign({}, p, {preview: true})})});
+      const id = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((id && (id.message || id.hint)) || "The portal answered " + r.status);
+      awShow('<div class="aw-card" style="max-width:520px"><h3>Accept the Changes</h3><p>Checking this order against Access job ' +
+        esc(o.access_order_no || o.access_order_id) + "… Nothing is written.</p>" +
+        '<div class="row" style="justify-content:flex-end"><button class="btn ghost" data-awcancel="' + esc(id) + '">Cancel</button></div></div>');
+      const j = await awWait(id);
+      if(!j){ await awLoad(o); render(); return; }
+      if(j.status !== "previewed"){ awShow(""); toast((AW_WORDS[j.status] || j.status) + ": " + (j.message || "")); await awLoad(o); render(); return; }
+      state.awChg = j;
+      awShow(awChangesHtml(p, j));
+      await awLoad(o); render();
+    }catch(err){ awShow(""); toast(err.message || "Not sent"); }
+    return;
+  }
+  if(d.awchgback !== undefined){ if(state.awPlan && state.awChg) awShow(awChangesHtml(state.awPlan, state.awChg)); return; }
+  if(d.awchgask !== undefined){
+    const j = state.awChg;
+    if(!j) return;
+    const n = ((j.result || {}).diff || []).length;
+    awShow('<div class="aw-card" style="max-width:520px"><h3>Accept the Changes</h3>' +
+      "<p>Have you fully reviewed the " + n + " changed door" + (n === 1 ? "" : "s") + "?</p>" +
+      "<p>The door lines of Access job " + esc(o.access_order_no || o.access_order_id) + " are rewritten from this order and go into <b>Ready to Order</b>. " +
+      "A backup of Access and a full copy of the old lines are kept first.</p>" +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button class="btn ghost" data-awchgback="1">Go Back</button>' +
+      '<button class="btn go" data-awchggo="1">Yes, Rewrite These Doors</button></div></div>');
+    return;
+  }
+  if(d.awchggo !== undefined){
+    const p = state.awPlan;
+    if(!p || p.kind !== "replace" || p.problems.length) return;
+    b.disabled = true; b.textContent = "Sending\u2026";
+    try{
+      const r = await sb("/rest/v1/rpc/gidc_access_write_queue", {method: "POST", headers: headers(true),
+        body: JSON.stringify({p_order: o.id, p_plan: Object.assign({}, p, {preview: false})})});
+      const j = await r.json().catch(() => null);
+      if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
+      awShow(""); toast("Sent. The server rewrites the doors in Access in a few seconds.");
+      await awLoad(o); render(); awPoll(o.id);
+    }catch(err){ b.disabled = false; b.textContent = "Yes, Rewrite These Doors"; toast(err.message || "Not sent"); }
+    return;
+  }
   if(d.awprev !== undefined){
     const dealer = (state.dealers || []).find(x => x.id === o.dealer_id) || null;
     state.awPlan = accessPlan(o, dealer, (state.aw || {}).dd, state.me, (state.aw || {}).extras,
@@ -10912,6 +11029,7 @@ document.addEventListener("click", async e => {
     return;
   }
   if(d.awcancel !== undefined){
+    awShow("");
     const r = await sb("/rest/v1/rpc/gidc_access_write_cancel", {method: "POST", headers: headers(true),
       body: JSON.stringify({p_job: Number(d.awcancel)})});
     if(!r.ok) toast("Too late to cancel: the server has it.");

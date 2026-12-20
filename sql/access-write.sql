@@ -63,8 +63,13 @@ create table if not exists public.access_write_jobs (
   done_at       timestamptz
 );
 -- 'split' (Part 2 of a split order) added 19 Dec: the check is set here so a rerun updates it
+-- 'replace' (Accept the Changes, Andrew 20 Dec): rewrite the door lines of an order
+-- already in Access; its preview reports 'previewed' (nothing written)
 alter table public.access_write_jobs drop constraint if exists access_write_jobs_kind_check;
-alter table public.access_write_jobs add constraint access_write_jobs_kind_check check (kind in ('new', 'doors', 'split'));
+alter table public.access_write_jobs add constraint access_write_jobs_kind_check check (kind in ('new', 'doors', 'split', 'replace'));
+alter table public.access_write_jobs drop constraint if exists access_write_jobs_status_check;
+alter table public.access_write_jobs add constraint access_write_jobs_status_check
+  check (status in ('queued', 'taken', 'written', 'previewed', 'refused', 'failed', 'cancelled'));
 create index if not exists access_write_jobs_order on public.access_write_jobs (order_id, id desc);
 -- one open job per order at a time
 create unique index if not exists access_write_jobs_one_open
@@ -117,7 +122,7 @@ begin
   if coalesce(p_plan->>'order', '') <> p_order::text then
     raise exception 'The plan is for a different order.';
   end if;
-  if k is null or k not in ('new', 'doors', 'split') then raise exception 'The plan has no kind.'; end if;
+  if k is null or k not in ('new', 'doors', 'split', 'replace') then raise exception 'The plan has no kind.'; end if;
   if jsonb_typeof(p_plan->'lines') <> 'array' or jsonb_array_length(p_plan->'lines') = 0 then
     raise exception 'The plan has no doors.';
   end if;
@@ -125,7 +130,7 @@ begin
     raise exception 'The plan still has things to fix.';
   end if;
   -- a write into the TEST copy (result.target = 'test', Andrew 19 Dec) never counts
-  if exists (select 1 from public.access_write_jobs j where j.order_id = p_order and j.status = 'written'
+  if k <> 'replace' and exists (select 1 from public.access_write_jobs j where j.order_id = p_order and j.status = 'written'
               and coalesce(j.result ->> 'target', 'live') <> 'test') then
     raise exception 'This order has already been written into Access.';
   end if;
@@ -149,6 +154,13 @@ begin
       p_plan := p_plan || jsonb_build_object('testOnly', true, 'linkedOrderNo', coalesce(o.access_order_no, o.access_order_id::text));
     else
       raise exception 'This order is already linked to an Access job.';
+    end if;
+  end if;
+  -- Accept the Changes (Andrew 20 Dec): only for an order already in Access, and only its own job
+  if k = 'replace' then
+    if o.access_order_id is null then raise exception 'This order is not in Access yet: use Accept the Order.'; end if;
+    if coalesce((p_plan->>'accessOrderId')::bigint, -1) <> o.access_order_id then
+      raise exception 'The plan names a different Access job from the one this order is linked to.';
     end if;
   end if;
   if k = 'doors' and o.access_order_id is null then
@@ -193,7 +205,7 @@ create or replace function public.gidc_access_write_done(p_job bigint, p_status 
 returns void language plpgsql security definer set search_path = public as $$
 declare j public.access_write_jobs%rowtype;
 begin
-  if p_status not in ('written', 'refused', 'failed') then raise exception 'Unknown status %', p_status; end if;
+  if p_status not in ('written', 'previewed', 'refused', 'failed') then raise exception 'Unknown status %', p_status; end if;
   update public.access_write_jobs set status = p_status, message = left(p_message, 2000), result = p_result, done_at = now()
    where id = p_job
      and (status = 'taken'

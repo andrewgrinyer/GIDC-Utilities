@@ -11,7 +11,7 @@
 //   { "action": "take", "target": "test" | "live" | "nowrite" }
 //                              the oldest queued plan, now marked taken
 //                              ({ "job": null } when there is none)
-//   { "action": "done", "id": 7, "status": "written" | "refused" | "failed",
+//   { "action": "done", "id": 7, "status": "written" | "previewed" | "refused" | "failed",
 //     "message": "...", "result": { "estimate_id": .., "order_id": .., "order_no": .., ... } }
 //   { "action": "dealers", "rows": [ { "dealer_code": "SFD", "street": "...", ... } ] }
 //   { "action": "orderform", "id": 7 }
@@ -21,6 +21,9 @@
 //                              was accepted, else the one kept when the
 //                              dealer submitted it. { "form": null } if none.
 //                              Only a file that job's own order names.
+//                              Also "files": the dealer's own Proliner
+//                              .xml and .prld on the order (newest of each),
+//                              each { name, kind, url }, for the same folder.
 //
 // It never touches Access. The server saves the plan on its own disk and
 // writes Access locally (Andrew, 16 Dec 2026).
@@ -76,7 +79,7 @@ Deno.serve(async (req) => {
     if (action === "done") {
       const id = Number(b.id), status = String(b.status ?? "");
       if (!Number.isInteger(id) || id <= 0) return json({ error: "id" }, 400);
-      if (["written", "refused", "failed"].indexOf(status) === -1) return json({ error: "status" }, 400);
+      if (["written", "previewed", "refused", "failed"].indexOf(status) === -1) return json({ error: "status" }, 400);
       await rpc("gidc_access_write_done", {
         p_job: id, p_status: status, p_message: String(b.message ?? "").slice(0, 2000),
         p_result: b.result && typeof b.result === "object" ? b.result : null,
@@ -108,12 +111,28 @@ Deno.serve(async (req) => {
         form = kept.length ? kept[kept.length - 1] : undefined;
         from = "submitted";
       }
-      if (!form || !form.path) return json({ form: null });
-      const s = await fetch(`${url}/storage/v1/object/sign/order-files/${encodeURI(String(form.path))}`,
-        { method: "POST", headers: admin, body: JSON.stringify({ expiresIn: 600 }) });
-      if (!s.ok) return json({ form: null, error: `The kept order form could not be found (${s.status})` });
-      const signed = (await s.json()).signedURL;
-      return json({ form: { name: String(form.name ?? "Order Form.xlsx"), from, url: `${url}/storage/v1${signed}` } });
+      const sign = async (path: string) => {
+        const s = await fetch(`${url}/storage/v1/object/sign/order-files/${encodeURI(path)}`,
+          { method: "POST", headers: admin, body: JSON.stringify({ expiresIn: 600 }) });
+        return s.ok ? `${url}/storage/v1${(await s.json()).signedURL}` : null;
+      };
+      // the dealer's own Proliner files (Andrew 20 Dec): newest .xml and newest .prld
+      const ord = await get(`dealer_orders?id=eq.${jobs[0].order_id}&select=files`);
+      const all = (Array.isArray(ord) && ord.length && Array.isArray(ord[0].files)) ? ord[0].files : [];
+      const kindOf = (f: Record<string, unknown>) => String(f.kind ?? "") ||
+        (/\.xml$/i.test(String(f.name ?? "")) ? "proliner" : /\.prld$/i.test(String(f.name ?? "")) ? "prld" : "");
+      const files: { name: string; kind: string; url: string }[] = [];
+      for (const k of ["proliner", "prld"]) {
+        const hit = all.filter((f: Record<string, unknown>) => f && f.path && kindOf(f) === k);
+        if (!hit.length) continue;
+        const f = hit[hit.length - 1];
+        const u = await sign(String(f.path));
+        if (u) files.push({ name: String(f.name ?? (k === "prld" ? "Proliner.prld" : "Proliner.xml")), kind: k, url: u });
+      }
+      if (!form || !form.path) return json({ form: null, files });
+      const signed = await sign(String(form.path));
+      if (!signed) return json({ form: null, files, error: "The kept order form could not be found" });
+      return json({ form: { name: String(form.name ?? "Order Form.xlsx"), from, url: signed }, files });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
