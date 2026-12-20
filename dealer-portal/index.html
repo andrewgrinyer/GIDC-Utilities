@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.38 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.39 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -10314,15 +10314,16 @@ function awSizes(r, t, house, gdl){
                cutW: 0, cutH: 0, overlap: null, rollers: 0, manualW: null, manualH: null, problems: []};
   const w = awN(r.width), h = awN(r.height), f = r.final || {}, sold = r.sold || {};
   /* Glissade and GDL Wood (the GDL window, Andrew 20 Dec, read off 60 GDL lines
-     in Access): the opening as measured, Manual Door the same on a bypass,
+     in Access): the opening as measured, Manual Door the same (bifold too, Andrew 20 Dec),
      Order Width the opening (a bifold 1/4 under for a pair, 1/8 for a single),
      Order Height 1/8 under (Add Pine and Floor Strip come off after). No cut,
      resize, overlap or rollers. */
   if(gdl){
     out.openW = w; out.openH = h;
     if(w == null || h == null){ out.problems.push("no size"); return out; }
-    if(AW_BIFOLD.indexOf(t) !== -1) out.orderW = awR(w - (q > 1 ? AW_GDL_BIFOLD_PAIR : AW_GDL_BIFOLD_ONE));
-    else { out.orderW = w; out.manualW = w; out.manualH = h; }
+    /* Andrew 20 Dec: Manual Door W and H = the opening on a GDL bifold too */
+    out.manualW = w; out.manualH = h;
+    out.orderW = AW_BIFOLD.indexOf(t) !== -1 ? awR(w - (q > 1 ? AW_GDL_BIFOLD_PAIR : AW_GDL_BIFOLD_ONE)) : w;
     out.orderH = awR(h - AW_GDL_H);
     return out;
   }
