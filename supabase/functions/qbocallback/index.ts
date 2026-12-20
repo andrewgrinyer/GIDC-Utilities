@@ -490,10 +490,14 @@ const RETAIL_DOOR: Record<string, string> = {
 };
 type Look = Awaited<ReturnType<typeof lookups>>;
 const leafOf = (x: any) => norm(String(x.FullyQualifiedName ?? x.Name).split(":").pop());
+// Andrew 20 Dec: retail never takes a wholesale item (Discount is the plain Discount, not GMD-Wholesale:Discount)
+const wholesale = (x: any) => /^gmd-wholesale(:|$)/i.test(String(x.FullyQualifiedName ?? ""));
 function byLeaf(L: Look, leaf: string, under = "") {
   const n = norm(leaf);
-  return L.items.find((x) => x.Active !== false && leafOf(x) === n && (!under || norm(x.FullyQualifiedName).startsWith(norm(under) + ":"))) ?? null;
+  return L.items.find((x) => x.Active !== false && !wholesale(x) && leafOf(x) === n && (!under || norm(x.FullyQualifiedName).startsWith(norm(under) + ":"))) ?? null;
 }
+const exactItem = (L: Look, name: string) =>
+  L.items.find((x) => x.Active !== false && norm(x.FullyQualifiedName) === norm(name)) ?? null;
 // the QuickBooks name a contract line wants (the item may not be there yet)
 function retailItemName(L: Look, l: any): string {
   const nm = String(l.name ?? "").trim();
@@ -503,7 +507,7 @@ function retailItemName(L: Look, l: any): string {
       return `GDL Door Line:${t}`;
     }
     if (RETAIL_DOOR[nm]) return RETAIL_DOOR[nm];
-    if (findItem(L, `GMD Doors:${nm}`)) return `GMD Doors:${nm}`;
+    if (exactItem(L, `GMD Doors:${nm}`)) return `GMD Doors:${nm}`;
     return byLeaf(L, nm)?.FullyQualifiedName ?? `GMD Doors:${nm}`;
   }
   if (l.kind === "lever") {
@@ -513,7 +517,7 @@ function retailItemName(L: Look, l: any): string {
     return hit?.FullyQualifiedName ?? (model ? `Hardware:${model} Lever` : "Hardware:Miscellaneous Hardware");
   }
   if (RETAIL_FIXED[nm]) return RETAIL_FIXED[nm];
-  if (findItem(L, nm)) return nm;
+  if (exactItem(L, nm)) return nm;
   return byLeaf(L, nm)?.FullyQualifiedName ?? nm;
 }
 const STREET_END = /\s+(street|st|road|rd|avenue|ave|drive|dr|crescent|cres|court|crt|ct|boulevard|blvd|way|lane|ln|place|pl|circle|cir|trail|trl|terrace|terr|gate|parkway|pkwy|square|sq|grove|heights|hts|line|path|row|close|common|mews|green|hill)\.?$/i;
@@ -578,7 +582,7 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   if (Number(inv.fee) > 0) want.push({ kind: "fee", name: "Credit Card Fee", desc: "Credit Card Fee", qty: 1, rate: inv.fee, amount: inv.fee, untaxed: true });
   for (const l of want) {
     const iname = retailItemName(L, l);
-    let item = findItem(L, iname);
+    let item = exactItem(L, iname);
     if (!item && opts.makeMissing) {
       const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
       item = (await qboPost(c, "item", { Name: iname.slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
