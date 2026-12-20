@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.43 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.44 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -4269,16 +4269,29 @@ async function loadDealerNames(dealerId){
 }
 
 async function loadPricing(){
-  const pl = {price:{}, extras:{}, alias:{}, ok:false};
+  const pl = {price:{}, so:{}, extras:{}, alias:{}, ok:false};
   try{
+    /* MASONITE IS S/O FOR NOW (2.44)
+     * Andrew 20 Dec: the Masonite dealer prices are completely wrong, so
+     * return S/O until he sends the right ones. sql/masonite-special-order.sql
+     * ticks special_order on those rows and the database prices them as
+     * nothing. The figure is still read, because the re rail rule and the
+     * "price list has nothing for" warning go by which cores a style is
+     * sold in; only unitPrice treats a ticked cell as empty, so the line
+     * says S/O and stays out of the estimate, the same as gidc_order_total.
+     * If the column is not there yet the list is read the old way. */
+    const p0 = sb("/rest/v1/wholesale_prices?select=style,size_key,price,special_order&limit=5000",
+                {headers: headers()});
     const [p, e, a] = await Promise.all([
-      sb("/rest/v1/wholesale_prices?select=style,size_key,price&limit=5000", {headers: headers()}),
+      p0.then(r => r.ok ? r :
+        sb("/rest/v1/wholesale_prices?select=style,size_key,price&limit=5000", {headers: headers()})),
       sb("/rest/v1/wholesale_extras?select=key,amount", {headers: headers()}),
       sb("/rest/v1/wholesale_style_alias?select=order_style,price_style", {headers: headers()})
     ]);
     if(!p.ok || !e.ok) return pl;
     (await p.json()).forEach(r => {
       pl.price[pnorm(r.style) + "|" + r.size_key] = r.price == null ? null : Number(r.price);
+      if(r.special_order === true) pl.so[pnorm(r.style) + "|" + r.size_key] = true;
     });
     (await e.json()).forEach(r => { pl.extras[r.key] = Number(r.amount); });
     if(a.ok) (await a.json()).forEach(r => { pl.alias[pnorm(r.order_style)] = pnorm(r.price_style); });
@@ -4344,6 +4357,7 @@ function unitPrice(r){
   }
   if(!core || !hk) return null;
   const v = pl.price[st + "|" + hk + "|" + core];
+  if(pl.so && pl.so[st + "|" + hk + "|" + core]) return null;   /* Masonite, 2.44 */
   return (typeof v === "number" && v > 0) ? v : null;
 }
 
