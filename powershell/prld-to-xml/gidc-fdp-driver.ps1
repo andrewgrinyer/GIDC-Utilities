@@ -679,22 +679,41 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   if ([GidcFdp]::IsFront($qh)) {
     [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 200
     [System.Windows.Forms.SendKeys]::SendWait((Escape-Keys $folder)); Start-Sleep -Milliseconds 500
-    Log "Export PDF box: folder $folder, Export"
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Log "Export PDF box: folder $folder"
   } else {
     Log "Export PDF box not in front; posting the folder $folder"
-    [GidcFdp]::FakeActive($qh); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 500; [GidcFdp]::PostKey($qh, 0x0D)
+    [GidcFdp]::FakeActive($qh); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 500
   }
-  Start-Sleep -Seconds 2
-  if ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) {
-    $shot = Save-Shot 'export pdf box still open'; $script:LastShot = $shot
-    throw "The Export PDF box did not take the folder (picture: $shot)"
+  # Andrew 19 Dec: Enter does not press Export. Click the Export button: it
+  # sits at the same place in the box every time (from Andrew's picture:
+  # 67.5% across, 89% down, the left one of Export and Cancel). Posted click
+  # first, then the real mouse; a picture of the box if it stays open.
+  $gone = { -not ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) }
+  $r = [GidcFdp]::Rect($qh)
+  $bx = $r[0] + [int]($r[2] * 0.675); $by = $r[1] + [int]($r[3] * 0.891)
+  Log ("Click Export at {0},{1} (box {2}x{3} at {4},{5})" -f $bx, $by, $r[2], $r[3], $r[0], $r[1])
+  [GidcFdp]::PostClick($qh, $bx, $by, $false); Start-Sleep -Seconds 2
+  if (-not (& $gone)) { Log 'Box still open; real mouse click on Export'; [void][GidcFdp]::Front($qh); [GidcFdp]::Click($bx, $by, $false); Start-Sleep -Seconds 2 }
+  if (-not (& $gone)) {
+    $dir = Join-Path $script:RobotDir 'shots'
+    $shot = Join-Path $dir ('{0} export pdf box.png' -f (Get-Date).ToString('yyyy-MM-dd HHmmss'))
+    try { $img = [GidcFdp]::Capture($qh); $img.Save($shot, [Drawing.Imaging.ImageFormat]::Png); $img.Dispose(); $script:LastShot = $shot } catch { }
+    throw "The Export PDF box did not press Export (picture: $shot)"
   }
+  Log 'Export pressed'
+
   $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
   $stop = (Get-Date).AddSeconds(60 + 15 * $doors)
   while ((Get-Date) -lt $stop) {
     $n = @(Get-ChildItem -LiteralPath $out -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) }).Count
-    if ($n -ge $doors -and $doors -gt 0) { Start-Sleep -Seconds 2; [void](Wait-FdpReady 120); Assert-NoSurprise 'the PDFs'; return $n }
+    if ($n -ge $doors -and $doors -gt 0) {
+      Start-Sleep -Seconds 2; [void](Wait-FdpReady 120); Assert-NoSurprise 'the PDFs'
+      # Andrew 19 Dec: every file the robot saves ends in GIDCRB ("3.pdf" -> "3 GIDCRB.pdf")
+      Get-ChildItem -LiteralPath $out -Filter *.pdf | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) -and $_.BaseName -notmatch ' GIDCRB$' } | ForEach-Object {
+        Move-Item -LiteralPath $_.FullName -Destination (Join-Path $out ($_.BaseName + ' GIDCRB.pdf')) -Force
+      }
+      return $n
+    }
     Start-Sleep -Seconds 1
   }
   $n = @(Get-ChildItem -LiteralPath $out -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) }).Count

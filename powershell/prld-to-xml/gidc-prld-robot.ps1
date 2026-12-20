@@ -149,6 +149,19 @@ function Add-Picture($res) {
   try { if ($shot -and (Get-Item -LiteralPath $shot).Length -lt 3MB) { $res.picture = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shot)) } } catch { }
 }
 
+# Andrew 19 Dec: the files the robot saves are named after the project with
+# the dealer's code taken off the front (the Access last name starts with
+# the dealer code, e.g. "CIN Hoskins") and GIDCRB on the end.
+function Get-OutName([string] $project, $acc) {
+  $name = ($project -replace '[\\/:*?"<>|]', ' ').Trim()
+  $last = ([string]$acc.LastName).Trim()
+  $first = ($last -split '\s+')[0]
+  if ($first -cmatch '^[A-Z]{2,5}$' -and $last -match '\s') {
+    $stripped = ($name -replace ('^' + [regex]::Escape($first) + '[\s_\-]+'), '').Trim()
+    if ($stripped) { $name = $stripped }
+  }
+  return ($name + ' GIDCRB')
+}
 function Do-Job($job) {
   $tag = '{0} stage {1}' -f $job.order_ref, $job.stage
   $res = @{ action = 'report'; order_id = $job.order_id; stage = [int]$job.stage; prld_path = $job.prld_path; tries = [int]$job.tries; order_ref = $job.order_ref; ok = $false }
@@ -167,7 +180,8 @@ function Do-Job($job) {
     $res.folder = $fold.Path
     Log ("Folder {0}{1}" -f $fold.Path, $(if ($fold.Made) { ' (new, made by the robot)' } else { '' }))
     $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
-    $xmlPath = Join-Path $fold.Path ($safe + '.xml')
+    $outName = Get-OutName $prld.Project $acc
+    $xmlPath = Join-Path $fold.Path ($outName + '.xml')
     if ($Preview) {
       Log ("PREVIEW: would save {0}.prld, import it in Factory Door Pro, save {1}{2}" -f $safe, $xmlPath,
         $(if ([int]$job.stage -eq 2) { " and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe)" } else { ' and attach it to the order' }))
@@ -179,7 +193,7 @@ function Do-Job($job) {
     $res.pdfs = $done.Pdfs; $n = $done.Openings
     if ([int]$job.stage -eq 1) {
       $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
-      $res.xml_name = $safe + '.xml'
+      $res.xml_name = $outName + '.xml'
     }
     $res.ok = $true
     $res.message = if ([int]$job.stage -eq 1) { "XML made and attached ($n openings)" } else { "$($res.pdfs) door PDFs and the final XML saved" }
@@ -226,7 +240,8 @@ function Do-Request($q) {
     }
     Log ("PRLD project '{0}', openings {1}" -f $prld.Project, ($prld.Openings -join ' '))
     $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
-    $xmlPath = Join-Path $fold.Path ($safe + '.xml')
+    $outName = Get-OutName $prld.Project $acc
+    $xmlPath = Join-Path $fold.Path ($outName + '.xml')
     if ($Preview) { Log "PREVIEW: would make $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe) and save $xmlPath"; return }
     $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true
     $res.pdfs = $done.Pdfs
