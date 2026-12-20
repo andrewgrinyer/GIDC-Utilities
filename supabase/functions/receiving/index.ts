@@ -59,7 +59,7 @@ const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 
 const mimeOf = (u: Uint8Array) => u[0] === 0x89 && u[1] === 0x50 ? "image/png" : u[0] === 0x52 && u[1] === 0x49 ? "image/webp" : "image/jpeg";
 const clean = (s: unknown, n = 200) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
-export const READ_PROMPT = [
+const READ_PROMPT = [
   "This is a photo of a supplier's PACKING SLIP for interior doors, delivered to Grinyer Interior Doors.",
   "Read it exactly as printed. Do not guess anything that is not on the paper. Ignore stamps such as INVOICED IN FULL.",
   "Answer with JSON only, in this shape:",
@@ -74,14 +74,15 @@ export const READ_PROMPT = [
 
 async function readSlip(key: string, img: Uint8Array) {
   const tried: string[] = [];
-  const models = [Deno.env.get("GEMINI_VISION_MODEL") ?? "", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
-    .filter((m, i, a) => m && a.indexOf(m) === i);
+  // the image model last: it is the one Before And After proved this key can use
+  const models = [Deno.env.get("GEMINI_VISION_MODEL") ?? "", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash",
+    Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image"].filter((m, i, a) => m && a.indexOf(m) === i);
   for (const m of models) {
     const r = await call(`read the slip (${m})`, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: READ_PROMPT }, { inline_data: { mime_type: mimeOf(img), data: b64(img) } }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+        generationConfig: /image/i.test(m) ? { responseModalities: ["TEXT"], temperature: 0 } : { responseMimeType: "application/json", temperature: 0 },
       }),
     }, 60_000).catch((e) => { tried.push(`${m}: ${(e as Error).message}`); return null; });
     if (!r) continue;
