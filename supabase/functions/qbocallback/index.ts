@@ -483,6 +483,9 @@ const RETAIL_FIXED: Record<string, string> = {
   "Customer SPLY Hardware": "Hardware:Customer Supplied", "Customer Supplied": "Hardware:Customer Supplied",
   "Discount": "Discount", "Closet": "Closet", "Credit Card Fee": "Credit Card Fee",
   "Save The Tax Promotion": "Save The Tax Promotion",
+  // the contract's Hardware box, by its row names
+  "Mag": "Hardware:Mag Catch", "Bifold Knob": "Hardware:Bifold Knob", "Barn Door Trk": "GMD Doors:Barn Door Tracking",
+  "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",
 };
 const RETAIL_DOOR: Record<string, string> = {
   "2 Panel True Shaker": "GMD Doors:2 Panel Shaker", "1 Lite Laminated": "GMD Doors:1 Lite Privacy",
@@ -575,6 +578,10 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   const lines: any[] = [];
   const want = [...(inv.lines ?? [])];
   const sumLines = money2(want.reduce((a: number, l: any) => a + (Number(l.amount) || 0), 0));
+  // every line of the contract must be on the invoice: the lines add up to the contract's price
+  const wantSum = money2(inv.saveTax ? inv.beforePromo : inv.sub);
+  if (Math.abs(sumLines - wantSum) > 0.02)
+    problems.push(`The invoice lines come to ${fmt$(sumLines)} but the contract comes to ${fmt$(wantSum)} before tax. Something on the contract has no line.`);
   if (inv.saveTax) {
     const promo = money2(Number(inv.sub) - sumLines);
     if (promo < 0) want.push({ kind: "promo", name: "Save The Tax Promotion", desc: "Save The Tax Promotion (We Pay The HST)", qty: 1, rate: promo, amount: promo });
