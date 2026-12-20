@@ -61,10 +61,22 @@ public static class GidcFdp {
   }
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
   public static bool SetName(IntPtr dlg, string text){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return false; SendMessage(e, 0x000C, IntPtr.Zero, text); return true; }
+  // 20 Dec: a name put in by WM_SETTEXT kept the box's own folder (Mayer's
+  // XML landed in the last order's folder), so the path is typed into the
+  // box's own Edit as characters, as a person would. A Windows Edit takes
+  // posted characters without being in front.
+  public static bool TypeName(IntPtr dlg, string text){
+    var e = NameEdit(dlg); if (e == IntPtr.Zero) return false;
+    SendMessage(e, 0x000C, IntPtr.Zero, "");
+    foreach (char c in text){ PostMessage(e, 0x0102, (IntPtr)c, (IntPtr)1); System.Threading.Thread.Sleep(15); }
+    System.Threading.Thread.Sleep(400);
+    return true;
+  }
   public static string GetName(IntPtr dlg){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return null; var b = new System.Text.StringBuilder(1024); SendMessage(e, 0x000D, (IntPtr)1024, b); return b.ToString(); }
   public static void Command(IntPtr dlg, int id){ PostMessage(dlg, 0x0111, (IntPtr)id, IntPtr.Zero); }
   // 20 Dec: "Confirm Save As" is a task dialog (no button windows): TDM_CLICK_BUTTON presses Yes without the keyboard.
   public static void TaskButton(IntPtr dlg, int id){ PostMessage(dlg, 0x0466, (IntPtr)id, IntPtr.Zero); }
+  public static void PostMessageClose(IntPtr h){ PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -665,8 +677,11 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
       Log ("Save box name now: " + [GidcFdp]::GetName($dh))
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     } else {
-      Log 'Save box is not in front; filling it the old way'
-      Set-DialogText $dlg $xmlPath
+      Log 'Save box is not in front; typing the path into its name box'
+      [void][GidcFdp]::TypeName($dh, $xmlPath)
+      $got = [GidcFdp]::GetName($dh)
+      Log ("Save box name now: " + $got)
+      if ($got -ne $xmlPath) { Set-DialogText $dlg $xmlPath; Log 'Typed path did not match; set it the old way' }
       Press-DialogButton $dlg @('1') @('Save')
     }
     # "already exists, replace it?" carries the Save box's own title (Andrew: XMLs are always redone)
@@ -771,6 +786,14 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   while ((Get-Date) -lt $stop) {
     $n = @(Get-ChildItem -LiteralPath $out -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) }).Count
     if ($n -ge $doors -and $doors -gt 0) {
+      # 20 Dec: the Export PDF box stays open while it works; give it time to
+      # finish and close, and close it ourselves once every PDF is there.
+      $until = (Get-Date).AddSeconds(60)
+      while ((Get-Date) -lt $until -and [GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) { Start-Sleep -Milliseconds 500 }
+      if ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) {
+        Log "All $n PDFs are there and the Export PDF box is still open; closing it"
+        [GidcFdp]::PostMessageClose($qh); Start-Sleep -Seconds 2
+      }
       Start-Sleep -Seconds 2; [void](Wait-FdpReady 120); Assert-NoSurprise 'the PDFs'
       return $n
     }
