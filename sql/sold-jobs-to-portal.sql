@@ -178,6 +178,35 @@ returns jsonb language sql immutable as $$
       'midPulls',    case when (l ->> 'midPulls') = 'true' then to_jsonb(true) end)))
 $$;
 
+-- Andrew 20 Dec: a GDL set's Quantity of Doors is held in Access like any
+-- bypass or bifold. GDL ByPass: the panels in the set (2, 3, 4). GDL BiFold:
+-- the leaves (1 up to 36", 2 above), each a pair of panels. The job's count
+-- (op.qty) is panels, except a bifold count set by hand, already 1 or 2 leaves.
+-- Same rule as gdlAccessQty in the Quotation Utility (2.99.22).
+create or replace function public.gidc_gdl_access_qty(door_type text, qty text, overridden boolean)
+returns integer language sql immutable as $$
+  select case
+    when coalesce(door_type, '') <> 'GDL BiFold'
+      then greatest(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1), 1)
+    when coalesce(overridden, false) and coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1) <= 2
+      then greatest(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1), 1)
+    else greatest(round(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1) / 2.0)::int, 1)
+  end
+$$;
+
+-- A job's GDL openings: opening number -> the Access quantity, from the
+-- included GDL option of each opening.
+create or replace function public.gidc_job_gdl_qty(d jsonb)
+returns jsonb language sql immutable as $$
+  select coalesce(jsonb_object_agg(op ->> 'number',
+           public.gidc_gdl_access_qty(o -> 'v' ->> 'doorType', op ->> 'qty',
+                                      coalesce((op ->> 'qtyOverride')::boolean, false))), '{}'::jsonb)
+    from jsonb_array_elements(coalesce(d -> 'openings', '[]'::jsonb)) a(op),
+         jsonb_array_elements(coalesce(op -> 'options', '[]'::jsonb)) b(o)
+   where coalesce((o ->> 'include')::boolean, false)
+     and o -> 'v' ->> 'productType' = 'GDL'
+$$;
+
 -- The lines: the signed contract if the app kept it, else every opening's
 -- ticked door type. Returns {from, lines}.
 create or replace function public.gidc_job_portal_lines(d jsonb)
@@ -187,12 +216,23 @@ declare
   lines jsonb;
 begin
   if jsonb_typeof(kept) = 'array' and jsonb_array_length(kept) > 0 then
+    -- Andrew 20 Dec: lines kept before Quotation Utility 2.99.22 carry 1 on a
+    -- GDL set; the doors come from the job's own opening
+    select jsonb_agg(case when l ->> 'productType' = 'GDL' and (l ->> 'qty') = '1'
+                               and public.gidc_job_gdl_qty(d) ? (l ->> 'opening')
+                          then jsonb_set(l, '{qty}', public.gidc_job_gdl_qty(d) -> (l ->> 'opening'))
+                          else l end order by k)
+      into kept
+      from jsonb_array_elements(kept) with ordinality x(l, k);
     return jsonb_build_object('from', 'signed', 'lines', kept);
   end if;
   select coalesce(jsonb_agg(jsonb_build_object(
            'opening',     op ->> 'number',
            'location',    op ->> 'location',
-           'qty',         case when o -> 'v' ->> 'productType' = 'GDL' then '1' else op ->> 'qty' end,
+           'qty',         case when o -> 'v' ->> 'productType' = 'GDL'
+                               then public.gidc_gdl_access_qty(o -> 'v' ->> 'doorType', op ->> 'qty',
+                                      coalesce((op ->> 'qtyOverride')::boolean, false))::text
+                               else op ->> 'qty' end,
            'productType', o -> 'v' ->> 'productType',
            'doorType',    o -> 'v' ->> 'doorType',
            'doorStyle',   o -> 'v' ->> 'doorStyle',

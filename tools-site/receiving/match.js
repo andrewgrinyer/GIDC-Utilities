@@ -1,0 +1,196 @@
+/* GIDC Receiving · reading a packing slip and matching it to an Access order
+   (Tools 3.38, Andrew 20 Dec 2026). No page code here, so tests can run it
+   in node (tests/receiving-match.js).
+
+   P.O. No. (Andrew 20 Dec): dealer code + order last name + house number,
+   for example "CDC MUKHOPADHYAYA 1110". Dealer jobs in Access have
+   LastName "CDC Mukhopadhyaya" and FirstName "1110". No dealer code means a
+   Grinyer order: "SMITH 44" = LastName Smith, house number 44 of Address1.
+
+   Sizes on an Elmira slip: "Door 1-3/8 x 2/4 x 8/0 1-Panel Primed Shaker"
+   = 1 3/8 thick, 2 feet 4 (28") wide, 8 feet 0 (96") high. Plain inches
+   ("28 x 80") are read too.
+
+   Each slip line is matched to doors (Access DoorOrderPanels) on the order:
+   up to Ordered doors; the first Invoiced of them are received, the rest
+   back ordered (Andrew: back ordered doors stay Ordered). A door already
+   received (here, or Access already past Ordered) is never matched again. */
+(function (root) {
+  'use strict';
+
+  function norm(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function letters(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z]/g, ''); }
+  function houseNo(s) { var m = /^\s*(\d+)/.exec(String(s == null ? '' : s)); return m ? m[1] : ''; }
+
+  /* dealer codes known from the orders themselves: "CDC Mukhopadhyaya" -> CDC */
+  function dealerCodes(orders) {
+    var set = {};
+    (orders || []).forEach(function (o) {
+      var t = norm(o.last_name).split(' ');
+      if (t.length >= 2 && /^[A-Z]{2,4}$/.test(t[0]) && /^\d+[A-Z]?$/.test(String(o.first_name || '').trim())) set[t[0]] = true;
+    });
+    return set;
+  }
+
+  function parsePO(po, codes) {
+    var t = norm(po).split(' ').filter(Boolean);
+    var out = { code: '', last: '', number: '', raw: String(po || '') };
+    if (!t.length) return out;
+    if (t.length >= 2 && codes && codes[t[0]]) out.code = t.shift();
+    var nums = t.filter(function (x) { return /^\d+[A-Z]?$/.test(x); });
+    out.number = nums.length ? nums[nums.length - 1] : '';
+    out.last = t.filter(function (x) { return !/^\d/.test(x); }).join(' ');
+    return out;
+  }
+
+  /* orders ranked for a P.O. Best first; score 0 to 10. */
+  function findOrders(po, orders) {
+    var codes = dealerCodes(orders), p = parsePO(po, codes), want = letters(p.last);
+    var out = [];
+    (orders || []).forEach(function (o) {
+      var t = norm(o.last_name).split(' '), code = '', last;
+      if (t.length >= 2 && codes[t[0]]) { code = t[0]; last = t.slice(1).join(' '); } else last = t.join(' ');
+      var L = letters(last), s = 0;
+      if (!want || !L) return;
+      if (L === want) s += 6;
+      else if (L.indexOf(want) === 0 || want.indexOf(L) === 0) s += 4;
+      else if (want.length >= 5 && L.length >= 5 && (L.indexOf(want.slice(0, 5)) !== -1 || want.indexOf(L.slice(0, 5)) !== -1)) s += 2;
+      else return;
+      if (p.code && code === p.code) s += 2; else if (p.code !== code) s -= 2;
+      var num = code ? String(o.first_name || '').trim().toUpperCase() : houseNo(o.address1);
+      if (p.number && num && num === p.number) s += 2; else if (p.number && num) s -= 1;
+      out.push({ order: o, score: s });
+    });
+    out.sort(function (a, b) { return b.score - a.score || String(b.order.sales_date || '').localeCompare(String(a.order.sales_date || '')); });
+    return { po: p, list: out };
+  }
+
+  function frac(s) {   // "1-3/8" "1 3/8" "1.375" "3/8"
+    s = String(s || '').trim();
+    var m = /^(\d+)(?:[-\s]+(\d+)\/(\d+))?$/.exec(s); if (m) return +m[1] + (m[2] ? +m[2] / +m[3] : 0);
+    m = /^(\d+)\/(\d+)$/.exec(s); if (m) return +m[1] / +m[2];
+    m = /^\d*\.\d+$/.exec(s); if (m) return +s;
+    return null;
+  }
+  function feetInches(s) {   // "2/4" = 28, "8/0" = 96, "2/10" = 34
+    var m = /^(\d)\/(\d{1,2})$/.exec(String(s || '').trim());
+    if (m && +m[2] < 12) return +m[1] * 12 + +m[2];
+    return null;
+  }
+
+  var STYLE_WORDS = ['SHAKER', 'FLUSH', 'LOUVER', 'LOUVRE', 'GLASS', 'LITE', 'MIRROR', 'PLANK', 'BARN', 'ARCH', 'COLONIST', 'CRAFTSMAN', 'MODERN', 'SMOOTH', 'TEXTURED'];
+  function styleKey(s) {
+    var u = norm(s), k = [];
+    var m = /(\d+)\s*(?:PANEL|PNL|P\b)/.exec(u); if (m) k.push(m[1] + 'P');
+    STYLE_WORDS.forEach(function (w) { if (u.indexOf(w) !== -1) k.push(w === 'LOUVRE' ? 'LOUVER' : w); });
+    return k;
+  }
+
+  /* one slip description -> { door, thick, w, h, style, key } */
+  function parseDesc(d) {
+    var s = String(d || ''), u = s.toUpperCase();
+    var out = { door: false, thick: null, w: null, h: null, style: '', key: [] };
+    var m = /(\d+(?:[-\s]\d+\/\d+)?|\d*\.\d+)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)/.exec(u);
+    var rest = u;
+    if (m) {
+      var t = frac(m[1]), a = feetInches(m[2]), b = feetInches(m[3]);
+      if (a == null) a = frac(m[2]); if (b == null) b = frac(m[3]);
+      if (t != null && t < 3) { out.thick = t; out.w = a; out.h = b; }
+      else { out.w = t; out.h = a; }          // "28 x 80 x 1-3/8"? unlikely; keep first two as w x h
+      rest = u.slice(m.index + m[0].length);
+    } else {
+      m = /(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?)/.exec(u);
+      if (m) { out.w = feetInches(m[1]); if (out.w == null) out.w = +m[1]; out.h = feetInches(m[2]); if (out.h == null) out.h = +m[2]; rest = u.slice(m.index + m[0].length); }
+    }
+    out.door = /\bDOOR|SLAB|BIFOLD|BI FOLD|BYPASS/.test(u) && out.w > 8 && out.h > 40;
+    out.style = rest.replace(/#\s*\d+/g, '').replace(/\s+/g, ' ').trim();
+    out.key = styleKey(rest);
+    return out;
+  }
+
+  var BIFOLD = [3, 11];
+  /* every door on the order with the widths and heights a supplier may call it */
+  function doorsOf(order, received) {
+    var out = [];
+    (order && order.lines || []).forEach(function (l) {
+      var ps = l.panels || [];
+      var past = /^(Received|Cut|Initial Sanded|Primed|Final Sanded|Painted|Final QC Completed|Quality Hold|Hardware Installed|Ready for Install|Repaint)/i.test(l.status || '');
+      var ws = [l.order_w, l.cut_w, l.resized_w], hs = [l.order_h, l.cut_h, l.resized_h];
+      if (BIFOLD.indexOf(l.type_id) !== -1 && l.order_w > 0) { ws.push(l.order_w / 2, l.order_w / 4, (l.order_w - 0.5) / 2); }
+      ws = ws.filter(function (v) { return v > 0; }); hs = hs.filter(function (v) { return v > 0; });
+      ps.forEach(function (p) {
+        out.push({ panel: p.id, line: l.id, opening: l.opening, position: p.position || '', number: p.number,
+                   type: l.type || '', type_id: l.type_id, status: l.status || '', style: p.style || l.style || l.style_list || '',
+                   key: styleKey((p.style || '') + ' ' + (l.style || '') + ' ' + (l.style_list || '')),
+                   thick: frac(String(l.thick || '').replace(/["”]/g, '').trim()),
+                   ws: ws, hs: hs, done: past || !!(received && received[p.id]) });
+      });
+    });
+    return out;
+  }
+  function doorName(d) { return 'Door ' + d.opening + (d.position && d.position !== 'A' ? d.position : (d.position === 'A' && /double|bifold|bypass/i.test(d.type) ? 'A' : '')); }
+  function sizeText(d) { var F = function (v) { return Math.round(v * 1000) / 1000; }; return (d.ws[0] ? F(d.ws[0]) : '?') + ' x ' + (d.hs[0] ? F(d.hs[0]) : '?'); }
+
+  /* how well door d fits slip line p: null = does not fit */
+  function fit(p, d) {
+    if (p.w == null || p.h == null) return null;
+    var bw = null, bh = null;
+    d.ws.forEach(function (w) { var x = p.w - w; if (x >= -0.5 && x <= 2.5 && (bw === null || Math.abs(x) < Math.abs(bw))) bw = x; });
+    d.hs.forEach(function (h) { var x = p.h - h; if (x >= -0.5 && x <= 3.5 && (bh === null || Math.abs(x) < Math.abs(bh))) bh = x; });
+    if (bw === null || bh === null) return null;
+    var s = Math.abs(bw) + Math.abs(bh) * 0.5;
+    if (p.thick != null && d.thick != null && Math.abs(p.thick - d.thick) > 0.05) s += 4;
+    if (p.key.length && d.key.length) { var same = p.key.filter(function (k) { return d.key.indexOf(k) !== -1; }).length; if (!same) s += 1.5; }
+    return s;
+  }
+
+  /* the slip against the order. received = { panelId: true } already received here */
+  function matchSlip(read, order, received) {
+    var doors = doorsOf(order, received), used = {};
+    var lines = (read && read.lines || []).map(function (l, i) {
+      var p = parseDesc(l.description);
+      var ordered = l.ordered != null ? Math.max(0, Math.round(l.ordered)) : (l.invoiced != null ? Math.round(l.invoiced) : 0);
+      var invoiced = l.invoiced != null ? Math.max(0, Math.round(l.invoiced)) : ordered;
+      if (invoiced > ordered) ordered = invoiced;
+      return { i: i, description: l.description, ordered: ordered, invoiced: invoiced, parsed: p, door: p.door, picks: [], short: 0 };
+    });
+    // lines with fewest fitting doors go first, so a common size never takes a rare one's door
+    var order_ = lines.filter(function (x) { return x.door; }).map(function (x) {
+      x.cands = doors.filter(function (d) { return !d.done; }).map(function (d) { return { d: d, s: fit(x.parsed, d) }; })
+        .filter(function (c) { return c.s !== null; }).map(function (c) { c.exact = c.s < 0.6; return c; }).sort(function (a, b) { return a.s - b.s || String(a.d.opening).localeCompare(String(b.d.opening), undefined, { numeric: true }); });
+      return x;
+    }).sort(function (a, b) { return a.cands.length - b.cands.length; });
+    // pass 1: the same size (a supplier ships the size that was ordered); pass 2: near sizes, for what is left
+    [function (c) { return c.exact; }, function (c) { return !c.exact; }].forEach(function (which) {
+      order_.forEach(function (x) {
+        x.cands.forEach(function (c) {
+          if (!which(c) || x.picks.length >= x.ordered || used[c.d.panel]) return;
+          used[c.d.panel] = true;
+          x.picks.push({ panel: c.d.panel, received: false });
+        });
+      });
+    });
+    order_.forEach(function (x) {
+      x.picks.forEach(function (pk, k) { pk.received = k < x.invoiced; });
+      x.short = x.ordered - x.picks.length;   // doors on the slip with no door found on the order
+      delete x.cands;
+    });
+    return { lines: lines, doors: doors };
+  }
+
+  /* what the Receive button sends */
+  function decisions(m) {
+    var panels = [], back = [];
+    m.lines.forEach(function (x) {
+      x.picks.forEach(function (pk) {
+        if (pk.received) panels.push(pk.panel);
+        else back.push({ panel: pk.panel, description: x.description });
+      });
+    });
+    return { panels: panels, back: back };
+  }
+
+  var api = { norm: norm, dealerCodes: dealerCodes, parsePO: parsePO, findOrders: findOrders, parseDesc: parseDesc,
+              doorsOf: doorsOf, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcRecv = api;
+})(this);

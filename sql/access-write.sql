@@ -141,8 +141,15 @@ begin
       raise exception 'Write the first part into Access first (the plan names a different parent job).';
     end if;
   end if;
+  -- Andrew 19 Dec (CIN Mayer): while the server writes only the TEST copy, an order
+  -- already linked to a live Access job may still be tried there (as a TST copy);
+  -- the plan is marked testOnly so the server refuses it if it is writing live
   if k = 'new' and o.access_order_id is not null then
-    raise exception 'This order is already linked to an Access job.';
+    if exists (select 1 from public.access_write_server s where s.target = 'test') then
+      p_plan := p_plan || jsonb_build_object('testOnly', true, 'linkedOrderNo', coalesce(o.access_order_no, o.access_order_id::text));
+    else
+      raise exception 'This order is already linked to an Access job.';
+    end if;
   end if;
   if k = 'doors' and o.access_order_id is null then
     raise exception 'Link this order to its Access job first.';
@@ -343,6 +350,7 @@ begin
    where j.order_id = p_order and j.status = 'written' and j.result ->> 'target' = 'test'
    order by j.id desc limit 1;
   if p is null then raise exception 'This order has no TEST write to copy.'; end if;
+  p := p - 'testOnly' - 'linkedOrderNo';
   select * into o from public.dealer_orders where id = p_order;
   -- Part 2 of a split names the first part's job as it is linked now
   if p ->> 'kind' = 'split' and o.split_of is not null then
