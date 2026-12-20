@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuickBooks Connection · GIDC</title>
+<!--
+  GIDC QuickBooks Connection (Tools 3.52, 3.53 sample dealer invoice, Andrew 20 Dec 2026)
+
+  Step one of invoices straight into QuickBooks Online. Connect QuickBooks
+  signs in to Intuit once; the qbocallback edge function keeps the
+  connection alive. Scan The Company reads (never writes) customers,
+  projects, products, tax codes, terms and recent invoices so the invoice
+  builder can match how the books are set up. Administrators only
+  (qbo_status() and the function both check is_admin()).
+-->
+<script>window.GIDC_TOOL = {who: ['admin']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F6F6F7;color:#1d1d22;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:22px 16px 70px}
+h1{font-size:24px;margin:0 0 4px}
+.sub{color:#6E6E76;margin:0 0 20px}
+.card{background:#fff;border:1px solid #E2E2E6;border-radius:12px;padding:18px;margin-bottom:16px}
+.card h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6E6E76;margin:0 0 10px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.k{color:#6E6E76;min-width:170px}
+.ok{color:#1f7a3a;font-weight:700}.bad{color:#C80000;font-weight:700}
+.b{background:#C80000;color:#fff;border:0;border-radius:9px;padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer}
+.b.alt{background:#fff;color:#C80000;border:2px solid #C80000}
+.b[disabled]{opacity:.5;cursor:default}
+.msg{padding:12px 14px;border-radius:10px;margin-bottom:16px;border:1px solid}
+.msg.good{background:#e8f6ec;border-color:#a7dbb5}.msg.err{background:#fee2e2;border-color:#fca5a5;color:#991b1b;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top}
+th{color:#6E6E76;font-weight:600}
+.r{text-align:right}
+details{margin-top:8px}summary{cursor:pointer;font-weight:600}
+.tag{display:inline-block;background:#eef;border-radius:6px;padding:1px 7px;font-size:12px;margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>QuickBooks Connection</h1>
+  <p class="sub">Connects The Tools To QuickBooks Online So Invoices Can Go Straight In. This Page Only Reads From QuickBooks.</p>
+  <div id="note"></div>
+  <div class="card" id="status"><h2>Connection</h2><div>Checking…</div></div>
+  <div class="card" id="scan" hidden></div>
+</div>
+<script>
+(function(){
+'use strict';
+var FN = '/functions/v1/qbocallback';
+var S = { st: null, scan: null, busy: false };
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function fn(body){
+  return GIDCAuth.api(FN, { method: 'POST', body: JSON.stringify(body) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('Refused (' + r.status + ')')); return j; }); });
+}
+var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function when(t){ if (!t) return ''; var d = new Date(t); var h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
+  return d.getDate() + ' ' + MO[d.getMonth()] + ' ' + d.getFullYear() + ', ' + ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+function money(n){ return n == null ? '' : Number(n).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }); }
+function note(kind, text){ document.getElementById('note').innerHTML = text ? '<div class="msg ' + kind + '">' + esc(text) + '</div>' : ''; }
+
+function drawStatus(){
+  var st = S.st, el = document.getElementById('status');
+  if (!st){ el.innerHTML = '<h2>Connection</h2><div>Checking…</div>'; return; }
+  var envName = st.env === 'production' ? 'Your Real QuickBooks' : 'Test Company (Sandbox)';
+  var h = '<h2>Connection</h2>' +
+    '<div class="row"><span class="k">Working With</span><b>' + esc(envName) + '</b></div>' +
+    '<div class="row"><span class="k">Intuit Keys In Supabase</span>' + (st.keys ? '<span class="ok">Found</span>' : '<span class="bad">Missing (QBO_CLIENT_ID, QBO_CLIENT_SECRET)</span>') + '</div>' +
+    '<div class="row"><span class="k">QuickBooks</span>' + (st.connected
+      ? '<span class="ok">Connected</span> to <b>' + esc(st.connected.company || ('company ' + st.connected.realm_id)) + '</b> on ' + esc(when(st.connected.connected_at))
+      : '<span class="bad">Not Connected</span>') + '</div>';
+  if (st.connected && st.connected.refresh_expires)
+    h += '<div class="row"><span class="k">Stays Connected Until</span>' + esc(when(st.connected.refresh_expires)) + ' (renews itself every time it is used)</div>';
+  h += '<div class="row" style="margin-top:14px">' +
+    '<button class="b" id="connect"' + (st.keys && !S.busy ? '' : ' disabled') + '>' + (st.connected ? 'Connect QuickBooks Again' : 'Connect QuickBooks') + '</button>' +
+    (st.connected ? '<button class="b alt" id="doscan"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Working…' : 'Scan The Company') + '</button>' : '') +
+    (st.connected && st.env === 'sandbox' ? '<button class="b alt" id="dotest"' + (S.busy ? ' disabled' : '') + '>Make A Sample Dealer Invoice</button>' : '') +
+    '</div>';
+  el.innerHTML = h;
+  var c = document.getElementById('connect'); if (c) c.onclick = connect;
+  var s = document.getElementById('doscan'); if (s) s.onclick = doScan;
+  var t = document.getElementById('dotest'); if (t) t.onclick = doTest;
+}
+
+function connect(){
+  S.busy = true; drawStatus();
+  fn({ action: 'start', return_to: location.origin + location.pathname })
+    .then(function(j){ location.href = j.url; })
+    .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
+}
+function doScan(){
+  S.busy = true; drawStatus(); note('', '');
+  fn({ action: 'scan' })
+    .then(function(j){ S.busy = false; S.scan = j.scan; drawStatus(); drawScan(); note('good', 'Scan finished and saved.'); })
+    .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
+}
+
+/* Test company only: copies the newest real dealer invoice into the test
+   company and shows it the way QuickBooks prints it. */
+function doTest(){
+  S.busy = true; drawStatus(); note('', '');
+  fn({ action: 'test_dealer' })
+    .then(function(j){
+      S.busy = false; drawStatus();
+      var r = j.run || {};
+      if (r.error) return note('err', 'The sample was not made: ' + r.error);
+      note('good', 'Sample invoice ' + (r.result && r.result.doc) + ' made in the test company for ' + (r.result && r.result.customer) + '.');
+      return GIDCAuth.api('/rest/v1/qbo_test_runs?select=pdf_b64&order=ran_at.desc&limit=1').then(function(x){ return x.json(); }).then(function(rows){
+        if (!rows || !rows[0] || !rows[0].pdf_b64) return;
+        var bin = atob(rows[0].pdf_b64), u = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); a.target = '_blank';
+        a.className = 'b'; a.style.display = 'inline-block'; a.style.textDecoration = 'none'; a.style.marginBottom = '16px';
+        a.textContent = 'Open The Sample As QuickBooks Prints It';
+        document.getElementById('note').appendChild(a);
+      });
+    })
+    .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
+}
+function table(head, rows){
+  return '<table><tr>' + head.map(function(x){ return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>' +
+    rows.map(function(r){ return '<tr>' + r.map(function(x){ return '<td>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+}
+function drawScan(){
+  var s = S.scan, el = document.getElementById('scan');
+  if (!s){ el.hidden = true; return; }
+  el.hidden = false;
+  var p = s.preferences || {}, c = s.counts || {};
+  var h = '<h2>What Is In ' + esc(s.company && s.company.name || 'QuickBooks') + '</h2>' +
+    '<div class="row"><span class="k">Customers</span>' + c.customers + '</div>' +
+    '<div class="row"><span class="k">Projects</span>' + c.projects + '</div>' +
+    '<div class="row"><span class="k">Sub Customers</span>' + c.sub_customers + '</div>' +
+    '<div class="row"><span class="k">Products And Services</span>' + c.items + '</div>' +
+    '<div class="row"><span class="k">Home Currency</span>' + esc(p.home_currency) + (p.multicurrency ? ' <span class="tag">Multicurrency On</span>' : '') + '</div>' +
+    '<div class="row"><span class="k">Deposit On Invoices</span>' + (p.deposit_on_invoice ? 'Yes' : 'No') + '</div>';
+  h += '<details><summary>Projects (' + (s.projects || []).length + ')</summary>' +
+    table(['Project', 'Customer', 'Currency'], (s.projects || []).slice(0, 300).map(function(x){ return [esc(x.name), esc(x.parent && x.parent.name), esc(x.currency)]; })) + '</details>';
+  h += '<details><summary>Products And Services (' + (s.items || []).length + ')</summary>' +
+    table(['Name', 'Type', 'Price', 'Tax'], (s.items || []).filter(function(x){ return x.active !== false; })
+      .map(function(x){ return [esc(x.full || x.name), esc(x.type), money(x.price), esc(x.tax_code && x.tax_code.name)]; })) + '</details>';
+  h += '<details><summary>Tax Codes (' + (s.tax_codes || []).length + ')</summary>' +
+    table(['Code', 'Description'], (s.tax_codes || []).map(function(x){ return [esc(x.name), esc(x.description)]; })) + '</details>';
+  h += '<details><summary>Recent Invoices (' + (s.recent_invoices || []).length + ')</summary>' +
+    table(['No.', 'Date', 'Customer', 'Total', 'Currency'], (s.recent_invoices || []).map(function(x){
+      return [esc(x.number), esc(x.date), esc(x.customer && x.customer.name), '<span class="r">' + esc(x.total) + '</span>', esc(x.currency)]; })) + '</details>';
+  el.innerHTML = h;
+}
+
+function start(){
+  var q = new URLSearchParams(location.search);
+  if (q.get('qbo') === 'connected') note('good', 'QuickBooks is connected. Press Scan The Company next.');
+  else if (q.get('qbo') === 'failed') note('err', 'QuickBooks did not connect: ' + (q.get('why') || 'no reason given') + '.');
+  if (q.has('qbo')) history.replaceState(null, '', location.pathname);
+  fn({ action: 'status' })
+    .then(function(j){ S.st = j; drawStatus(); })
+    .catch(function(e){ note('err', e.message); document.getElementById('status').innerHTML = '<h2>Connection</h2><div class="bad">Could not reach the QuickBooks connection. It may not be installed yet.</div>'; });
+  GIDCAuth.api('/rest/v1/qbo_scan?select=result,scanned_at&order=scanned_at.desc&limit=1')
+    .then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(rows){ if (rows && rows[0] && !S.scan){ S.scan = rows[0].result; drawScan(); } })
+    .catch(function(){});
+}
+if (window.GIDCAuth){ GIDCAuth.load(); start(); }
+})();
+</script>
+</body>
