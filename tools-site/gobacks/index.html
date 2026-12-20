@@ -184,8 +184,9 @@ function isAdmin(){ return !!ME && ME.role === 'admin'; }
 
 /* An installer reads the list and does not work it. The status, the note
    and Delete are all left off their view, because offering a control the
-   database will refuse is worse than not offering it at all. */
-function canWork(){ return !!ME && ME.role !== 'installer'; }
+   database will refuse is worse than not offering it at all. Written as who
+   may, so a role added later does not get the controls by default. */
+function canWork(){ return !!ME && GIDCAuth.isStaff(ME); }
 
 /* A bare date from Postgres is a day, and a timestamp is an instant. Both
    are shown in Toronto time, because that is where everyone reading this
@@ -280,7 +281,7 @@ function detailFor(g){
       cell('Amount held back', money(g.amount_held)) +
       cell('Photos in Company Cam',
         g.photos_in_cam === true ? 'Yes' : g.photos_in_cam === false ? 'No' : 'Not answered') +
-      cell('Filed by', orDash(g.filed_by_name) + ' on ' + esc(whenLong(g.created_at))) +
+      cell('Created by', orDash(g.filed_by_name) + ' on ' + esc(whenLong(g.created_at))) +
       cell('Emailed', g.emailed_at ? esc(whenLong(g.emailed_at)) : 'Not emailed') +
     '</div>' +
     longer('What happened', g.cause) +
@@ -335,6 +336,8 @@ function draw(){
       '<div class="meta">' + orDash(cause) +
         ((g.installer_names || []).length ? ' · ' + esc(g.installer_names.join(', ')) : '') +
         (g.amount_held ? ' · ' + money(g.amount_held) + ' held' : '') +
+        /* Tools 3.17, Andrew 10 Dec: who created it, on every row. */
+        ' · Created by ' + orDash(g.filed_by_name) +
       '</div>' +
       (g.status_note ? '<div class="note"><b>Latest:</b> ' + esc(g.status_note) + '</div>' : '') +
       (open ? detailFor(g) : '') +

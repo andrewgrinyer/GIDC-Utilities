@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Grinyer Environmental</title>
+<meta name="theme-color" content="#0065D3">
+<link rel="icon" href="./ge-mark.png">
+<link rel="apple-touch-icon" href="./ge-mark.png">
+<!-- Grinyer Environmental, Andrew, 1 December 2026. Open to Andrew Grinyer,
+     Ashley Grinyer and Kevin Good only (ge.js here, can_use_ge() in the
+     database). The document library, the two safety forms, and every
+     form that has been submitted. -->
+<script src="/gate.js"></script>
+<script src="./ge.js"></script>
+<style>
+/* The colours and feel of the Grinyer Environmental logo (Andrew,
+   1 December): the sky of the wordmark #74D9FA, the aqua and mid blue of
+   the drop #31CFFB and #20AAED, the deep blue of STORMWATER SERVICES
+   #0065D3. Headings are wide spaced capitals like the logo's lettering,
+   and the water drop's sky to deep blue runs through the bands and
+   buttons. Light and airy, like water. */
+:root{
+  --bg:#F3FAFE; --card:#FFFFFF; --ink:#0D2B45; --muted:#557A93; --line:#CDE9F7; --soft:#E8F7FE;
+  --primary:#0065D3; --mid:#20AAED; --aqua:#31CFFB; --accent:#74D9FA;
+  --drop:linear-gradient(90deg,#74D9FA 0%,#31CFFB 35%,#20AAED 65%,#0065D3 100%);
+  --danger:#C0392B; --ok:#1E7A46; --pad:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{background:var(--card)}
+header .in{max-width:1000px;margin:0 auto;padding:18px var(--pad) 0}
+header img{height:46px;width:auto;display:block;max-width:100%}
+.b1{height:6px;background:var(--drop);margin-top:16px}
+.b2{height:0}
+.wrap{max-width:1000px;margin:0 auto;padding:24px var(--pad) 72px}
+h1{font-size:22px;margin:0 0 6px;font-weight:400;letter-spacing:.2em;text-transform:uppercase;color:var(--mid)}
+.sub{color:var(--muted);font-size:14px;margin:0 0 18px;max-width:70ch}
+h2{font-size:13.5px;font-weight:800;letter-spacing:.22em;text-transform:uppercase;color:var(--primary);margin:34px 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2 .r{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.forms{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:640px){.forms{grid-template-columns:1fr 1fr}}
+a.form{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:16px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+a.form:hover,a.form:focus-visible{border-color:var(--mid);box-shadow:0 6px 18px rgba(0,101,211,.12);outline:none}
+a.form .ico{width:44px;height:44px;border-radius:50% 50% 50% 50% / 60% 60% 40% 40%;background:var(--drop);color:#fff;display:grid;place-items:center;flex:none}
+a.form svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+a.form b{display:block;font-size:16px}
+a.form small{color:var(--muted);font-size:13px}
+a.form .go{margin-left:auto;color:var(--primary);font-size:19px}
+.folders{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:820px){.folders{grid-template-columns:1fr 1fr}}
+.folder{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.folder .head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(90deg,#E8F7FE,#F7FCFF);border-bottom:1px solid var(--line);border-top:3px solid var(--aqua)}
+.folder .head b{font-size:16px;color:var(--primary)}
+.folder .head svg{width:22px;height:22px;stroke:var(--primary);fill:none;stroke-width:1.8;stroke-linejoin:round}
+.folder .head button{margin-left:auto}
+.doc{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #EDF2F6;flex-wrap:wrap}
+.doc:last-child{border-bottom:0}
+.doc .name{flex:1;min-width:160px;word-break:break-word}
+.doc .name small{display:block;color:var(--muted);font-size:12px}
+.doc .acts{display:flex;gap:6px}
+.empty{padding:16px 14px;color:var(--muted);font-size:14px}
+button,select{font:inherit;font-size:14px;padding:7px 12px;border-radius:9px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--primary);color:var(--primary)}
+button.go{background:linear-gradient(135deg,#20AAED,#0065D3);border-color:#0065D3;color:#fff;font-weight:600}
+button.go:hover{color:#fff;filter:brightness(1.08)}
+button.bad{color:var(--danger)}
+button:disabled{opacity:.55;cursor:default}
+.msg{font-size:13px;padding:8px 14px;color:var(--muted)}
+.msg.err{color:var(--danger)}
+.tablewrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid #EDF2F6;text-align:left;vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#F7FAFC;white-space:nowrap}
+td.n{white-space:nowrap}
+.flag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#FBE9E7;color:var(--danger);white-space:nowrap}
+.kind{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--primary);white-space:nowrap}
+.drop.over{outline:2px dashed var(--primary);outline-offset:-6px}
+.people{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:820px){.people{grid-template-columns:1fr 1fr}}
+.person .head b{font-size:16px;color:var(--primary)}
+.course{padding:10px 14px;border-bottom:1px solid #EDF2F6}
+.course:last-child{border-bottom:0}
+.course .top{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+.course .top b{font-size:14px;white-space:nowrap}
+.course .top small{color:var(--muted);font-size:12px}
+.course .top button{margin-left:auto;font-size:13px;padding:5px 10px}
+.course .doc{padding:6px 0 0;border:0}
+.course .add{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px}
+.course .add label{display:block;font-size:12px;color:var(--muted);margin:0 0 3px}
+.course .add input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);max-width:100%}
+.bulk{background:var(--card);border:1.5px dashed var(--line);border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:var(--muted)}
+.bulk b{color:var(--ink)}
+.bulk button{font-size:13px;padding:3px 9px}
+.bulk .msg{padding:8px 0 0}
+.flag.ok{background:#E7F4EC;color:var(--ok)}
+.flag.soon{background:#FFF3E0;color:#A55A00}
+.ge-build{position:fixed;right:10px;bottom:8px;font-size:11px;color:#8AA3B5;opacity:.8;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<header><div class="in"><img src="./ge-logo.png" alt="Grinyer Environmental, Stormwater Services"></div>
+  <div class="b1"></div><div class="b2"></div></header>
+<div class="wrap">
+  <h1>Grinyer Environmental</h1>
+  <p class="sub">Safety forms for the crew, the product documents, each employee’s training, and every form that has been submitted.</p>
+
+  <h2>Safety forms</h2>
+  <div class="forms">
+    <a class="form" href="./forms/?f=dha"><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></span>
+      <span><b>Daily Hazard Assessment</b><small>GE DHA 001 / 002</small></span><span class="go">&rarr;</span></a>
+    <a class="form" href="./forms/?f=csp"><span class="ico"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M12 9v8M9 14l3 3 3-3"/></svg></span>
+      <span><b>Confined Space Entry Permit</b><small>GE CSP 001 / 002</small></span><span class="go">&rarr;</span></a>
+  </div>
+
+  <h2>Documents</h2>
+  <div class="folders" id="folders"></div>
+
+  <h2>Employee training <span class="r"><button id="addperson">Add employee</button></span></h2>
+  <p class="sub">WHMIS, Working at Heights, Confined Space, and Four or Five Step for each person. Add a certificate as a PDF or a photo.
+    Share my training emails one PDF of all of that person's certificates to any address.</p>
+  <div class="bulk drop" id="bulk"><div><b>Add several at once.</b> Drop certificates here, or
+    <button id="bulkpick">choose files</button>, named with the person, the course and the date completed,
+    like <i>Kevin Good WHMIS 2025-03-19.pdf</i>. WHMIS, Working at Heights and Confined Space get an expiry
+    36 months after that date.</div><input type="file" multiple hidden id="bulkfile" accept="application/pdf,image/png,image/jpeg">
+    <div class="msg" id="bulkmsg" hidden></div></div>
+  <div class="people" id="people"><div class="empty">Loading&hellip;</div></div>
+
+  <h2>Submitted forms <span class="r"><select id="kind"><option value="">All forms</option>
+    <option value="dha">Daily Hazard Assessments</option><option value="csp">Confined Space Permits</option></select></span></h2>
+  <div class="tablewrap"><div id="subs" class="empty">Loading&hellip;</div></div>
+  <div class="msg" id="formmsg" hidden></div>
+  <p class="sub" style="margin-top:10px">A submitted form is a record: it cannot be changed or deleted. The time is the database's, not the phone's.</p>
+</div>
+<div class="ge-build">Grinyer Environmental 1.0 &middot; 1 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var esc = GE.esc;
+var FOLDERS = [{key: 'cb_shield', name: 'CB Shield'}, {key: 'hydroguard', name: 'Hydroguard'}];
+var DOCS = {cb_shield: [], hydroguard: []};
+var BUCKET = 'ge-documents', PHOTOS = 'ge-form-photos';
+
+function size(n){
+  n = Number(n) || 0;
+  if(n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  if(n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' bytes';
+}
+function when(t){
+  if(!t) return '';
+  var d = new Date(t);
+  return d.toLocaleDateString('en-CA', {year: 'numeric', month: 'short', day: 'numeric'}) + ' ' +
+         d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit'});
+}
+
+/* ---- documents ---------------------------------------------------- */
+function drawFolders(msgs){
+  msgs = msgs || {};
+  $('folders').innerHTML = FOLDERS.map(function(f){
+    var list = DOCS[f.key];
+    return '<div class="folder drop" data-folder="' + f.key + '">' +
+      '<div class="head"><svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>' +
+      '<b>' + esc(f.name) + '</b><button class="go" data-add="' + f.key + '">Add documents</button>' +
+      '<input type="file" multiple hidden id="pick-' + f.key + '"></div>' +
+      (msgs[f.key] ? '<div class="msg' + (msgs[f.key].err ? ' err' : '') + '">' + esc(msgs[f.key].text) + '</div>' : '') +
+      (list.length ? list.map(function(d){
+        return '<div class="doc"><span class="name">' + esc(d.title) +
+          '<small>' + esc(size(d.size_bytes)) + ' &middot; added ' + esc(when(d.uploaded_at)) +
+          (d.uploaded_by_name ? ' by ' + esc(d.uploaded_by_name) : '') + '</small></span>' +
+          '<span class="acts"><button data-view="' + d.id + '">View</button>' +
+          '<button data-dl="' + d.id + '">Download</button>' +
+          '<button data-mail="' + d.id + '">Email</button>' +
+          '<button class="bad" data-rm="' + d.id + '">Remove</button></span></div>';
+      }).join('') : '<div class="empty">No documents yet. Add documents, or drop files here.</div>') +
+      '</div>';
+  }).join('');
+  FOLDERS.forEach(function(f){
+    $('pick-' + f.key).addEventListener('change', function(){ addFiles(f.key, this.files); this.value = ''; });
+  });
+}
+function loadDocs(){
+  return GE.get('/rest/v1/ge_documents?select=*&order=title.asc').then(function(rows){
+    DOCS = {cb_shield: [], hydroguard: []};
+    rows.forEach(function(r){ if(DOCS[r.folder]) DOCS[r.folder].push(r); });
+    drawFolders();
+  }).catch(function(e){
+    drawFolders({cb_shield: {err: true, text: e.message}, hydroguard: {err: true, text: e.message}});
+  });
+}
+function findDoc(id){
+  var all = DOCS.cb_shield.concat(DOCS.hydroguard);
+  for(var i = 0; i < all.length; i++) if(all[i].id === id) return all[i];
+  return null;
+}
+function safeName(n){
+  return String(n).normalize('NFKD').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'document';
+}
+function addFiles(folder, files){
+  files = Array.prototype.slice.call(files || []);
+  if(!files.length) return;
+  var done = 0, failed = [];
+  var msgs = {}; msgs[folder] = {text: 'Adding ' + files.length + (files.length === 1 ? ' document' : ' documents') + '…'};
+  drawFolders(msgs);
+  files.reduce(function(p, file){
+    return p.then(function(){
+      var path = folder + '/' + GE.uid4() + '/' + safeName(file.name);
+      return GE.upload(BUCKET, path, file, file.type || 'application/octet-stream')
+        .then(function(){
+          return GE.send('/rest/v1/ge_documents', 'POST', {
+            folder: folder, title: file.name.replace(/\.[^.]+$/, '') || file.name,
+            file_name: file.name, path: path, size_bytes: file.size, content_type: file.type || null
+          }, {Prefer: 'return=minimal'});
+        })
+        .then(function(){ done++; })
+        .catch(function(e){ failed.push(file.name + ': ' + e.message); });
+    });
+  }, Promise.resolve()).then(function(){
+    return loadDocs();
+  }).then(function(){
+    var m = {};
+    m[folder] = failed.length ? {err: true, text: 'Added ' + done + '. Not added: ' + failed.join('; ')}
+                              : {text: 'Added ' + done + (done === 1 ? ' document.' : ' documents.')};
+    drawFolders(m);
+  });
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button'); if(!t) return;
+  var d = t.dataset;
+  if(d.add){ $('pick-' + d.add).click(); return; }
+  var doc = findDoc(d.view || d.dl || d.rm);
+  if(!doc) return;
+  if(d.view || d.dl){
+    /* The window is opened now, while the press still counts, or a phone
+       blocks it; the address arrives a moment later. */
+    var w = d.view ? window.open('', '_blank') : null;
+    GE.link(BUCKET, doc.path, d.dl ? doc.file_name : null).then(function(u){
+      if(w) w.location = u; else location.href = u;
+    }).catch(function(err){ if(w) w.close(); alertMsg(doc.folder, err.message); });
+    return;
+  }
+  if(d.rm){
+    if(!confirm('Remove ' + doc.title + ' from ' + (doc.folder === 'cb_shield' ? 'CB Shield' : 'Hydroguard') + '?')) return;
+    GE.send('/rest/v1/ge_documents?id=eq.' + doc.id, 'DELETE', null, {Prefer: 'return=representation'})
+      .then(function(rows){
+        if(!rows || !rows.length) throw new Error('Not removed. It may already be gone.');
+        return GE.removeFile(BUCKET, doc.path).catch(function(){});
+      })
+      .then(loadDocs)
+      .catch(function(err){ alertMsg(doc.folder, err.message); });
+  }
+});
+/* Share by email (Andrew, 1 December): a library document as it is, or
+   a submitted form's picture, sent by the ge-share-training function to
+   an address typed in. */
+function askEmail(what){
+  var e = (prompt('Send ' + what + ' to which email address?') || '').trim();
+  if(!e) return null;
+  if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e)){ alert('That email address does not look right.'); return null; }
+  return e;
+}
+function shareErr(e){
+  return /Failed to fetch|not found|404/i.test(e.message) && !/not there|could not be read/i.test(e.message)
+    ? 'Not sent: the ge-share-training function in Supabase needs updating.' : 'Not sent: ' + e.message;
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button[data-mail], button[data-fmail]'); if(!t) return;
+  if(t.dataset.mail){
+    var doc = findDoc(t.dataset.mail); if(!doc) return;
+    var to = askEmail(doc.title); if(!to) return;
+    var m = {}; m[doc.folder] = {text: 'Sending ' + doc.title + ' to ' + to + '\u2026'}; drawFolders(m);
+    GE.send('/functions/v1/ge-share-training', 'POST', {kind: 'document', id: doc.id, email: to})
+      .then(function(){ var k = {}; k[doc.folder] = {text: 'Sent ' + doc.title + ' to ' + to + '.'}; drawFolders(k); })
+      .catch(function(err){ alertMsg(doc.folder, shareErr(err)); });
+    return;
+  }
+  var to2 = askEmail('this form'); if(!to2) return;
+  var box = $('formmsg'); box.hidden = false; box.className = 'msg'; box.textContent = 'Sending the form to ' + to2 + '\u2026';
+  GE.send('/functions/v1/ge-share-training', 'POST', {kind: 'form', id: t.dataset.fmail, email: to2})
+    .then(function(){ box.textContent = 'Sent the form to ' + to2 + '.'; })
+    .catch(function(err){ box.className = 'msg err'; box.textContent = shareErr(err); });
+});
+function alertMsg(folder, text){ var m = {}; m[folder] = {err: true, text: text}; drawFolders(m); }
+/* Drop files straight onto a folder. */
+document.addEventListener('dragover', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(!f) return;
+  e.preventDefault(); f.classList.add('over');
+});
+document.addEventListener('dragleave', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(f) f.classList.remove('over');
+});
+document.addEventListener('drop', function(e){
+  var f = e.target.closest && e.target.closest('.drop'); if(!f) return;
+  e.preventDefault(); f.classList.remove('over');
+  if(f.id === 'bulk') return bulkAdd(e.dataTransfer.files);
+  addFiles(f.dataset.folder, e.dataTransfer.files);
+});
+
+/* ---- submitted forms ---------------------------------------------- */
+var SUBS = [];
+function loadSubs(){
+  return GE.get('/rest/v1/ge_form_submissions?select=id,form_type,submitted_at,form_date,site,project,' +
+                'structure_ids,photo_path,gas_out_of_range,submitted_by_name,payload&order=submitted_at.desc&limit=500')
+    .then(function(rows){ SUBS = rows; drawSubs(); })
+    .catch(function(e){ $('subs').className = 'msg err'; $('subs').textContent = e.message; });
+}
+function drawSubs(){
+  var k = $('kind').value;
+  var list = SUBS.filter(function(s){ return !k || s.form_type === k; });
+  var box = $('subs');
+  if(!list.length){ box.className = 'empty'; box.textContent = 'Nothing submitted yet.'; return; }
+  box.className = '';
+  box.innerHTML = '<table><thead><tr><th>Submitted</th><th>Form</th><th>Form date</th><th>Site</th>' +
+    '<th>Structures</th><th>Project or permit</th><th>People</th><th>By</th><th></th></tr></thead><tbody>' +
+    list.map(function(s){
+      var p = s.payload || {}, f = p.fields || {};
+      var people = s.form_type === 'csp'
+        ? [f.p_entrant ? 'Entrant ' + f.p_entrant : '', f.p_attendant ? 'Attendant ' + f.p_attendant : ''].filter(Boolean).join(', ')
+        : (p.crew || []).map(function(c){ return c.name; }).filter(Boolean).join(', ');
+      return '<tr><td class="n">' + esc(when(s.submitted_at)) + '</td>' +
+        '<td><span class="kind">' + (s.form_type === 'csp' ? 'Permit' : 'DHA') + '</span>' +
+        (s.gas_out_of_range ? ' <span class="flag">Gas out of range</span>' : '') + '</td>' +
+        '<td class="n">' + esc(s.form_date || '') + '</td><td>' + esc(s.site || '') + '</td>' +
+        '<td>' + esc(s.structure_ids || '') + '</td><td>' + esc(s.project || '') + '</td>' +
+        '<td>' + esc(people) + '</td><td>' + esc(s.submitted_by_name || '') + '</td>' +
+        '<td class="n">' + (s.photo_path ? '<button data-photo="' + esc(s.photo_path) + '">Photo</button> ' +
+          '<button data-fmail="' + s.id + '">Email</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+$('kind').addEventListener('change', drawSubs);
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button[data-photo]'); if(!t) return;
+  var w = window.open('', '_blank');
+  GE.link(PHOTOS, t.dataset.photo).then(function(u){ w.location = u; })
+    .catch(function(err){ w.close(); alert(err.message); });
+});
+
+/* ---- employee training (Andrew, 1 December) ------------------------
+   One card per person in ge_crew_names (the same names as the permit's
+   entrant and attendant drop downs), with WHMIS, Working at Heights,
+   Confined Space and Four or Five Step. Share my training asks for an
+   email address and the ge-share-training function sends one PDF of
+   that person's certificates there. */
+var COURSES = [
+  {key: 'whmis', name: 'WHMIS'},
+  {key: 'heights', name: 'Working at Heights'},
+  {key: 'confined', name: 'Confined Space'},
+  {key: 'steps', name: 'Four or Five Step', note: 'Worker awareness in 4 Steps, or Supervisor in 5 Steps'}
+];
+var TRAIN = {people: [], certs: [], adding: null, msg: {}};
+var TBUCKET = 'ge-training';
+function loadTraining(){
+  return Promise.all([
+    GE.get('/rest/v1/ge_crew_names?select=name&order=name.asc'),
+    GE.get('/rest/v1/ge_training?select=*&order=completed_on.desc.nullslast,uploaded_at.desc')
+  ]).then(function(got){
+    TRAIN.people = got[0].map(function(r){ return r.name; });
+    TRAIN.certs = got[1];
+    drawTraining();
+  }).catch(function(e){ $('people').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+}
+function dayText(d){
+  if(!d) return '';
+  return new Date(d + 'T12:00:00').toLocaleDateString('en-CA', {year: 'numeric', month: 'short', day: 'numeric'});
+}
+function expiryFlag(d){
+  if(!d) return '';
+  var now = new Date(); now.setHours(0, 0, 0, 0);
+  var e = new Date(d + 'T00:00:00'), days = Math.round((e - now) / 86400000);
+  if(days < 0) return ' <span class="flag">Expired ' + esc(dayText(d)) + '</span>';
+  if(days <= 60) return ' <span class="flag soon">Expires ' + esc(dayText(d)) + '</span>';
+  return ' <span class="flag ok">Good to ' + esc(dayText(d)) + '</span>';
+}
+function drawTraining(){
+  if(!TRAIN.people.length){ $('people').innerHTML = '<div class="empty">Nobody yet. Add employee.</div>'; return; }
+  $('people').innerHTML = TRAIN.people.map(function(name, pi){
+    var mine = TRAIN.certs.filter(function(c){ return c.person === name; });
+    var m = TRAIN.msg[name];
+    return '<div class="folder person"><div class="head"><b>' + esc(name) + '</b>' +
+      '<button class="go" data-share="' + pi + '"' + (mine.length ? '' : ' disabled title="No training on file yet"') +
+      '>Share my training</button></div>' +
+      (m ? '<div class="msg' + (m.err ? ' err' : '') + '">' + esc(m.text) + '</div>' : '') +
+      COURSES.map(function(c){
+        var list = mine.filter(function(x){ return x.course === c.key; });
+        var open = TRAIN.adding && TRAIN.adding.p === pi && TRAIN.adding.c === c.key;
+        return '<div class="course"><div class="top"><b>' + esc(c.name) + '</b>' +
+          (c.note ? '<small>' + esc(c.note) + '</small>' : '') +
+          (list.length ? '' : '<small>Nothing on file</small>') +
+          '<button data-addcert="' + pi + '|' + c.key + '">Add</button></div>' +
+          list.map(function(x){
+            return '<div class="doc"><span class="name">' + esc(x.file_name) + expiryFlag(x.expires_on) +
+              '<small>' + (x.completed_on ? 'Completed ' + esc(dayText(x.completed_on)) + ' &middot; ' : '') +
+              'added ' + esc(when(x.uploaded_at)) + (x.uploaded_by_name ? ' by ' + esc(x.uploaded_by_name) : '') + '</small></span>' +
+              '<span class="acts"><button data-tview="' + x.id + '">View</button>' +
+              '<button data-tdl="' + x.id + '">Download</button>' +
+              '<button class="bad" data-trm="' + x.id + '">Remove</button></span></div>';
+          }).join('') +
+          (open ? '<div class="add"><div><label>Certificate (PDF or photo)</label>' +
+            '<input type="file" id="cert-file" accept="application/pdf,image/png,image/jpeg"></div>' +
+            '<div><label>Completed</label><input type="date" id="cert-done"></div>' +
+            '<div><label>Expires (if it does)</label><input type="date" id="cert-exp"></div>' +
+            '<div><button class="go" id="cert-save">Save</button> <button id="cert-cancel">Cancel</button></div></div>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+  }).join('');
+}
+function findCert(id){
+  for(var i = 0; i < TRAIN.certs.length; i++) if(TRAIN.certs[i].id === id) return TRAIN.certs[i];
+  return null;
+}
+function trainMsg(name, text, err){ TRAIN.msg = {}; TRAIN.msg[name] = {text: text, err: !!err}; drawTraining(); }
+/* Andrew, 1 December: Safety First certificates expire 36 months from
+   the date completed, so that is filled in for WHMIS, Working at Heights
+   and Confined Space when Expires is left empty. Four or Five Step
+   (the Ministry's awareness modules) does not expire. */
+var EXPIRES_MONTHS = {whmis: 36, heights: 36, confined: 36};
+function plusMonths(day, months){
+  if(!day || !months) return null;
+  var d = new Date(day + 'T12:00:00'); d.setMonth(d.getMonth() + months);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+document.addEventListener('change', function(e){
+  if(e.target.id !== 'cert-done' || !TRAIN.adding) return;
+  var exp = $('cert-exp');
+  if(exp && !exp.value) exp.value = plusMonths(e.target.value, EXPIRES_MONTHS[TRAIN.adding.c]) || '';
+});
+/* Several certificates at once, named "Person Course yyyy-mm-dd". */
+function parseCert(fileName){
+  var base = fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  var low = base.toLowerCase();
+  var person = TRAIN.people.slice().sort(function(a, b){ return b.length - a.length; })
+    .filter(function(p){ return low.indexOf(p.toLowerCase()) === 0; })[0];
+  var rest = person ? low.slice(person.length) : low;
+  var course = /whmis/.test(rest) ? 'whmis' : /height/.test(rest) ? 'heights'
+             : /confined/.test(rest) ? 'confined' : /(four|five|4|5) ?step|step/.test(rest) ? 'steps' : null;
+  var m = base.match(/(\d{4})-(\d{2})-(\d{2})/);
+  var done = m ? m[0] : null;
+  return {person: person || null, course: course, done: done, exp: plusMonths(done, EXPIRES_MONTHS[course])};
+}
+function bulkAdd(files){
+  files = Array.prototype.slice.call(files || []);
+  if(!files.length) return;
+  var box = $('bulkmsg'), added = 0, notAdded = [];
+  box.hidden = false; box.className = 'msg'; box.textContent = 'Adding ' + files.length + ' certificates\u2026';
+  files.reduce(function(p, file){
+    return p.then(function(){
+      var c = parseCert(file.name);
+      if(!c.person){ notAdded.push(file.name + ' (no name it starts with is on the list)'); return; }
+      if(!c.course){ notAdded.push(file.name + ' (which course?)'); return; }
+      if(!/^(application\/pdf|image\/png|image\/jpeg)$/.test(file.type)){ notAdded.push(file.name + ' (not a PDF or photo)'); return; }
+      var already = TRAIN.certs.some(function(x){ return x.person === c.person && x.course === c.course && x.file_name === file.name; });
+      if(already){ notAdded.push(file.name + ' (already on file)'); return; }
+      var path = c.course + '/' + GE.uid4() + '/' + safeName(file.name);
+      return GE.upload(TBUCKET, path, file, file.type)
+        .then(function(){
+          return GE.send('/rest/v1/ge_training', 'POST', {person: c.person, course: c.course, file_name: file.name,
+            path: path, content_type: file.type, size_bytes: file.size, completed_on: c.done, expires_on: c.exp},
+            {Prefer: 'return=minimal'});
+        })
+        .then(function(){ added++; })
+        .catch(function(e){ notAdded.push(file.name + ' (' + e.message + ')'); });
+    });
+  }, Promise.resolve()).then(loadTraining).then(function(){
+    box.className = 'msg' + (notAdded.length ? ' err' : '');
+    box.textContent = 'Added ' + added + (added === 1 ? ' certificate.' : ' certificates.') +
+      (notAdded.length ? ' Not added: ' + notAdded.join('; ') : '');
+  });
+}
+$('bulkfile').addEventListener('change', function(){ bulkAdd(this.files); this.value = ''; });
+
+function saveCert(){
+  var a = TRAIN.adding, name = TRAIN.people[a.p];
+  var file = $('cert-file').files[0];
+  if(!file) return alert('Choose the certificate first.');
+  if(!/^(application\/pdf|image\/png|image\/jpeg)$/.test(file.type))
+    return alert('A certificate has to be a PDF, or a photo as PNG or JPEG.');
+  var done = $('cert-done').value || null, exp = $('cert-exp').value || null;
+  $('cert-save').disabled = true; $('cert-save').textContent = 'Saving…';
+  var path = a.c + '/' + GE.uid4() + '/' + safeName(file.name);
+  GE.upload(TBUCKET, path, file, file.type)
+    .then(function(){
+      return GE.send('/rest/v1/ge_training', 'POST', {person: name, course: a.c, file_name: file.name, path: path,
+        content_type: file.type, size_bytes: file.size, completed_on: done, expires_on: exp}, {Prefer: 'return=minimal'});
+    })
+    .then(function(){ TRAIN.adding = null; TRAIN.msg = {}; return loadTraining(); })
+    .catch(function(e){ TRAIN.adding = null; trainMsg(name, 'Not saved: ' + e.message, true); });
+}
+function share(name){
+  var email = (prompt('Send ' + name + '’s training to which email address?') || '').trim();
+  if(!email) return;
+  if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return trainMsg(name, 'That email address does not look right.', true);
+  trainMsg(name, 'Making the PDF and sending it to ' + email + '…');
+  GE.send('/functions/v1/ge-share-training', 'POST', {person: name, email: email})
+    .then(function(j){
+      var skipped = j && j.skipped && j.skipped.length ? ' Left out: ' + j.skipped.join(', ') + '.' : '';
+      trainMsg(name, 'Sent to ' + email + ': one PDF with ' + (j && j.files) + (j && j.files === 1 ? ' certificate.' : ' certificates.') + skipped);
+    })
+    .catch(function(e){
+      trainMsg(name, /404|not found|Failed to fetch/i.test(e.message) && !/training/i.test(e.message)
+        ? 'Not sent: the ge-share-training function is not in Supabase yet.' : 'Not sent: ' + e.message, true);
+    });
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('button'); if(!t) return;
+  var d = t.dataset;
+  if(t.id === 'addperson'){
+    var n = (prompt('Name of the employee (first and last)') || '').replace(/\s+/g, ' ').trim();
+    if(!n) return;
+    if(TRAIN.people.some(function(p){ return p.toLowerCase() === n.toLowerCase(); })) return;
+    GE.send('/rest/v1/ge_crew_names', 'POST', {name: n}, {Prefer: 'return=minimal,resolution=ignore-duplicates'})
+      .then(loadTraining).catch(function(err){ alert('Not added: ' + err.message); });
+    return;
+  }
+  if(t.id === 'cert-save') return saveCert();
+  if(t.id === 'bulkpick') return $('bulkfile').click();
+  if(t.id === 'cert-cancel'){ TRAIN.adding = null; return drawTraining(); }
+  if(d.addcert){ var bits = d.addcert.split('|'); TRAIN.adding = {p: +bits[0], c: bits[1]}; TRAIN.msg = {}; return drawTraining(); }
+  if(d.share !== undefined) return share(TRAIN.people[+d.share]);
+  var cert = findCert(d.tview || d.tdl || d.trm);
+  if(!cert) return;
+  if(d.tview || d.tdl){
+    var w = d.tview ? window.open('', '_blank') : null;
+    GE.link(TBUCKET, cert.path, d.tdl ? cert.file_name : null).then(function(u){
+      if(w) w.location = u; else location.href = u;
+    }).catch(function(err){ if(w) w.close(); trainMsg(cert.person, err.message, true); });
+    return;
+  }
+  if(d.trm){
+    if(!confirm('Remove ' + cert.file_name + ' from ' + cert.person + '’s training?')) return;
+    GE.send('/rest/v1/ge_training?id=eq.' + cert.id, 'DELETE', null, {Prefer: 'return=representation'})
+      .then(function(rows){
+        if(!rows || !rows.length) throw new Error('Not removed. It may already be gone.');
+        return GE.removeFile(TBUCKET, cert.path).catch(function(){});
+      })
+      .then(loadTraining)
+      .catch(function(err){ trainMsg(cert.person, err.message, true); });
+  }
+});
+
+/* Andrew's and Kevin's training (Andrew, 1 December: load them for me).
+   The six certificates ride along in this folder under names nobody can
+   guess, and the first page open by somebody on the list puts each one
+   it does not already have onto that person's card. A certificate that
+   is already on the card (same person, same file name) is left alone,
+   so this does nothing once they are in. Take the files and this list
+   out in the next version. */
+var STARTING_CERTS = [
+ {
+  "person": "Andrew Grinyer",
+  "course": "whmis",
+  "file_name": "Andrew Grinyer WHMIS 2025-07-09.pdf",
+  "url": "./load-2f991e27c85049464a1b04ea.pdf",
+  "completed_on": "2025-07-09",
+  "expires_on": "2028-07-09"
+ },
+ {
+  "person": "Andrew Grinyer",
+  "course": "confined",
+  "file_name": "Andrew Grinyer Confined Space 2025-07-09.pdf",
+  "url": "./load-8c533cf751436605a91de19c.pdf",
+  "completed_on": "2025-07-09",
+  "expires_on": "2028-07-09"
+ },
+ {
+  "person": "Andrew Grinyer",
+  "course": "steps",
+  "file_name": "Andrew Grinyer Five Step 2024-05-12.pdf",
+  "url": "./load-7329394ec72ce4d6a77f8aa3.pdf",
+  "completed_on": "2024-05-12",
+  "expires_on": null
+ },
+ {
+  "person": "Kevin Good",
+  "course": "whmis",
+  "file_name": "Kevin Good WHMIS 2025-03-19.pdf",
+  "url": "./load-0963864f379d5f86c1849b70.pdf",
+  "completed_on": "2025-03-19",
+  "expires_on": "2028-03-19"
+ },
+ {
+  "person": "Kevin Good",
+  "course": "confined",
+  "file_name": "Kevin Good Confined Space 2024-07-09.pdf",
+  "url": "./load-a7787c88d5e7bed11219874e.pdf",
+  "completed_on": "2024-07-09",
+  "expires_on": "2027-07-09"
+ },
+ {
+  "person": "Kevin Good",
+  "course": "steps",
+  "file_name": "Kevin Good Five Step 2023-05-12.pdf",
+  "url": "./load-bbe9a01d8f23e951f59df3e8.pdf",
+  "completed_on": "2023-05-12",
+  "expires_on": null
+ }
+];
+function loadWaiting(){
+  return GE.get('/rest/v1/ge_training?select=person,file_name').then(function(have){
+    var todo = STARTING_CERTS.filter(function(c){
+      return !have.some(function(h){ return h.person === c.person && h.file_name === c.file_name; });
+    });
+    if(!todo.length) return;
+    $('people').innerHTML = '<div class="empty">Loading ' + todo.length + ' training certificates&hellip;</div>';
+    return todo.reduce(function(p, c){
+      return p.then(function(){
+        return fetch(c.url).then(function(r){ if(!r.ok) throw new Error('missing'); return r.blob(); })
+          .then(function(blob){
+            var path = c.course + '/' + GE.uid4() + '/' + safeName(c.file_name);
+            return GE.upload(TBUCKET, path, blob, 'application/pdf').then(function(){
+              return GE.send('/rest/v1/ge_training', 'POST', {person: c.person, course: c.course,
+                file_name: c.file_name, path: path, content_type: 'application/pdf', size_bytes: blob.size,
+                completed_on: c.completed_on, expires_on: c.expires_on}, {Prefer: 'return=minimal'});
+            });
+          })
+          .catch(function(){ /* tried again next time the page opens */ });
+      });
+    }, Promise.resolve());
+  }).catch(function(){});
+}
+
+GE.ready.then(function(){ loadDocs(); loadWaiting().then(loadTraining); loadSubs(); });
+drawFolders();
+})();
+</script>
+</body>
+</html>

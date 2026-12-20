@@ -1,12 +1,14 @@
 # GIDC Tools, all in one
 
-One Cloudflare Pages project serves the landing page and ten tools. Upload this
+One Cloudflare Pages project serves the landing page and sixteen tools. Upload this
 zip to the project that already answers on tools.gidc.ca and everything goes
 live together.
 
     tools.gidc.ca/               the landing page
     tools.gidc.ca/dashboard/     Company Dashboard
     tools.gidc.ca/production/    Daily Production
+    tools.gidc.ca/board/         Production Board, the live TV page (everybody who works here)
+    tools.gidc.ca/schedule/      Schedule Viewer, the board with week arrows (everybody who works here)
     tools.gidc.ca/goback/        Go Back Required
     tools.gidc.ca/gobacks/       Go Backs
     tools.gidc.ca/estimate/      Summary Estimate
@@ -15,6 +17,16 @@ live together.
     tools.gidc.ca/packing/       Door Packing Sequencer
     tools.gidc.ca/wholesale/     Wholesale Order to QuickBooks
     tools.gidc.ca/exportdocs/    Export Documents
+    tools.gidc.ca/inventory/     Door Inventory
+    tools.gidc.ca/supplies/      Order Supplies (the menu)
+    tools.gidc.ca/paint/         Paint, under Order Supplies
+    tools.gidc.ca/supplies/order/?c=shop     Shop Supplies (also hardware, painting, sanding, install, packaging)
+    tools.gidc.ca/salesmap/      Sales Map (administrators only)
+    tools.gidc.ca/webleads/      Web Leads (administrators and office staff)
+    tools.gidc.ca/salesdeck/     Sales Presentation (sales and administrators)
+    tools.gidc.ca/value/         Inventory Value (administrators only)
+    tools.gidc.ca/env/           Grinyer Environmental (Andrew Grinyer, Ashley Grinyer, Kevin Good only)
+    tools.gidc.ca/env/forms/     GE Field Forms: Daily Hazard Assessment and Confined Space Permit
 
 No subdomains, no DNS, no certificates. The tiles link to the folders sitting
 beside them, so they work whatever address the project ends up on.
@@ -42,14 +54,18 @@ block to the APPS list near the bottom of the landing page index.html:
       icon: 'wrench'
     },
 
-Icons available: ruler, doors, boxes, papers, receipt, chart, tag, globe, wrench.
+Icons available: ruler, doors, boxes, papers, receipt, chart, tag, globe, wrench, paint, cart.
 
 ## Signing in
 
 The site uses the same accounts as the measurement app. Sign in on the landing
-page and every tool beside it opens, because they all share one address. Adding
-or removing people is done where it always was, in the measurement app under
-Accounts, or in Supabase.
+page and every tool beside it opens, because they all share one address.
+
+Every login, team and dealer alike, is made and changed on the landing page
+under People and logins, by an administrator. Nobody picks anybody else's
+password: a new login gets an invitation email and the person chooses their
+own on dealers.gidc.ca/account, which is also where Forgotten your password
+leads. The dealer portal and the measurement app no longer manage logins.
 
 Be clear about what this gate is and is not. These are static pages with no
 server of their own, so the sign in tidies the front door and shows who is
