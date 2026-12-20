@@ -147,11 +147,18 @@
      user           Grinyer staff not yet put in a group
      sales          the showroom and the road
      manufacturing  the shop
-     installer      on site, and nothing else: the go back form only */
+     installer      on site, and nothing else: the go back form only
+     sanding        the sanders (Tools 3.48, Andrew 20 Dec): the Initial Sand
+                    and Final Sand tabs of Finishing and the Sanding Supplies
+                    list, nothing else */
   var STAFF = ['admin', 'user', 'sales', 'manufacturing'];
   function roleOf(me){ return me ? String(me.role || '') : ''; }
   function isStaff(me){ return STAFF.indexOf(roleOf(me)) !== -1; }
   function isInstaller(me){ return roleOf(me) === 'installer'; }
+  function isSanding(me){ return roleOf(me) === 'sanding'; }
+  /* Signs in to this site at all: the staff, and the two roles that see
+     only a few tiles of their own. */
+  function worksHere(me){ return isStaff(me) || isInstaller(me) || isSanding(me); }
 
   /* Who may open a given tool. A tool says which roles it is for, as a list
      or as one of the words below, and anything that says nothing is staff
@@ -210,7 +217,8 @@
 
   window.GIDCAuth = {
     load:load, save:save, signIn:signIn, whoami:whoami,
-    isStaff:isStaff, isInstaller:isInstaller, mayOpen:mayOpen, GROUPS:GROUPS,
+    isStaff:isStaff, isInstaller:isInstaller, isSanding:isSanding, worksHere:worksHere,
+    mayOpen:mayOpen, GROUPS:GROUPS,
     verifyBanner:verifyBanner,
     /* Why somebody signed in is not let in, in words they can act on. */
     whyNot:function(me){

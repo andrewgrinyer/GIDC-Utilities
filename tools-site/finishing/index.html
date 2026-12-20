@@ -33,7 +33,10 @@
   Andrew 18 Dec: only orders marked as cut show (a door scanned on the
   Cutting screen, or Access at Cut or later), until every door has passed QC.
 -->
-<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<!-- Tools 3.48, Andrew 20 Dec: the Sanding role opens this screen with the
+     Initial Sand and Final Sand tabs only. The database holds it too:
+     can_finish_step() in sql/finishing.sql. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing', 'sanding']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/cutting/drawings.js"></script>
@@ -47,6 +50,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .tabs button{display:flex;align-items:center;gap:7px;height:46px;padding:0 12px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
 .tabs button b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
+body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab="paint"],body.sandonly .tabs button[data-tab="qc"]{display:none}
 .scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
 #scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
@@ -504,6 +508,7 @@ document.addEventListener('click', function(e){
   if (modal) return;
   var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo]');
   if (!t) return;
+  if (t.dataset.tab && sandOnly && !SANDS[t.dataset.tab]) return;
   if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); return render(); }
   if (t.dataset.open) { var oid = Number(t.dataset.open); if (state.open[state.tab] !== oid) state.openedAt = Date.now(); state.open[state.tab] = oid; state.just = null; remember(); return render(); }
   if (state.busy) return;
@@ -522,9 +527,18 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- start --------------------------------------------------------------------- */
+/* Tools 3.48: the Sanding role sees the two sanding tabs and nothing else. */
+var sandOnly = false;
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
+  GIDCAuth.whoami().then(function(me){
+    if (!GIDCAuth.isSanding || !GIDCAuth.isSanding(me)) return;
+    sandOnly = true;
+    document.body.classList.add('sandonly');
+    if (!SANDS[state.tab]) { state.tab = 'sand'; remember(); }
+    render();
+  });
   render();
   load().then(function(){ poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
   box.focus();

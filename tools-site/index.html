@@ -308,7 +308,8 @@ const APPS = [
     desc: 'Initial Sand, Prime & Paint, Final Sand and QC for the iPad. Scan or tap each door as it is sanded and checked; move whole orders to primed and painted.',
     url:  './finishing/',
     icon: 'doors',
-    who:  ['admin', 'user', 'manufacturing']
+    /* Tools 3.48: the sanding role too, with the two sanding tabs only. */
+    who:  ['admin', 'user', 'manufacturing', 'sanding']
   },
   {
     /* Tools 3.30, Andrew 18 Dec: pack the dealer pallets. The packing list
@@ -363,6 +364,18 @@ const APPS = [
        Sanding and Install Supplies. Production and administrators, as
        Paint was: can_use_paint() and can_use_supplies() in the database. */
     who:  'shop'
+  },
+  {
+    /* Tools 3.48, Andrew 20 Dec: the sanding role orders sanding supplies
+       and nothing else, so it gets the Sanding Supplies list on its own.
+       Everybody else reaches it under Order Supplies. can_use_supply_list()
+       in sql/sanding-role.sql. */
+    name: 'Sanding Supplies',
+    group: 'Production',
+    desc: 'Mirka discs and sheets, pads, vacuum bags, Bondo, DryDex and Wood Pro: count stock, order, and mark deliveries received.',
+    url:  './supplies/order/?c=sanding',
+    icon: 'cart',
+    who:  ['sanding']
   },
   {
     name: 'Sales Map',
@@ -619,7 +632,7 @@ function showSignedIn(me){
    longer manage logins; they send people here.
 
    Each login has two kinds of access, either, both or neither:
-     Team access    role         admin, user, sales, manufacturing, installer
+     Team access    role         admin, user, sales, manufacturing, installer, sanding
      Dealer access  dealer_role  dealer, dealer_admin, for one dealer
    That is two-sided-access.sql, and this screen is its other half.
 
@@ -648,8 +661,11 @@ function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer'};
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'admin'];
+  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding'};
+/* Tools 3.48, Andrew 20 Dec: Sanding sees the Initial Sand and Final Sand
+   tabs of Finishing and the Sanding Supplies list, nothing else
+   (sql/sanding-role.sql). */
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'installer', 'admin'];
 /* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
    (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
    the row (profiles.measure_tech) on top of their team access, not a team
@@ -1156,8 +1172,9 @@ function attempt(){
       if(!me) throw new Error('Signed in, but your account has no profile yet');
       /* A dealer's login is a real login here, so being recognised is not
          enough: let go of the session and say where they belong. An
-         installer does belong, with one tile. */
-      if(!GIDCAuth.isStaff(me) && !GIDCAuth.isInstaller(me)){
+         installer does belong, with one tile, and the sanding role with
+         two (Tools 3.48). */
+      if(!GIDCAuth.worksHere(me)){
         GIDCAuth.signOut();
         throw new Error(GIDCAuth.whyNot(me));
       }
@@ -1174,7 +1191,7 @@ $('si-go').addEventListener('click', attempt);
 });
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
-  if(GIDCAuth.isStaff(me) || GIDCAuth.isInstaller(me)) return showSignedIn(me);
+  if(GIDCAuth.worksHere(me)) return showSignedIn(me);
   /* Signed in as a dealer, here or on the portal in the same browser: this
      site is not theirs, so the session goes and the reason stays on screen. */
   if(me){
@@ -1186,6 +1203,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.46 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.48 · 20 Dec 2026</div>
 </body>
 </html>
