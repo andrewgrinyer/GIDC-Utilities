@@ -11,7 +11,7 @@
 //   { "action": "take", "target": "test" | "live" | "nowrite" }
 //                              the oldest queued plan, now marked taken
 //                              ({ "job": null } when there is none)
-//   { "action": "done", "id": 7, "status": "written" | "refused" | "failed",
+//   { "action": "done", "id": 7, "status": "written" | "previewed" | "refused" | "failed",
 //     "message": "...", "result": { "estimate_id": .., "order_id": .., "order_no": .., ... } }
 //   { "action": "dealers", "rows": [ { "dealer_code": "SFD", "street": "...", ... } ] }
 //   { "action": "orderform", "id": 7 }
@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
     if (action === "done") {
       const id = Number(b.id), status = String(b.status ?? "");
       if (!Number.isInteger(id) || id <= 0) return json({ error: "id" }, 400);
-      if (["written", "refused", "failed"].indexOf(status) === -1) return json({ error: "status" }, 400);
+      if (["written", "previewed", "refused", "failed"].indexOf(status) === -1) return json({ error: "status" }, 400);
       await rpc("gidc_access_write_done", {
         p_job: id, p_status: status, p_message: String(b.message ?? "").slice(0, 2000),
         p_result: b.result && typeof b.result === "object" ? b.result : null,

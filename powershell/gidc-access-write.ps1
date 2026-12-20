@@ -323,6 +323,121 @@ function N($v) { if (Blank $v) { return $null }; return [double]$v }
 function B($v) { return [bool]($v -eq $true -or "$v" -eq "True") }
 
 # ---- one plan into Access ---------------------------------------------------------
+# ---- Accept the Changes (Andrew 20 Dec) -----------------------------------------
+# Why a job's doors cannot be rewritten: any door ordered, cut or further along.
+# Read only; returns one sentence per reason.
+function Busy-Lines($cn, $Lk, $o, $old) {
+  $out = @()
+  $okProd = @("", "orderpending", "pending", "incomplete")
+  $okOrder = @("", "incomplete", "readytoorder", "tobeordered", "pending")
+  $prodNames = @{}; foreach ($r in (Rows $cn "select DoorProductionStatusID as I, DoorProductionStatusName as N from def_DoorProductionStatus")) { $prodNames[[int]$r["I"]] = Str $r["N"] }
+  $ordNames = @{}; foreach ($r in (Rows $cn "select DoorOrderStatusID as I, DoorOrderStatusName as N from def_DoorOrderStatus")) { $ordNames[[int]$r["I"]] = Str $r["N"] }
+  foreach ($l in $old) {
+    $pn = $(if (Blank $l["DoorProductionStatusID"]) { "" } else { $prodNames[[int]$l["DoorProductionStatusID"]] })
+    $on = $(if (Blank $l["DoorOrderStatusID"]) { "" } else { $ordNames[[int]$l["DoorOrderStatusID"]] })
+    if ($okProd -notcontains (Loose $pn)) { $out += "Door $(Str $l['DoorOpeningNumber']) is already $pn in Access" }
+    elseif ($okOrder -notcontains (Loose $on)) { $out += "Door $(Str $l['DoorOpeningNumber']) is already $on in Access" }
+  }
+  $ordered = One $cn ("select d.ProductTypeDetailValue_Checkbox as V from ProductsSelectedDetails as d inner join ProductsSelected as ps on ps.ProductSelectedID = d.ProductSelectedID " +
+                      "where ps.EstimateID = $([int]$o['EstimateID']) and ps.ProductTypeID = $($Lk.productDoors) and d.ProductTypeDetailID = 2")
+  if ($ordered -and -not (Blank $ordered["V"]) -and [int]$ordered["V"] -eq 1) { $out += "the job's Doors are ticked Ordered (Yes) in Access" }
+  if ($o.ContainsKey("SupplierOrderDoors") -and (B $o["SupplierOrderDoors"])) { $out += "the job's door supplier order has been made in Access" }
+  return $out
+}
+# What changed, door by door, between the job's old lines and the new ones. Each item:
+# opening, change (added, removed, changed), location, fields (label, was, now), text.
+function Diff-Lines($cn, $Lk, $old, $oldPanels, $new, $newPanels) {
+  $nm = @{}
+  $nm.type = @{};   foreach ($k in $Lk.types.Keys) { $nm.type[[int]$k] = Str $Lk.types[$k]["DoorType"] }
+  $nm.colour = @{}; foreach ($k in $Lk.colours.Keys) { $nm.colour[[int]$k] = Str $Lk.colours[$k]["DoorColourName"] }
+  $nm.style = @{};  foreach ($k in $Lk.styles.Keys) { $nm.style[[int]$k] = $(if (StyleName $Lk.styles[$k]) { StyleName $Lk.styles[$k] } else { Str $Lk.styles[$k]["DoorStyleMfgName"] }) }
+  foreach ($t in @(@("htype", "def_DoorHandleTypes", "DoorHandleTypeID", "DoorHandleType"), @("hstyle", "def_DoorHandleStyles", "DoorHandleStyleID", "DoorHandleStyle"),
+                   @("handle", "def_DoorHandles", "DoorHandleID", "DoorHandle"), @("trim", "def_DoorTrimStyles", "DoorTrimStyleID", "DoorTrimStyle"),
+                   @("finish", "def_DoorHandleFinishes", "DoorHandleFinishID", "DoorHandleFinish"))) {
+    $m = @{}; foreach ($r in (Rows $cn "select [$($t[2])] as I, [$($t[3])] as N from [$($t[1])]")) { $m[[int]$r["I"]] = Str $r["N"] }; $nm[$t[0]] = $m
+  }
+  $fields = @(
+    @("Location", "DoorLocation", "s"), @("Door Type", "DoorTypeID", "type"), @("Door Core", "DoorCore", "s"), @("Order Slab Thickness", "DoorOrderThickness", "s"),
+    @("Quantity of Doors", "DoorQuantity", "n"), @("Opening Width", "DoorOpeningWidth", "n"), @("Opening Height", "DoorOpeningHeight", "n"),
+    @("Manual Door Width", "DoorWidthManual", "n"), @("Manual Door Height", "DoorHeightManual", "n"),
+    @("Order Slab Width", "DoorOrderWidth", "n"), @("Order Slab Height", "DoorOrderHeight", "n"),
+    @("Blank Width", "DoorResizedWidth", "n"), @("Blank Height", "DoorResizedHeight", "n"),
+    @("Panel Cut Width", "DoorPanelCutWidth", "n"), @("Panel Cut Height", "DoorPanelCutHeight", "n"), @("Overlap", "DoorOrderOverlap", "n"),
+    @("Style", "DoorStyleModelList", "s"), @("Paint Colour", "DoorPaintColourName", "s"),
+    @("Frame Colour", "DoorFrameColourID", "colour"), @("Insert", "DoorInsertTypeID", "colour"), @("Insert Colour", "DoorInsertColourID", "colour"),
+    @("Handle Type", "DoorHandleTypeID", "htype"), @("Handle Style", "DoorHandleStyleID", "hstyle"), @("Handle", "DoorHandleID", "handle"),
+    @("Trim Style", "DoorTrimStyleID", "trim"), @("Handle Finish", "DoorHandleFinishID", "finish"),
+    @("Hinge Quantity", "DoorHingeQuantity", "n"), @("Hinge Size", "DoorHingeSize", "n"), @("Hinge Radius", "DoorHingeRadius", "n"),
+    @("Jamb", "DoorJamb", "b"), @("Jamb Thickness", "DoorJambThickness", "s0"), @("Router and Stop", "DoorRouterStop", "b"), @("ReRail", "DoorReRail", "b"), @("ReStile", "DoorReStile", "b"),
+    @("Cut on Router", "DoorCutOnRouter", "b"), @("Bore Handle Hole", "DoorBoreHandleHole", "b"), @("Mag Catch", "DoorMagCatch", "b"),
+    @("Astragal", "DoorAstragal", "b"), @("Flush Bolt", "DoorFlushBolt", "b"), @("Barn Track", "DoorBarnTrack", "b"),
+    @("Add Pine", "DoorAddPine", "b"), @("Add Floor Strip", "DoorAddFloorStrip", "b"), @("Bump Stops", "DoorBumpStops", "b"),
+    @("Bump Stop Left", "DoorBumpStopLength_L", "n"), @("Bump Stop Right", "DoorBumpStopLength_R", "n"), @("Valance Length", "DoorValanceLength", "n"),
+    @("# of Tracks", "DoorTrackNumber", "n"), @("# of Floor Guides", "DoorFloorGuideNumber", "n"), @("# of Finger Pulls", "DoorFingerPullNumber", "n"),
+    @("Roller Sets", "DoorRollerSetNumber", "n"), @("Custom Note", "DoorNote", "s"))
+  $fmt = {
+    param($row, $col, $how)
+    if (-not $row.ContainsKey($col)) { return "" }
+    $v = $row[$col]
+    switch ($how) {
+      "b" { if (B $v) { return "Yes" } else { return "No" } }
+      "n" { if ((Blank $v) -or [double]$v -eq 0) { return "" }; return ([Math]::Round([double]$v, 4)).ToString($inv) }
+      "s0" { $t = Str $v; if ($t -eq "0") { return "" }; return $t }
+      "s" { return (Str $v) }
+      default { if ((Blank $v) -or [int]$v -eq 0) { return "" }; $id = [int]$v; if ($nm[$how].ContainsKey($id)) { return $nm[$how][$id] }; return "#$id" }
+    }
+  }
+  $doors = {
+    param($panels)
+    $bits = New-Object System.Collections.Generic.List[string]
+    foreach ($q in $(if ($null -eq $panels) { ,@() } else { $panels })) {
+      if ($null -eq $q) { continue }
+      $t = (Str $q["DoorNumber"]) + (Str $q["DoorPosition"])
+      if (B $q["DoorActive"]) { $t += " Active" }
+      if (B $q["DoorPin"]) { $t += " Pin" }
+      if (-not (Blank $q["DoorStyleID"])) { $sk = [int]$q["DoorStyleID"]; if ($nm.style.ContainsKey($sk)) { $t += " " + $nm.style[$sk] } }
+      $bits.Add($t)
+    }
+    return ($bits.ToArray() -join ", ")
+  }
+  $keyed = {
+    param($rows)
+    $h = [ordered]@{}; $seen = @{}
+    foreach ($r in $rows) {
+      $n = Str $r["DoorOpeningNumber"]; $seen[$n] = 1 + [int]$seen[$n]
+      $h[$(if ($seen[$n] -gt 1) { "$n#$($seen[$n])" } else { $n })] = $r
+    }
+    return $h
+  }
+  $ko = & $keyed $old; $kn = & $keyed $new
+  $keys = @(@($ko.Keys) + @($kn.Keys) | Select-Object -Unique | Sort-Object { [double](($_ -split '#')[0]) }, { $_ })
+  $out = @()
+  foreach ($k in $keys) {
+    $a = $ko[$k]; $b = $kn[$k]
+    $door = ($k -split '#')[0]
+    if ($a -and -not $b) {
+      $out += [ordered]@{ opening = $door; change = "removed"; location = Str $a["DoorLocation"]; fields = @(); text = "Door $door ($(Str $a['DoorLocation'])) removed" }
+      continue
+    }
+    if ($b -and -not $a) {
+      $out += [ordered]@{ opening = $door; change = "added"; location = Str $b["DoorLocation"]; fields = @(); text = "Door $door ($(Str $b['DoorLocation'])) added: $(& $fmt $b 'DoorTypeID' 'type'), $(Str $b['DoorStyleModelList']), $(& $fmt $b 'DoorOrderWidth' 'n') x $(& $fmt $b 'DoorOrderHeight' 'n')" }
+      continue
+    }
+    $ch = @()
+    foreach ($f in $fields) {
+      $was = & $fmt $a $f[1] $f[2]; $now = & $fmt $b $f[1] $f[2]
+      if ($was -ne $now) { $ch += [ordered]@{ label = $f[0]; was = $was; now = $now } }
+    }
+    $pw = & $doors $oldPanels[[int]$a["DoorOrderID"]]; $pn = & $doors $newPanels[[int]$b["DoorOrderID"]]
+    if ($pw -ne $pn) { $ch += [ordered]@{ label = "Door # and Position"; was = $pw; now = $pn } }
+    if ($ch.Count) {
+      $out += [ordered]@{ opening = $door; change = "changed"; location = Str $b["DoorLocation"]; fields = $ch
+        text = "Door $door " + (($ch | ForEach-Object { "$($_.label) " + $(if ($_.was) { $_.was } else { "blank" }) + " to " + $(if ($_.now) { $_.now } else { "blank" }) }) -join ", ") }
+    }
+  }
+  return $out
+}
+
 function Write-Plan($plan, [int] $jobId, [string] $who) {
   if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
   if ([int]$plan.v -ne 1) { throw "This program reads plan version 1; the portal sent $($plan.v)." }
@@ -330,8 +445,10 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $lines = @($plan.lines)
   if (-not $lines.Count) { throw "The plan has no doors." }
   $kind = [string]$plan.kind
-  $backup = Backup $jobId
-  Log "job ${jobId}: backup $backup"
+  # Accept the Changes (Andrew 20 Dec): a preview writes nothing (rolled back), so no backup
+  $preview = ($kind -eq "replace") -and (B $plan.preview)
+  $backup = $(if ($preview) { "" } else { Backup $jobId })
+  if (-not $preview) { Log "job ${jobId}: backup $backup" }
   $cn = Open-Db $WriteDatabase -Write
   $made = [ordered]@{ target = $(if ($TestDatabase) { "test" } else { "live" }); database = $WriteDatabase; backup = $backup; door_order_ids = @(); panel_ids = @() }
   $logRows = New-Object System.Collections.Generic.List[string]
@@ -343,7 +460,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
     if (-not $reviewer) { $reviewer = $createdBy }
     # every line checked against Access's lists before anything is written
     $resolved = @()
-    $dealer = ($kind -eq "new") -or ($kind -eq "split" -and -not (B $plan.house))
+    $dealer = ($kind -eq "new") -or (($kind -eq "split" -or $kind -eq "replace") -and -not (B $plan.house))
     $bad = @()
     foreach ($l in $lines) {
       $sid = Resolve-Style $Lk $l
@@ -528,6 +645,29 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $made.product_selected_id = $psId; $made.product_details = $nDet
         $made.parent_order_id = $parentId; $made.parent_order_no = $po["OrderNo"]; $made.deleted_lines = $deleted.Count; $made.deleted_copy = $delFile
         $logRows.Add("Estimates,$estimateId"); $logRows.Add("Orders,$orderId"); $logRows.Add("ProductsSelectedList,$estimateId"); $logRows.Add("ProductsSelected,$psId")
+      } elseif ($kind -eq "replace") {
+        # Accept the Changes (Andrew 20 Dec): the order is already in Access. Only this
+        # job's door lines are rewritten; the customer, estimate and job stay as they are,
+        # door numbers come from the order as always. Refused when any door has been
+        # ordered or cut: then the changes are listed for the office to make by hand.
+        $orderId = [int]$plan.accessOrderId
+        if ($TestDatabase -and -not $plan.testJobs -and (LiveJob $cn $orderId)) {
+          $cn.RollbackTrans() | Out-Null
+          return @{ status = "refused"; message = "The TEST copy does not hold this order's Access job (it was made in live Access after the TEST copy). Nothing written." }
+        }
+        $o = One $cn "select * from Orders where OrderID = $orderId"
+        if (-not $o) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access has no job with OrderID $orderId. Nothing written." } }
+        $made.order_id = $orderId; $made.order_no = Str $o["OrderNo"]
+        $old = Rows $cn "select * from DoorOrders where OrderID = $orderId order by DoorOpeningNumber, DoorOrderID"
+        $oldPanels = @{}
+        foreach ($ol in $old) { $oldPanels[[int]$ol["DoorOrderID"]] = Rows $cn "select * from DoorOrderPanels where DoorOrderID = $([int]$ol['DoorOrderID']) order by DoorNumber, DoorPosition" }
+        $busy = @(Busy-Lines $cn $Lk $o $old)
+        foreach ($ol in $old) {
+          [void]$cn.Execute("delete from DoorOrderPanels where DoorOrderID = $([int]$ol['DoorOrderID'])")
+          [void]$cn.Execute("delete from DoorOrders where DoorOrderID = $([int]$ol['DoorOrderID'])")
+          $logRows.Add("DELETED DoorOrders,$([int]$ol['DoorOrderID'])")
+        }
+        $made.old_lines = $old.Count
       } else {
         $orderId = [int]$plan.accessOrderId
         $o = One $cn "select OrderID, OrderNo from Orders where OrderID = $orderId"
@@ -604,6 +744,29 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       }
       $nLines = [int](One $cn "select count(*) as N from DoorOrders where OrderID = $orderId")["N"]
       if ($nLines -ne $lines.Count) { throw "Access shows $nLines door lines on the job, the plan has $($lines.Count)." }
+      if ($kind -eq "replace") {
+        $new = Rows $cn "select * from DoorOrders where OrderID = $orderId order by DoorOpeningNumber, DoorOrderID"
+        $newPanels = @{}
+        foreach ($nl in $new) { $newPanels[[int]$nl["DoorOrderID"]] = Rows $cn "select * from DoorOrderPanels where DoorOrderID = $([int]$nl['DoorOrderID']) order by DoorNumber, DoorPosition" }
+        $diff = @(Diff-Lines $cn $Lk $old $oldPanels $new $newPanels)
+        $made.diff = $diff; $made.busy = $busy; $made.changed = $diff.Count
+        $made.door_order_ids = @(); $made.panel_ids = @()
+        if ($preview -or $busy.Count -or -not $diff.Count) {
+          $cn.RollbackTrans() | Out-Null
+          $made.backup = $null
+          if ($preview) { return @{ status = "previewed"; message = $(if (-not $diff.Count) { "Access already matches the order" } elseif ($busy.Count) { "$($diff.Count) doors changed, but " + ($busy -join "; ") + ", so they must be changed by hand" } else { "$($diff.Count) doors changed. Nothing written yet" }); result = $made } }
+          if (-not $diff.Count) { return @{ status = "refused"; message = "Access already matches the order. Nothing written."; result = $made } }
+          return @{ status = "refused"; message = (($busy -join "; ") + ". Nothing was changed in Access. Make these changes by hand: " + (($diff | ForEach-Object { $_.text }) -join "; ")); result = $made }
+        }
+        # the old lines are kept in full, so they can be put back
+        $delDir = Join-Path $WorkDir "deleted"
+        if (-not (Test-Path -LiteralPath $delDir)) { New-Item -ItemType Directory -Path $delDir -Force | Out-Null }
+        $delFile = Join-Path $delDir ("job{0}-order{1}-changes-{2}.json" -f $jobId, $orderId, (Get-Date).ToString("yyyyMMdd-HHmmss"))
+        $allOldPanels = @(); foreach ($k in $oldPanels.Keys) { $allOldPanels += @($oldPanels[$k].ToArray()) }
+        [IO.File]::WriteAllText($delFile, (ConvertTo-Json -InputObject (New-Object psobject -Property @{ lines = $old.ToArray(); panels = $allOldPanels }) -Depth 6), (New-Object Text.UTF8Encoding($false)))
+        $made.deleted_copy = $delFile
+        foreach ($nl in $new) { $made.door_order_ids += [int]$nl["DoorOrderID"]; foreach ($pr in $newPanels[[int]$nl["DoorOrderID"]]) { $made.panel_ids += [int]$pr["DoorOrderPanelID"] } }
+      }
       $cn.CommitTrans() | Out-Null
     } catch {
       try { $cn.RollbackTrans() | Out-Null } catch { }
@@ -621,7 +784,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as $($made.compare_with_estimate), so written beside it as $($c.lastName))" } else { "" }) } elseif ($fromLive) { "The TEST copy does not have job $($made.from_live_order_no) (it was made in live Access after the TEST copy), so the customer was copied from live and this order written as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as $($made.compare_with_estimate), so written beside it as $($c.lastName))" } else { "" }) } elseif ($fromLive) { "The TEST copy does not have job $($made.from_live_order_no) (it was made in live Access after the TEST copy), so the customer was copied from live and this order written as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "replace") { "$($made.changed) doors changed: job $($made.order_no) now has $($lines.Count) door lines (the $($made.old_lines) old lines are kept in a copy)" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
 }
 
