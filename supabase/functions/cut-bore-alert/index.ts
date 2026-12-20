@@ -148,7 +148,9 @@ Deno.serve(async (req) => {
     const r = await call("resend", "https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to, subject: mail.subject, html: mail.html, text: mail.text }),
+      // Andrew 20 Dec: comes through as high priority (Outlook, Apple Mail, Gmail read these)
+      body: JSON.stringify({ from, to, subject: mail.subject, html: mail.html, text: mail.text,
+        headers: { "X-Priority": "1 (Highest)", "X-MSMail-Priority": "High", "Importance": "high", "Priority": "urgent" } }),
     });
     if (!r.ok) {
       const why = (await r.text().catch(() => "")).slice(0, 300);
