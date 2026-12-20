@@ -213,7 +213,11 @@
       // SIDE VIEW (end on): an L, pine flat on top behind the face
       var sx = 680, sy = 300, s2 = 16;   // 16 px per inch
       b += lbl(sx - 30, top - 10, 'SIDE VIEW', 14);
-      b += '<rect x="' + sx + '" y="' + sy + '" width="' + (vt * s2) + '" height="' + (vh * s2) + '" fill="#fff" stroke="#000" stroke-width="2"/>';
+      // the face board, with the small chamfer on its bottom front edge (Andrew's photo)
+      var fx2 = sx + vt * s2, fb = sy + vh * s2, ch = Math.min(vt * s2 * 0.6, 5);
+      b += '<path d="M' + sx + ',' + sy + ' L' + fx2 + ',' + sy + ' L' + fx2 + ',' + fb + ' L' + (sx + ch) + ',' + fb + ' L' + sx + ',' + (fb - ch) + ' Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/>';
+      b += '<line x1="' + (sx - 2) + '" y1="' + (fb - 2) + '" x2="' + (sx - 34) + '" y2="' + (fb + 22) + '" stroke="#555" stroke-width="1"/>';
+      b += '<text x="' + (sx - 36) + '" y="' + (fb + 34) + '" font-size="11" fill="#555" text-anchor="end">small chamfer</text>';
       b += '<rect x="' + (sx + vt * s2) + '" y="' + sy + '" width="' + (PINE_W * s2) + '" height="' + (PINE_T * s2) + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
       if (t.buildDown) {
         // Andrew 20 Dec: Oversized Valance Build Down = the 7 1/4" oversize valance,
