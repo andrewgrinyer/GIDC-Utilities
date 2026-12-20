@@ -160,11 +160,14 @@ public static class GidcFdp {
   }
   // 19 Dec: the middle row (window y) of the picked (blue, 51 153 255) row
   // in the column at window x, at or below window y "from"; -1 when none.
-  public static int SelectedRowY(Bitmap b, int x, int from){
+  // grey: an inactive window shows the picked row light grey (240 240 240).
+  public static int SelectedRowY(Bitmap b, int x, int from){ return SelectedRowY(b, x, from, false); }
+  public static int SelectedRowY(Bitmap b, int x, int from, bool grey){
     int start = -1, end = -1;
     for (int y = Math.Max(0, from); y < b.Height; y++){
       var c = b.GetPixel(x, y);
-      bool blue = Math.Abs(c.R - 51) < 30 && Math.Abs(c.G - 153) < 30 && c.B > 225;
+      bool blue = grey ? (Math.Abs(c.R - 240) <= 3 && Math.Abs(c.G - 240) <= 3 && Math.Abs(c.B - 240) <= 3)
+                       : (Math.Abs(c.R - 51) < 30 && Math.Abs(c.G - 153) < 30 && c.B > 225);
       if (blue){ if (start < 0) start = y; end = y; } else if (start >= 0 && y - end > 2) break;
     }
     return (start < 0 || end - start < 8) ? -1 : (start + end) / 2;
@@ -373,10 +376,15 @@ function Click-RowBelow([string] $name) {
 # nothing). Find the picked (blue) row under the list header and double click it.
 function Open-PickedRow([string] $name) {
   $b = Find-Button $name
+  [void][GidcFdp]::Front($b.H); Start-Sleep -Milliseconds 600   # active window = blue picked row
   $rect = [GidcFdp]::Rect($b.H)
   $x = $b.X - $rect[0] + 100                    # inside the Project Name column
+  $top = ($b.Y - $rect[1]) + [int]($b.Ht / 2)
   $img = [GidcFdp]::Capture($b.H)
-  try { $y = [GidcFdp]::SelectedRowY($img, $x, ($b.Y - $rect[1]) + [int]($b.Ht / 2)) } finally { $img.Dispose() }
+  try {
+    $y = [GidcFdp]::SelectedRowY($img, $x, $top)
+    if ($y -lt 0) { $y = [GidcFdp]::SelectedRowY($img, $x, $top, $true); if ($y -ge 0) { Log 'Picked row shows grey (Factory Door Pro not in front)' } }
+  } finally { $img.Dispose() }
   if ($y -lt 0) { throw 'No project is picked on the Project List, so there is nothing to open' }
   $sx = $rect[0] + $x; $sy = $rect[1] + $y
   if ([GidcFdp]::IsFront($b.H)) {
