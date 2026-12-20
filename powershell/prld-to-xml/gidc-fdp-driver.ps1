@@ -126,6 +126,25 @@ public static class GidcFdp {
     PostMessage(h, 0x0100, (IntPtr)vk, KL((uint)vk, false)); System.Threading.Thread.Sleep(40);
     PostMessage(h, 0x0101, (IntPtr)vk, KL((uint)vk, true)); System.Threading.Thread.Sleep(40);
   }
+  // 20 Dec: Ctrl+A with Factory Door Pro not in front. Qt reads Ctrl from
+  // the keyboard state of its own thread, so the robot joins that thread's
+  // input for a moment, marks Ctrl as held, posts Ctrl+key, then lets go.
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] k);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] k);
+  public static bool PostCtrlKey(IntPtr h, int vk){
+    uint me = GetCurrentThreadId(), them = GetWindowThreadProcessId(h, IntPtr.Zero);
+    bool att = them != 0 && them != me && AttachThreadInput(me, them, true);
+    var old = new byte[256]; GetKeyboardState(old);
+    var k = (byte[])old.Clone(); k[0x11] |= 0x80; k[0xA2] |= 0x80; SetKeyboardState(k);
+    PostMessage(h, 0x0100, (IntPtr)0x11, KL(0x11, false)); System.Threading.Thread.Sleep(40);
+    PostMessage(h, 0x0100, (IntPtr)vk, KL((uint)vk, false)); System.Threading.Thread.Sleep(40);
+    PostMessage(h, 0x0101, (IntPtr)vk, KL((uint)vk, true));
+    System.Threading.Thread.Sleep(500);                      // Qt reads the state while it handles the key
+    var up = (byte[])old.Clone(); up[0x11] &= 0x7F; up[0xA2] &= 0x7F; SetKeyboardState(up);
+    PostMessage(h, 0x0101, (IntPtr)0x11, KL(0x11, true)); System.Threading.Thread.Sleep(100);
+    if (att) AttachThreadInput(me, them, false);
+    return att;
+  }
   public static void PostText(IntPtr h, string text){
     foreach (char c in text){
       uint vk = (uint)(VkKeyScan(c) & 0xFF);
@@ -432,7 +451,7 @@ function Type-Keys([string] $keys, [string] $plain, [switch] $Slow) {
   Log 'Factory Door Pro is not in front; posting the keys to it instead'
   [GidcFdp]::FakeActive($h)
   if ($keys -eq '{ENTER}') { [GidcFdp]::PostKey($h, 0x0D) }
-  elseif ($plain -eq 'CTRLA') { throw 'Factory Door Pro is not in front, so Ctrl+A cannot pick every opening. Is the robot''s screen live?' }
+  elseif ($plain -eq 'CTRLA') { $j = [GidcFdp]::PostCtrlKey($h, 0x41); Log ("Ctrl+A posted (joined Factory Door Pro's input: {0})" -f $j) }
   else { [GidcFdp]::PostText($h, $plain) }
   Start-Sleep -Milliseconds 600
 }
@@ -712,7 +731,7 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
     Log "Export PDF box: folder $folder"
   } else {
     Log "Export PDF box not in front; posting the folder $folder"
-    [GidcFdp]::FakeActive($qh); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 500
+    [GidcFdp]::FakeActive($qh); [void][GidcFdp]::PostCtrlKey($qh, 0x41); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 800
   }
   # Andrew 19 Dec: Enter does not press Export. Click the Export button: it
   # sits at the same place in the box every time (from Andrew's picture:
