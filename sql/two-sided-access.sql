@@ -61,7 +61,7 @@ comment on column public.profiles.dealer_role is
   'either, both or neither.';
 
 comment on column public.profiles.role is
-  'The team side: admin, user, sales, manufacturing, installer, sanding, or null '
+  'The team side: admin, user, sales, manufacturing, installer, sanding, painting, or null '
   'for no team access. Dealer access lives in dealer_role.';
 
 -- ---------- 2. move the dealers across --------------------------------
@@ -98,7 +98,7 @@ begin
     raise exception 'Unknown dealer access: %', new.dealer_role;
   end if;
   if new.role is not null
-     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding') then
+     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting') then
     raise exception 'Unknown team role: %', new.role;
   end if;
   return new;

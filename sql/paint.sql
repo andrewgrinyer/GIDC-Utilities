@@ -79,7 +79,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','manufacturing'));
+                        and p.role in ('admin','manufacturing','painting'));
     $b$ $f$, act);
 end $$;
 

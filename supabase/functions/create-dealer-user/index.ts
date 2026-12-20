@@ -58,7 +58,7 @@ const isShop = (email: unknown) => String(email ?? "").toLowerCase().endsWith(SH
 const SIGN_IN = /^[a-z0-9][a-z0-9._-]{1,29}$/;
 const SHOP_PW_MIN = 6;
 
-const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "sanding"];
+const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "sanding", "painting"];
 const DEALER = ["dealer", "dealer_admin"];
 
 const esc = (v: unknown) =>
