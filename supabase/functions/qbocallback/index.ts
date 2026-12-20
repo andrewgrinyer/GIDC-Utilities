@@ -325,6 +325,11 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
     DisplayName: titled.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
     CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
   })).Customer;
+  // Test company only: an earlier sample made the job as "JUNker 5661";
+  // put the name right so the sample reads like the real books.
+  if (project && opts.makeMissing && ENV === "sandbox" && po && project.DisplayName !== titled.slice(0, 100))
+    project = (await qboPost(c, "customer", { Id: project.Id, SyncToken: project.SyncToken, sparse: true,
+      DisplayName: titled.slice(0, 100) })).Customer;
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
@@ -446,6 +451,11 @@ async function testDealer(userId: string, invoiceId?: string) {
     const inv = (await qboPost(c, "invoice", body)).Invoice;
     run.result = { id: inv.Id, doc: inv.DocNumber, total: inv.TotalAmt, currency: inv.CurrencyRef?.value,
       customer: inv.CustomerRef?.name, project: project?.DisplayName ?? null, expected_project: projectName };
+    // The name QuickBooks prints at the top of the invoice ("Dealer:Job")
+    try {
+      const onInv = (await q1(c, `select * from Customer where Id = '${inv.CustomerRef?.value}'`)).Customer?.[0];
+      run.result = { ...(run.result as Record<string, unknown>), heading: onInv?.FullyQualifiedName ?? null, customer_is_job: !!onInv?.Job };
+    } catch (_) { /* heading is a nice to have */ }
     run.pdf_b64 = await qboPdf(c, inv.Id);
   } catch (e) {
     run.error = String((e as Error).message ?? e);
