@@ -619,10 +619,22 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
       Press-DialogButton $dlg @('1') @('Save')
     }
     # "already exists, replace it?" carries the Save box's own title (Andrew: XMLs are always redone)
-    $stop = (Get-Date).AddSeconds(5)
+    # Andrew 19 Dec: the robot sat on "Confirm Save As ... replace it?" (No
+    # focused). Wait up to 20 s for it (the order folder is on D:), find it by
+    # title as well as class, press Yes; carry on when the Save box just closes.
+    $stop = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $stop) {
-      $c = Get-FdpWindows | Where-Object { $_.Current.ClassName -eq '#32770' -and [IntPtr]$_.Current.NativeWindowHandle -ne $dh } | Select-Object -First 1
-      if ($c) { Log ("Replace box: " + (Get-BoxText $c) + "; Yes"); [GidcFdp]::Command([IntPtr]$c.Current.NativeWindowHandle, 6); Start-Sleep -Milliseconds 800; break }
+      $c = Get-FdpWindows | Where-Object { [IntPtr]$_.Current.NativeWindowHandle -ne $dh -and ($_.Current.Name -like 'Confirm*' -or $_.Current.ClassName -eq '#32770') } | Select-Object -First 1
+      if ($c) {
+        $ch = [IntPtr]$c.Current.NativeWindowHandle
+        Log ("Replace box: " + (Get-BoxText $c) + "; Yes")
+        [GidcFdp]::Command($ch, 6); Start-Sleep -Milliseconds 800
+        if ([GidcFdp]::IsWindow($ch) -and [GidcFdp]::IsWindowVisible($ch)) {   # still there: Alt+Y with the keyboard
+          [void][GidcFdp]::Front($ch); if ([GidcFdp]::IsFront($ch)) { [System.Windows.Forms.SendKeys]::SendWait('%y') } else { [GidcFdp]::PostKey($ch, 0x59) }
+          Start-Sleep -Milliseconds 800
+        }
+        break
+      }
       if (-not [GidcFdp]::IsWindow($dh) -or -not [GidcFdp]::IsWindowVisible($dh)) { break }
       Start-Sleep -Milliseconds 400
     }
