@@ -244,7 +244,7 @@ function load(){
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
-    loadMid();
+    loadMid(); loadBuildDown();
     loadRobot();
   });
 }
@@ -258,6 +258,18 @@ function loadMid(){
   rpc('cut_mid_pulls', { p_orders: ids }).then(function(rows){
     var m = {}; (rows || []).forEach(function(r){ if (r.mid_pulls) m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
     var was = JSON.stringify(state.mid || {}); state.mid = m;
+    if (JSON.stringify(m) !== was) render();
+  }).catch(function(){});
+}
+/* Andrew 20 Dec: Oversized Valance Build Down is ticked in the measurement app
+   (sql/cut-build-down.sql reads it from the job); Access has no box for it. */
+function loadBuildDown(){
+  var ids = state.orders.filter(function(o){ return (o.lines || []).some(function(l){ return inList(BYPASS, l.type_id); }); })
+                        .map(function(o){ return o.access_order_id; });
+  if (!ids.length) return;
+  rpc('cut_build_down', { p_orders: ids }).then(function(rows){
+    var m = {}; (rows || []).forEach(function(r){ m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
+    var was = JSON.stringify(state.bd || {}); state.bd = m;
     if (JSON.stringify(m) !== was) render();
   }).catch(function(){});
 }
@@ -384,7 +396,7 @@ function ourSheet(o, l){
   var sz = sizeOf(l);
   if (!(sz.w > 0 && sz.h > 0)) return null;
   base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
-  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
+  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l, !!(state.bd || {})[o.access_order_id + '|' + String(l.opening).trim()]); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
   base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
   if (inList(PIVOT, t)) return D.pivot(base);
   base.footer = 'Finished size.';

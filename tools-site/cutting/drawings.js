@@ -258,13 +258,11 @@
 
   // Valance, bump stops and floor strip from an Access door line (Andrew 20 Dec).
   // Small valance for an opening 83" high or less, large over 83" (supplies rule).
-  // Oversized Valance Build Down: Access has no box for it, so it is read from the
-  // Quotation Utility rule (84" doors in an opening over 87 1/2" up to 91"), or the
-  // words build down / bulk head in the door note.
+  // Oversized Valance Build Down: ticked in the measurement app (Andrew 20 Dec);
+  // Access has no box for it, so the screen passes it in (sql/cut-build-down.sql).
   var VAL_SMALL = 3.5, VAL_LARGE = 5.5, VAL_OVERSIZE = 7.25, VAL_THICK = 0.5;
-  function trimFromLine(l) {
-    var oh = l.open_h || 0;
-    var build = (Math.abs((l.order_h || 0) - 84) < 0.01 && oh > 87.5 && oh <= 91.0001) || /build\s*down|bulk\s*head/i.test(String(l.note || ''));
+  function trimFromLine(l, buildDown) {
+    var oh = l.open_h || 0, build = !!buildDown;
     var t = { valance: l.valance > 0 ? l.valance : 0, valanceT: VAL_THICK, buildDown: build,
               bumpL: l.bump_stops && l.bump_l > 0 ? l.bump_l : 0, bumpR: l.bump_stops && l.bump_r > 0 ? l.bump_r : 0,
               strip: l.floor_strip ? (l.valance > 0 ? l.valance : (l.open_w || 0)) : 0, stripSize: '1/2" thick' };
