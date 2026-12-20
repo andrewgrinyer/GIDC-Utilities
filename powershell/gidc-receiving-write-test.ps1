@@ -8,6 +8,7 @@
 #       (only if it was Ordered or To Be Ordered)
 #    2. a two door line with ONE door received is left alone (not in the file)
 #    3. running the same file again changes nothing
+#    4. a GDL line (product type 3) goes to the GDL Received status (17)
 #  Then deletes the copy. Never touches the live Access or the TEST copy.
 #  Also reads the live Access read only (-WhatIf -Once) to show how many
 #  open orders it would send.
@@ -54,6 +55,16 @@ try {
   Write-Host 'Same file again (want nothing):'
   & $sync -TestDatabase $copy -SlipFile $f -WorkDir (Join-Path $dir 'work')
   Check 'still Received' (Q "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $($pick.one.L)")[0].S $rec
+  # 4. a GDL line (product type 3: Order Pending 15, Ordered 16, Received 17) goes to GDL Received
+  $grec = (Q "select DoorProductionStatusID as I from def_DoorProductionStatus where ProductTypeID = 3 and DoorProductionStatusName = 'Received'")[0].I
+  $g = (Q "select top 1 d.OrderID as O, d.DoorOrderID as L, d.DoorProductionStatusID as S from DoorOrders d where d.DoorProductTypeID = 3 and (d.DoorProductionStatusID in (select DoorProductionStatusID from def_DoorProductionStatus where ProductTypeID = 3 and DoorProductionStatusName in ('Order Pending', 'Ordered')) or d.DoorProductionStatusID is null) order by d.OrderID desc")
+  if (-not $g.Count) { Write-Host 'No waiting GDL line in the copy (GDL check skipped)' -ForegroundColor Yellow } else {
+    $g = $g[0]; Write-Host "GDL: order $($g.O) line $($g.L) at $($g.S), GDL Received = $grec"
+    $slips = @(@{ slip = 2; order_id = [int]$g.O; order_no = "$($g.O)"; lines = @(@{ line = [int]$g.L; target = 'Received' }); waiting = @() })
+    $f2 = Join-Path $dir 'slips-gdl.json'; ConvertTo-Json -InputObject $slips -Depth 6 | Set-Content -LiteralPath $f2 -Encoding UTF8
+    & $sync -TestDatabase $copy -SlipFile $f2 -WorkDir (Join-Path $dir 'work')
+    Check 'GDL line now GDL Received' (Q "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $($g.L)")[0].S $grec
+  }
   Write-Host 'Live Access, read only (what it would send):'
   & $sync -WhatIf -Once
 } finally {

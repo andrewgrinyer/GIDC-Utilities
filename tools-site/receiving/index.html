@@ -9,7 +9,7 @@
   GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026; 3.51 reads on the phone)
 
   For a phone in the shop. Take a photo of the supplier's packing slip
-  (Elmira Door + Trim). The slip is read ON THE PHONE (Tesseract.js, files
+  (Elmira Door + Trim; Concept SGA for GDL sets, Andrew 20 Dec). The slip is read ON THE PHONE (Tesseract.js, files
   in this folder, page mode 6; Andrew 20 Dec: no AI, the 10 second Gemini
   read was too slow; the receiving edge function's read is no longer used),
   the P.O. No. finds the Access order (dealer code + last name + house
@@ -253,7 +253,10 @@ function check(){
   if (!S.order) return h;
 
   var used = usedSet(), free = S.m.doors.filter(function(d){ return !d.done && !used[d.panel]; });
-  var opts = function(){ return '<option value="">Pick the door this is for…</option>' + free.map(function(d){ return '<option value="' + d.panel + '">' + esc(R.doorName(d) + ' · ' + d.type + ' · ' + R.sizeText(d)) + '</option>'; }).join(''); };
+  var opts = function(x){
+    var seen = {}, list = free.filter(function(d){ if (!!d.gdl !== !!x.gdl) return false; if (!d.gdl) return true; if (seen[d.line]) return false; return (seen[d.line] = true); });
+    return '<option value="">Pick the ' + (x.gdl ? 'GDL set' : 'door') + ' this is for…</option>' + list.map(function(d){ return '<option value="' + d.panel + '">' +
+      esc(d.gdl ? 'Door ' + d.opening + ' · GDL ' + d.type + ' · opening ' + R.sizeText(d) : R.doorName(d) + ' · ' + d.type + ' · ' + R.sizeText(d)) + '</option>'; }).join(''); };
   if (S.m.lines.length) {
     h += '<div class="card"><h2>Lines on the Slip</h2>';
     S.m.lines.forEach(function(x, i){
@@ -264,12 +267,13 @@ function check(){
       var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || x.short > 0 ? 't2' : 't1');
       var sym = cls === 't3' ? '?' : cls === 't2' ? '!' : '✓';
       h += '<div class="row' + first + '"><div class="tick ' + cls + '">' + sym + '</div><div class="d"><b>' + esc(x.description) + '</b>' +
-           '<div class="q">' + (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced + (x.unsure ? ' <b style="color:#b45309">(numbers not read clearly: check)</b>' : '') + '</div><div class="chips">' +
+           '<div class="q">' + (x.gdl ? 'GDL set · opening ' + size + ' · ' + x.ordered + ' set' + (x.ordered > 1 ? 's' : '') + (x.picks.length ? ' (' + x.picks.length + ' doors)' : '') :
+             (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced) + (x.unsure ? ' <b style="color:#b45309">(numbers not read clearly: check)</b>' : '') + '</div><div class="chips">' +
            x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>';
       if (back) h += '<span class="tag o">' + back + ' Back Ordered: stays Ordered</span> ';
       if (x.short > 0) {
-        h += '<span class="tag r">' + x.short + ' Not Matched</span>';
-        if (free.length) h += '<select class="need" data-add="' + i + '">' + opts() + '</select>';
+        h += '<span class="tag r">' + x.short + (x.gdl ? ' Set' + (x.short > 1 ? 's' : '') : '') + ' Not Matched</span>';
+        if (free.length) h += '<select class="need" data-add="' + i + '">' + opts(x) + '</select>';
       }
       h += '</div></div>';
     });
@@ -343,6 +347,11 @@ app.addEventListener('change', function(e){
   if (t.dataset.pick === 'order' && t.value) { S.order = orderById(+t.value); rematch(); return render(); }
   if (t.dataset.add && t.value) {
     var x = S.m.lines[+t.dataset.add];
+    if (x.gdl) {   // a GDL set: every door of that line
+      var d0 = doorBy(+t.value), set = x.sets++, used = usedSet();
+      S.m.doors.forEach(function(d){ if (d.line === d0.line && !d.done && !used[d.panel]) x.picks.push({ panel: d.panel, received: set < x.invoiced, set: set }); });
+      x.short = Math.max(0, x.short - 1); return render();
+    }
     x.picks.push({ panel: +t.value, received: x.picks.filter(function(p){ return p.received; }).length < x.invoiced });
     x.short = Math.max(0, x.short - 1); return render();
   }

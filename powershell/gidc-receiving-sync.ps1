@@ -68,7 +68,10 @@ if ($TestDatabase) { $WriteDatabase = $TestDatabase; $Database = $TestDatabase }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 $dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
 
-# door lines waiting for their doors (product type 1 status names)
+# door lines waiting for their doors (status names; each product type has its own ids:
+# Interior Doors 1 = Order Pending 1, Ordered 2, Received 3; Grinyer Door Line 3 = 15, 16, 17)
+# GDL (Andrew 20 Dec 2026): Concept SGA packing slips mark GDL door lines Received too.
+$Products = @(1, 3)
 $Waiting  = @("Order Pending", "Ordered", "Reordered")
 $Received = "Received"
 # orders that may move to In Production
@@ -125,14 +128,18 @@ function Api([hashtable] $body, [int] $timeout = 60) {
 }
 
 # ---- statuses, by name ----------------------------------------------------------
+# per product type: $ds[1].id["Received"] = 3, $ds[3].id["Received"] = 17. Ranks are SortOrder within the type.
 function Door-Statuses($cn) {
-  $s = @{ id = @{}; rank = @{}; name = @{} }
+  $all = @{}
   foreach ($r in (Rows $cn "select DoorProductionStatusID as I, DoorProductionStatusName as N, ProductTypeID as P, SortOrder as S from def_DoorProductionStatus")) {
-    if ((Blank $r["P"]) -or [int]$r["P"] -ne 1) { continue }
+    if (Blank $r["P"]) { continue }
+    $pt = [int]$r["P"]; if (-not $all.ContainsKey($pt)) { $all[$pt] = @{ id = @{}; rank = @{}; name = @{} } }
+    $s = $all[$pt]
     $s.id[(Str $r["N"])] = [int]$r["I"]; $s.rank[[int]$r["I"]] = $(if (Blank $r["S"]) { [int]$r["I"] } else { [int]$r["S"] }); $s.name[[int]$r["I"]] = Str $r["N"]
   }
-  return $s
+  return $all
 }
+function Status-Name($ds, $id) { foreach ($pt in $ds.Keys) { if ($ds[$pt].name.ContainsKey($id)) { return $ds[$pt].name[$id] } }; return "" }
 function Order-Statuses($cn) {
   $s = @{ id = @{}; name = @{}; squash = @{} }
   foreach ($r in (Rows $cn "select OrderStatusID as I, OrderStatusName as N from def_OrderStatus")) {
@@ -146,12 +153,13 @@ function Read-Snapshot {
   $cn = Open-Db $Database
   try {
     $ds = Door-Statuses $cn; $os = Order-Statuses $cn
-    $wait = @($Waiting | ForEach-Object { $ds.id[$_] } | Where-Object { $_ })
+    $wait = @(foreach ($pt in $Products) { if ($ds.ContainsKey($pt)) { $Waiting | ForEach-Object { $ds[$pt].id[$_] } | Where-Object { $_ } } })
     if (-not $wait.Count) { throw "None of $($Waiting -join ', ') is in def_DoorProductionStatus" }
+    $pts = $Products -join ","
     $since = Lit ((Get-Date).Date.AddMonths(-$MonthsBack))
     $oids = @{}
     foreach ($r in (Rows $cn "select distinct d.OrderID from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID
-                              where d.DoorProductTypeID = 1 and (d.DoorProductionStatusID in ($($wait -join ',')) or d.DoorProductionStatusID is null)
+                              where d.DoorProductTypeID in ($pts) and (d.DoorProductionStatusID in ($($wait -join ',')) or d.DoorProductionStatusID is null)
                                 and o.SalesDate >= $since")) {
       if (-not (Blank $r["OrderID"])) { $oids[[int]$r["OrderID"]] = $true }
     }
@@ -167,12 +175,12 @@ function Read-Snapshot {
                                 from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
         $orders[[int]$r["OrderID"]] = $r
       }
-      foreach ($r in (Rows $cn "select * from DoorOrders where DoorProductTypeID = 1 and OrderID in ($chunk)")) {
+      foreach ($r in (Rows $cn "select * from DoorOrders where DoorProductTypeID in ($pts) and OrderID in ($chunk)")) {
         $oid = [int]$r["OrderID"]; if (-not $lines.ContainsKey($oid)) { $lines[$oid] = New-Object System.Collections.Generic.List[object] }
         $lines[$oid].Add($r)
       }
       foreach ($r in (Rows $cn "select p.* from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID
-                                where d.DoorProductTypeID = 1 and d.OrderID in ($chunk)")) {
+                                where d.DoorProductTypeID in ($pts) and d.OrderID in ($chunk)")) {
         $lid = [int]$r["DoorOrderID"]; if (-not $panels.ContainsKey($lid)) { $panels[$lid] = New-Object System.Collections.Generic.List[object] }
         $panels[$lid].Add($r)
       }
@@ -197,11 +205,13 @@ function Read-Snapshot {
       $sid = if (Blank $l["DoorProductionStatusID"]) { 0 } else { [int]$l["DoorProductionStatusID"] }
       [void]$ls.Add([ordered]@{
         id = $lid; opening = Str $l["DoorOpeningNumber"]; type_id = $tid; type = $types[$tid]; qty = Num $l["DoorQuantity"]
+        product = $(if (Blank $l["DoorProductTypeID"]) { 1 } else { [int]$l["DoorProductTypeID"] })
+        open_w = Num $l["DoorOpeningWidth"]; open_h = Num $l["DoorOpeningHeight"]
         core = Str $l["DoorCore"]; thick = Str $l["DoorOrderThickness"]; style_list = Str $l["DoorStyleModelList"]
         order_w = Num $l["DoorOrderWidth"]; order_h = Num $l["DoorOrderHeight"]
         resized_w = Num $l["DoorResizedWidth"]; resized_h = Num $l["DoorResizedHeight"]
         cut_w = Num $l["DoorPanelCutWidth"]; cut_h = Num $l["DoorPanelCutHeight"]
-        status_id = $sid; status = $(if ($sid) { $ds.name[$sid] } else { "" })
+        status_id = $sid; status = $(if ($sid) { Status-Name $ds $sid } else { "" })
         panels = @($ps)
       })
     }
@@ -250,7 +260,7 @@ function Write-Slips($slips) {
     $log = New-Object System.Collections.ArrayList
     try {
       $ds = Door-Statuses $cn; $os = Order-Statuses $cn
-      $rec = $ds.id[$Received]; if (-not $rec) { throw "Access has no door status called $Received" }
+      foreach ($pt in $Products) { if (-not $ds.ContainsKey($pt) -or -not $ds[$pt].id[$Received]) { throw "Access has no door status called $Received for product type $pt" } }
       $inProd = $os.squash["inproduction"]; if (-not $inProd) { throw "Access has no order status called In Production" }
       $from = @($OrderFrom | ForEach-Object { $os.squash[(Squash $_)] } | Where-Object { $_ })
       # work out every change first, then write them all in one go
@@ -259,12 +269,16 @@ function Write-Slips($slips) {
         $p = @{ s = $s; lines = New-Object System.Collections.ArrayList; order = $null; notes = New-Object System.Collections.ArrayList }
         foreach ($l in @($s.lines)) {
           $lid = [int]$l.line
-          $cur = Rows $cn "select DoorProductionStatusID as S, OrderID as O from DoorOrders where DoorOrderID = $lid"
+          $cur = Rows $cn "select DoorProductionStatusID as S, OrderID as O, DoorProductTypeID as P from DoorOrders where DoorOrderID = $lid"
           if (-not $cur.Count) { [void]$p.notes.Add("door line $lid is not in Access"); continue }
           if ([int]$cur[0]["O"] -ne [int]$s.order_id) { [void]$p.notes.Add("door line $lid is on another order"); continue }
+          $pt = if (Blank $cur[0]["P"]) { 1 } else { [int]$cur[0]["P"] }
+          if ($Products -notcontains $pt) { [void]$p.notes.Add("door line $lid is product type $pt, not received here"); continue }
+          $st = $ds[$pt]; $rec = $st.id[$Received]
           $now = if (Blank $cur[0]["S"]) { 0 } else { [int]$cur[0]["S"] }
-          $rNow = if ($ds.rank.ContainsKey($now)) { $ds.rank[$now] } else { 0 }
-          if ($now -eq $rec -or $rNow -ge $ds.rank[$rec]) { continue }   # already Received or further on: left alone
+          if ($now -and -not $st.rank.ContainsKey($now)) { [void]$p.notes.Add("door line $lid has a status of another product type"); continue }
+          $rNow = if ($st.rank.ContainsKey($now)) { $st.rank[$now] } else { 0 }
+          if ($now -eq $rec -or $rNow -ge $st.rank[$rec]) { continue }   # already Received or further on: left alone
           [void]$p.lines.Add(@{ line = $lid; from = $now; to = $rec })
         }
         $oc = Rows $cn "select OrderStatusID as S from Orders where OrderID = $([int]$s.order_id)"

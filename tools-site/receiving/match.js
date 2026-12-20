@@ -14,7 +14,13 @@
    Each slip line is matched to doors (Access DoorOrderPanels) on the order:
    up to Ordered doors; the first Invoiced of them are received, the rest
    back ordered (Andrew: back ordered doors stay Ordered). A door already
-   received (here, or Access already past Ordered) is never matched again. */
+   received (here, or Access already past Ordered) is never matched again.
+
+   GDL (Andrew 20 Dec): Concept SGA packing slips for Grinyer Door Line sets
+   (Access DoorProductTypeID 3). Customer Order "SHAMS 77" is the P.O. Each
+   slip line is one SET for one opening, "OPENING; 42 3/4" X 80 1/4"", and is
+   matched to the GDL door line with that opening (DoorOpeningWidth/Height);
+   all doors of that line are received together. */
 (function (root) {
   'use strict';
 
@@ -89,7 +95,14 @@
   /* one slip description -> { door, thick, w, h, style, key } */
   function parseDesc(d) {
     var s = String(d || ''), u = s.toUpperCase();
-    var out = { door: false, thick: null, w: null, h: null, style: '', key: [] };
+    var out = { door: false, thick: null, w: null, h: null, style: '', key: [], gdl: false };
+    var g = /OPENING\s*[;:,.]?\s*(\d+(?:[-\s]+\d+\/\d+)?)\s*["\u201d'`]*\s*X\s*(\d+(?:[-\s]+\d+\/\d+)?)/.exec(u);
+    if (g) {   // a Concept SGA GDL set: the opening it was made for
+      out.gdl = true; out.w = frac(g[1].replace(/-/g, ' ')); out.h = frac(g[2].replace(/-/g, ' '));
+      out.door = out.w > 8 && out.h > 40;
+      out.style = u.slice(0, g.index).replace(/^\s*\d{6,}\w*\s+/, '').replace(/\s+/g, ' ').trim();
+      return out;
+    }
     var m = /(\d+(?:[-\s]\d+\/\d+)?|\d*\.\d+)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)/.exec(u);
     var rest = u;
     if (m) {
@@ -115,15 +128,16 @@
     (order && order.lines || []).forEach(function (l) {
       var ps = l.panels || [];
       var past = /^(Received|Cut|Initial Sanded|Primed|Final Sanded|Painted|Final QC Completed|Quality Hold|Hardware Installed|Ready for Install|Repaint)/i.test(l.status || '');
-      var ws = [l.order_w, l.cut_w, l.resized_w], hs = [l.order_h, l.cut_h, l.resized_h];
-      if (BIFOLD.indexOf(l.type_id) !== -1 && l.order_w > 0) { ws.push(l.order_w / 2, l.order_w / 4, (l.order_w - 0.5) / 2); }
+      var gdl = +l.product === 3;
+      var ws = gdl ? [l.open_w] : [l.order_w, l.cut_w, l.resized_w], hs = gdl ? [l.open_h] : [l.order_h, l.cut_h, l.resized_h];
+      if (!gdl && BIFOLD.indexOf(l.type_id) !== -1 && l.order_w > 0) { ws.push(l.order_w / 2, l.order_w / 4, (l.order_w - 0.5) / 2); }
       ws = ws.filter(function (v) { return v > 0; }); hs = hs.filter(function (v) { return v > 0; });
       ps.forEach(function (p) {
         out.push({ panel: p.id, line: l.id, opening: l.opening, position: p.position || '', number: p.number,
                    type: l.type || '', type_id: l.type_id, status: l.status || '', style: p.style || l.style || l.style_list || '',
                    key: styleKey((p.style || '') + ' ' + (l.style || '') + ' ' + (l.style_list || '')),
                    thick: frac(String(l.thick || '').replace(/["”]/g, '').trim()),
-                   ws: ws, hs: hs, done: past || !!(received && received[p.id]) });
+                   ws: ws, hs: hs, gdl: gdl, done: past || !!(received && received[p.id]) });
       });
     });
     return out;
@@ -134,6 +148,11 @@
   /* how well door d fits slip line p: null = does not fit */
   function fit(p, d) {
     if (p.w == null || p.h == null) return null;
+    if (!!p.gdl !== !!d.gdl) return null;
+    if (p.gdl) {   // a GDL set is made to the opening: the same opening, within 1/2"
+      var gw = Math.abs(p.w - (d.ws[0] || 0)), gh = Math.abs(p.h - (d.hs[0] || 0));
+      return gw <= 0.5 && gh <= 0.5 ? gw + gh * 0.5 : null;
+    }
     var bw = null, bh = null;
     d.ws.forEach(function (w) { var x = p.w - w; if (x >= -0.5 && x <= 2.5 && (bw === null || Math.abs(x) < Math.abs(bw))) bw = x; });
     d.hs.forEach(function (h) { var x = p.h - h; if (x >= -0.5 && x <= 3.5 && (bh === null || Math.abs(x) < Math.abs(bh))) bh = x; });
@@ -152,7 +171,7 @@
       var ordered = l.ordered != null ? Math.max(0, Math.round(l.ordered)) : (l.invoiced != null ? Math.round(l.invoiced) : 1);
       var invoiced = l.invoiced != null ? Math.max(0, Math.round(l.invoiced)) : ordered;
       if (invoiced > ordered) ordered = invoiced;
-      return { i: i, description: l.description, ordered: ordered, invoiced: invoiced, parsed: p, door: p.door, picks: [], short: 0, unsure: !!l.unsure };
+      return { i: i, description: l.description, ordered: ordered, invoiced: invoiced, parsed: p, door: p.door, gdl: p.gdl, sets: 0, picks: [], short: 0, unsure: !!l.unsure };
     });
     // lines with fewest fitting doors go first, so a common size never takes a rare one's door
     var order_ = lines.filter(function (x) { return x.door; }).map(function (x) {
@@ -164,15 +183,22 @@
     [function (c) { return c.exact; }, function (c) { return !c.exact; }].forEach(function (which) {
       order_.forEach(function (x) {
         x.cands.forEach(function (c) {
-          if (!which(c) || x.picks.length >= x.ordered || used[c.d.panel]) return;
+          if (!which(c) || used[c.d.panel]) return;
+          if (x.gdl) {   // one set = every door of that GDL line
+            if (x.sets >= x.ordered) return;
+            var set = x.sets++;
+            doors.forEach(function (d) { if (d.line === c.d.line && !d.done && !used[d.panel]) { used[d.panel] = true; x.picks.push({ panel: d.panel, received: false, set: set }); } });
+            return;
+          }
+          if (x.picks.length >= x.ordered) return;
           used[c.d.panel] = true;
           x.picks.push({ panel: c.d.panel, received: false });
         });
       });
     });
     order_.forEach(function (x) {
-      x.picks.forEach(function (pk, k) { pk.received = k < x.invoiced; });
-      x.short = x.ordered - x.picks.length;   // doors on the slip with no door found on the order
+      x.picks.forEach(function (pk, k) { pk.received = (x.gdl ? pk.set : k) < x.invoiced; });
+      x.short = x.ordered - (x.gdl ? x.sets : x.picks.length);   // doors (GDL: sets) on the slip with no door found on the order
       delete x.cands;
     });
     return { lines: lines, doors: doors };
@@ -182,8 +208,47 @@
      Andrew 20 Dec: the 10 second AI read was too slow). An Elmira row reads
      "1   Door 1-3/8 x 2/2 x 8/0 1-Panel Primed Shaker #8401   1":
      Ordered, description, Invoiced. orders = the open orders, to find the P.O. */
+  /* a Concept SGA slip (GDL sets). Row under the headings:
+     "007153.001   607533 | SHAMS 77   25/09/26  09/09/26" = Customer Nb, Order Nb,
+     Customer Order (the P.O.), Delivery Date, Date (day/month/year). Each set:
+     "048513201W2200  48" X 80-1/2" 2P TRAD.(1026)   1.  EA" / "SLID CLEAR MIR WHITE
+     LAMINATED" / "OPENING; 42 3/4" X 80 1/4"". The quantity sits under the shop's
+     tick marks and reads badly, so a set counts 1 unless "2." etc reads clearly. */
+  function parseConcept(text, raw, orders) {
+    var out = { supplier: 'Concept SGA', slip_no: '', slip_date: '', po: '', job_tag: '', lines: [], local: true, gdl: true };
+    var m = /PACKING\s*SLIP\s*[\r\n]+[^0-9\r\n]*(\d{5,7})\b/i.exec(text) || /PACKING\s*SLIP\s+(\d{5,7})\b/i.exec(text);
+    if (m) out.slip_no = m[1];
+    raw.forEach(function (l) {
+      if (out.po) return;
+      var r = /\b\d{3,7}\.\d{3}\s+\W*\d{4,8}\W*\s+(.*)$/.exec(l); if (!r) return;
+      var rest = r[1].replace(/[\[\]|]/g, ' ');
+      var d = rest.match(/\b(\d\d)\/(\d\d)\/(\d\d)\b/g);
+      if (d) { var q = /(\d\d)\/(\d\d)\/(\d\d)/.exec(d[d.length - 1]); out.slip_date = '20' + q[3] + '-' + q[2] + '-' + q[1]; }
+      var p = /^\s*([A-Za-z][A-Za-z .'&-]*?\s+\d{1,6}[A-Za-z]?)(?=\s|$)/.exec(rest);
+      out.po = (p ? p[1] : rest.split(/\s{2,}|\d\d\/\d\d\/\d\d/)[0]).replace(/\s+/g, ' ').trim();
+    });
+    if (!out.po) {   // fall back: the line that best names an open order
+      var best = null;
+      raw.forEach(function (l) { var t = l.trim(); if (!t || t.length > 60 || /OPENING/i.test(t)) return;
+        var top = findOrders(t, orders || []).list[0]; if (top && (!best || top.score > best.sc)) best = { sc: top.score, po: t }; });
+      if (best && best.sc >= 4) out.po = best.po.replace(/\s{2,}/g, ' ');
+    }
+    raw.forEach(function (l, i) {
+      if (!/OPENING\s*[;:,.]?\s*\d/i.test(l)) return;
+      var prev = [], k = i - 1;
+      while (k >= 0 && prev.length < 2 && !/OPENING/i.test(raw[k])) { if (raw[k].trim()) prev.unshift(raw[k]); k--; }
+      var head = prev.filter(function (x) { return /\d+\s*["\u201d]?\s*X\s*\d/i.test(x); })[0] || prev[0] || '';
+      var q = /\s(\d{1,2})\.\s+EA\b/i.exec(head), n = q ? +q[1] : 1;
+      var clean = function (x) { return x.replace(/[|\[\]]/g, ' ').replace(/\s+\.?\s*EA\b.*$/i, '').replace(/\s(?:\d{1,2}\.?|ol|o1|l)\s*$/i, '').replace(/^\s*\d{6,}\w*\s+/, '').replace(/[»«]/g, ' ').replace(/\s+[.\-]\s*$/, '').replace(/\s+/g, ' ').trim(); };
+      var desc = prev.map(clean).concat([clean(l.replace(/(OPENING.*?X\s*\d+(?:\s+\d+\/\d+)?\s*["\u201d]?).*$/i, '$1'))]).filter(Boolean).join(' ');
+      out.lines.push({ ordered: n, invoiced: n, description: desc, gdl: true, unsure: n > 1 });
+    });
+    return out;
+  }
+
   function parseText(text, orders) {
     var raw = String(text || '').split(/\r?\n/).map(function (l) { return l.replace(/[|]/g, ' ').replace(/\s+$/, ''); });
+    if (/CONCEPT\s*SGA/i.test(text || '') || /OPENING\s*[;:]\s*\d/i.test(text || '')) return parseConcept(text, raw, orders);
     var out = { supplier: /ELMIRA/i.test(text) ? 'Elmira Door + Trim' : '', slip_no: '', slip_date: '', po: '', job_tag: '', lines: [], local: true };
     var m = /(20\d\d-\d\d-\d\d)\s+(\d{4,7})\b/.exec(text || '');
     if (m) { out.slip_date = m[1]; out.slip_no = m[2]; }
