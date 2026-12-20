@@ -28,6 +28,10 @@
   DoorOrderPanelID, found through cut_orders by the order's Access link;
   only a row with no sticker in Access can be ticked by tapping its box
   (Andrew 18 Dec: the scan proves the door is there).
+  Tools 3.39 (Andrew 20 Dec 2026): a pallet can be seen but not scanned or
+  ticked until an admin presses Clear for Packing on it in the dealer portal,
+  so a partial pallet is never packed. Until then it shows Waiting for
+  Clearance. An order added to or taken off a pallet takes its clearance off.
   Everything is kept in Supabase (sql/packing.sql). A packed pallet's door lines go to
   Ready for Install in Access through the cutting server program (sql/door-status.sql, 19 Dec).
 -->
@@ -54,7 +58,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .o .n{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:6px}.o .m{color:#555;margin-top:2px}
 .o.on{border:3px solid #2563eb;background:#eff6ff}
 .chip{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff;white-space:nowrap}
-.c1{background:#64748b}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
+.c1{background:#64748b}.c5{background:#d97706}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
 .bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden;display:flex}.bar i{display:block;height:100%;background:#16a34a}.bar i.p{background:#7c3aed}
 .empty{color:#666;font-size:15px;padding:10px 4px}
 .pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
@@ -64,6 +68,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .steps span{border-radius:10px;padding:8px 12px;font-weight:800;font-size:15px;background:#e5e7eb;color:#6b7280;white-space:nowrap}
 .steps span.on{background:#2563eb;color:#fff}.steps span.on.p{background:#7c3aed}.steps span.done{background:#dcfce7;color:#166534}
 .next{background:#fff;border:4px solid #2563eb;border-radius:14px;padding:12px 16px;display:flex;gap:18px;align-items:center}
+.next.wait{border-color:#d97706;background:#fffbeb}.next.wait .big{color:#b45309}
 .next.chk{border-color:#7c3aed}.next.fin{border-color:#16a34a;background:#f0fdf4}
 .next .big{font-size:15px;font-weight:800;color:#2563eb;text-transform:uppercase;letter-spacing:.5px}
 .next.chk .big{color:#7c3aed}.next.fin .big{color:#16a34a}
@@ -243,7 +248,8 @@ function build(p){
     r.marks = { on: t.on[r.key] ? t.on[r.key].list : [], check: t.check[r.key] ? t.check[r.key].list : [] };
   });
   var onN = rows.filter(function(r){ return r.on; }).length, chkN = rows.filter(function(r){ return r.chk; }).length;
-  var phase = p.packed_at ? 'packed' : !rows.length ? 'empty' : onN < rows.length ? 'load' : chkN < rows.length ? 'check' : 'packed';
+  /* Tools 3.39: nothing is scanned until an admin clears the pallet */
+  var phase = p.packed_at ? 'packed' : !rows.length ? 'empty' : !p.cleared_at ? 'wait' : onN < rows.length ? 'load' : chkN < rows.length ? 'check' : 'packed';
   var customers = []; orders.forEach(function(o){ var c = (o.order_ref || o.customer_name || '').trim(); if (customers.indexOf(c) === -1) customers.push(c); });
   return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
            next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
@@ -293,7 +299,7 @@ function poll(){
 }
 
 /* ---------- drawing the page ------------------------------------------------------- */
-var CHIP = { empty: '<span class="chip c1">Empty</span>', load: '<span class="chip c2">Loading</span>',
+var CHIP = { empty: '<span class="chip c1">Empty</span>', wait: '<span class="chip c5">Waiting for Clearance</span>', load: '<span class="chip c2">Loading</span>',
              check: '<span class="chip c3">Check scan</span>', packed: '<span class="chip c4">Packed \u2713</span>' };
 function render(){
   document.body.classList.toggle('palopen', !!cur());
@@ -315,7 +321,8 @@ function render(){
   var N = b.rows.length;
   var x = '<div class="ph"><button class="back" data-back="1">\u2039 Pallets</button><div><div class="t">Pallet ' + esc(b.p.name) + '</div><div class="s">' + esc(b.p.dealer || '') + ' \u00b7 ' + esc(b.customers.join(', ')) +
     ' \u00b7 ' + plural(N, 'row') + ', ' + plural(b.doors, 'door') + '</div></div>' +
-    '<div class="steps"><span class="' + (b.phase === 'load' ? 'on' : b.onN === N && N ? 'done' : '') + '">1 Load ' + b.onN + '/' + N + '</span>' +
+    '<div class="steps"><span class="' + (b.phase === 'wait' ? 'on" style="background:#d97706' : 'done') + '">' + (b.phase === 'wait' ? 'Waiting for Clearance' : 'Cleared') + '</span>' +
+    '<span class="' + (b.phase === 'load' ? 'on' : b.onN === N && N ? 'done' : '') + '">1 Load ' + b.onN + '/' + N + '</span>' +
     '<span class="' + (b.phase === 'check' ? 'on p' : b.phase === 'packed' ? 'done' : '') + '">2 Check ' + b.chkN + '/' + N + '</span>' +
     '<span class="' + (b.phase === 'packed' ? 'done' : '') + '">Packed' + (b.phase === 'packed' ? ' \u2713' : '') + '</span></div></div>';
   var notes = [];
@@ -323,7 +330,12 @@ function render(){
   b.warn.forEach(function(w){ notes.push(w); });
   if (notes.length) x += '<div class="warnbox">' + notes.map(esc).join('<br>') + '</div>';
 
-  if (b.phase === 'load' && b.next) {
+  if (b.phase === 'wait') {
+    x += '<div class="next wait"><div><div class="big">Waiting</div><div class="pk">\u23f8</div></div>' +
+      '<div><div class="who">Waiting for Clearance. Do not pack this pallet yet.</div>' +
+      '<div class="det">An admin must press Clear for Packing on pallet ' + esc(b.p.name) + ' in the dealer portal before any door can be scanned. ' +
+      'The pallet may still be getting orders added.' + (b.onN ? ' Its clearance came off after packing started (an order was added or taken off); ' + b.onN + ' already on stay ticked.' : '') + '</div></div></div>';
+  } else if (b.phase === 'load' && b.next) {
     var r = b.next;
     x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
       '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.openLabel) + (r.location ? ' \u00b7 ' + esc(r.location) : '') + '</div>' +
@@ -353,7 +365,7 @@ function render(){
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
-      var off = (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
+      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
       var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
       return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
@@ -366,7 +378,8 @@ function render(){
   });
   x += '</table></div>';
   x += '<div class="foot"><button data-undo="1"' + (b.last ? '' : ' disabled') + '>Undo last</button><span class="hint">' +
-    (b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
+    (b.phase === 'wait' ? 'Waiting for Clearance from the office. Scans are refused until then.'
+     : b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
      : b.phase === 'check' ? 'Scan every sticker again. When the last one is checked the pallet is Packed and the dealer portal pallet gets a Packed time.'
      : '') + (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
 
@@ -443,6 +456,7 @@ function scan(code){
   }
   var r = mine.r, s = mine.s;
   if (b.phase === 'packed') { beep(false); return toast('info', 'Pallet ' + b.p.name + ' is already packed'); }
+  if (b.phase === 'wait') { beep(false); return toast('bad', '\u2717 Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it. Nothing was ticked.'); }
   if (b.phase === 'load') {
     if (r.marks.on.some(function(m){ return m.panel_id === s.id; }) || r.on) {
       beep(false); return toast('info', 'Already on: ' + desc(r) + '. The check scan starts when all ' + b.rows.length + ' are on.');
@@ -467,6 +481,7 @@ function tap(key, pass){
     return chain.then(function(){ toast(bad ? 'bad' : 'info', bad ? bad : 'Taken back: ' + desc(r)); state.just = r.key; return load(); });
   }
   if (b.phase === 'packed') { toast('info', 'Pallet ' + b.p.name + ' is packed. Undo the last check to open it again.'); return Promise.resolve(); }
+  if (b.phase === 'wait') { beep(false); toast('bad', 'Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it.'); return Promise.resolve(); }
   if (pass === 'check' && !r.on) { beep(false); toast('bad', 'Put ' + r.pack + ' on first'); return Promise.resolve(); }
   if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
   /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be

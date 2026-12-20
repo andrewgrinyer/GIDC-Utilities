@@ -37,6 +37,20 @@
 --    pack_mark()        a scan or a tap.
 --    pack_undo()        take back a tick.
 --    pack_done()        stamp the pallet Packed once every row is checked.
+--
+--  CLEARED FOR PACKING (Tools 3.39 + dealer portal 2.36, Andrew 20 Dec 2026)
+--    "Prevent partial pallets from getting packed." The shop sees every
+--    open pallet and its doors, but no door can be scanned or ticked On or
+--    Check until an admin presses Clear for Packing on that pallet in the
+--    dealer portal. Both screens show the status.
+--    can_clear_pallet() who may clear: admin only (an allowlist).
+--    pallets.cleared_at, pallets.cleared_by   when and who.
+--    pallet_clear()     clear a pallet, or take the clearance off.
+--    pallet_orders trigger: an order added, taken off or moved on a pallet
+--                       that is not packed takes its clearance off, so a
+--                       changed pallet is never packed against an old list.
+--    The first time this runs, pallets the shop had already started (any
+--    tick) or packed are marked cleared so work in hand is not stopped.
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
@@ -67,9 +81,39 @@ comment on function public.can_use_packing is
 revoke all on function public.can_use_packing() from public, anon;
 grant execute on function public.can_use_packing() to authenticated;
 
+-- Who may clear a pallet for packing: admins only.
+create or replace function public.can_clear_pallet()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_admin(), false);
+$$;
+comment on function public.can_clear_pallet is
+  'Who may clear a dealer portal pallet for packing (Andrew 20 Dec 2026): admin only. An allowlist.';
+revoke all on function public.can_clear_pallet() from public, anon;
+grant execute on function public.can_clear_pallet() to authenticated;
+
 -- ---------- 2. tables -------------------------------------------------
 alter table public.pallets add column if not exists packed_at timestamptz;
 alter table public.pallets add column if not exists packed_by text;
+-- Tools 3.39: cleared for packing. Only on the run that adds the column,
+-- a pallet already packed or with any tick on it counts as cleared, so the
+-- shop keeps going on work in hand. Later runs never touch clearances.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                    and table_name = 'pallets' and column_name = 'cleared_at') then
+    alter table public.pallets add column cleared_at timestamptz;
+    alter table public.pallets add column if not exists cleared_by text;
+    if to_regclass('public.pack_marks') is not null then
+      execute $u$update public.pallets p set cleared_at = now(), cleared_by = 'Already packing when clearance began'
+                  where p.packed_at is not null
+                     or exists (select 1 from public.pack_marks m where m.pallet_id = p.id and m.state = 'ok')$u$;
+    else
+      update public.pallets set cleared_at = now(), cleared_by = 'Already packing when clearance began'
+       where packed_at is not null;
+    end if;
+  end if;
+end $$;
+alter table public.pallets add column if not exists cleared_by text;
 
 create table if not exists public.pack_marks (
   id              bigserial primary key,
@@ -137,6 +181,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', p.id, 'name', p.name, 'built_on', p.built_on,
            'packed_at', p.packed_at, 'packed_by', p.packed_by,
+           'cleared_at', p.cleared_at, 'cleared_by', p.cleared_by,
            'dealer', (select x.name from dealers x where x.id = p.dealer_id),
            'orders', (select coalesce(jsonb_agg(jsonb_build_object(
                          'id', d.id, 'order_ref', d.order_ref, 'customer_name', d.customer_name,
@@ -189,6 +234,11 @@ begin
   if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
   if pal.packed_at is not null then
     return jsonb_build_object('ok', false, 'message', 'Pallet ' || coalesce(pal.name, '') || ' is already packed. Undo its last check to open it again');
+  end if;
+  -- Tools 3.39 (Andrew 20 Dec): nothing goes on until an admin clears it
+  if pal.cleared_at is null then
+    return jsonb_build_object('ok', false, 'waiting', true, 'message', 'Pallet ' || coalesce(pal.name, '') ||
+      ' is Waiting for Clearance. An admin must press Clear for Packing on it in the dealer portal first');
   end if;
   if p_order is not null and not exists (select 1 from pallet_orders where pallet_id = p_pallet and order_id = p_order) then
     return jsonb_build_object('ok', false, 'message', 'That order is no longer on pallet ' || coalesce(pal.name, ''));
@@ -244,6 +294,9 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare who text; k int;
 begin
   if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  if not exists (select 1 from pallets where id = p_pallet and cleared_at is not null) then
+    return jsonb_build_object('ok', false, 'message', 'Waiting for Clearance');
+  end if;
   select count(distinct row_key) into k from pack_marks where pallet_id = p_pallet and pass = 'check' and state = 'ok';
   if coalesce(p_rows, 0) < 1 or k < p_rows then
     return jsonb_build_object('ok', false, 'message', k || ' of ' || coalesce(p_rows, 0) || ' checked');
@@ -255,5 +308,55 @@ begin
 end $$;
 revoke all on function public.pack_done(uuid, integer) from public, anon;
 grant execute on function public.pack_done(uuid, integer) to authenticated;
+
+-- ---------- 7. cleared for packing (Tools 3.39, Andrew 20 Dec 2026) ----------
+-- The admin's button on the dealer portal pallet. p_clear true clears it,
+-- false takes the clearance off (a packed pallet keeps its Packed time).
+create or replace function public.pallet_clear(p_pallet uuid, p_clear boolean default true)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; pal pallets;
+begin
+  if not public.can_clear_pallet() then raise exception 'Not allowed'; end if;
+  select * into pal from pallets where id = p_pallet;
+  if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
+  if p_clear and not exists (select 1 from pallet_orders where pallet_id = p_pallet) then
+    return jsonb_build_object('ok', false, 'message', 'There is nothing on ' || coalesce(pal.name, 'that pallet') || ' to pack');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  if p_clear then
+    update pallets set cleared_at = coalesce(cleared_at, now()), cleared_by = case when cleared_at is null then coalesce(who, 'Admin') else cleared_by end
+     where id = p_pallet;
+  else
+    update pallets set cleared_at = null, cleared_by = null where id = p_pallet;
+  end if;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'cleared', p_clear);
+end $$;
+revoke all on function public.pallet_clear(uuid, boolean) from public, anon;
+grant execute on function public.pallet_clear(uuid, boolean) to authenticated;
+
+-- An order added to, taken off or moved on a pallet that is not packed
+-- takes that pallet's clearance off, and the Packing screen hears at once.
+create or replace function public.pallet_orders_unclear()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare ids uuid[] := '{}';
+begin
+  if tg_op in ('INSERT', 'UPDATE') then ids := ids || new.pallet_id; end if;
+  if tg_op in ('DELETE', 'UPDATE') then ids := ids || old.pallet_id; end if;
+  if tg_op = 'UPDATE' and new.pallet_id is not distinct from old.pallet_id
+     and new.position is not distinct from old.position
+     and new.order_id is not distinct from old.order_id then
+    return null;
+  end if;
+  update pallets set cleared_at = null, cleared_by = null
+   where id = any(ids) and cleared_at is not null and packed_at is null;
+  if found then
+    update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  end if;
+  return null;
+end $$;
+drop trigger if exists pallet_orders_unclear on public.pallet_orders;
+create trigger pallet_orders_unclear after insert or update or delete on public.pallet_orders
+  for each row execute function public.pallet_orders_unclear();
 
 notify pgrst, 'reload schema';

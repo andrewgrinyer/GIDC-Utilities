@@ -198,6 +198,11 @@ h1{font-size:23px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em}
 .chip.ready_to_ship{background:var(--lgreen-soft);color:var(--lgreen)}
 .chip.shipped{background:var(--dgreen);color:#fff}
 .chip.on_hold{background:var(--red-soft);color:var(--red)}
+/* 2.36 cleared for packing: the status the shop's Packing screen shows too */
+.chip.pk_wait{background:var(--gold-soft);color:var(--gold)}
+.chip.pk_clear{background:var(--info-soft);color:var(--info)}
+.chip.pk_going{background:var(--purple-soft);color:var(--purple)}
+.chip.pk_done{background:var(--dgreen);color:#fff}
 /* the pallet an order is loaded on */
 .chip.pal{background:var(--rule-soft);color:#3C3C43;font-variant-numeric:tabular-nums}
 
@@ -1059,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.35 · 19 Dec 2026";
+const BUILD  = "Dealer portal 2.36 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -2062,7 +2067,26 @@ async function loadPallets(){
       sb("/rest/v1/pallet_orders?select=order_id,pallet_id,position", {headers: headers()})
     ]);
     if(!a.ok || !b.ok) return {pallets: [], rows: []};
-    return {pallets: await a.json(), rows: await b.json()};
+    const pallets = await a.json(), rows = await b.json();
+    /* 2.36 CLEARED FOR PACKING (Andrew 20 Dec)
+       Read from the pallets table itself, beside pallet_totals, so this works
+       whatever that view lists; soft, like the rest: no columns, no status. */
+    try{
+      const c = await sb("/rest/v1/pallets?select=id,cleared_at,cleared_by,packed_at,packed_by", {headers: headers()});
+      if(c.ok){
+        const by = {}; (await c.json()).forEach(x => { by[x.id] = x; });
+        pallets.forEach(p => { const x = by[p.id]; if(x){ p.cleared_at = x.cleared_at; p.cleared_by = x.cleared_by;
+          p.packed_at = x.packed_at; p.packed_by = x.packed_by; p.clearKnown = true; } });
+        const going = pallets.filter(p => p.clearKnown && !p.packed_at && !p.closed_at).map(p => p.id);
+        if(going.length){
+          const m = await sb("/rest/v1/pack_marks?select=pallet_id&state=eq.ok&pass=eq.on&pallet_id=in.(" +
+                             going.join(",") + ")", {headers: headers()});
+          if(m.ok){ const on = {}; (await m.json()).forEach(x => { on[x.pallet_id] = (on[x.pallet_id] || 0) + 1; });
+            pallets.forEach(p => { p.packOn = on[p.id] || 0; }); }
+        }
+      }
+    }catch(_){}
+    return {pallets, rows};
   }catch(_){ return {pallets: [], rows: []}; }
 }
 const palletOf = id => state.palletOrders.find(p => p.order_id === id) || null;
@@ -5978,6 +6002,19 @@ function palletShipped(p){
   return on.length > 0 && on.every(o => o.status === "shipped");
 }
 
+/* 2.36 the pallet's packing status, the same words the shop's Packing screen uses */
+function packChip(p, n){
+  if(!p.clearKnown || !n) return "";
+  if(p.packed_at) return ' <span class="chip pk_done">Packed</span>';
+  if(!p.cleared_at) return ' <span class="chip pk_wait">Waiting for Clearance</span>';
+  if(p.packOn) return ' <span class="chip pk_going">Packing</span>';
+  return ' <span class="chip pk_clear">Cleared for Packing</span>';
+}
+function fmtWhen(t){
+  try{ return new Date(t).toLocaleString("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
+  catch(_){ return String(t); }
+}
+
 function renderPallets(){
   const all = state.pallets.slice();
   const shipped = all.filter(palletShipped);
@@ -6048,7 +6085,7 @@ function renderPallets(){
       '<div class="pal-h" data-palopen="' + p.id + '">' +
         '<span class="pal-tw" aria-hidden="true">' + (open ? "\u25be" : "\u25b8") + "</span>" +
         '<div><div class="nm">' + esc(p.name) +
-        (ship ? ' <span class="chip shipped">Shipped</span>' : "") +
+        (ship ? ' <span class="chip shipped">Shipped</span>' : packChip(p, on.length)) +
         (billed ? ' <span class="chip complete_invoiced">Invoiced ' + billed + " of " + on.length + "</span>" : "") +
         (drift ? ' <span class="chip on_hold">Customs papers out of date</span>'
                : cus ? ' <span class="chip ready_to_ship">Customs papers</span>'
@@ -6094,7 +6131,28 @@ function renderPallets(){
           "</div>";
       });
     }
+    /* 2.36, Andrew 20 Dec: the shop cannot scan a door onto this pallet
+       until it is cleared here, so a partial pallet is never packed */
+    if(p.clearKnown && !ship){
+      h += p.packed_at
+        ? '<div class="note ok" style="margin:10px 0"><div><b>Packed</b> ' + esc(fmtWhen(p.packed_at)) +
+          (p.packed_by ? " by " + esc(p.packed_by) : "") + ".</div></div>"
+        : p.cleared_at
+        ? '<div class="note info" style="margin:10px 0"><div><b>Cleared for Packing</b> ' + esc(fmtWhen(p.cleared_at)) +
+          (p.cleared_by ? " by " + esc(p.cleared_by) : "") + ". The shop can pack it" +
+          (p.packOn ? " and has " + p.packOn + " on so far" : "") +
+          ". Adding or taking off an order takes the clearance off again.</div></div>"
+        : '<div class="note warn" style="margin:10px 0"><div><b>Waiting for Clearance.</b> The shop can see this pallet on the Packing screen ' +
+          "but cannot scan any door onto it until you press Clear for Packing. Clear it once every order for it is on." +
+          (p.packOn ? " " + p.packOn + " door" + (p.packOn === 1 ? " was" : "s were") + " already on before the orders changed." : "") +
+          "</div></div>";
+    }
     h += '<div class="row" style="margin:12px 0 2px;gap:8px;align-items:center">' +
+      (p.clearKnown && !ship && !p.packed_at
+        ? (p.cleared_at
+            ? '<button class="btn sm" data-palclear="' + p.id + '" data-palclearto="off">Take Clearance Off</button>'
+            : (on.length ? '<button class="btn sm primary" data-palclear="' + p.id + '" data-palclearto="on">Clear for Packing</button>' : ""))
+        : "") +
       '<button class="btn sm" data-palname="' + p.id + '">Rename</button>' +
       '<button class="btn sm" data-pallimit="' + p.id + '">Row limit</button>' +
       '<button class="btn sm" data-palxl="' + p.id + '">Packing list</button>' +
@@ -11018,7 +11076,7 @@ async function downloadWorkbook(order){
 
 /* ---------------- events ---------------- */
 const CLICK_KEYS = ["tick","tickall","untick","addpallet","pallets","palrm","palname",
-                    "pallimit","paldel","palxl","packxl","packpdf","palopen","palall","palshipped","hideshipped",
+                    "pallimit","palclear","paldel","palxl","packxl","packpdf","palopen","palall","palshipped","hideshipped",
                     "open","new","back","filter","addrow","import","upsize","upsizeall",
                     "rm","save","submit","xlsx","adminsave","signout","comboval","tab","expand",
                 "users","adduser","genpw","askclose","step","adddealer","getfile","emailorder","pwfor","pwcancel","pwmake","pwsave","rmuser","reread",
@@ -11357,6 +11415,33 @@ document.addEventListener("click", async e => {
       method: "PATCH", headers: Object.assign(headers(true), {Prefer: "return=minimal"}),
       body: JSON.stringify({max_rows: n})});
     if(!r.ok) return toast("Could not change the limit");
+    await refreshPallets();
+    return render();
+  }
+  /* 2.36 CLEAR FOR PACKING (Andrew 20 Dec) */
+  if(d.palclear !== undefined){
+    const p = palletById(d.palclear); if(!p) return;
+    const turnOn = d.palclearto === "on", on = ordersOnPallet(p.id);
+    if(turnOn){
+      const ok = await sure({
+        title: "Clear " + p.name + " for packing?",
+        what: on.length + (on.length === 1 ? " order" : " orders") + " on it: " +
+              on.map(o => o.order_ref || o.customer_name || "an order").join(", ") + ".",
+        detail: "The shop can then scan these doors onto the pallet on the Packing screen. " +
+                "Only clear it when every order going on this pallet is on it. Adding or taking off an order later takes the clearance off.",
+        final: "",
+        choices: [{key: "yes", label: "Clear for Packing", cls: "primary"}]   // "yes" comes back as true
+      });
+      if(ok !== true) return;
+    }
+    const r = await sb("/rest/v1/rpc/pallet_clear", {method: "POST", headers: headers(true),
+      body: JSON.stringify({p_pallet: p.id, p_clear: turnOn})});
+    let j = null; try{ j = await r.json(); }catch(_){}
+    if(!r.ok) return toast(r.status === 404 ? "The database does not have pallet_clear yet. Run packing.sql."
+                                            : "Could not change it" + (j && j.message ? ": " + j.message : ""));
+    if(j && j.ok === false) return toast(j.message || "Could not change it");
+    toast(turnOn ? p.name + " is Cleared for Packing. The shop can pack it now."
+                 : p.name + " is Waiting for Clearance again. The shop cannot scan onto it.");
     await refreshPallets();
     return render();
   }

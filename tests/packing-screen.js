@@ -117,6 +117,17 @@ function rest(url, body) {
   await shot('9-door-status.png');
   ok(/No Access stickers found for SFD - Pattani/.test(await page.textContent('.pane')), 'warns that Pattani has no Access stickers');
 
+  // Tools 3.39 (Andrew 20 Dec): Waiting for Clearance until an admin clears it on the portal
+  ok(/Waiting for Clearance/.test(await page.textContent('.side .o.on')) && /Waiting for Clearance/.test(await page.textContent('.next')), 'not cleared: Waiting for Clearance on the list and the pane');
+  await shot('10-waiting-for-clearance.png');
+  await scan(L(5001, '4')[0]);
+  ok(/Waiting for Clearance/.test(await toast()) && sql(`select count(*) from pack_marks`) === '0', 'a scan on an uncleared pallet is refused, nothing ticked: ' + await toast());
+  await page.click('tr[data-row] [data-pass="on"]'); await page.waitForTimeout(500);
+  ok(sql(`select count(*) from pack_marks`) === '0', 'a tap on an uncleared pallet ticks nothing');
+  sql(`update pallets set cleared_at = now(), cleared_by = 'Andrew'; update pack_state set revision = revision + 1`);
+  await page.waitForTimeout(5000);
+  ok(!/Waiting for Clearance/.test(await page.textContent('.side .o.on')) && (await nextNo()) === '1', 'cleared on the portal: the screen opens for loading within seconds');
+
   // load in order
   await scan(L(5001, '4')[0]);
   ok(/on the pallet/.test(await toast()) && (await nextNo()) === '2', 'scan 4A ticks row 1, next is 2: ' + await toast());
@@ -132,6 +143,12 @@ function rest(url, body) {
   ok(/not on any open pallet/.test(await toast()), 'an unknown sticker is refused');
   await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(700);
   ok(/Only a door with no sticker/.test(await toast()) && (await nextNo()) === '2', 'tapping a door that has a sticker is refused: ' + await toast());
+  // an order added on the portal takes the clearance off at once (trigger), back on when cleared again
+  sql(`insert into dealer_orders(id, dealer_id, order_ref, status, form) values (md5('late')::uuid, ${lit(dealer)}, 'SFD - Late', 'ready_to_ship', '{"rows":[]}'::jsonb); insert into pallet_orders(order_id, pallet_id, position) values (md5('late')::uuid, ${lit(uid('P1'))}, 9)`);
+  await page.waitForTimeout(5000);
+  ok(/Waiting for Clearance/.test(await page.textContent('.next')) && /2 already on stay ticked/.test(await page.textContent('.next')), 'an order added after clearing: Waiting for Clearance again, ticks kept');
+  sql(`delete from pallet_orders where order_id = md5('late')::uuid; delete from dealer_orders where id = md5('late')::uuid; update pallets set cleared_at = now(); update pack_state set revision = revision + 1`);
+  await page.waitForTimeout(5000);
   await scan(L(5001, '4')[1]);
   // the rest of the loading in packing list order
   const order = await page.$$eval('tr[data-row]', e => e.map(x => x.getAttribute('data-row')));
