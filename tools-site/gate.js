@@ -18,7 +18,12 @@
   function save(s){ session=s; try{ s?localStorage.setItem(SESSION,JSON.stringify(s))
                                      :localStorage.removeItem(SESSION); }catch(e){} }
 
+  /* Tools 3.41, Andrew 20 Dec: shop employees with no email address sign
+     in with a sign in name. Their login is stored as name@shop.gidc.ca (an
+     address nothing is ever sent to), so a name with no @ gets that ending. */
   function signIn(email, password){
+    email = String(email || '').trim().toLowerCase();
+    if(email && email.indexOf('@') < 0) email = email + '@shop.gidc.ca';
     return fetch(CONFIG.supabaseUrl+'/auth/v1/token?grant_type=password',{
       method:'POST',headers:{apikey:CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
       body:JSON.stringify({email:email,password:password})})

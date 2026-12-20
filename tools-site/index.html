@@ -200,9 +200,11 @@ a.tile:active{transform:translateY(0)}
   <div class="grid gated" id="grid"></div>
   <div id="signin">
     <h2>Sign in</h2>
-    <p class="sub">Use the same email and password as the measurement app.</p>
-    <label for="si-u">Email</label>
-    <input id="si-u" type="email" autocapitalize="none" autocomplete="username">
+    <p class="sub">Use the same email and password as the measurement app. Shop logins with
+       no email use their sign in name.</p>
+    <label for="si-u">Email or sign in name</label>
+    <input id="si-u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"
+           autocomplete="username">
     <label for="si-p">Password</label>
     <input id="si-p" type="password" autocomplete="current-password">
     <button id="si-go">Sign in</button>
@@ -552,6 +554,16 @@ function showSignedIn(me){
    not an administrator: the database decides that, not this page. */
 var PEOPLE = {open:false, rows:[], dealers:[], editing:null, pending:{}, verify:null};
 
+/* Tools 3.41, Andrew 20 Dec: shop employees with no email address. The
+   No Email tick on the add form takes a sign in name and a password typed
+   here, because there is no mailbox for an invitation. The login is stored
+   as <sign in name>@shop.gidc.ca, nothing is ever sent there, and it counts
+   as confirmed from the start. Set password on their row replaces the
+   Password link. Anybody with an email still chooses their own password. */
+var SHOP_END = '@shop.gidc.ca';
+function isShop(email){ return /@shop\.gidc\.ca$/i.test(String(email || '')); }
+function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$/i, ''); }
+
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
@@ -747,12 +759,17 @@ function drawPeople(loading, err){
     h += '<tr>' +
       (editing
         ? '<td class="who"><input id="eu-name" type="text" value="' + esc(u.name || '') + '">' +
-          '<input id="eu-email" type="email" autocapitalize="none" value="' +
-            esc(u.email || '') + '"></td>'
+          (isShop(u.email)
+            ? '<input id="eu-email" type="text" autocapitalize="none" title="Sign in name" value="' +
+              esc(signInName(u.email)) + '"></td>'
+            : '<input id="eu-email" type="email" autocapitalize="none" value="' +
+              esc(u.email || '') + '"></td>')
         : '<td class="who"><b>' + esc(u.name || '—') + '</b>' +
           (self ? ' <span class="sub">(you)</span>' : '') +
           (u.active === false ? ' <span class="sub">stood down</span>' : '') +
-          '<span class="mail">' + esc(u.email || '—') + '</span></td>') +
+          '<span class="mail">' + (isShop(u.email)
+            ? 'Sign in name: ' + esc(signInName(u.email)) + ' (no email)'
+            : esc(u.email || '—')) + '</span></td>') +
       /* Your own team access is not yours to change here: one slip and the
          last administrator is gone. */
       '<td data-l="Team access">' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
@@ -770,7 +787,8 @@ function drawPeople(loading, err){
                 esc(u.id) + '">' + dealerOptions(u.dealer_id || '') + '</select>' : '') +
       '</div></td>' +
       (PEOPLE.verify !== null
-        ? '<td data-l="Address">' + (u.email_verified ? '<span class="ok">Confirmed</span>'
+        ? '<td data-l="Address">' + (isShop(u.email) ? '<span class="sub">No email</span>'
+                                     : u.email_verified ? '<span class="ok">Confirmed</span>'
                                      : '<span class="sub">Not yet</span>') + '</td>'
         : '') +
       (PEOPLE.seen ? seenCell(PEOPLE.seen[u.id]) : '') +
@@ -779,8 +797,11 @@ function drawPeople(loading, err){
         ? '<button class="mini go" data-usave="' + esc(u.id) + '">Save</button>' +
           '<button class="mini" data-ucancel="1">Cancel</button>'
         : '<button class="mini" data-uedit="' + esc(u.id) + '">Edit</button>' +
-          '<button class="mini" data-reset="' + esc(u.id) + '" title="Emails them a link ' +
-            'to choose a password">Password link</button>' +
+          (isShop(u.email)
+            ? '<button class="mini" data-setpw="' + esc(u.id) + '" title="No email, so you ' +
+              'type their new password">Set password</button>'
+            : '<button class="mini" data-reset="' + esc(u.id) + '" title="Emails them a link ' +
+              'to choose a password">Password link</button>') +
           (self && !(PEOPLE.verify !== null && !u.email_verified) ? '' :
             '<details class="more"><summary class="mini">More</summary><div class="menu">' +
             (PEOPLE.verify !== null && !u.email_verified
@@ -799,7 +820,14 @@ function drawPeople(loading, err){
 
   h += '<div class="add"><div class="row">' +
     '<div><label>Full name</label><input id="nu-name" type="text" placeholder="Sanchita Kaur"></div>' +
-    '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>' +
+    '<div><label class="tick" style="margin-top:22px"><input id="nu-noemail" type="checkbox"' +
+      (PEOPLE.noEmail ? ' checked' : '') + '> No Email, Skip Verification</label></div>' +
+    (PEOPLE.noEmail
+      ? '<div><label>Sign in name</label><input id="nu-signin" type="text" autocapitalize="none" ' +
+          'autocorrect="off" spellcheck="false" placeholder="mike.s"></div>' +
+        '<div><label>Password</label><input id="nu-pw" type="text" autocapitalize="none" ' +
+          'autocorrect="off" spellcheck="false" placeholder="6 or more"></div>'
+      : '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>') +
     '<div><label>Team access</label><select id="nu-team">' +
       options(TEAM_PICK, TEAM_LABEL, 'user', 'None') + '</select></div>' +
     (hasTechCol() ? '<div><label>Measure Tech</label><label class="tick"><input id="nu-tech" type="checkbox"> ' +
@@ -808,10 +836,14 @@ function drawPeople(loading, err){
       options(DEALER_PICK, DEALER_LABEL, '', 'None') + '</select></div>' +
     '<div><label>For which dealer</label><select id="nu-dealer">' + dealerOptions('') +
       '</select></div>' +
-    '<div><button class="mini go" data-add="1">Send the invitation</button></div>' +
+    '<div><button class="mini go" data-add="1">' +
+      (PEOPLE.noEmail ? 'Make the login' : 'Send the invitation') + '</button></div>' +
     '</div><p class="note ' + (PEOPLE.msg && PEOPLE.msg.good ? 'ok' : 'bad') + '" id="nu-msg">' +
       esc(PEOPLE.msg ? PEOPLE.msg.text : '') + '</p>' +
-    '<p class="note">They get an email with a link to choose their own password, and ' +
+    '<p class="note">No Email, Skip Verification is for shop employees with no email ' +
+    'address: type a sign in name and a password, tell them both, and they sign in with ' +
+    'the name instead of an email. Nothing is emailed and no confirmation is needed. ' +
+    'Set password on their row changes it. Otherwise: they get an email with a link to choose their own password, and ' +
     'following it confirms their address. The link works once and runs out after a while; ' +
     'Password link on their row sends a fresh one. Team access opens this site and the ' +
     'measurement app. Tick Measure Tech for anybody who does final measures, on top of ' +
@@ -834,7 +866,7 @@ function rowOf(id){ return PEOPLE.rows.filter(function(x){ return x.id === id; }
 
 document.addEventListener('click', function(e){
   var t = e.target.closest && e.target.closest('[data-reset],[data-verify],[data-verifyall],' +
-          '[data-require],[data-uedit],[data-ucancel],[data-usave],[data-rm],[data-add],[data-active]');
+          '[data-require],[data-uedit],[data-ucancel],[data-usave],[data-rm],[data-add],[data-active],[data-setpw]');
   if(!t || !PEOPLE.open) return;
   var d = t.dataset;
   function busy(label){ t.disabled = true; t.textContent = label; }
@@ -878,6 +910,19 @@ document.addEventListener('click', function(e){
     userAction({action:'reset', id:d.reset}, 'send that link')
       .then(function(){ drawPeople(); peopleMsg('A link to choose a password has gone to ' +
         (r.email || 'them') + '.', true); })
+      .catch(function(err){ drawPeople(); peopleMsg(err.message); });
+    return;
+  }
+  if(d.setpw !== undefined){
+    var sp = rowOf(d.setpw);
+    var pw = prompt('New password for ' + (sp.name || 'this login') + ' (sign in name ' +
+                    signInName(sp.email) + '). At least 6 characters.');
+    if(pw === null) return;
+    if(pw.length < 6) return peopleMsg('The password has to be at least 6 characters');
+    busy('Saving…');
+    userAction({action:'set_password', id:d.setpw, password:pw}, 'set that password')
+      .then(function(){ drawPeople(); peopleMsg('Password changed for ' + (sp.name || 'them') +
+        '. Sign in name: ' + signInName(sp.email) + '.', true); })
       .catch(function(err){ drawPeople(); peopleMsg(err.message); });
     return;
   }
@@ -941,10 +986,28 @@ document.addEventListener('click', function(e){
   }
 
   if(d.add !== undefined){
-    var name = $('nu-name').value.trim(), email = $('nu-email').value.trim();
+    var name = $('nu-name').value.trim();
     var team = $('nu-team').value, drole = $('nu-dealerrole').value, dealer = $('nu-dealer').value;
     var ntech = !!($('nu-tech') && $('nu-tech').checked);
     if(name.length < 2) return peopleMsg('Give the person a name');
+    if(PEOPLE.noEmail){
+      var sname = $('nu-signin').value.trim().toLowerCase(), spw = $('nu-pw').value;
+      if(!/^[a-z0-9][a-z0-9._-]{1,29}$/.test(sname))
+        return peopleMsg('A sign in name is 2 to 30 letters or numbers, no spaces');
+      if(spw.length < 6) return peopleMsg('The password has to be at least 6 characters');
+      if(drole) return peopleMsg('A login with no email cannot have dealer access');
+      if(!team && !ntech) return peopleMsg('Give them team access');
+      busy('Saving…');
+      userAction({action:'create', no_email:true, name:name, sign_in:sname, password:spw,
+                  role:team, measure_tech: ntech}, 'create that login')
+        .then(function(){ PEOPLE.noEmail = false; loadPeople();
+          peopleMsg('Login made for ' + name + '. Sign in name: ' + sname +
+                    '. Give them the password you typed.', true); })
+        .catch(function(err){ t.disabled = false; t.textContent = 'Make the login';
+                              peopleMsg(err.message); });
+      return;
+    }
+    var email = $('nu-email').value.trim();
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return peopleMsg('That is not an email address');
     if(!team && !drole && !ntech) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
     if(drole && !dealer) return peopleMsg('Choose which dealer their dealer access is for');
@@ -963,6 +1026,16 @@ document.addEventListener('click', function(e){
 document.addEventListener('change', function(e){
   var t = e.target, d = t.dataset || {};
   if(!PEOPLE.open) return;
+  if(t.id === 'nu-noemail'){
+    /* Keep what was already typed in the rest of the form. */
+    var keep = {name: $('nu-name').value, team: $('nu-team').value,
+                tech: !!($('nu-tech') && $('nu-tech').checked)};
+    PEOPLE.noEmail = !!t.checked; drawPeople();
+    $('nu-name').value = keep.name; $('nu-team').value = keep.team;
+    if($('nu-tech')) $('nu-tech').checked = keep.tech;
+    if(PEOPLE.noEmail){ $('nu-dealerrole').value = ''; }
+    return;
+  }
   var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick;
   if(!id) return;
   var u = rowOf(id), change;
