@@ -262,7 +262,7 @@ function Read-Snapshot {
         astragal = Bool $l["DoorAstragal"]; flush_bolt = Bool $l["DoorFlushBolt"]; mag_catch = Bool $l["DoorMagCatch"]
         bump_stops = Bool $l["DoorBumpStops"]; bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
         valance = Num $l["DoorValanceLength"]
-        floor_strip = $(if ($l.Table.Columns.Contains("DoorAddFloorStrip")) { Bool $l["DoorAddFloorStrip"] } else { $false })   # Andrew 20 Dec: drawn under bypass doors
+        floor_strip = $(if ($l.ContainsKey("DoorAddFloorStrip")) { Bool $l["DoorAddFloorStrip"] } else { $false })   # Andrew 20 Dec: drawn under bypass doors
         handle_type_id = $hid; handle_type = $handles[$hid]; bore = Bool $l["DoorBoreHandleHole"]
         router = Bool $l["DoorCutOnRouter"]; router_stop = Bool $l["DoorRouterStop"]
         jamb = Bool $l["DoorJamb"]; jamb_thick = Str $l["DoorJambThickness"]
