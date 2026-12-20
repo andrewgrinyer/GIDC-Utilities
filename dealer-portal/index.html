@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.36 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.37 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -2072,11 +2072,13 @@ async function loadPallets(){
        Read from the pallets table itself, beside pallet_totals, so this works
        whatever that view lists; soft, like the rest: no columns, no status. */
     try{
-      const c = await sb("/rest/v1/pallets?select=id,cleared_at,cleared_by,packed_at,packed_by", {headers: headers()});
+      const c = await sb("/rest/v1/pallets?select=id,cleared_at,cleared_by,packed_at,packed_by,weight_lbs,weight_by,weight_at", {headers: headers()});
       if(c.ok){
         const by = {}; (await c.json()).forEach(x => { by[x.id] = x; });
         pallets.forEach(p => { const x = by[p.id]; if(x){ p.cleared_at = x.cleared_at; p.cleared_by = x.cleared_by;
-          p.packed_at = x.packed_at; p.packed_by = x.packed_by; p.clearKnown = true; } });
+          p.packed_at = x.packed_at; p.packed_by = x.packed_by; p.clearKnown = true;
+          /* 2.37: the weight the shop typed on the Packing screen */
+          p.weight_lbs = x.weight_lbs; p.weight_by = x.weight_by; p.weight_at = x.weight_at; } });
         const going = pallets.filter(p => p.clearKnown && !p.packed_at && !p.closed_at).map(p => p.id);
         if(going.length){
           const m = await sb("/rest/v1/pack_marks?select=pallet_id&state=eq.ok&pass=eq.on&pallet_id=in.(" +
@@ -6136,7 +6138,12 @@ function renderPallets(){
     if(p.clearKnown && !ship){
       h += p.packed_at
         ? '<div class="note ok" style="margin:10px 0"><div><b>Packed</b> ' + esc(fmtWhen(p.packed_at)) +
-          (p.packed_by ? " by " + esc(p.packed_by) : "") + ".</div></div>"
+          (p.packed_by ? " by " + esc(p.packed_by) : "") + ". " +
+          /* 2.37, Andrew 20 Dec: weighed by the shop, used for the customs papers */
+          (p.weight_lbs != null
+            ? "<b>Weight " + esc(String(p.weight_lbs)) + " lbs</b>" + (p.weight_by ? " (" + esc(p.weight_by) + ")" : "") +
+              ", used as Shipment lbs on the customs papers."
+            : "Waiting for the shop to type its weight on the Packing screen.") + "</div></div>"
         : p.cleared_at
         ? '<div class="note info" style="margin:10px 0"><div><b>Cleared for Packing</b> ' + esc(fmtWhen(p.cleared_at)) +
           (p.cleared_by ? " by " + esc(p.cleared_by) : "") + ". The shop can pack it" +
@@ -6919,8 +6926,12 @@ async function openInvoicing(palletId, btn){
         grossWt: "", palletCt: "1", entryNo: "", containerNo: ""}};
     /* 2.18: coming back to a pallet, the shipment details are the ones its
        customs papers were last made with, so the weights can be corrected */
+    /* 2.37, Andrew 20 Dec: the weight the shop typed once the pallet was
+       packed starts Shipment lbs (one pallet). Papers made after that weighing
+       keep their own figures below, so a correction made here stands. */
+    if(p.weight_lbs != null){ state.inv.customs.grossWt = String(p.weight_lbs); state.inv.customs.palletCt = "1"; }
     const lastCus = customsLast(palletId);
-    if(lastCus && lastCus.fields){
+    if(lastCus && lastCus.fields && !(p.weight_at && lastCus.created_at && new Date(lastCus.created_at) < new Date(p.weight_at))){
       ["shipTo","shipDate","shipVia","waybill","grossWt","palletCt","entryNo","containerNo"].forEach(k => {
         if(lastCus.fields[k] != null && lastCus.fields[k] !== "") state.inv.customs[k] = lastCus.fields[k];
       });

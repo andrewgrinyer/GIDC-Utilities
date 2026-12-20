@@ -51,6 +51,13 @@
 --                       changed pallet is never packed against an old list.
 --    The first time this runs, pallets the shop had already started (any
 --    tick) or packed are marked cleared so work in hand is not stopped.
+--
+--  PALLET WEIGHT (Tools 3.40 + dealer portal 2.37, Andrew 20 Dec 2026)
+--    Once every door is on and checked, the Packing screen asks the shop for
+--    the pallet's weight (whole pallet, in lbs, as the customs papers' Shipment
+--    lbs). pack_weight() keeps it on the dealer portal pallet
+--    (pallets.weight_lbs, weight_by, weight_at) and the portal's Invoice
+--    pallet screen starts its Shipment lbs from it.
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
@@ -114,6 +121,10 @@ begin
   end if;
 end $$;
 alter table public.pallets add column if not exists cleared_by text;
+-- Tools 3.40: the weight the shop puts in once the pallet is packed
+alter table public.pallets add column if not exists weight_lbs numeric;
+alter table public.pallets add column if not exists weight_by text;
+alter table public.pallets add column if not exists weight_at timestamptz;
 
 create table if not exists public.pack_marks (
   id              bigserial primary key,
@@ -182,6 +193,7 @@ begin
            'id', p.id, 'name', p.name, 'built_on', p.built_on,
            'packed_at', p.packed_at, 'packed_by', p.packed_by,
            'cleared_at', p.cleared_at, 'cleared_by', p.cleared_by,
+           'weight_lbs', p.weight_lbs, 'weight_by', p.weight_by, 'weight_at', p.weight_at,
            'dealer', (select x.name from dealers x where x.id = p.dealer_id),
            'orders', (select coalesce(jsonb_agg(jsonb_build_object(
                          'id', d.id, 'order_ref', d.order_ref, 'customer_name', d.customer_name,
@@ -334,6 +346,30 @@ begin
 end $$;
 revoke all on function public.pallet_clear(uuid, boolean) from public, anon;
 grant execute on function public.pallet_clear(uuid, boolean) to authenticated;
+
+-- ---------- 8. the pallet's weight (Tools 3.40, Andrew 20 Dec 2026) ----------
+-- The shop types it once the pallet is packed (every door on and checked).
+-- It can be typed again to correct it; the newest wins.
+create or replace function public.pack_weight(p_pallet uuid, p_lbs numeric)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; pal pallets;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  select * into pal from pallets where id = p_pallet;
+  if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
+  if pal.packed_at is null then
+    return jsonb_build_object('ok', false, 'message', 'Weigh pallet ' || coalesce(pal.name, '') || ' once every door is on and checked');
+  end if;
+  if p_lbs is null or p_lbs < 20 or p_lbs > 5000 then
+    return jsonb_build_object('ok', false, 'message', 'Type the whole pallet''s weight in pounds (20 to 5000)');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  update pallets set weight_lbs = round(p_lbs, 1), weight_by = who, weight_at = now() where id = p_pallet;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'lbs', round(p_lbs, 1));
+end $$;
+revoke all on function public.pack_weight(uuid, numeric) from public, anon;
+grant execute on function public.pack_weight(uuid, numeric) to authenticated;
 
 -- An order added to, taken off or moved on a pallet that is not packed
 -- takes that pallet's clearance off, and the Packing screen hears at once.

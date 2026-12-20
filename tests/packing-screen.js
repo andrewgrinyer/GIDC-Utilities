@@ -186,6 +186,21 @@ function rest(url, body) {
   ok(/is packed/.test(await toast()), 'last check packs the pallet: ' + await toast());
   ok(sql(`select packed_at is not null from pallets where name = 'SFD 1218-1'`) === 't', 'the portal pallet has a Packed time');
   ok(/Packed/.test(await page.textContent('.side .o.on')), 'the pallet list shows Packed');
+  // Tools 3.40 (Andrew 20 Dec): once packed, the screen asks for the weight
+  ok(/Weigh It/.test(await page.textContent('.side .o.on')) && !!(await page.$('#wt')), 'packed: Packed, Weigh It chip and a weight box');
+  ok(await page.evaluate(() => document.activeElement && document.activeElement.id === 'wt'), 'the weight box has the cursor');
+  await page.keyboard.type('41');
+  await page.waitForTimeout(5200);   // the screen redraws itself meanwhile
+  ok(await page.inputValue('#wt') === '41' && await page.evaluate(() => document.activeElement.id === 'wt'), 'what is typed survives the screen redrawing');
+  await page.keyboard.type('2.5');
+  await shot('11-weigh-the-pallet.png');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(1200);
+  ok(/weighs 412.5 lbs/.test(await toast()), 'Enter saves it: ' + await toast());
+  ok(sql(`select weight_lbs || ' ' || weight_by from pallets where name = 'SFD 1218-1'`) === '412.5 Kevin', 'kept on the portal pallet with who typed it');
+  ok(/Weight 412.5 lbs/.test(await page.textContent('.next')) && /Packed/.test(await page.textContent('.side .o.on')) && !/Weigh It/.test(await page.textContent('.side .o.on')), 'shows the weight; chip back to Packed');
+  await page.click('[data-wtedit]'); await page.fill('#wt', '9'); await page.click('[data-wtsave]'); await page.waitForTimeout(900);
+  ok(/20 to 5000/.test(await toast()) && sql(`select weight_lbs from pallets where name = 'SFD 1218-1'`) === '412.5', 'a silly weight is refused, the old one stays');
+  await page.click('[data-wtcancel]'); await page.waitForTimeout(300);
   await shot('7-packed-built.png');
   await scan(L(5001, '2')[0]);
   ok(/already packed/.test(await toast()), 'scanning a packed pallet says so');

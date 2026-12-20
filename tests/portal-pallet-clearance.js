@@ -47,6 +47,9 @@ const ME = {id:'a1', name:'Andrew', role:'admin', active:true, email_verified_at
         if(NOCOLS) return j({message:'column pallets.cleared_at does not exist'}, 400);
         return j(Object.values(DB));
       case '/rest/v1/pack_marks': return j(MARKS);
+      /* enough of a price list for Invoice pallet to open */
+      case '/rest/v1/wholesale_prices': return j([{style:'Kingston', size_key:"6'8|Hollow", price:150}]);
+      case '/rest/v1/wholesale_extras': return j([{key:'reRail', amount:20}]);
       case '/rest/v1/rpc/pallet_clear': {
         const a = JSON.parse(q.postData()); CALLS.push(a);
         DB[a.p_pallet].cleared_at = a.p_clear ? '2026-12-20T14:05:00Z' : null;
@@ -60,7 +63,7 @@ const ME = {id:'a1', name:'Andrew', role:'admin', active:true, email_verified_at
   await page.evaluate(id => localStorage.setItem('gidc:session', JSON.stringify(
     {access_token:'x', refresh_token:'y', user:{id, email:'a@gidc.ca'}})), ME.id);
   await page.goto('http://localhost:8718/'); await page.waitForSelector('tr[data-open]');
-  ok(/2\.36/.test(await page.evaluate(() => BUILD)), 'build 2.36');
+  ok(/2\.37/.test(await page.evaluate(() => BUILD)), 'build 2.37');
   await page.click('button[data-pallets]');
   await page.click('[data-palopen="P1"]');
   const head = () => page.textContent('.pal-card:has([data-palopen="P1"]) .pal-h .nm');
@@ -91,6 +94,18 @@ const ME = {id:'a1', name:'Andrew', role:'admin', active:true, email_verified_at
   DB.P1.packed_at = '2026-12-20T15:00:00Z'; DB.P1.packed_by = 'Kevin'; DB.P1.cleared_at = '2026-12-20T14:05:00Z';
   await page.evaluate(async () => { await refreshPallets(); render(); });
   ok(/Packed/.test(await head()) && /Packed.*by Kevin/.test(await card()) && !(await page.$('[data-palclear="P1"]')), 'packed: Packed chip, no clearance button');
+  // 2.37: the weight the shop typed shows, and starts Shipment lbs on Invoice pallet
+  DB.P1.weight_lbs = 412.5; DB.P1.weight_by = 'Kevin'; DB.P1.weight_at = '2026-12-20T15:02:00Z';
+  await page.evaluate(async () => { await refreshPallets(); render(); });
+  ok(/Weight 412.5 lbs.*Kevin/.test(await card()), 'packed note shows the weight and who');
+  await page.click('button[data-invopen="P1"]');
+  await page.waitForFunction(() => state.inv && state.inv.customs, null, {timeout: 8000}).catch(() => {});
+  const cus = await page.evaluate(() => state.inv && state.inv.customs && [state.inv.customs.grossWt, state.inv.customs.palletCt, state.inv.customs.make]);
+  console.log('     customs on Invoice pallet: ' + JSON.stringify(cus));
+  ok(cus && cus[0] === '412.5' && cus[1] === '1', 'Invoice pallet starts Shipment lbs at 412.5, 1 pallet');
+  if(SHOTS) await page.screenshot({path:path.join(SHOTS, 'portal-4-invoice-weight.png')});
+  await page.click('button[data-pallets]').catch(() => {});
+  await page.evaluate(() => { state.inv = null; state.view = 'pallets'; render(); });
   NOCOLS = true;
   await page.evaluate(async () => { await refreshPallets(); render(); });
   ok(!/Waiting for Clearance|Cleared for Packing/.test(await card()) && !(await page.$('[data-palclear]')), 'a database without packing.sql 3.39 shows no clearance at all');

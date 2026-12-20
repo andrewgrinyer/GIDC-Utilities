@@ -362,6 +362,7 @@ not an error, which hid two silent failures. An RPC without
 - sql/packing.sql: pallets.cleared_at / cleared_by, can_clear_pallet() (admin only), pallet_clear(pallet, clear) RPC, pack_mark and pack_done refuse an uncleared pallet, trigger pallet_orders_unclear: an order added, taken off or moved on a pallet that is not packed takes its clearance off (ticks already made stay). On the run that adds the column only, pallets already packed or with any tick were marked cleared ("Already packing when clearance began").
 - The portal reads the clearance from the pallets table itself (pallet_totals is not in the repo, so its columns are unknown) and pack_marks for the Packing chip; a database without the columns shows nothing.
 - Tests: sql/tests/packing.sh, tests/packing-screen.js, tests/portal-pallet-clearance.js.
+- Pallet weight (Tools 3.40 + portal 2.37, Andrew 20 Dec): once a pallet is packed (every door checked) the Packing screen asks for the whole pallet's weight in lbs (pack_weight, 20 to 5000, can be changed; pallets.weight_lbs, weight_by, weight_at). The portal shows it on the pallet and Invoice pallet starts Shipment lbs from it with Pallets 1, unless customs papers were made after the weighing (those figures win, as 2.18).
 
 ## 5. Open items
 

@@ -70,6 +70,8 @@ select set_config('request.jwt.claim.sub', md5('admin3')::uuid::text, false);
 select pallet_clear(md5('p1')::uuid, false)->>'cleared' as taken_off;
 select pallet_clear(md5('p1')::uuid, true)->>'ok' as cleared_third;
 select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
+\echo -- Tools 3.40: weighing before it is packed is refused
+select pack_weight(md5('p1')::uuid, 400)->>'message' wt0;
 \echo -- tick on: 15372, again (already), a check before on (refused), an order not on the pallet (refused)
 select pack_mark(md5('p1')::uuid, 'on', 'k:0:A', md5('o1')::uuid, 15372, '15372')->>'ok' a;
 select pack_mark(md5('p1')::uuid, 'on', 'k:0:A', md5('o1')::uuid, 15372, '15372')->>'message' b;
@@ -83,8 +85,11 @@ select pack_done(md5('p1')::uuid, 3)->>'message' h;
 select pack_mark(md5('p1')::uuid, 'check', 'k:0:B', md5('o1')::uuid, 15373, '15373')->>'ok' i;
 select pack_mark(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, null, '15374')->>'ok' j;
 select pack_done(md5('p1')::uuid, 3)->>'message' k;
+\echo -- Tools 3.40: weight after packing: too small refused, 412.25 kept as 412.3 by Kevin
+select pack_weight(md5('p1')::uuid, 5)->>'message' wt1;
+select pack_weight(md5('p1')::uuid, 412.25)->>'lbs' wt2;
 reset role;
-select name, packed_at is not null as packed, packed_by from pallets where name = 'SFD 1';
+select name, packed_at is not null as packed, packed_by, weight_lbs, weight_by from pallets where name = 'SFD 1';
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
 \echo -- a packed pallet refuses more ticks; taking an on back while checked is refused; undoing a check opens it again
