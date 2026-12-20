@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.39 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.40 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -9912,7 +9912,8 @@ function fillUploadDb(xml, order, zip){
       D: r.qty == null || r.qty === "" ? "" : r.qty,
       /* Access holds 0 and 0 on every GDL line */
       E: gdlRow ? 0 : (core == null ? "" : core),
-      F: gdlRow ? 0 : (thick == null ? "" : thick),
+      /* Andrew 20 Dec: thickness 1 3/8 on every GDL door (0 is an Access error) */
+      F: gdlRow ? (lookUp(data, "1.375 Hollow", 3, 4, 300) || "1 3/8 \"") : (thick == null ? "" : thick),
       G: 1,
       H: prodId === 1 ? 1 : ((prodId === 2 || prodId === 3) ? 15 : 0),
       I: typeId,
@@ -10421,6 +10422,9 @@ function awLine(r, i, order, house){
   const t = numOr0(lookUp(tp.data, r.doorType, 8, 3, 300, TYPE_ALIAS));
   const core = lookUp(tp.data, r.productType, 3, 3, 300);
   const thick = lookUp(tp.data, r.productType, 3, 4, 300);
+  /* Andrew 20 Dec: every GDL door is Order Slab Thickness 1 3/8 (0 gives an
+     Access error you cannot leave); the same value the 1 3/8 interior doors carry */
+  const gdlThick = lookUp(tp.data, "1.375 Hollow", 3, 4, 300) || "1 3/8 \"";
   /* mixed door picks (Quotation Utility Mix Door Types): the line takes door A */
   const mix = house && Array.isArray(ex.mix) && ex.mix.length > 1 ? ex.mix : null;
   const styleSrc = mix && mix[0].style ? mix[0].style : r.doorStyle;
@@ -10520,7 +10524,7 @@ function awLine(r, i, order, house){
   const line = {
     row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
     location: r.location || "", doorType: r.doorType || "", typeId: t,
-    productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
+    productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? String(gdlThick) : (thick || ""),
     qty: doorsFor(r),
     openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: gdlLine ? lessH(sz.orderH) : sz.orderH,
     manualW: sz.manualW, manualH: sz.manualH,
@@ -10538,7 +10542,8 @@ function awLine(r, i, order, house){
     routerStop: !!(house && awYes(ex.routerStop)),   // Quotation Utility only; dealers always off (Andrew 14 Dec)
     handleType: hd.type, handleGroup: hd.group, handle: hd.handle, trim: hd.trim, handleFinish: hd.finish,
     frameColour: gdl ? awNone(ex.frameColour) : "", insertType: insert ? insert[0] : "", insertColour: insert ? insert[1] : "",
-    reRail: yes(r.reRail), reStile: yes(r.reStile),
+    /* Andrew 20 Dec: re rail and re stile never apply to GDL doors */
+    reRail: !gdlLine && yes(r.reRail), reStile: !gdlLine && yes(r.reStile),
     hingeQty: house && swing ? hq : null, hingeSize: house && swing ? hg.size : null, hingeRadius: house && swing ? hg.radius : null,
     bumpStops: !!(house && bump),
     bumpL: house && bump ? less(awN(f.bumpL)) : null, bumpR: house && bump ? less(awN(f.bumpR)) : null,
