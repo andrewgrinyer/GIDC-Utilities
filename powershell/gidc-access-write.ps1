@@ -86,6 +86,7 @@ param(
   [switch] $NoWrite,
   [switch] $NoRun,
   [switch] $FoldersBackfill,     # portal 2.41: order form into the folder for live writes made before it
+  [string[]] $BackfillOrderNos = @(),   # only these Access job numbers (Andrew 20 Dec: just CIN Blaske 5308)
   # test only, refused unless -TestDatabase: stop part way inside the transaction
   [int] $FailAfterLines = -1,    # throw, as a dropped connection or error would
   [int] $PauseAfterLines = -1    # wait inside the transaction so the test can kill the program
@@ -808,6 +809,7 @@ function Backfill-Folders {
     if (-not $rep.result -or [string]$rep.result.target -ne "live" -or -not $rep.result.order_id -or $rep.result.order_form) { continue }
     $id = [string]$rep.id
     if ($seen[$id]) { continue }
+    if ($BackfillOrderNos.Count -and $BackfillOrderNos -notcontains [string]$rep.result.order_no) { continue }
     $planFile = $f.FullName -replace '\.reported\.json$', '.json'
     if (Test-Path -LiteralPath $planFile) {
       $pl = (Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 | ConvertFrom-Json).plan

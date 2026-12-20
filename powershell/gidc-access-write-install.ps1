@@ -28,7 +28,7 @@
 #              folders of DEALER orders and save the order form into
 #              the order folder (made when missing) for live writes made before
 # =====================================================================
-param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $FoldersBackfill)
+param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $FoldersBackfill, [string] $BackfillOrderNos = '')
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
 $name = 'access write'
@@ -95,6 +95,6 @@ if (-not $env:GIDC_KPI_KEY -and -not [Environment]::GetEnvironmentVariable('GIDC
 if ($FoldersBackfill) {
   if (-not $env:GIDC_KPI_KEY) { $env:GIDC_KPI_KEY = [Environment]::GetEnvironmentVariable('GIDC_KPI_KEY', 'Machine') }
   Write-Host 'Order forms into the order folders for live writes made before portal 2.41:' -ForegroundColor Cyan
-  & powershell.exe -ExecutionPolicy Bypass -NoProfile -File 'C:\GIDC\gidc-access-write.ps1' -FoldersBackfill
+  & powershell.exe -ExecutionPolicy Bypass -NoProfile -File 'C:\GIDC\gidc-access-write.ps1' -FoldersBackfill -BackfillOrderNos $(if ($BackfillOrderNos) { $BackfillOrderNos } else { throw 'Give -BackfillOrderNos (Access job numbers) with -FoldersBackfill' })
 }
 Write-Host 'Done. Log: C:\GIDC\logs\jobs\access write.log and C:\GIDC\logs\access-write.log.' -ForegroundColor Green
