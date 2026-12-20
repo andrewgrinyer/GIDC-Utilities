@@ -298,7 +298,12 @@ begin
     'panel_count',   doors,                      -- the portal works the panels out when it saves
     'files',         '[]'::jsonb,
     'created_at',    now(),
-    'created_by_name', 'Measurement app',
+    -- Andrew 19 Dec: Placed By is the person signed in to the Quotation
+    -- Utility: the one pressing Send to Dealer Portal, else the job's owner
+    'created_by_name', coalesce(nullif(trim((select p.name from public.profiles p where p.id = auth.uid())), ''),
+                                nullif(trim(j.owner_name), ''),
+                                nullif(trim((select p.name from public.profiles p where p.id = j.owner)), ''),
+                                'Quotation Utility'),
     -- 10 Dec: the live table needs created_by, and the hourly sync and the
     -- SQL editor have no login: the person pressing the button, else the
     -- rep who owns the job, else the first administrator

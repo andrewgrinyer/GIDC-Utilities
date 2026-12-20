@@ -1,5 +1,5 @@
-// Final Measure 1.29.1 (Andrew 19 Dec 2026): Add Pine (interior bypass on by default,
-// GDL off unless ticked, never the Glissade line), Add Floor Strip (bypass), bump stops
+// Final Measure 1.29.1/1.29.2 (Andrew 19 Dec 2026): Add Pine (GDL only, off unless ticked,
+// never the Glissade line; not asked on an interior bypass, Access always ticks it there), Add Floor Strip (bypass), bump stops
 // on by default everywhere they exist; nothing is taken off in Final Measure (the Access
 // writer does it). And: a confirmed, saved order turns the screen green, Order
 // Submitted, then the job list. Fake Supabase, nothing leaves the machine.
@@ -50,18 +50,20 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   // interior bypass: six sizes in, then the options
   await open('5');
   await page.evaluate(() => { const f = curR().final = curR().final || {}; Object.assign(f, {wT: '60', wM: '60', wB: '60', hL: '81', hM: '80.75', hR: '81.25'}); threeToOpening(curR()); render(); });
-  check('bypass: Add Pine on, Floor Strip off, Bump Stops on by default', await on('addPine') === 'yes' && await on('floorStrip') === 'no' && await on('bumpStops') === 'yes',
+  check('bypass: no Add Pine (Access ticks it), Floor Strip off, Bump Stops on by default', await on('addPine') === 'none' && await on('floorStrip') === 'no' && await on('bumpStops') === 'yes',
     [await on('addPine'), await on('floorStrip'), await on('bumpStops')]);
   let f = await fin();
   check('bypass: bump stops are the side heights less 3/4" with no tap', f.bumpL === '80.25' && f.bumpR === '80.5', f);
   await page.click('[data-set="floorStrip"][data-v="yes"]');
   await page.click('[data-set="floorStrip"][data-v="yes"]');   // a second tap keeps Yes
-  await page.click('[data-set="addPine"][data-v="no"]');
   f = await fin();
-  check('bypass: floorStrip yes and addPine no saved; nothing taken off here (opening height 80.75, bump stops as before)',
-    f.floorStrip === 'yes' && f.addPine === 'no' && f.openH === '80.75' && f.bumpL === '80.25' && f.bumpR === '80.5', f);
+  check('bypass: floorStrip yes saved, no addPine; nothing taken off here (opening height 80.75, bump stops as before)',
+    f.floorStrip === 'yes' && f.addPine == null && f.openH === '80.75' && f.bumpL === '80.25' && f.bumpR === '80.5', f);
+  const bt = await page.innerText('#app');
+  check('bypass with floor strip: bump stops show 1/2" less (79 3/4, 80) with the 3/4" pine and 1/2" floor strip noted',
+    /Bump stop, left\s*79 3\/4" left height less 3\/4" pine, 1\/2" floor strip/.test(bt) && /Bump stop, right\s*80" right height less 3\/4" pine, 1\/2" floor strip/.test(bt), bt.slice(-1500));
   const ch = await page.evaluate(() => changes(curR()));
-  check('bypass: the review lists the floor strip and no pine', ch.some(t => /Floor strip added/.test(t)) && ch.includes('No pine'), ch);
+  check('bypass: the review lists the floor strip, nothing about pine', ch.some(t => /Floor strip added/.test(t)) && !ch.some(t => /pine/i.test(t)), ch);
   if(process.env.SHOTS) await page.locator('.card', {hasText: 'Floor strip'}).screenshot({path: path.join(process.env.SHOTS, 'fm-bypass-options.png')});
   await page.click('[data-set="bumpStops"][data-v="no"]');
   f = await fin();
@@ -94,6 +96,28 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   check('saved to the portal first', saves.length > 0 && !!(saves[saves.length - 1].p_fm || {}).confirmedAt, saves.length);
   await page.waitForSelector('[data-open="m1"]', {timeout: 5000}).catch(() => {});
   check('then back on the job list by itself', !!(await page.$('[data-open="m1"]')) && !(await page.$('#submitted')), await page.evaluate(() => state.view));
+  // 1.29.2, Andrew 19 Dec: the new options must not squeeze the bypass drawing (iPad portrait):
+  // nothing else in the drawing's half, floor strip on or off, bump stops on, handle being changed
+  { const c2 = await b.newContext(devices['iPad (gen 7)']); const p2 = await c2.newPage();
+    await p2.route('https://baakegbtuygtldksmant.supabase.co/**', async route => {
+      const u = new URL(route.request().url()); const j = x => route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(x)});
+      if(u.pathname === '/rest/v1/profiles') return j([{name:'Kevin Tech', role:null, measure_tech:true}]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_orders') return j([JSON.parse(JSON.stringify(O))]);
+      if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(O)));
+      return j([]); });
+    await p2.goto('http://localhost:8749/');
+    await p2.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
+    await p2.goto('http://localhost:8749/'); await p2.waitForSelector('[data-open="m1"]'); await p2.click('[data-open="m1"]'); await p2.waitForSelector('#dock');
+    const hs = [];
+    for(const st of ['no', 'yes']){
+      const m = await p2.evaluate(st => { state.i = state.order.form.rows.findIndex(r => r.opening === '5'); const r = state.order.form.rows[state.i];
+        r.final = {floorStrip: st, handle: 'changed', wT: '60', wM: '60', wB: '60', hL: '81', hM: '80.75', hR: '81.25'}; threeToOpening(r); state.view = 'door'; render();
+        const t = document.querySelector('.three'), col = t.closest('.tcol');
+        return {kids: col ? col.children.length : -1, h: t.offsetHeight, scroll: document.documentElement.scrollHeight, inner: innerHeight}; }, st);
+      check('iPad portrait bypass, floor strip ' + st + ': the drawing keeps its half to itself (' + m.h + 'px) and the screen does not scroll', m.kids === 1 && m.h >= 600 && m.scroll <= m.inner + 1 && (!hs.length || hs[0] === m.h), m); hs.push(m.h);
+    }
+    if(process.env.SHOTS) await p2.screenshot({path: path.join(process.env.SHOTS, 'fm-ipad-portrait-bypass-strip.png')});
+    await c2.close(); }
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();
