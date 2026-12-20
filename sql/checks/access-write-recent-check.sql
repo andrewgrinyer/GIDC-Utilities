@@ -3,8 +3,8 @@
 -- Names are masked: every lower case letter prints as x, so only the shape shows.
 select jsonb_agg(x order by (x->>'id')::bigint desc) as result from (
   select jsonb_build_object(
-    'id', j.id, 'kind', j.kind, 'status', j.status, 'at', j.created_at, 'order', j.order_id,
-    'house', j.plan -> 'house', 'testOnly', j.plan -> 'testOnly', 'target', j.result ->> 'target',
+    'id', j.id, 'kind', j.kind, 'status', j.status, 'at', j.done_at, 'order', j.order_id,
+    'house', j.plan -> 'house', 'accessOrderId', j.plan -> 'accessOrderId', 'parentAccessOrderId', j.plan -> 'parentAccessOrderId', 'testOnly', j.plan -> 'testOnly', 'target', j.result ->> 'target',
     'est', j.result ->> 'estimate_no', 'job', j.result ->> 'order_no', 'access_order', j.result ->> 'order_id',
     'msg', regexp_replace(coalesce(j.message, ''), '[a-z]', 'x', 'g'),
     'client', (select jsonb_object_agg(k, regexp_replace(coalesce(v #>> '{}', ''), '[a-z]', 'x', 'g'))
