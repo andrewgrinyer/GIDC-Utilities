@@ -149,7 +149,8 @@ jobs:
             src="supabase/functions/$fn"
             if [ ! -f "$src/index.ts" ]; then echo "::error::$src/index.ts is not on branch $BRANCH"; fail=1; continue; fi
             exists=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)] | length')
-            vjwt=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)][0].verify_jwt // "new"')
+            # jq's // treats false as missing, so read it with an explicit null check
+            vjwt=$(echo "$live" | jq -r --arg s "$fn" '[.[] | select(.slug == $s)][0] | if . == null then "new" else (.verify_jwt | tostring) end')
             echo "Live: $([ "$exists" = 1 ] && echo "yes, version $(echo "$live" | jq -r --arg s "$fn" '.[] | select(.slug == $s) | .version'), verify JWT $vjwt" || echo "not yet created")"
             rec=$(/tmp/q.sh "select commit_hash from gidc_ops.install_log where kind='function' and name='$fn' order by at desc limit 1;" | jq -r 'if type == "array" then (.[0].commit_hash // empty) else empty end')
             SAFE=no
@@ -180,9 +181,9 @@ jobs:
             rm -rf /tmp/dep && mkdir -p /tmp/dep/supabase/functions && cp -r "$src" /tmp/dep/supabase/functions/
             echo "project_id = \"$PROJECT_REF\"" > /tmp/dep/supabase/config.toml
             flag=""; [ "$vjwt" = false ] && flag="--no-verify-jwt"
-            # A NEW function with an empty no-verify-jwt file beside index.ts is
-            # created with Verify JWT off (it checks its own key). Live ones keep theirs.
-            if [ "$exists" != 1 ] && [ -f "$src/no-verify-jwt" ]; then flag="--no-verify-jwt"; vjwt=false; fi
+            # A function with an empty no-verify-jwt file beside index.ts always
+            # gets Verify JWT off (it checks its own key). Others keep theirs.
+            if [ -f "$src/no-verify-jwt" ]; then flag="--no-verify-jwt"; vjwt=false; fi
             if (cd /tmp/dep && npx --yes "$SUPABASE_CLI" functions deploy "$fn" --remote="$PROJECT_REF" --use-api --yes $flag); then
               /tmp/q.sh "insert into gidc_ops.install_log(kind,name,commit_hash,branch) values ('function','$fn','$HEAD','$(echo "$BRANCH" | sed "s/'/''/g")'); select 1;" > /dev/null
               echo "Installed $fn (verify JWT kept as $vjwt)."
