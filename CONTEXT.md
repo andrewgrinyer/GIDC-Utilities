@@ -344,6 +344,12 @@ not an error, which hid two silent failures. An RPC without
 - ACCESS IS NOT WRITTEN YET (Andrew 18 Dec: he tests first). Next: a server step, the 16 Dec way, that writes finish_marks state new into DoorOrders.DoorProductionStatusID when every panel of a line has reached the step.
 - Tests: sql/tests/finishing.sh after; tests/finishing-screen.js drives the page against that local database.
 
+### Door status history (Tools 3.37, Andrew 20 Dec 2026)
+- Access has no history of DoorProductionStatusID, so who and when lives in Supabase: `door_history` (sql/door-history.sql), one row per change, never edited; a take back is its own row (undo true). Triggers on cut_scans, finish_marks, pack_marks, pallets.packed_at, cut_miscuts, door_status_writes (the server's writes, by "Server (from the screens)") and cut_orders (a status the office changed in Access by hand, by "Office (Access)", seen by the cutting sync; only orders in the cut schedule window). cut_scans rows are cleared after 120 days; the history is not.
+- Andrew's answers (20 Dec): dashboard by person and totals; count doors (stickers), a bifold pair is 2; Painted = the Paint step, Passed QC its own line; Packed = a door on the second (check) scan; remakes = Mis Cut Reorder (cutting) and QC fail to Repaint (painting), Quality Hold is not a remake; a remake counts against who cut or painted that door; office changes in Access logged; day, week, month in the Production section.
+- `door_history_kpi(from, to)` rebuilds kpi_daily rows (dim = person, Toronto day, entered_by "door history") for doors_cut, doors_painted, doors_qc, doors_packed, remakes, remakes_cut, remakes_paint, after every change. From 20 Dec 2026 (door_history_from()) these replace the numbers typed on the Daily Production page, which is retired; typed days before stay.
+- Tests: sql/tests/door-history.sh.
+
 ## 5. Open items
 
 - Rotate the service role key pasted in a transcript in September.
