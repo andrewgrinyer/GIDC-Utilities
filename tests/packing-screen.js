@@ -117,6 +117,17 @@ function rest(url, body) {
   await shot('9-door-status.png');
   ok(/No Access stickers found for SFD - Pattani/.test(await page.textContent('.pane')), 'warns that Pattani has no Access stickers');
 
+  // Tools 3.39 (Andrew 20 Dec): Waiting for Clearance until an admin clears it on the portal
+  ok(/Waiting for Clearance/.test(await page.textContent('.side .o.on')) && /Waiting for Clearance/.test(await page.textContent('.next')), 'not cleared: Waiting for Clearance on the list and the pane');
+  await shot('10-waiting-for-clearance.png');
+  await scan(L(5001, '4')[0]);
+  ok(/Waiting for Clearance/.test(await toast()) && sql(`select count(*) from pack_marks`) === '0', 'a scan on an uncleared pallet is refused, nothing ticked: ' + await toast());
+  await page.click('tr[data-row] [data-pass="on"]'); await page.waitForTimeout(500);
+  ok(sql(`select count(*) from pack_marks`) === '0', 'a tap on an uncleared pallet ticks nothing');
+  sql(`update pallets set cleared_at = now(), cleared_by = 'Andrew'; update pack_state set revision = revision + 1`);
+  await page.waitForTimeout(5000);
+  ok(!/Waiting for Clearance/.test(await page.textContent('.side .o.on')) && (await nextNo()) === '1', 'cleared on the portal: the screen opens for loading within seconds');
+
   // load in order
   await scan(L(5001, '4')[0]);
   ok(/on the pallet/.test(await toast()) && (await nextNo()) === '2', 'scan 4A ticks row 1, next is 2: ' + await toast());
@@ -132,6 +143,12 @@ function rest(url, body) {
   ok(/not on any open pallet/.test(await toast()), 'an unknown sticker is refused');
   await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(700);
   ok(/Only a door with no sticker/.test(await toast()) && (await nextNo()) === '2', 'tapping a door that has a sticker is refused: ' + await toast());
+  // an order added on the portal takes the clearance off at once (trigger), back on when cleared again
+  sql(`insert into dealer_orders(id, dealer_id, order_ref, status, form) values (md5('late')::uuid, ${lit(dealer)}, 'SFD - Late', 'ready_to_ship', '{"rows":[]}'::jsonb); insert into pallet_orders(order_id, pallet_id, position) values (md5('late')::uuid, ${lit(uid('P1'))}, 9)`);
+  await page.waitForTimeout(5000);
+  ok(/Waiting for Clearance/.test(await page.textContent('.next')) && /2 already on stay ticked/.test(await page.textContent('.next')), 'an order added after clearing: Waiting for Clearance again, ticks kept');
+  sql(`delete from pallet_orders where order_id = md5('late')::uuid; delete from dealer_orders where id = md5('late')::uuid; update pallets set cleared_at = now(); update pack_state set revision = revision + 1`);
+  await page.waitForTimeout(5000);
   await scan(L(5001, '4')[1]);
   // the rest of the loading in packing list order
   const order = await page.$$eval('tr[data-row]', e => e.map(x => x.getAttribute('data-row')));
@@ -169,6 +186,21 @@ function rest(url, body) {
   ok(/is packed/.test(await toast()), 'last check packs the pallet: ' + await toast());
   ok(sql(`select packed_at is not null from pallets where name = 'SFD 1218-1'`) === 't', 'the portal pallet has a Packed time');
   ok(/Packed/.test(await page.textContent('.side .o.on')), 'the pallet list shows Packed');
+  // Tools 3.40 (Andrew 20 Dec): once packed, the screen asks for the weight
+  ok(/Weigh It/.test(await page.textContent('.side .o.on')) && !!(await page.$('#wt')), 'packed: Packed, Weigh It chip and a weight box');
+  ok(await page.evaluate(() => document.activeElement && document.activeElement.id === 'wt'), 'the weight box has the cursor');
+  await page.keyboard.type('41');
+  await page.waitForTimeout(5200);   // the screen redraws itself meanwhile
+  ok(await page.inputValue('#wt') === '41' && await page.evaluate(() => document.activeElement.id === 'wt'), 'what is typed survives the screen redrawing');
+  await page.keyboard.type('2.5');
+  await shot('11-weigh-the-pallet.png');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(1200);
+  ok(/weighs 412.5 lbs/.test(await toast()), 'Enter saves it: ' + await toast());
+  ok(sql(`select weight_lbs || ' ' || weight_by from pallets where name = 'SFD 1218-1'`) === '412.5 Kevin', 'kept on the portal pallet with who typed it');
+  ok(/Weight 412.5 lbs/.test(await page.textContent('.next')) && /Packed/.test(await page.textContent('.side .o.on')) && !/Weigh It/.test(await page.textContent('.side .o.on')), 'shows the weight; chip back to Packed');
+  await page.click('[data-wtedit]'); await page.fill('#wt', '9'); await page.click('[data-wtsave]'); await page.waitForTimeout(900);
+  ok(/20 to 5000/.test(await toast()) && sql(`select weight_lbs from pallets where name = 'SFD 1218-1'`) === '412.5', 'a silly weight is refused, the old one stays');
+  await page.click('[data-wtcancel]'); await page.waitForTimeout(300);
   await shot('7-packed-built.png');
   await scan(L(5001, '2')[0]);
   ok(/already packed/.test(await toast()), 'scanning a packed pallet says so');

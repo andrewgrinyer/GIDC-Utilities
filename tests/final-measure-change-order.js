@@ -45,7 +45,7 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   await page.evaluate(() => localStorage.setItem('gidc:session', JSON.stringify({access_token:'x', refresh_token:'y', user:{id:'u1'}})));
   await page.goto('http://localhost:8747/');
   await page.waitForSelector('[data-open="m1"]'); await page.click('[data-open="m1"]'); await page.waitForSelector('#dock');
-  check('version 1.29', /Final Measure 1\.29/.test(await page.content()), null);
+  check('version 1.29 or later', /Final Measure 1\.(29|3\d)/.test(await page.content()), null);
   // every door counted as finished, so only the change order decides the Confirm button
   await page.evaluate(() => { window.todo = () => []; });
   // the tech changes door 1's handle finish at the house

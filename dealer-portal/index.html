@@ -198,6 +198,11 @@ h1{font-size:23px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em}
 .chip.ready_to_ship{background:var(--lgreen-soft);color:var(--lgreen)}
 .chip.shipped{background:var(--dgreen);color:#fff}
 .chip.on_hold{background:var(--red-soft);color:var(--red)}
+/* 2.36 cleared for packing: the status the shop's Packing screen shows too */
+.chip.pk_wait{background:var(--gold-soft);color:var(--gold)}
+.chip.pk_clear{background:var(--info-soft);color:var(--info)}
+.chip.pk_going{background:var(--purple-soft);color:var(--purple)}
+.chip.pk_done{background:var(--dgreen);color:#fff}
 /* the pallet an order is loaded on */
 .chip.pal{background:var(--rule-soft);color:#3C3C43;font-variant-numeric:tabular-nums}
 
@@ -556,6 +561,16 @@ td.chk{white-space:nowrap}
 .pill.amber{background:#FFF3CD;color:#633806}
 .pill.red{background:#FCEBEB;color:#791F1F}
 .pill.up{background:#1B3A5C;color:#fff}
+/* 2.35 Final Measure button and its popup (Grinyer orders only) */
+.pill.fm{background:#2E5F8A;color:#fff}
+#fmpop{position:fixed;inset:0;z-index:9000;background:rgba(10,20,30,.55);display:flex;align-items:center;justify-content:center}
+#fmpop[hidden]{display:none}
+#fmpop .fmbox{background:#fff;border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;
+  width:min(760px,96vw);height:min(940px,94vh);overflow:hidden}
+#fmpop .fmhd{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1B3A5C;color:#fff;font-weight:700}
+#fmpop .fmhd span{flex:1}
+#fmpop .fmhd .btn{min-height:30px;padding:0 10px;font-size:13px}
+#fmpop iframe{flex:1;border:0;width:100%;background:#F4F6F8}
 table.lines tr.detail td{background:#EBF4FF;white-space:normal;text-align:left;padding:0}
 .detwrap{display:flex;gap:26px;flex-wrap:wrap;padding:12px 14px}
 .detgrid{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-content:start;font-size:11px}
@@ -1049,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.34 · 19 Dec 2026";
+const BUILD  = "Dealer portal 2.38 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -2052,7 +2067,28 @@ async function loadPallets(){
       sb("/rest/v1/pallet_orders?select=order_id,pallet_id,position", {headers: headers()})
     ]);
     if(!a.ok || !b.ok) return {pallets: [], rows: []};
-    return {pallets: await a.json(), rows: await b.json()};
+    const pallets = await a.json(), rows = await b.json();
+    /* 2.36 CLEARED FOR PACKING (Andrew 20 Dec)
+       Read from the pallets table itself, beside pallet_totals, so this works
+       whatever that view lists; soft, like the rest: no columns, no status. */
+    try{
+      const c = await sb("/rest/v1/pallets?select=id,cleared_at,cleared_by,packed_at,packed_by,weight_lbs,weight_by,weight_at", {headers: headers()});
+      if(c.ok){
+        const by = {}; (await c.json()).forEach(x => { by[x.id] = x; });
+        pallets.forEach(p => { const x = by[p.id]; if(x){ p.cleared_at = x.cleared_at; p.cleared_by = x.cleared_by;
+          p.packed_at = x.packed_at; p.packed_by = x.packed_by; p.clearKnown = true;
+          /* 2.37: the weight the shop typed on the Packing screen */
+          p.weight_lbs = x.weight_lbs; p.weight_by = x.weight_by; p.weight_at = x.weight_at; } });
+        const going = pallets.filter(p => p.clearKnown && !p.packed_at && !p.closed_at).map(p => p.id);
+        if(going.length){
+          const m = await sb("/rest/v1/pack_marks?select=pallet_id&state=eq.ok&pass=eq.on&pallet_id=in.(" +
+                             going.join(",") + ")", {headers: headers()});
+          if(m.ok){ const on = {}; (await m.json()).forEach(x => { on[x.pallet_id] = (on[x.pallet_id] || 0) + 1; });
+            pallets.forEach(p => { p.packOn = on[p.id] || 0; }); }
+        }
+      }
+    }catch(_){}
+    return {pallets, rows};
   }catch(_){ return {pallets: [], rows: []}; }
 }
 const palletOf = id => state.palletOrders.find(p => p.order_id === id) || null;
@@ -4373,6 +4409,47 @@ function orderPrice(rows){
 const money = n => (n == null || !isFinite(n)) ? "S/O"
   : "$" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
 
+/* ---------------- Glissade and GDL Wood (2.38) ----------------
+   Andrew 20 Dec: GDL doors on Grinyer orders came out with the Product
+   and Door Type cells blank, and the upload sent Access a style, product
+   and model of 0. The Quotation Utility names them correctly ("GDL",
+   "GDL ByPass", "Glissade Square Style 4"); the portal's lists and its
+   copy of the order form simply never had them. These are offered on
+   Grinyer orders only. The ids are Access's own, read from def_DoorStyles
+   on 20 Dec (Access spells Glassade Square and Midori): product type 3 is
+   GDL Aluminum, which includes Economy (Andrew 20 Dec: follow Access), and
+   2 is GDL Wood. Glissade carries its style number as the Model. */
+const GDL_STYLE_BASE = [
+  ["Glissade Square", 27, 3], ["Glissade Swept", 28, 3], ["Glissade Bifold", 29, 3]
+];
+const GDL_STYLE_ONE = {
+  "economy (no warranty)": [93, 3],
+  "select": [20, 2], "awamori": [21, 2], "madori": [22, 2], "midori": [22, 2],
+  "shochu": [23, 2], "chuhai": [24, 2], "malai": [25, 2], "soba": [26, 2]
+};
+const GDL_LISTS = {
+  productType: ["GDL"],
+  doorType: ["GDL ByPass", "GDL BiFold"],
+  doorStyle: [].concat(
+    ...GDL_STYLE_BASE.map(([n]) => [1,2,3,4,5,6,7,8,9].map(k => n + " Style " + k)),
+    ["Economy (No Warranty)", "Malai", "Madori", "Select", "Chuhai", "Shochu", "Awamori", "Soba"])
+};
+/* {styleId, prodId, model} for a GDL style name, or null */
+function gdlStyle(name){
+  const s = String(name == null ? "" : name).trim().toLowerCase().replace(/\s+/g, " ");
+  if(!s) return null;
+  const m = /^gl[ai]ss?ade (square|swept|bifold) style (\d)$/.exec(s);
+  if(m){
+    const b = GDL_STYLE_BASE.find(x => x[0].toLowerCase() === "glissade " + m[1]);
+    return {styleId: b[1], prodId: b[2], model: m[2]};
+  }
+  const one = GDL_STYLE_ONE[s];
+  return one ? {styleId: one[0], prodId: one[1], model: ""} : null;
+}
+/* every name a stored line may carry, and the names a picker offers here */
+const allItems  = list => (LISTS[list] || []).concat(GDL_LISTS[list] || []);
+const pickItems = list => houseOrder(state.order) ? allItems(list) : (LISTS[list] || []);
+
 /* ---------------- searchable picker ---------------- */
 const COMBO_LISTS = ["location","doorStyle"];
 /* a location can be anything the dealer calls it; a door style has to be one
@@ -4418,7 +4495,7 @@ const nameOut = (list, v) => (named(list) && v && DNAMES[list][v]) || v || "";
 const nameIn  = (list, v) => (named(list) &&
   DBACK[list][String(v == null ? "" : v).trim().toLowerCase()]) || v;
 /* a list as this dealer reads it */
-const namedList = list => (LISTS[list] || []).map(v => nameOut(list, v));
+const namedList = list => pickItems(list).map(v => nameOut(list, v));
 
 /* the door style on its own, which is what most of the page asks for */
 const styleOut = v => nameOut("doorStyle", v);
@@ -4438,7 +4515,7 @@ function comboResolve(list, raw){
     const part = Object.keys(back).filter(x => x.indexOf(q.toLowerCase()) === 0);
     if(part.length === 1) return back[part[0]];
   }
-  const items = LISTS[list] || [], lq = q.toLowerCase();
+  const items = pickItems(list), lq = q.toLowerCase();
   const exact = items.find(x => String(x).toLowerCase() === lq);
   if(exact) return exact;
   const starts = items.filter(x => String(x).toLowerCase().indexOf(lq) === 0);
@@ -4449,7 +4526,7 @@ function comboResolve(list, raw){
 }
 function comboPop(inp, showAll){
   const list = inp.dataset.combo, q = showAll ? "" : inp.value.trim().toLowerCase();
-  const items = named(list) ? namedList(list) : (LISTS[list] || []);
+  const items = named(list) ? namedList(list) : pickItems(list);
   const hits = q ? items.filter(x => String(x).toLowerCase().indexOf(q) !== -1) : items;
   const pop = inp.parentNode.querySelector(".combo-pop");
   let h = '<button type="button" class="combo-opt clear" data-comboval="">Leave blank</button>';
@@ -4498,7 +4575,10 @@ function combo(list, val, attrs){
    name while the thing read is theirs. Before this the text was the
    value, which is fine until the two differ. */
 function opts(list, val){
-  return '<option value=""></option>' + (LISTS[list] || []).map(x =>
+  /* 2.38: a stored word that is not on the list is still shown, never a blank cell */
+  const items = pickItems(list).slice();
+  if(val != null && String(val).trim() !== "" && items.map(String).indexOf(String(val)) === -1) items.push(val);
+  return '<option value=""></option>' + items.map(x =>
     '<option value="' + esc(x) + '"' + (String(x) === String(val) ? " selected" : "") +
     ">" + esc(nameOut(list, x)) + "</option>").join("");
 }
@@ -5968,6 +6048,19 @@ function palletShipped(p){
   return on.length > 0 && on.every(o => o.status === "shipped");
 }
 
+/* 2.36 the pallet's packing status, the same words the shop's Packing screen uses */
+function packChip(p, n){
+  if(!p.clearKnown || !n) return "";
+  if(p.packed_at) return ' <span class="chip pk_done">Packed</span>';
+  if(!p.cleared_at) return ' <span class="chip pk_wait">Waiting for Clearance</span>';
+  if(p.packOn) return ' <span class="chip pk_going">Packing</span>';
+  return ' <span class="chip pk_clear">Cleared for Packing</span>';
+}
+function fmtWhen(t){
+  try{ return new Date(t).toLocaleString("en-CA", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
+  catch(_){ return String(t); }
+}
+
 function renderPallets(){
   const all = state.pallets.slice();
   const shipped = all.filter(palletShipped);
@@ -6038,7 +6131,7 @@ function renderPallets(){
       '<div class="pal-h" data-palopen="' + p.id + '">' +
         '<span class="pal-tw" aria-hidden="true">' + (open ? "\u25be" : "\u25b8") + "</span>" +
         '<div><div class="nm">' + esc(p.name) +
-        (ship ? ' <span class="chip shipped">Shipped</span>' : "") +
+        (ship ? ' <span class="chip shipped">Shipped</span>' : packChip(p, on.length)) +
         (billed ? ' <span class="chip complete_invoiced">Invoiced ' + billed + " of " + on.length + "</span>" : "") +
         (drift ? ' <span class="chip on_hold">Customs papers out of date</span>'
                : cus ? ' <span class="chip ready_to_ship">Customs papers</span>'
@@ -6084,7 +6177,33 @@ function renderPallets(){
           "</div>";
       });
     }
+    /* 2.36, Andrew 20 Dec: the shop cannot scan a door onto this pallet
+       until it is cleared here, so a partial pallet is never packed */
+    if(p.clearKnown && !ship){
+      h += p.packed_at
+        ? '<div class="note ok" style="margin:10px 0"><div><b>Packed</b> ' + esc(fmtWhen(p.packed_at)) +
+          (p.packed_by ? " by " + esc(p.packed_by) : "") + ". " +
+          /* 2.37, Andrew 20 Dec: weighed by the shop, used for the customs papers */
+          (p.weight_lbs != null
+            ? "<b>Weight " + esc(String(p.weight_lbs)) + " lbs</b>" + (p.weight_by ? " (" + esc(p.weight_by) + ")" : "") +
+              ", used as Shipment lbs on the customs papers."
+            : "Waiting for the shop to type its weight on the Packing screen.") + "</div></div>"
+        : p.cleared_at
+        ? '<div class="note info" style="margin:10px 0"><div><b>Cleared for Packing</b> ' + esc(fmtWhen(p.cleared_at)) +
+          (p.cleared_by ? " by " + esc(p.cleared_by) : "") + ". The shop can pack it" +
+          (p.packOn ? " and has " + p.packOn + " on so far" : "") +
+          ". Adding or taking off an order takes the clearance off again.</div></div>"
+        : '<div class="note warn" style="margin:10px 0"><div><b>Waiting for Clearance.</b> The shop can see this pallet on the Packing screen ' +
+          "but cannot scan any door onto it until you press Clear for Packing. Clear it once every order for it is on." +
+          (p.packOn ? " " + p.packOn + " door" + (p.packOn === 1 ? " was" : "s were") + " already on before the orders changed." : "") +
+          "</div></div>";
+    }
     h += '<div class="row" style="margin:12px 0 2px;gap:8px;align-items:center">' +
+      (p.clearKnown && !ship && !p.packed_at
+        ? (p.cleared_at
+            ? '<button class="btn sm" data-palclear="' + p.id + '" data-palclearto="off">Take Clearance Off</button>'
+            : (on.length ? '<button class="btn sm primary" data-palclear="' + p.id + '" data-palclearto="on">Clear for Packing</button>' : ""))
+        : "") +
       '<button class="btn sm" data-palname="' + p.id + '">Rename</button>' +
       '<button class="btn sm" data-pallimit="' + p.id + '">Row limit</button>' +
       '<button class="btn sm" data-palxl="' + p.id + '">Packing list</button>' +
@@ -6717,7 +6836,7 @@ function oursFor(list, v, back){
   const s = String(v == null ? "" : v).trim();
   if(!s) return {name: "", ours: false};
   if(list === "doorStyle" && isCustomStyle(s)) return {name: s, ours: true};
-  const items = LISTS[list] || [];
+  const items = allItems(list);
   if(items.indexOf(s) !== -1) return {name: s, ours: true};
   const flat = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
   const loose = items.find(x => flat(x) === flat(s));
@@ -6851,8 +6970,12 @@ async function openInvoicing(palletId, btn){
         grossWt: "", palletCt: "1", entryNo: "", containerNo: ""}};
     /* 2.18: coming back to a pallet, the shipment details are the ones its
        customs papers were last made with, so the weights can be corrected */
+    /* 2.37, Andrew 20 Dec: the weight the shop typed once the pallet was
+       packed starts Shipment lbs (one pallet). Papers made after that weighing
+       keep their own figures below, so a correction made here stands. */
+    if(p.weight_lbs != null){ state.inv.customs.grossWt = String(p.weight_lbs); state.inv.customs.palletCt = "1"; }
     const lastCus = customsLast(palletId);
-    if(lastCus && lastCus.fields){
+    if(lastCus && lastCus.fields && !(p.weight_at && lastCus.created_at && new Date(lastCus.created_at) < new Date(p.weight_at))){
       ["shipTo","shipDate","shipVia","waybill","grossWt","palletCt","entryNo","containerNo"].forEach(k => {
         if(lastCus.fields[k] != null && lastCus.fields[k] !== "") state.inv.customs[k] = lastCus.fields[k];
       });
@@ -8981,7 +9104,8 @@ function renderOrder(){
     if(priced) groups.push(["Wholesale", "#3A7ABD", 1]);
     const cols = groups.reduce((n,g) => n + g[2], 0);
 
-    const CW = [30, 86].concat(locked ? [] : [28])
+    const fmOn = fmDoorOn(state.order);     // 2.35
+    const CW = [30, 86 + (fmOn ? 34 : 0)].concat(locked ? [] : [28])
       .concat(COLS.map(c => c[3]))
       .concat([62, 52, 62, 62, 62, 62, 56, 56, 56, 50, 66, 66,
                72, 72, 72, 72, 72, 72, 72, 72,
@@ -9082,6 +9206,9 @@ function renderOrder(){
                     : (c.any ? "check" : "ok")) +
              (state.expanded === r.id ? " ▴" : " ▾") + "</button>" +
              (prob && !locked ? '<button class="pill up" data-upsize="' + r.id + '">up</button>' : "") +
+             /* 2.35, Andrew 19 Dec: this door in Final Measure, in a popup */
+             (fmOn && String(r.opening || "").trim() ? '<button class="pill fm" data-fmdoor="' + esc(String(r.opening).trim()) +
+               '" title="Open door ' + esc(String(r.opening).trim()) + ' in Final Measure">FM</button>' : "") +
            "</td>" +
            (locked ? "" : '<td><button class="del" data-rm="' + r.id + '" title="Remove">&times;</button></td>');
 
@@ -9766,9 +9893,13 @@ function fillUploadDb(xml, order, zip){
     /* Data!H:J keyed on the door type */
     const typeId = numOr0(lookUp(data, r.doorType, 8, 3, 300, TYPE_ALIAS));
     /* Door Styles!B:K keyed on the style */
-    const styleId = numOr0(lookUp(styles, r.doorStyle, 2, 7, 300));
-    const prodId  = numOr0(lookUp(styles, r.doorStyle, 2, 9, 300));
-    const model   = lookUp(styles, r.doorStyle, 2, 10, 300);
+    let styleId = numOr0(lookUp(styles, r.doorStyle, 2, 7, 300));
+    let prodId  = numOr0(lookUp(styles, r.doorStyle, 2, 9, 300));
+    let model   = lookUp(styles, r.doorStyle, 2, 10, 300);
+    /* 2.38: Glissade and GDL Wood are not on the order form's style sheet */
+    const g = !styleId ? gdlStyle(r.doorStyle) : null;
+    if(g){ styleId = g.styleId; prodId = g.prodId; model = g.model || null; }
+    const gdlRow = prodId === 2 || prodId === 3;
     /* def_DoorColours keyed on productTypeId_paint. A custom colour is not in
        that list by definition, so it resolves to nothing, which is correct:
        the code and the name on the form are what the sprayer works from. */
@@ -9779,8 +9910,9 @@ function fillUploadDb(xml, order, zip){
       B: /^\d+$/.test(String(r.opening || "").trim()) ? Number(r.opening) : i + 1,
       C: r.location || "",
       D: r.qty == null || r.qty === "" ? "" : r.qty,
-      E: core == null ? "" : core,
-      F: thick == null ? "" : thick,
+      /* Access holds 0 and 0 on every GDL line */
+      E: gdlRow ? 0 : (core == null ? "" : core),
+      F: gdlRow ? 0 : (thick == null ? "" : thick),
       G: 1,
       H: prodId === 1 ? 1 : ((prodId === 2 || prodId === 3) ? 15 : 0),
       I: typeId,
@@ -10147,6 +10279,8 @@ function awLastName(order){
 const awIsHouse = (order, dealer) => !!((order && order.form && order.form.fromJob) ||
   (dealer && lc(dealer.slug) === GIDC_SLUG));
 /* Access door type families, by the order form's own type number */
+const AW_FLOOR_STRIP = 0.5;   // Andrew 19 Dec: floor strips are 1/2" thick
+const AW_PINE = 0.75;         // Andrew 19 Dec: Add Pine on a GDL door takes 3/4" off the height
 const AW_SWING = [1, 2, 7, 8], AW_BIFOLD = [3, 11], AW_BYPASS = [4], AW_BARN = [5],
       AW_POCKET = [6], AW_PIVOT = [9, 10];
 let awTpl = null;
@@ -10274,12 +10408,21 @@ function awLine(r, i, order, house){
   const mix = house && Array.isArray(ex.mix) && ex.mix.length > 1 ? ex.mix : null;
   const styleSrc = mix && mix[0].style ? mix[0].style : r.doorStyle;
   const styleName = isCustomStyle(styleSrc) ? (customStyleName(r) || "") : String(styleSrc || "").trim();
-  const styleId = numOr0(lookUp(tp.styles, styleSrc, 2, 7, 300));
-  const prodId = numOr0(lookUp(tp.styles, styleSrc, 2, 9, 300));
-  const model = lookUp(tp.styles, styleSrc, 2, 10, 300);
+  let styleId = numOr0(lookUp(tp.styles, styleSrc, 2, 7, 300));
+  let prodId = numOr0(lookUp(tp.styles, styleSrc, 2, 9, 300));
+  let model = lookUp(tp.styles, styleSrc, 2, 10, 300);
+  /* 2.38: Glissade and GDL Wood, from Access's own ids */
+  const gs = !styleId ? gdlStyle(styleSrc) : null;
+  if(gs){ styleId = gs.styleId; prodId = gs.prodId; model = gs.model || null; }
   /* Glissade (GDL) lines: Access holds Door Core 0 and Thickness 0 (every GDL line there) */
   const gdlLine = prodId === 2 || prodId === 3;
-  const paint = String(paintOf(r, order) || "").trim();
+  /* Andrew 19 Dec: a colour changed in Final Measure wins over the sold one
+     (it only reaches the line once the measure is confirmed) */
+  const finalPaint = String(((r.final || {}).paintColour) || "").trim();
+  let paint = String(paintOf(finalPaint ? Object.assign({}, r, {paintColour: finalPaint}) : r, order) || "").trim();
+  /* Andrew 19 Dec: STD White means the customer has not chosen a colour yet,
+     so the colour goes into Access blank */
+  if(/^std\.?\s*white$/i.test(paint)) paint = "";
   const paintId = numOr0(lookUp(tp.cols, prodId + "_" + (PAINT_ALIAS[loose(paint)] || paint), 1, 2, 200));
   /* DOOR NUMBERS ARE PERMANENT, and Access's Opening # is a whole number */
   const op = String(r.opening || "").trim();
@@ -10300,7 +10443,25 @@ function awLine(r, i, order, house){
   const hg = awHinge((r.final && r.final.hSize) || r.hSize, r.hRadius);
   const hq = awN((r.final && r.final.hQty) || r.hQty);
   const f = r.final || {};
-  const bump = f.bumpStops === "yes";
+  /* Andrew 19 Dec (Rosalee Williams): lengths measured in Final Measure mean
+     bump stops, unless the tech said no */
+  const bump = f.bumpStops === "yes" || (f.bumpStops !== "no" && (awN(f.bumpL) != null || awN(f.bumpR) != null));
+  /* Andrew 19 Dec: a floor strip (Final Measure) is 1/2" thick and takes that
+     much off the door length and the bump stops */
+  const strip = !!(house && (f.floorStrip === "yes" || f.floorStrip === true));
+  /* Add Pine (Andrew 19 Dec): ticked by default on an interior bypass, as Access
+     does; on a GDL door (never the Glissade line) it is a Final Measure option
+     that takes 3/4" off the door height */
+  const glissade = /gl[ai]ss?ade/i.test(styleName);
+  const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // always, no option (Andrew 19 Dec)
+             : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
+  const pineOff = pine && gdlLine ? AW_PINE : 0;
+  const byp = AW_BYPASS.indexOf(t) !== -1;
+  /* the middle door finger pulls tick: Final Measure's answer, else the sold one */
+  const midPulls = f.midPulls != null && f.midPulls !== "" ? (f.midPulls === "yes" || f.midPulls === true)
+                 : !!((r.sold || {}).midPulls === true || (r.sold || {}).midPulls === "true");
+  const less = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0));
+  const lessH = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0) - pineOff);
   const noteBits = [];
   const userNote = String(r.note || "").trim();
   if(userNote) noteBits.push(userNote);
@@ -10336,13 +10497,16 @@ function awLine(r, i, order, house){
   else if(!paintId) warn.push("paint \"" + paint + "\" is not on the order form's list: the server looks it up in Access by name");
   if(!styleId && styleName) warn.push("style \"" + styleName + "\" is not on the order form's list: the server looks it up in Access by name");
   if(swing && !lock) warn.push("no lock type in the Proliner file, so Bore Handle Hole is ticked");
+  if(strip) warn.push("floor strip: 1/2 inch off the door length and the bump stops");
+  if(pineOff) warn.push("Add Pine: 3/4 inch off the door height");
   const line = {
     row: r.id, opening: /^\d+$/.test(op) ? Number(op) : null, openingText: op,
     location: r.location || "", doorType: r.doorType || "", typeId: t,
     productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
     qty: doorsFor(r),
     openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
-    resizedW: sz.resizedW, resizedH: sz.resizedH, cutW: sz.cutW, cutH: sz.cutH,
+    resizedW: sz.resizedW, resizedH: sz.resizedH ? lessH(sz.resizedH) : sz.resizedH,
+    cutW: sz.cutW, cutH: sz.cutH ? lessH(sz.cutH) : sz.cutH,
     overlap: sz.overlap, rollers: sz.rollers,
     style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
     paint: paint, paintIdHint: paintId,
@@ -10357,12 +10521,22 @@ function awLine(r, i, order, house){
     reRail: yes(r.reRail), reStile: yes(r.reStile),
     hingeQty: house && swing ? hq : null, hingeSize: house && swing ? hg.size : null, hingeRadius: house && swing ? hg.radius : null,
     bumpStops: !!(house && bump),
-    bumpL: house && bump ? awN(f.bumpL) : null, bumpR: house && bump ? awN(f.bumpR) : null,
+    bumpL: house && bump ? less(awN(f.bumpL)) : null, bumpR: house && bump ? less(awN(f.bumpR)) : null,
+    addPine: pine,
+    /* Andrew 19 Dec, bypass hardware: one track; floor guides 1 for two doors,
+       2 for three or four; finger pulls 2, or 4 when a three door system has
+       the middle door finger pulls, 4 on four doors (rollers stay one set per door) */
+    tracks: house && byp ? 1 : null,
+    floorGuides: house && byp ? (doorsFor(r) <= 2 ? 1 : 2) : null,
+    fingerPulls: house && byp ? (doorsFor(r) >= 4 ? 4 : doorsFor(r) === 3 ? (midPulls ? 4 : 2) : 2) : null,
+    floorStrip: strip,
     valance: house && AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
     note: note,
     panels: awPanels(r, t, styleName, model == null ? "" : String(model)).map((p, k) => {
       if(!mix || !mix[k] || !mix[k].style) return p;
-      const sid = numOr0(lookUp(tp.styles, mix[k].style, 2, 7, 300)), md = lookUp(tp.styles, mix[k].style, 2, 10, 300);
+      const gk = gdlStyle(mix[k].style);
+      const sid = numOr0(lookUp(tp.styles, mix[k].style, 2, 7, 300)) || (gk ? gk.styleId : 0);
+      const md = lookUp(tp.styles, mix[k].style, 2, 10, 300) || (gk && gk.model ? gk.model : null);
       return Object.assign(p, {style: String(mix[k].style).trim(), styleIdHint: sid, model: md == null ? "" : String(md)});
     }),
     mixed: !!mix,
@@ -10395,7 +10569,12 @@ function accessPlan(order, dealer, dd, me, extras, parent){
   } else if(house){
     if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
   } else {
-    if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
+    /* Andrew 19 Dec (CIN Mayer): while the server writes only the TEST copy, an
+       order already linked to Access can still be tried there, as a TST copy */
+    if(order.access_order_id && !(state.awServer && state.awServer.target === "test"))
+      problems.push("already linked to an Access job, so it is already in Access");
+    else if(order.access_order_id)
+      warnings.push("already linked to Access job " + (order.access_order_no || order.access_order_id) + ", so this goes into the TEST copy only, with TST in front of the Last Name");
     const code = String(order.customer_name || "").trim();
     const last = awLastName(order);
     const no = awHouseNo(order.customer_addr);
@@ -10547,6 +10726,9 @@ function awPreviewHtml(p){
       (l.hingeQty != null || l.hingeSize != null ? row("Hinges", (l.hingeQty || "?") + " \u00d7 " + (l.hingeSize || "?") + '" R ' + (l.hingeRadius || "?"), "DoorHingeQuantity, Size, Radius") : "") +
       row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
       (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
+      row("Add Pine", !!l.addPine, "DoorAddPine") + row("Add Floor Strip", !!l.floorStrip, "DoorAddFloorStrip") +
+      (l.tracks != null ? row("# of Tracks", l.tracks, "DoorTrackNumber") + row("# of Floor Guides", l.floorGuides, "DoorFloorGuideNumber") +
+        row("# of Finger Pulls", l.fingerPulls, "DoorFingerPullNumber") : "") +
       (l.handleType || l.handle || l.handleFinish ? row("Handle", [l.handleType, l.handleGroup, l.handle, l.trim, l.handleFinish].filter(Boolean).join(", "),
         "DoorHandleTypeID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID, DoorHandleFinishID") : "") +
       (l.frameColour ? row("Frame Colour", l.frameColour, "DoorFrameColourID") : "") +
@@ -10659,7 +10841,9 @@ function awPoll(id){
     const j = (state.aw || {}).job;
     if(!j || ["queued", "taken"].indexOf(j.status) === -1){
       clearInterval(t);
-      if(j && j.status === "written" && j.result && j.result.order_id){
+      /* a TEST copy write never links the order (Andrew 19 Dec: re-accepting a
+         changed test order named the TEST job instead of the real one) */
+      if(j && j.status === "written" && j.result && j.result.order_id && !awIsTest(j)){
         state.order.access_order_id = j.result.order_id;
         if(j.result.order_no) state.order.access_order_no = j.result.order_no;
         await loadAccessLink(state.order);
@@ -10974,7 +11158,7 @@ async function downloadWorkbook(order){
 
 /* ---------------- events ---------------- */
 const CLICK_KEYS = ["tick","tickall","untick","addpallet","pallets","palrm","palname",
-                    "pallimit","paldel","palxl","packxl","packpdf","palopen","palall","palshipped","hideshipped",
+                    "pallimit","palclear","paldel","palxl","packxl","packpdf","palopen","palall","palshipped","hideshipped",
                     "open","new","back","filter","addrow","import","upsize","upsizeall",
                     "rm","save","submit","xlsx","adminsave","signout","comboval","tab","expand",
                 "users","adduser","genpw","askclose","step","adddealer","getfile","emailorder","pwfor","pwcancel","pwmake","pwsave","rmuser","reread",
@@ -10983,6 +11167,92 @@ const CLICK_KEYS = ["tick","tickall","untick","addpallet","pallets","palrm","pal
                 "alfind","allink","alunlink","alhand",
                 "uedit","usave","ucancel"];
 const CLICK_SEL = CLICK_KEYS.map(k => "[data-" + k + "]").join(",");
+
+/* 2.35 FINAL MEASURE, ONE DOOR, IN A POPUP (Andrew 19 Dec)
+ *
+ * On a Grinyer order made from a sold measurement job, each door has an FM
+ * button beside its check. It opens that door in the Final Measure app
+ * (finalmeasure.gidc.ca/#order=<id>&door=<door number>) in a popup over the
+ * order. Dealers never see it: only an administrator or a Grinyer login, and
+ * only on Grinyer's own orders. A split Part 2 is not a Final Measure job, so
+ * it has no button. Final Measure is its own app with its own sign in; the
+ * first time it may ask for it, and remembers it after that.
+ *
+ * Final Measure writes onto this same order. When it saves it tells this page,
+ * and only the fields Final Measure owns are brought in (the five line fields
+ * it may set, its final readings, the finalMeasure note, the change order and
+ * the status), so nothing typed here and not saved yet is lost, and a later
+ * save here does not put back the old sizes. */
+const FM_URL = "https://finalmeasure.gidc.ca/";
+const FM_ORIGIN = "https://finalmeasure.gidc.ca";
+const FM_LINE_FIELDS = ["width", "height", "hQty", "hSize", "paintColour", "final"];
+const fmDoorOn = o => !!(o && o.id && !o.split_of && o.form && o.form.fromJob && houseOrder(o) && (isAdmin() || isHouse()));
+const fmLinkFor = (o, door) => FM_URL + "#order=" + encodeURIComponent(o.id) + "&door=" + encodeURIComponent(door);
+function fmPop(){
+  let p = document.getElementById("fmpop");
+  if(p) return p;
+  p = document.createElement("div"); p.id = "fmpop"; p.hidden = true;
+  p.innerHTML = '<div class="fmbox" role="dialog" aria-label="Final Measure"><div class="fmhd"><span id="fmpop-t">Final Measure</span>' +
+    '<button class="btn sm" data-fmout="1" title="Open this door in its own browser tab">Open in New Tab</button>' +
+    '<button class="btn sm" data-fmclose="1">Close</button></div>' +
+    '<iframe id="fmpop-f" title="Final Measure" allow="camera; geolocation; clipboard-write"></iframe></div>';
+  document.body.appendChild(p);
+  return p;
+}
+function fmOpen(door){
+  const o = state.order; if(!fmDoorOn(o)) return;
+  const p = fmPop(), f = document.getElementById("fmpop-f"), url = fmLinkFor(o, door);
+  document.getElementById("fmpop-t").textContent = "Final Measure, " + (o.order_ref || "order") + ", Door " + door;
+  p.dataset.url = url;
+  /* the app stays loaded between doors (it may still be saving), so a second
+     door is only a new address after the # and opens straight away */
+  if(f.dataset.order === o.id && f.src) f.contentWindow.location.replace(url);
+  else { f.dataset.order = o.id; f.src = url; }
+  p.hidden = false;
+}
+function fmClose(){
+  const p = document.getElementById("fmpop"); if(p) p.hidden = true;
+  if(state.order && state.order.id) fmPull(state.order.id);
+}
+async function fmPull(id){
+  try{
+    const fresh = await loadOrder(id), o = state.order;
+    if(!o || o.id !== id || !fresh) return;
+    const ff = fresh.form || {}, byId = {};
+    (ff.rows || []).forEach(r => { if(r && r.id) byId[r.id] = r; });
+    let n = 0;
+    (o.form.rows || []).forEach(r => {
+      const x = byId[r.id]; if(!x) return;
+      FM_LINE_FIELDS.forEach(k => { if(JSON.stringify(r[k]) !== JSON.stringify(x[k])){ if(x[k] === undefined) delete r[k]; else r[k] = x[k]; n++; } });
+      setOpening(r);
+    });
+    ["finalMeasure", "changeOrder"].forEach(k => { if(JSON.stringify(o.form[k]) !== JSON.stringify(ff[k])){ if(ff[k] === undefined) delete o.form[k]; else o.form[k] = ff[k]; n++; } });
+    if(fresh.status && fresh.status !== o.status){ o.status = fresh.status; n++; }
+    if(n && state.view === "order") render();
+  }catch(err){ /* the order on screen stays as it is */ }
+}
+window.addEventListener("message", e => {
+  if(e.origin !== FM_ORIGIN || !e.data || e.data.gidcFinalMeasure !== "saved") return;
+  if(state.order && state.order.id === e.data.order) fmPull(e.data.order);
+});
+/* first, before the order's own click handling, so a submitted order's
+   "this is sealed" note never swallows it */
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-fmdoor],[data-fmclose],[data-fmout]");
+  const pop = document.getElementById("fmpop");
+  if(!t){
+    if(pop && !pop.hidden && e.target === pop){ e.stopPropagation(); fmClose(); }
+    return;
+  }
+  e.preventDefault(); e.stopPropagation();
+  if(t.dataset.fmdoor !== undefined) return fmOpen(t.dataset.fmdoor);
+  if(t.dataset.fmclose !== undefined) return fmClose();
+  if(t.dataset.fmout !== undefined && pop){ window.open(pop.dataset.url || FM_URL, "_blank", "noopener"); fmClose(); }
+}, true);
+document.addEventListener("keydown", e => {
+  const pop = document.getElementById("fmpop");
+  if(e.key === "Escape" && pop && !pop.hidden) fmClose();
+});
 
 document.addEventListener("click", async e => {
   /* While the are-you-sure panel is up it is the only thing that answers, so
@@ -11227,6 +11497,33 @@ document.addEventListener("click", async e => {
       method: "PATCH", headers: Object.assign(headers(true), {Prefer: "return=minimal"}),
       body: JSON.stringify({max_rows: n})});
     if(!r.ok) return toast("Could not change the limit");
+    await refreshPallets();
+    return render();
+  }
+  /* 2.36 CLEAR FOR PACKING (Andrew 20 Dec) */
+  if(d.palclear !== undefined){
+    const p = palletById(d.palclear); if(!p) return;
+    const turnOn = d.palclearto === "on", on = ordersOnPallet(p.id);
+    if(turnOn){
+      const ok = await sure({
+        title: "Clear " + p.name + " for packing?",
+        what: on.length + (on.length === 1 ? " order" : " orders") + " on it: " +
+              on.map(o => o.order_ref || o.customer_name || "an order").join(", ") + ".",
+        detail: "The shop can then scan these doors onto the pallet on the Packing screen. " +
+                "Only clear it when every order going on this pallet is on it. Adding or taking off an order later takes the clearance off.",
+        final: "",
+        choices: [{key: "yes", label: "Clear for Packing", cls: "primary"}]   // "yes" comes back as true
+      });
+      if(ok !== true) return;
+    }
+    const r = await sb("/rest/v1/rpc/pallet_clear", {method: "POST", headers: headers(true),
+      body: JSON.stringify({p_pallet: p.id, p_clear: turnOn})});
+    let j = null; try{ j = await r.json(); }catch(_){}
+    if(!r.ok) return toast(r.status === 404 ? "The database does not have pallet_clear yet. Run packing.sql."
+                                            : "Could not change it" + (j && j.message ? ": " + j.message : ""));
+    if(j && j.ok === false) return toast(j.message || "Could not change it");
+    toast(turnOn ? p.name + " is Cleared for Packing. The shop can pack it now."
+                 : p.name + " is Waiting for Clearance again. The shop cannot scan onto it.");
     await refreshPallets();
     return render();
   }

@@ -28,6 +28,13 @@
   DoorOrderPanelID, found through cut_orders by the order's Access link;
   only a row with no sticker in Access can be ticked by tapping its box
   (Andrew 18 Dec: the scan proves the door is there).
+  Tools 3.39 (Andrew 20 Dec 2026): a pallet can be seen but not scanned or
+  ticked until an admin presses Clear for Packing on it in the dealer portal,
+  so a partial pallet is never packed. Until then it shows Waiting for
+  Clearance. An order added to or taken off a pallet takes its clearance off.
+  Tools 3.40 (Andrew 20 Dec 2026): once every door is on and checked the
+  screen asks for the pallet's weight (whole pallet, lbs). It is kept on the
+  dealer portal pallet for the customs papers (pack_weight, pallets.weight_lbs).
   Everything is kept in Supabase (sql/packing.sql). A packed pallet's door lines go to
   Ready for Install in Access through the cutting server program (sql/door-status.sql, 19 Dec).
 -->
@@ -54,7 +61,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .o .n{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:6px}.o .m{color:#555;margin-top:2px}
 .o.on{border:3px solid #2563eb;background:#eff6ff}
 .chip{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff;white-space:nowrap}
-.c1{background:#64748b}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
+.c1{background:#64748b}.c5{background:#d97706}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
 .bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden;display:flex}.bar i{display:block;height:100%;background:#16a34a}.bar i.p{background:#7c3aed}
 .empty{color:#666;font-size:15px;padding:10px 4px}
 .pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
@@ -64,6 +71,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .steps span{border-radius:10px;padding:8px 12px;font-weight:800;font-size:15px;background:#e5e7eb;color:#6b7280;white-space:nowrap}
 .steps span.on{background:#2563eb;color:#fff}.steps span.on.p{background:#7c3aed}.steps span.done{background:#dcfce7;color:#166534}
 .next{background:#fff;border:4px solid #2563eb;border-radius:14px;padding:12px 16px;display:flex;gap:18px;align-items:center}
+.next.wait{border-color:#d97706;background:#fffbeb}.next.wait .big{color:#b45309}
 .next.chk{border-color:#7c3aed}.next.fin{border-color:#16a34a;background:#f0fdf4}
 .next .big{font-size:15px;font-weight:800;color:#2563eb;text-transform:uppercase;letter-spacing:.5px}
 .next.chk .big{color:#7c3aed}.next.fin .big{color:#16a34a}
@@ -135,6 +143,11 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
 }
 .nost{color:#991b1b;font-weight:700;font-size:12.5px}
 .foot{display:flex;gap:10px;align-items:center}
+.wt{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.wt input{width:150px;height:52px;font-size:26px;font-weight:800;border:3px solid #d97706;border-radius:10px;padding:4px 10px;font-family:inherit}
+.wt button{border:0;border-radius:10px;font-weight:800;font-size:18px;padding:14px 18px;cursor:pointer;font-family:inherit;background:#16a34a;color:#fff}
+.wt button.lite{background:#e5e7eb;color:#111}
+.wt .u{font-size:20px;font-weight:800}
 .foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit;background:#e5e7eb;color:#374151}
 .foot button:disabled{opacity:.5}
 .foot .hint{color:#555;font-size:14px}
@@ -243,7 +256,8 @@ function build(p){
     r.marks = { on: t.on[r.key] ? t.on[r.key].list : [], check: t.check[r.key] ? t.check[r.key].list : [] };
   });
   var onN = rows.filter(function(r){ return r.on; }).length, chkN = rows.filter(function(r){ return r.chk; }).length;
-  var phase = p.packed_at ? 'packed' : !rows.length ? 'empty' : onN < rows.length ? 'load' : chkN < rows.length ? 'check' : 'packed';
+  /* Tools 3.39: nothing is scanned until an admin clears the pallet */
+  var phase = p.packed_at ? 'packed' : !rows.length ? 'empty' : !p.cleared_at ? 'wait' : onN < rows.length ? 'load' : chkN < rows.length ? 'check' : 'packed';
   var customers = []; orders.forEach(function(o){ var c = (o.order_ref || o.customer_name || '').trim(); if (customers.indexOf(c) === -1) customers.push(c); });
   return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
            next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
@@ -293,15 +307,17 @@ function poll(){
 }
 
 /* ---------- drawing the page ------------------------------------------------------- */
-var CHIP = { empty: '<span class="chip c1">Empty</span>', load: '<span class="chip c2">Loading</span>',
-             check: '<span class="chip c3">Check scan</span>', packed: '<span class="chip c4">Packed \u2713</span>' };
+var CHIP = { empty: '<span class="chip c1">Empty</span>', wait: '<span class="chip c5">Waiting for Clearance</span>', load: '<span class="chip c2">Loading</span>',
+             check: '<span class="chip c3">Check scan</span>', packed: '<span class="chip c4">Packed \u2713</span>',
+             weigh: '<span class="chip c5">Packed, Weigh It</span>' };
 function render(){
   document.body.classList.toggle('palopen', !!cur());
   var h = '<h3>Pallets to pack</h3>';
   if (!state.loaded) h += '<div class="empty">Reading the pallets\u2026</div>';
   else if (!built.length) h += '<div class="empty">No open pallets on the dealer portal.</div>';
   built.forEach(function(b){
-    var n = b.rows.length || 1, chip = b.phase === 'load' && !b.onN ? '<span class="chip c1">Not started</span>' : CHIP[b.phase];
+    var n = b.rows.length || 1, chip = b.phase === 'load' && !b.onN ? '<span class="chip c1">Not started</span>'
+      : b.phase === 'packed' && b.p.weight_lbs == null ? CHIP.weigh : CHIP[b.phase];
     h += '<div class="o' + (b.p.id === state.open ? ' on' : '') + '" data-open="' + esc(b.p.id) + '"><div class="n">' + esc(b.p.name) + chip + '</div>' +
       '<div class="m">' + esc(b.p.dealer || '') + '</div>' +
       '<div class="m">' + plural(b.p.orders.length, 'order') + ' \u00b7 ' + plural(b.rows.length, 'row') + ' \u00b7 on ' + b.onN + ', checked ' + b.chkN + '</div>' +
@@ -315,7 +331,8 @@ function render(){
   var N = b.rows.length;
   var x = '<div class="ph"><button class="back" data-back="1">\u2039 Pallets</button><div><div class="t">Pallet ' + esc(b.p.name) + '</div><div class="s">' + esc(b.p.dealer || '') + ' \u00b7 ' + esc(b.customers.join(', ')) +
     ' \u00b7 ' + plural(N, 'row') + ', ' + plural(b.doors, 'door') + '</div></div>' +
-    '<div class="steps"><span class="' + (b.phase === 'load' ? 'on' : b.onN === N && N ? 'done' : '') + '">1 Load ' + b.onN + '/' + N + '</span>' +
+    '<div class="steps"><span class="' + (b.phase === 'wait' ? 'on" style="background:#d97706' : 'done') + '">' + (b.phase === 'wait' ? 'Waiting for Clearance' : 'Cleared') + '</span>' +
+    '<span class="' + (b.phase === 'load' ? 'on' : b.onN === N && N ? 'done' : '') + '">1 Load ' + b.onN + '/' + N + '</span>' +
     '<span class="' + (b.phase === 'check' ? 'on p' : b.phase === 'packed' ? 'done' : '') + '">2 Check ' + b.chkN + '/' + N + '</span>' +
     '<span class="' + (b.phase === 'packed' ? 'done' : '') + '">Packed' + (b.phase === 'packed' ? ' \u2713' : '') + '</span></div></div>';
   var notes = [];
@@ -323,7 +340,12 @@ function render(){
   b.warn.forEach(function(w){ notes.push(w); });
   if (notes.length) x += '<div class="warnbox">' + notes.map(esc).join('<br>') + '</div>';
 
-  if (b.phase === 'load' && b.next) {
+  if (b.phase === 'wait') {
+    x += '<div class="next wait"><div><div class="big">Waiting</div><div class="pk">\u23f8</div></div>' +
+      '<div><div class="who">Waiting for Clearance. Do not pack this pallet yet.</div>' +
+      '<div class="det">An admin must press Clear for Packing on pallet ' + esc(b.p.name) + ' in the dealer portal before any door can be scanned. ' +
+      'The pallet may still be getting orders added.' + (b.onN ? ' Its clearance came off after packing started (an order was added or taken off); ' + b.onN + ' already on stay ticked.' : '') + '</div></div></div>';
+  } else if (b.phase === 'load' && b.next) {
     var r = b.next;
     x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
       '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.openLabel) + (r.location ? ' \u00b7 ' + esc(r.location) : '') + '</div>' +
@@ -341,7 +363,7 @@ function render(){
   } else if (b.phase === 'packed') {
     x += '<div class="next fin"><div><div class="big">Packed</div><div class="pk">\u2713</div></div><div><div class="who">Every door is on and checked.</div>' +
       '<div class="det">' + (b.p.packed_at ? 'Packed ' + new Date(b.p.packed_at).toLocaleString() + (b.p.packed_by ? ' by ' + esc(b.p.packed_by) : '') + '. ' : '') +
-      'Undo the last check to open it again.</div></div></div>';
+      'Undo the last check to open it again.</div>' + weightBox(b) + '</div></div>';
   } else if (b.phase === 'empty') {
     x += '<div class="next"><div><div class="who">This pallet has no door lines on it.</div></div></div>';
   }
@@ -353,7 +375,7 @@ function render(){
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
-      var off = (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
+      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
       var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
       return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
@@ -366,18 +388,48 @@ function render(){
   });
   x += '</table></div>';
   x += '<div class="foot"><button data-undo="1"' + (b.last ? '' : ' disabled') + '>Undo last</button><span class="hint">' +
-    (b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
+    (b.phase === 'wait' ? 'Waiting for Clearance from the office. Scans are refused until then.'
+     : b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
      : b.phase === 'check' ? 'Scan every sticker again. When the last one is checked the pallet is Packed and the dealer portal pallet gets a Packed time.'
      : '') + (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
 
   var keep = document.getElementById('list'), top = keep && state.lastPallet === b.p.id ? keep.scrollTop : null;
+  var wtFocus = document.activeElement && document.activeElement.id === 'wt';
   pane.innerHTML = x;
+  if (wtFocus && document.getElementById('wt')) { var wi = document.getElementById('wt'); wi.focus(); wi.setSelectionRange(wi.value.length, wi.value.length); }
   var list = document.getElementById('list'), want = document.querySelector('tr.just') || document.querySelector('tr.cur');
   if (want && state.scrollTo) { want.scrollIntoView({ block: 'center' }); state.scrollTo = false; }
   else if (top != null) list.scrollTop = top;
   else if (want) want.scrollIntoView({ block: 'center' });
   state.lastPallet = b.p.id;
 }
+/* Tools 3.40, Andrew 20 Dec: the whole pallet's weight once it is packed, for
+   the customs papers on the dealer portal. What is typed survives the screen
+   redrawing itself every few seconds. */
+function weightBox(b){
+  var w = b.p.weight_lbs, editing = state.wtEdit === b.p.id || w == null;
+  if (!editing) return '<div class="wt"><span class="u">Weight ' + esc(w) + ' lbs</span><span class="det">' +
+    (b.p.weight_by ? 'by ' + esc(b.p.weight_by) : '') + (b.p.weight_at ? ' ' + new Date(b.p.weight_at).toLocaleString() : '') +
+    '</span><button class="lite" data-wtedit="1">Change Weight</button></div>';
+  return '<div class="wt"><span class="u" style="color:#b45309">Weigh the pallet:</span>' +
+    '<input id="wt" inputmode="decimal" autocomplete="off" placeholder="lbs" value="' + esc(state.wtDraft != null ? state.wtDraft : (w == null ? '' : w)) + '">' +
+    '<span class="u">lbs</span><button data-wtsave="1">Save Weight</button>' +
+    (w != null ? '<button class="lite" data-wtcancel="1">Cancel</button>' : '') +
+    '<span class="det">The whole pallet, wrapped, on the scale. It goes on the dealer portal pallet for the customs papers.</span></div>';
+}
+function saveWeight(){
+  var b = cur(); if (!b) return Promise.resolve();
+  var el = document.getElementById('wt'), v = el ? el.value.trim() : '';
+  var n = Number(v.replace(/[^0-9.]/g, ''));
+  if (!v || !(n > 0)) { beep(false); toast('bad', 'Type the pallet weight in pounds'); return Promise.resolve(); }
+  return rpc('pack_weight', { p_pallet: b.p.id, p_lbs: n }).then(function(j){
+    if (!j.ok) { beep(false); return toast('bad', j.message); }
+    state.wtDraft = null; state.wtEdit = null; beep(true);
+    toast('ok', '\u2713 Pallet ' + b.p.name + ' weighs ' + j.lbs + ' lbs. Saved on the dealer portal pallet.');
+    return load();
+  });
+}
+
 function rowName(b, key){
   var r = b.rows.filter(function(x){ return x.key === key; })[0];
   return r ? r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel : 'a door';
@@ -411,7 +463,8 @@ function ticked(b, r, pass, warn){
       beep(true); toast('ok', '\u2713 Checked ' + desc(nr) + part + '. ' + (left ? left + ' left' : 'All checked'));
       if (!left && !nb.p.packed_at) {
         return rpc('pack_done', { p_pallet: nb.p.id, p_rows: nb.rows.length }).then(function(j){
-          if (j.ok) { toast('ok', '\u2713 Pallet ' + nb.p.name + ' is packed. Every door is on and checked.'); return load(); }
+          if (j.ok) { toast('ok', '\u2713 Pallet ' + nb.p.name + ' is packed. Now weigh it and type the weight.');
+            return load().then(function(){ var wi = document.getElementById('wt'); if (wi) wi.focus(); }); }
           toast('bad', j.message);
         });
       }
@@ -443,6 +496,7 @@ function scan(code){
   }
   var r = mine.r, s = mine.s;
   if (b.phase === 'packed') { beep(false); return toast('info', 'Pallet ' + b.p.name + ' is already packed'); }
+  if (b.phase === 'wait') { beep(false); return toast('bad', '\u2717 Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it. Nothing was ticked.'); }
   if (b.phase === 'load') {
     if (r.marks.on.some(function(m){ return m.panel_id === s.id; }) || r.on) {
       beep(false); return toast('info', 'Already on: ' + desc(r) + '. The check scan starts when all ' + b.rows.length + ' are on.');
@@ -467,6 +521,7 @@ function tap(key, pass){
     return chain.then(function(){ toast(bad ? 'bad' : 'info', bad ? bad : 'Taken back: ' + desc(r)); state.just = r.key; return load(); });
   }
   if (b.phase === 'packed') { toast('info', 'Pallet ' + b.p.name + ' is packed. Undo the last check to open it again.'); return Promise.resolve(); }
+  if (b.phase === 'wait') { beep(false); toast('bad', 'Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it.'); return Promise.resolve(); }
   if (pass === 'check' && !r.on) { beep(false); toast('bad', 'Put ' + r.pack + ' on first'); return Promise.resolve(); }
   if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
   /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be
@@ -496,10 +551,12 @@ box.addEventListener('keydown', function(e){
 // keystrokes anywhere go to the scan box (a scanner is a keyboard)
 document.addEventListener('keydown', function(e){
   var t = e.target;
+  if (t && t.id === 'wt') { if (e.key === 'Enter') { e.preventDefault(); if (!state.busy) go(saveWeight()); } return; }
   if (t === box || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
 });
 function keepFocus(){
+  if (document.activeElement && document.activeElement.id === 'wt') return;
   if (document.activeElement !== box) box.focus({ preventScroll: true });
   box.classList.toggle('lost', !document.hasFocus());
 }
@@ -508,11 +565,15 @@ window.addEventListener('blur', function(){ box.classList.add('lost'); });
 window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
 
 function go(p){ state.busy = true; var done = function(){ state.busy = false; }; return p.catch(oops).then(done, done); }
+document.addEventListener('input', function(e){ if (e.target && e.target.id === 'wt') state.wtDraft = e.target.value; });
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back]');
+  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-wtsave],[data-wtedit],[data-wtcancel]');
   if (!t) return;
+  if (t.dataset.wtedit) { state.wtEdit = state.open; state.wtDraft = null; render(); var wi = document.getElementById('wt'); if (wi) wi.focus(); return; }
+  if (t.dataset.wtcancel) { state.wtEdit = null; state.wtDraft = null; return render(); }
+  if (t.dataset.wtsave) { if (state.busy) return; return go(saveWeight()); }
   if (t.dataset.back) { state.open = null; remember(); return render(); }
-  if (t.dataset.open) { state.open = t.dataset.open; state.just = null; state.scrollTo = true; remember(); return render(); }
+  if (t.dataset.open) { state.open = t.dataset.open; state.just = null; state.wtDraft = null; state.wtEdit = null; state.scrollTo = true; remember(); return render(); }
   if (state.busy) return;
   if (t.dataset.tick) return go(tap(t.dataset.tick, t.dataset.pass));
   if (t.dataset.undo) return go(undoLast());

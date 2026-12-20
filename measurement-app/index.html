@@ -4671,6 +4671,18 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
    rules that fill the contract workbook (sheetInputs), kept on the job each
    time a signed job is saved. It stays as it was signed: a save while the
    signature no longer matches leaves the last signed lines alone. */
+/* 2.99.22, Andrew 20 Dec: Access holds a GDL line's Quantity of Doors the
+   way it holds any bypass or bifold. ByPass: the panels in the set (2, 3, 4).
+   BiFold: the leaves, each a pair of panels (1 up to 36", 2 above), which is
+   how all 31 GDL bifold lines in Access read (20 Dec). The rep's count is
+   panels, except a bifold count set by hand, which is already 1 or 2 leaves
+   (2.99.15). */
+function gdlAccessQty(op, o){
+  const n = Math.max(1, parseInt(op.qty, 10) || 1);
+  if(o.v.doorType !== 'GDL BiFold') return n;
+  if(op.qtyOverride && n <= 2) return n;
+  return Math.max(1, Math.round(n / 2));
+}
 function portalLines(job){
   const keep = state.job; state.job = job;
   try{
@@ -4686,7 +4698,8 @@ function portalLines(job){
       const h = exportHeight(ls.height), w = openWide ? parseFloat(op.openW) : ls.width;
       out.push({
         opening: String(op.number), location: String(op.location || ''),
-        qty: isGdl(o) ? 1 : Number(op.qty || 1),
+        // 2.99.22, Andrew 20 Dec: a GDL set goes to the portal (and Access) as its doors, not 1 (the workbook keeps 1, priced per set)
+        qty: isGdl(o) ? gdlAccessQty(op, o) : Number(op.qty || 1),
         productType: f('productType'), doorType: f('doorType'),
         doorStyle: isMix(op, o) ? MIX_STYLE : f('doorStyle'),
         width: w === '' || w == null ? '' : (isNaN(w) ? String(w) : Number(w)),
@@ -10559,6 +10572,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.21 · 19 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.22 · 20 Dec 2026</div>
 </body>
 </html>

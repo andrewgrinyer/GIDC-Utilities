@@ -150,4 +150,25 @@ if ($t.status -eq "written") {
 }
 
 Write-Host ""
+Write-Host "== 4. The same dealer order accepted again, twice (TST, then TST2)" -ForegroundColor Cyan
+$a1 = Write-Plan $plan 0 ""
+Write-Host ("   writer: {0}  {1}" -f $a1.status, $a1.message)
+Check "second accept written" $a1.status "written"
+Check "second accept named TST (or TST2 when a TST copy exists)" ($a1.message -match "beside it as TST") $true
+$a2 = Write-Plan $plan 0 ""
+Write-Host ("   writer: {0}  {1}" -f $a2.status, $a2.message)
+Check "third accept written" $a2.status "written"
+Check "third accept gets the next TST number" ($a2.message -match "beside it as TST\d+ ") $true
+
+Write-Host ""
+Write-Host "== 5. A dealer order already linked to Access (CIN Mayer): TEST copy gets TST" -ForegroundColor Cyan
+$lp = Copy-Line $plan
+Set-P $lp "order" "00000000-0000-0000-0000-0000000e0005"; Set-P $lp "testOnly" $true; Set-P $lp "linkedOrderNo" "9999"
+$lp.client.lastName = "Linked " + (Get-Date).ToString("HHmmss"); $lp.client.clientName = "1 " + $lp.client.lastName
+$lr = Write-Plan $lp 0 ""
+Write-Host ("   writer: {0}  {1}" -f $lr.status, $lr.message)
+Check "linked order written" $lr.status "written"
+Check "linked order named TST" ($lr.message -match "already in Access as job 9999, so written beside it as TST Linked") $true
+
+Write-Host ""
 if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }
