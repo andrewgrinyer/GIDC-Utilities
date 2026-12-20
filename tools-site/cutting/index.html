@@ -384,7 +384,7 @@ function ourSheet(o, l){
   var sz = sizeOf(l);
   if (!(sz.w > 0 && sz.h > 0)) return null;
   base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
-  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; return D.bypass(base); }
+  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
   base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
   if (inList(PIVOT, t)) return D.pivot(base);
   base.footer = 'Finished size.';

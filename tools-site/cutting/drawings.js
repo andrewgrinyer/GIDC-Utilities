@@ -242,8 +242,8 @@
       b += '<rect x="' + x + '" y="' + (by - h) + '" width="' + bw + '" height="' + h + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
       var dx = side === 'L' ? x - 14 : x + bw + 26;
       b += dim(dx, by - h, dx, by, frac(len), { bold: true, size: 15 });
-      b += lbl(x + bw / 2, by - h - 26, 'BUMP STOP ' + (side === 'L' ? 'LEFT' : 'RIGHT'), 12, 'middle', '#6b4f1d');
-      b += lbl(x + bw / 2, by - h - 10, 'pine 3/4" x 4"', 11, 'middle', '#6b4f1d');
+      b += lbl(x + bw / 2, by + 18, 'BUMP STOP ' + (side === 'L' ? 'LEFT' : 'RIGHT'), 12, 'middle', '#6b4f1d');
+      b += lbl(x + bw / 2, by + 33, 'pine 3/4" x 4"', 11, 'middle', '#6b4f1d');
     };
     stop(t.bumpL, 'L'); stop(t.bumpR, 'R');
     // floor strip under the doors
@@ -254,6 +254,24 @@
       b += dim(fx, fy + 30, fx + fw, fy + 30, 'FLOOR STRIP ' + frac(t.strip) + (t.stripSize ? ' · ' + t.stripSize : ''), { bold: true, size: 15 });
     }
     return b;
+  }
+
+  // Valance, bump stops and floor strip from an Access door line (Andrew 20 Dec).
+  // Small valance for an opening 83" high or less, large over 83" (supplies rule).
+  // Oversized Valance Build Down: Access has no box for it, so it is read from the
+  // Quotation Utility rule (84" doors in an opening over 87 1/2" up to 91"), or the
+  // words build down / bulk head in the door note.
+  var VAL_SMALL = 3.5, VAL_LARGE = 5.5, VAL_OVERSIZE = 7.25, VAL_THICK = 0.5;
+  function trimFromLine(l) {
+    var oh = l.open_h || 0;
+    var build = (Math.abs((l.order_h || 0) - 84) < 0.01 && oh > 87.5 && oh <= 91.0001) || /build\s*down|bulk\s*head/i.test(String(l.note || ''));
+    var t = { valance: l.valance > 0 ? l.valance : 0, valanceT: VAL_THICK, buildDown: build,
+              bumpL: l.bump_stops && l.bump_l > 0 ? l.bump_l : 0, bumpR: l.bump_stops && l.bump_r > 0 ? l.bump_r : 0,
+              strip: l.floor_strip ? (l.valance > 0 ? l.valance : (l.open_w || 0)) : 0, stripSize: '1/2" thick' };
+    if (build) { t.valanceH = VAL_OVERSIZE; t.valanceName = 'Oversize valance'; t.valanceNote = 'Oversized Valance Build Down'; }
+    else if (oh > 83) { t.valanceH = VAL_LARGE; t.valanceName = 'Large valance'; t.valanceNote = 'opening over 83" high'; }
+    else { t.valanceH = VAL_SMALL; t.valanceName = 'Small valance'; t.valanceNote = 'opening 83" high or less'; }
+    return t;
   }
 
   function pivot(o) {
@@ -302,5 +320,5 @@
     return best[1] + ' T-ASTRAGAL REQUIRED';
   }
 
-  root.GidcDrawings = { frac: frac, bifoldCuts: bifoldCuts, bifold: bifold, bypass: bypass, pivot: pivot, plain: plain, bifoldFromLine: bifoldFromLine, astragalNote: astragalNote };
+  root.GidcDrawings = { frac: frac, bifoldCuts: bifoldCuts, bifold: bifold, bypass: bypass, pivot: pivot, plain: plain, bifoldFromLine: bifoldFromLine, trimFromLine: trimFromLine, astragalNote: astragalNote };
 })(typeof window !== 'undefined' ? window : globalThis);
