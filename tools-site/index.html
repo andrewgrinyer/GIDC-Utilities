@@ -465,6 +465,16 @@ const APPS = [
     who:  'admin'
   },
   {
+    /* Tools 3.52, Andrew 20 Dec: invoices straight into QuickBooks Online.
+       Step one: connect, and read how the books are set up. Admins only. */
+    name: 'QuickBooks Connection',
+    group: 'Accounting',
+    desc: 'Connect the tools to QuickBooks Online and scan how customers, projects, products and tax codes are set up.',
+    url:  './quickbooks/',
+    icon: 'receipt',
+    who:  'admin'
+  },
+  {
     name: 'Contract to QuickBooks',
     group: 'Accounting',
     desc: 'Pull the line items off a signed contract and export the invoice and customer CSVs.',
@@ -1208,6 +1218,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.50 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.52 · 20 Dec 2026</div>
 </body>
 </html>
