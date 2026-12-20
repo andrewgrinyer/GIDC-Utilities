@@ -10819,6 +10819,19 @@ document.addEventListener("click", async e => {
     if(!p || p.problems.length) return;
     b.disabled = true; b.textContent = "Sending\u2026";
     try{
+      /* 2.41 (Andrew 20 Dec): the order form as it stands when it is accepted
+         goes into the customer's order folder on the server. It is kept with
+         the order files here and the plan says where; the server fetches it
+         after it has written Access and copies it into the folder. A form
+         that cannot be built never stops the order going into Access.
+         Dealer orders only: Grinyer orders already have their folders. */
+      delete p.orderForm;
+      if(p.kind === "new" || (p.kind === "split" && !p.house)) try{
+        const wb = workbookBytes(o);
+        const f = await putFile(o.dealer_id, wb.name, wb.bytes,
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "orderform-accepted");
+        p.orderForm = {path: f.path, name: wb.name, size: f.size};
+      }catch(err){ toast("The order form could not be kept for the order folder: " + (err.message || err)); }
       const r = await sb("/rest/v1/rpc/gidc_access_write_queue", {method: "POST", headers: headers(true),
         body: JSON.stringify({p_order: o.id, p_plan: p})});
       const j = await r.json().catch(() => null);

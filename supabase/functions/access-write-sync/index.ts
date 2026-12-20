@@ -14,6 +14,13 @@
 //   { "action": "done", "id": 7, "status": "written" | "refused" | "failed",
 //     "message": "...", "result": { "estimate_id": .., "order_id": .., "order_no": .., ... } }
 //   { "action": "dealers", "rows": [ { "dealer_code": "SFD", "street": "...", ... } ] }
+//   { "action": "orderform", "id": 7 }
+//                              a link (10 minutes) to that job's order form,
+//                              for the customer's order folder (portal 2.41,
+//                              Andrew 20 Dec): the one kept when the order
+//                              was accepted, else the one kept when the
+//                              dealer submitted it. { "form": null } if none.
+//                              Only a file that job's own order names.
 //
 // It never touches Access. The server saves the plan on its own disk and
 // writes Access locally (Andrew, 16 Dec 2026).
@@ -80,6 +87,33 @@ Deno.serve(async (req) => {
       if (!Array.isArray(b.rows)) return json({ error: "rows must be a list" }, 400);
       if (b.rows.length > 500) return json({ error: "At most 500 dealers" }, 413);
       return json({ saved: await rpc("gidc_access_dealer_details", { p_rows: b.rows }) });
+    }
+    if (action === "orderform") {
+      const id = Number(b.id);
+      if (!Number.isInteger(id) || id <= 0) return json({ error: "id" }, 400);
+      const get = async (path: string) => {
+        const r = await fetch(`${url}/rest/v1/${path}`, { headers: admin });
+        if (!r.ok) throw new Error(`read ${path.split("?")[0]} refused: ${(await r.text()).slice(0, 300)}`);
+        return await r.json();
+      };
+      const jobs = await get(`access_write_jobs?id=eq.${id}&select=order_id,plan`);
+      if (!Array.isArray(jobs) || !jobs.length) return json({ error: "No such job" }, 404);
+      const plan = (jobs[0].plan ?? {}) as Record<string, unknown>;
+      let form = plan.orderForm as { path?: string; name?: string } | undefined;
+      let from = "accepted";
+      if (!form || !form.path) {
+        const orders = await get(`dealer_orders?id=eq.${jobs[0].order_id}&select=files`);
+        const files = (Array.isArray(orders) && orders.length && Array.isArray(orders[0].files)) ? orders[0].files : [];
+        const kept = files.filter((f: Record<string, unknown>) => f && f.kind === "orderform" && f.path);
+        form = kept.length ? kept[kept.length - 1] : undefined;
+        from = "submitted";
+      }
+      if (!form || !form.path) return json({ form: null });
+      const s = await fetch(`${url}/storage/v1/object/sign/order-files/${encodeURI(String(form.path))}`,
+        { method: "POST", headers: admin, body: JSON.stringify({ expiresIn: 600 }) });
+      if (!s.ok) return json({ form: null, error: `The kept order form could not be found (${s.status})` });
+      const signed = (await s.json()).signedURL;
+      return json({ form: { name: String(form.name ?? "Order Form.xlsx"), from, url: `${url}/storage/v1${signed}` } });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
