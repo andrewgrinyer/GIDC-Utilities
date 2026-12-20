@@ -42,7 +42,8 @@
 #   into LIVE Access this program makes both folders, the way the office's
 #   own are named, and copies in the order form as it stood when accepted:
 #     estimate folder  Customer Quotations\<year>\<M Month>\<Last Name, First Name - address>
-#     sold folder      Customer Orders\<year>\<M Month>\<same name>   (order form goes here)
+#     sold folder      Customer Orders\<year>\<M Month>\<same name>   (order form goes here,
+#                      with the dealer's own Proliner .prld and .xml from the portal order)
 #   Grinyer orders already have their folders: nothing is made or copied.
 #   A folder that already exists is used (found the way the PRLD robot finds
 #   it, its finder in gidc-prld-common.ps1 copied beside this program). The form is downloaded to this server's disk first
@@ -625,31 +626,62 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   return @{ status = "written"; message = $msg; result = $made }
 }
 
-# ---- the order form, for the order folder (portal 2.41) --------------------------
+# ---- the order form and the dealer's Proliner files, for the order folder --------
+# (portal 2.41; Andrew 20 Dec: the dealer's .prld and .xml go in the sold folder too)
 # Fetched to this server's disk BEFORE Access is opened, so nothing is downloaded
-# while Access is being written. Returns the local file, or a reason it is not there.
+# while Access is being written. Returns the local order form (or why there is
+# none) and the local Proliner files (.files, each @{ path; name }).
+function Safe-Name([string] $n) { return (($n -replace '[\\/:*?"<>|]+', ' ') -replace '\s+', ' ').Trim() }
 function Get-OrderForm([int] $jobId) {
   $r = Api @{ action = "orderform"; id = $jobId }
-  if (-not $r.form) { return @{ why = $(if ($r.error) { [string]$r.error } else { "the portal has no order form kept for this order" }) } }
-  $name = (([string]$r.form.name) -replace '[\\/:*?"<>|]+', ' ' -replace '\s+', ' ').Trim()
-  if (-not $name) { $name = "Order Form.xlsx" }
-  if ($name -notmatch '\.xlsx$') { $name += ".xlsx" }
   $dir = Join-Path (Join-Path $WorkDir "orderforms") ("job-$jobId")
   if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $out = @{ files = @() }
+  foreach ($f in @($r.files)) {
+    if (-not $f -or -not $f.url) { continue }
+    $n = Safe-Name ([string]$f.name)
+    $ext = $(if ([string]$f.kind -eq "prld") { ".prld" } else { ".xml" })
+    if (-not $n) { $n = "Proliner$ext" }
+    if ($n -notmatch [regex]::Escape($ext) + '$') { $n += $ext }
+    $to = Join-Path $dir $n
+    try {
+      Invoke-WebRequest -Uri ([string]$f.url) -OutFile $to -UseBasicParsing -TimeoutSec 120
+      if ((Get-Item -LiteralPath $to).Length -gt 0) { $out.files += @{ path = $to; name = $n } }
+    } catch { $out.filesWhy = "the dealer's $n could not be fetched: " + $_.Exception.Message }
+  }
+  if (-not $r.form) { $out.why = $(if ($r.error) { [string]$r.error } else { "the portal has no order form kept for this order" }); return $out }
+  $name = Safe-Name ([string]$r.form.name)
+  if (-not $name) { $name = "Order Form.xlsx" }
+  if ($name -notmatch '\.xlsx$') { $name += ".xlsx" }
   $to = Join-Path $dir $name
   Invoke-WebRequest -Uri ([string]$r.form.url) -OutFile $to -UseBasicParsing -TimeoutSec 120
   $len = (Get-Item -LiteralPath $to).Length
   # an .xlsx is a zip: it starts PK
   $head = New-Object byte[] 2
   $fs = [IO.File]::OpenRead($to); try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
-  if ($len -lt 1000 -or $head[0] -ne 0x50 -or $head[1] -ne 0x4B) { Remove-Item -LiteralPath $to -Force; return @{ why = "the order form that came down is not a whole spreadsheet" } }
-  return @{ path = $to; name = $name; from = [string]$r.form.from }
+  if ($len -lt 1000 -or $head[0] -ne 0x50 -or $head[1] -ne 0x4B) { Remove-Item -LiteralPath $to -Force; $out.why = "the order form that came down is not a whole spreadsheet"; return $out }
+  $out.path = $to; $out.name = $name; $out.from = [string]$r.form.from
+  return $out
 }
 
-# After a LIVE write: find (or make) the order folder from the job just written,
-# read back from Access read only, and copy the form in. The same file already
-# there is left alone; a different one with the same name is kept, renamed
-# "<name> replaced <date>.xlsx".
+# One file into a folder. The same file already there is left alone; a different
+# one with the same name is kept, renamed "<name> replaced <date><ext>".
+function Put-InFolder([string] $folder, [string] $from, [string] $name) {
+  $to = Join-Path $folder $name
+  if (Test-Path -LiteralPath $to) {
+    $old = [IO.File]::ReadAllBytes($to); $new = [IO.File]::ReadAllBytes($from)
+    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return $to }
+    $keep = Join-Path $folder ('{0} replaced {1}{2}' -f [IO.Path]::GetFileNameWithoutExtension($name), (Get-Date).ToString('yyyy-MM-dd HHmm'), [IO.Path]::GetExtension($name))
+    Move-Item -LiteralPath $to -Destination $keep
+  }
+  Copy-Item -LiteralPath $from -Destination $to
+  if ((Get-Item -LiteralPath $to).Length -ne (Get-Item -LiteralPath $from).Length) { throw "the copy of $name in the folder is not the same size" }
+  return $to
+}
+
+# After a LIVE write: find (or make) the estimate and sold folders from the job
+# just written, read back from Access read only, and copy the order form and the
+# dealer's Proliner files into the sold folder.
 function Save-OrderForm($form, $orderId) {
   if (-not $script:FolderFinder) { throw "the order folder finder (gidc-prld-common.ps1) is not installed beside this program" }
   if (-not (Test-Path -LiteralPath $OrdersRoot)) { throw "cannot see $OrdersRoot" }
@@ -675,16 +707,21 @@ function Save-OrderForm($form, $orderId) {
     $quote = Find-OrderFolder $QuotesRoot $qacc
   }
   $fold = Find-OrderFolder $OrdersRoot $acc
-  $to = Join-Path $fold.Path $form.name
-  if (Test-Path -LiteralPath $to) {
-    $old = [IO.File]::ReadAllBytes($to); $new = [IO.File]::ReadAllBytes($form.path)
-    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return @{ path = $to; made = $fold.Made; quote = $quote } }
-    $keep = Join-Path $fold.Path ('{0} replaced {1}.xlsx' -f [IO.Path]::GetFileNameWithoutExtension($form.name), (Get-Date).ToString('yyyy-MM-dd HHmm'))
-    Move-Item -LiteralPath $to -Destination $keep
-  }
-  Copy-Item -LiteralPath $form.path -Destination $to
-  if ((Get-Item -LiteralPath $to).Length -ne (Get-Item -LiteralPath $form.path).Length) { throw "the copy in the folder is not the same size" }
-  return @{ path = $to; made = $fold.Made; quote = $quote }
+  $saved = @()
+  foreach ($f in @($form.files)) { if ($f -and $f.path) { $saved += Put-InFolder $fold.Path $f.path $f.name } }
+  $path = $null
+  if ($form.path) { $path = Put-InFolder $fold.Path $form.path $form.name }
+  return @{ path = $path; folder = $fold.Path; made = $fold.Made; quote = $quote; files = $saved }
+}
+
+# the words for the order's result, after Save-OrderForm
+function Folder-Words($sv, $form) {
+  $w = "Folder " + $sv.folder + $(if ($sv.made) { " (made)" } else { "" }) +
+    $(if ($sv.quote) { "; estimate folder " + $sv.quote.Path + $(if ($sv.quote.Made) { " (made)" } else { "" }) } else { "; estimate folder NOT made (cannot see $QuotesRoot)" })
+  $w += $(if ($sv.path) { "; order form saved" + $(if ($form.from -eq "submitted") { " (the one the dealer submitted)" } else { "" }) } else { "; order form NOT saved: " + $form.why })
+  $w += $(if (@($sv.files).Count) { "; dealer files saved: " + ((@($sv.files) | ForEach-Object { Split-Path -Leaf $_ }) -join ", ") } else { "; no dealer .prld or .xml on the order" })
+  if ($form.filesWhy) { $w += "; " + $form.filesWhy }
+  return $w
 }
 
 # ---- one job, from the queue to Access -------------------------------------------
@@ -714,15 +751,12 @@ function Do-Job($job) {
   }
   # Access is written and closed: now the copy into the order folder, which never changes the result
   if ($form -and $r.status -eq "written" -and $r.result -and $r.result.order_id) {
-    if ($form.path) {
-      try {
-        $sv = Save-OrderForm $form $r.result.order_id
-        $r.result.order_form = $sv.path
-        $r.message += ". Order form saved in " + (Split-Path -Parent $sv.path) + $(if ($sv.made) { " (folder made)" } else { "" }) +
-          $(if ($sv.quote) { "; estimate folder " + $sv.quote.Path + $(if ($sv.quote.Made) { " (made)" } else { "" }) } else { "; estimate folder NOT made (cannot see $QuotesRoot)" })
-        if ($form.from -eq "submitted") { $r.message += " (the one the dealer submitted)" }
-      } catch { $r.message += ". Order form NOT saved in the order folder: " + $_.Exception.Message }
-    } else { $r.message += ". Order form NOT saved in the order folder: " + $form.why }
+    try {
+      $sv = Save-OrderForm $form $r.result.order_id
+      if ($sv.path) { $r.result.order_form = $sv.path }
+      $r.result.order_folder = $sv.folder
+      $r.message += ". " + (Folder-Words $sv $form)
+    } catch { $r.message += ". Folders and order form NOT saved: " + $_.Exception.Message }
   }
   if ($TestDatabase) { $r.message = "TEST copy: " + $r.message }
   Log "job $($saved.id): $($r.status) $($r.message)"
@@ -808,7 +842,7 @@ function Backfill-Folders {
     $rep = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not $rep.result -or [string]$rep.result.target -ne "live" -or -not $rep.result.order_id -or $rep.result.order_form) { continue }
     $id = [string]$rep.id
-    if ($seen[$id]) { continue }
+    if ($seen[$id] -and -not $BackfillOrderNos.Count) { continue }   # named jobs: again (same files are left alone)
     if ($BackfillOrderNos.Count -and $BackfillOrderNos -notcontains [string]$rep.result.order_no) { continue }
     $planFile = $f.FullName -replace '\.reported\.json$', '.json'
     if (Test-Path -LiteralPath $planFile) {
@@ -817,10 +851,10 @@ function Backfill-Folders {
     } else { Say "job ${id}: no plan file, skipped" "Yellow"; continue }
     try {
       $form = Get-OrderForm ([int]$id)
-      if (-not $form.path) { Say "job ${id}: no order form ($($form.why))" "Yellow"; Log "backfill job ${id}: no form, $($form.why)"; continue }
       $sv = Save-OrderForm $form $rep.result.order_id
-      Say "job ${id}: saved $($sv.path)$(if ($sv.made) { ' (folder made)' }); estimate folder $(if ($sv.quote) { $sv.quote.Path + $(if ($sv.quote.Made) { ' (made)' }) } else { 'not made' })" "Green"
-      Log "backfill job ${id}: $($sv.path) made=$($sv.made)"
+      $w = Folder-Words $sv $form
+      Say "job ${id}: $w" "Green"
+      Log "backfill job ${id}: $w"
       if (-not (Test-Path -LiteralPath (Split-Path -Parent $done))) { New-Item -ItemType Directory -Path (Split-Path -Parent $done) -Force | Out-Null }
       Add-Content -LiteralPath $done -Value $id
     } catch { Say "job ${id}: NOT saved: $($_.Exception.Message)" "Red"; Log "backfill job ${id}: $($_.Exception.Message)" }
