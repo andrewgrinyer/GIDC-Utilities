@@ -173,7 +173,7 @@ function itemsOf(o){
     if (need) {
       var bits = []; if (l.valance > 0) bits.push('Valance ' + F(l.valance)); if (l.bump_stops) bits.push('Bump Stops ' + F(l.bump_l || 0) + ', ' + F(l.bump_r || 0));
       out.push({ key: 't' + l.id, kind: 'trim', order: o, line: l, need: need, area: -1, len: l.valance || l.bump_l || 0,
-                 label: 'Door ' + l.opening + (l.valance > 0 ? ' Valance' : '') + (l.bump_stops ? ' + 2 Bump Stops' : ''), size: bits.join(' · ') });
+                 label: (l.gdl ? 'GDL ' : '') + 'Door ' + l.opening + (l.valance > 0 ? ' Valance' : '') + (l.bump_stops ? (l.valance > 0 ? ' + 2 Bump Stops' : ' 2 Bump Stops') : ''), size: bits.join(' · ') });
     }
   });
   // largest first, the doors of one line together, trim last (longest first)
@@ -205,7 +205,7 @@ function progress(o){ var n = 0, of = 0; itemsOf(o).forEach(function(it){ var d 
 
 /* ---------- warnings for an order ----------------------------------------- */
 function warnings(o){
-  var w = [], ls = o.lines || [];
+  var w = [], ls = (o.lines || []).filter(function(l){ return !l.gdl; });   // GDL doors are not cut here, only their bump stops
   var rs = ls.filter(function(l){ return l.restile; });
   if (rs.length) w.push(['amber', 'THIS ORDER HAS DOUBLE STILED (RE-STILE) DOORS: ' + rs.map(function(l){ return 'Door ' + l.opening + (l.location ? ' ' + l.location : ''); }).join(', ')]);
   var kinds = {}; ls.forEach(function(l){ var k = coreKind(l.core); if (k) kinds[k] = 1; });
@@ -334,7 +334,7 @@ function render(){
   robotButton();
   renderPane('L'); renderPane('R');
 }
-function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
+function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour && !l.gdl) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
 function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.orders[i].access_order_id === id) return state.orders[i]; return null; }
 
 function renderPane(side){
@@ -433,7 +433,7 @@ function renderDrawing(side, o, it){
     box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
       (l.valance > 0 ? '<div style="font-size:22px">Valance <b>' + F(l.valance) + '</b></div>' : '') +
       (l.bump_stops ? '<div style="font-size:22px">Bump Stops <b>' + F(l.bump_l || 0) + '</b> left, <b>' + F(l.bump_r || 0) + '</b> right</div>' : '') +
-      '<div>' + d.n + ' of ' + d.of + ' scanned. The valance and both bump stops share one sticker: scan it once for each piece.</div>' +
+      '<div>' + d.n + ' of ' + d.of + ' scanned. ' + (l.valance > 0 ? 'The valance and both bump stops share' : 'Both bump stops share') + ' one sticker: scan it once for each piece.</div>' +
       (l.note ? '<div class="dnote">Door note: ' + esc(l.note) + '</div>' : '') + '</div>';
     return;
   }
