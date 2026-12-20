@@ -82,7 +82,7 @@ AS $function$
      /* Masonite, Andrew 20 Dec 2026: a style marked special order has no
         price, so its line is S/O and is left out of the total */
      and not coalesce(wp.special_order, false);
-$function$
+$function$;
 
 select style, count(*) as cells, bool_and(special_order) as special_order
   from public.wholesale_prices where special_order group by style order by style;
