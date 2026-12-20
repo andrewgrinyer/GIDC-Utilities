@@ -83,6 +83,16 @@ async function dbWrite(method: string, path: string, body: unknown, prefer = "re
 async function adminId(req: Request): Promise<string | null> {
   const auth = req.headers.get("authorization") ?? "";
   if (SB_SERVICE && auth === `Bearer ${SB_SERVICE}`) return "00000000-0000-0000-0000-000000000000";
+  // a service key in either form (the install Action's samples): only a
+  // service key may read qbo_connection at all
+  const tok = auth.replace(/^Bearer\s+/, "");
+  if (tok.startsWith("sb_secret_") || tok.split(".").length === 3) {
+    const t = await call("service check", `${SB_URL}/rest/v1/qbo_connection?select=env&limit=1`, { headers: { apikey: tok, Authorization: `Bearer ${tok}` } });
+    if (t.ok && !tok.startsWith("sb_publishable_")) {
+      const u = await call("auth user", `${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
+      if (!u.ok) return "00000000-0000-0000-0000-000000000000";
+    }
+  }
   if (!/^Bearer\s+\S+/.test(auth)) return null;
   const u = await call("auth user", `${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   if (!u.ok) return null;
