@@ -10393,6 +10393,10 @@ function awLine(r, i, order, house){
   const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // always, no option (Andrew 19 Dec)
              : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
   const pineOff = pine && gdlLine ? AW_PINE : 0;
+  const byp = AW_BYPASS.indexOf(t) !== -1;
+  /* the middle door finger pulls tick: Final Measure's answer, else the sold one */
+  const midPulls = f.midPulls != null && f.midPulls !== "" ? (f.midPulls === "yes" || f.midPulls === true)
+                 : !!((r.sold || {}).midPulls === true || (r.sold || {}).midPulls === "true");
   const less = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0));
   const lessH = v => v == null ? null : awR(v - (strip ? AW_FLOOR_STRIP : 0) - pineOff);
   const noteBits = [];
@@ -10456,6 +10460,12 @@ function awLine(r, i, order, house){
     bumpStops: !!(house && bump),
     bumpL: house && bump ? less(awN(f.bumpL)) : null, bumpR: house && bump ? less(awN(f.bumpR)) : null,
     addPine: pine,
+    /* Andrew 19 Dec, bypass hardware: one track; floor guides 1 for two doors,
+       2 for three or four; finger pulls 2, or 4 when a three door system has
+       the middle door finger pulls, 4 on four doors (rollers stay one set per door) */
+    tracks: house && byp ? 1 : null,
+    floorGuides: house && byp ? (doorsFor(r) <= 2 ? 1 : 2) : null,
+    fingerPulls: house && byp ? (doorsFor(r) >= 4 ? 4 : doorsFor(r) === 3 ? (midPulls ? 4 : 2) : 2) : null,
     floorStrip: strip,
     valance: house && AW_BYPASS.indexOf(t) !== -1 ? awN(f.valanceW) : null,
     note: note,
@@ -10494,7 +10504,12 @@ function accessPlan(order, dealer, dd, me, extras, parent){
   } else if(house){
     if(!order.access_order_id) problems.push("a Grinyer order needs its Access job linked first (the customer and job are already in Access)");
   } else {
-    if(order.access_order_id) problems.push("already linked to an Access job, so it is already in Access");
+    /* Andrew 19 Dec (CIN Mayer): while the server writes only the TEST copy, an
+       order already linked to Access can still be tried there, as a TST copy */
+    if(order.access_order_id && !(state.awServer && state.awServer.target === "test"))
+      problems.push("already linked to an Access job, so it is already in Access");
+    else if(order.access_order_id)
+      warnings.push("already linked to Access job " + (order.access_order_no || order.access_order_id) + ", so this goes into the TEST copy only, with TST in front of the Last Name");
     const code = String(order.customer_name || "").trim();
     const last = awLastName(order);
     const no = awHouseNo(order.customer_addr);
@@ -10647,6 +10662,8 @@ function awPreviewHtml(p){
       row("Bump Stops", l.bumpStops ? "Ticked, L " + l.bumpL + " R " + l.bumpR : false, "DoorBumpStops, _L, _R") +
       (l.valance != null ? row("Valance Length", l.valance, "DoorValanceLength") : "") +
       row("Add Pine", !!l.addPine, "DoorAddPine") + row("Add Floor Strip", !!l.floorStrip, "DoorAddFloorStrip") +
+      (l.tracks != null ? row("# of Tracks", l.tracks, "DoorTrackNumber") + row("# of Floor Guides", l.floorGuides, "DoorFloorGuideNumber") +
+        row("# of Finger Pulls", l.fingerPulls, "DoorFingerPullNumber") : "") +
       (l.handleType || l.handle || l.handleFinish ? row("Handle", [l.handleType, l.handleGroup, l.handle, l.trim, l.handleFinish].filter(Boolean).join(", "),
         "DoorHandleTypeID, DoorHandleStyleID, DoorHandleID, DoorTrimStyleID, DoorHandleFinishID") : "") +
       (l.frameColour ? row("Frame Colour", l.frameColour, "DoorFrameColourID") : "") +
