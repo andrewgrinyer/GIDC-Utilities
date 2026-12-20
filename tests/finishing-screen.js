@@ -94,21 +94,7 @@ function rest(url, body) {
   await page.waitForSelector('.o');
   const names = await page.$$eval('.sched .o .n', e => e.map(x => x.textContent));
   ok(names.length === 2 && /12028/.test(names[0]) && /12045/.test(names[1]), 'Initial Sand lists only the 2 orders marked cut (' + names.join(' | ') + ')');
-  // search: our own keypad; slow typing searches, a scanner burst still scans
-  await page.click('#find'); await page.waitForTimeout(200);
-  ok(await page.isVisible('#pad'), 'tapping search opens the keypad');
-  for (const k of ['1','2','0','4','5']) await page.click(`#pad [data-k="${k}"]`);
-  ok((await page.$$('.sched .o')).length === 1 && /12045/.test(await page.textContent('.sched')), 'keypad 12045 finds Smith');
-  ok(/12045/.test(await page.textContent('.ph .t')), 'and opens it');
-  await shot('3-search-keypad.png');
-  await page.click('#pad [data-k="clear"]');
-  await page.keyboard.type('wong', { delay: 120 });
-  ok(/wong/.test(await page.textContent('#find')) && /12028/.test(await page.textContent('.sched')), 'slow typing on a keyboard goes into the search');
-  await scan(P(7101)[9]);
-  ok(/initial sanded/.test(await toast()) && /^wong/.test(await page.textContent('#find')), 'a scanner burst with the keypad open still scans, search untouched: ' + await toast());
-  await page.click('#findx'); await page.click('#pad [data-k="done"]'); await page.waitForTimeout(200);
-  ok(!(await page.isVisible('#pad')) && (await page.$$('.sched .o')).length === 2, 'Done closes the keypad, clear shows both orders');
-  sql(`update finish_marks set state = 'undone' where panel_id = ${P(7101)[9]}`); await page.reload(); await page.waitForSelector('.o');
+  ok(!(await page.$('#find')), 'no search box (Andrew: not needed)');
   ok((await page.textContent('#n-sand')) === '12', 'Initial Sand tab counts 12 doors');
 
   // initial sand: scan, tap, already, junk, not cut
