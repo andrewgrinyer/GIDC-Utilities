@@ -10813,9 +10813,10 @@ document.addEventListener("click", async e => {
          goes into the customer's order folder on the server. It is kept with
          the order files here and the plan says where; the server fetches it
          after it has written Access and copies it into the folder. A form
-         that cannot be built never stops the order going into Access. */
+         that cannot be built never stops the order going into Access.
+         Dealer orders only: Grinyer orders already have their folders. */
       delete p.orderForm;
-      try{
+      if(p.kind === "new" || (p.kind === "split" && !p.house)) try{
         const wb = workbookBytes(o);
         const f = await putFile(o.dealer_id, wb.name, wb.bytes,
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "orderform-accepted");

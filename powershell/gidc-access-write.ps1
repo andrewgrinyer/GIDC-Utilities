@@ -36,13 +36,16 @@
 #   lists; a line that cannot be matched stops the whole order (nothing is
 #   written) with a message that says which door and why.
 #
-#  ORDER FORM INTO THE ORDER FOLDER (portal 2.41, Andrew 20 Dec 2026)
-#   When an order is written into LIVE Access, the order form as it stood
-#   when it was accepted is copied into the customer's order folder,
-#   Customer Orders\<year>\<M Month>\<Last Name, First Name - address>.
-#   The folder is found the same way the PRLD robot finds it (its finder in
-#   gidc-prld-common.ps1, copied beside this program), and made the same way
-#   when there is none. The form is downloaded to this server's disk first
+#  FOLDERS AND ORDER FORM (portal 2.41, Andrew 20 Dec 2026)
+#   The Access front end used to make the customer's folders when an order
+#   went to Sold; orders written here skip it. So for a DEALER order written
+#   into LIVE Access this program makes both folders, the way the office's
+#   own are named, and copies in the order form as it stood when accepted:
+#     estimate folder  Customer Quotations\<year>\<M Month>\<Last Name, First Name - address>
+#     sold folder      Customer Orders\<year>\<M Month>\<same name>   (order form goes here)
+#   Grinyer orders already have their folders: nothing is made or copied.
+#   A folder that already exists is used (found the way the PRLD robot finds
+#   it, its finder in gidc-prld-common.ps1 copied beside this program). The form is downloaded to this server's disk first
 #   (C:\GIDC\access-write\orderforms), before Access is opened. A form that
 #   cannot be fetched or saved never changes what was written into Access:
 #   the result just says why. The TEST copy never touches the real folders.
@@ -74,6 +77,7 @@ param(
   [string] $Key  = $env:GIDC_KPI_KEY,
   [string] $WorkDir = "C:\GIDC\access-write",
   [string] $OrdersRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Orders",   # portal 2.41: order form into the order folder
+  [string] $QuotesRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Quotations", # portal 2.41: the estimate folder
   [string] $LogDir  = "C:\GIDC\logs",
   [int] $PollSeconds = 5,
   [int] $DealerMinutes = 10,
@@ -660,17 +664,26 @@ function Save-OrderForm($form, $orderId) {
     Address = (& $pick @('Address1', 'Address')); City = (& $pick @('City'))
     Province = (& $pick @('Province', 'State')); Postal = (& $pick @('PostalCode', 'Postal', 'ZipCode', 'Zip'))
   }
+  # the estimate folder, by the estimate's own date (the same day for a new dealer order)
+  $quote = $null
+  if (Test-Path -LiteralPath $QuotesRoot) {
+    $qacc = $acc.PSObject.Copy()
+    foreach ($n in 'DateTimeCreated', 'EstimateDate', 'DateCreated') {
+      if ($row.ContainsKey($n) -and -not (Blank $row[$n])) { try { $qacc.SalesDate = [datetime]$row[$n] } catch { }; break }
+    }
+    $quote = Find-OrderFolder $QuotesRoot $qacc
+  }
   $fold = Find-OrderFolder $OrdersRoot $acc
   $to = Join-Path $fold.Path $form.name
   if (Test-Path -LiteralPath $to) {
     $old = [IO.File]::ReadAllBytes($to); $new = [IO.File]::ReadAllBytes($form.path)
-    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return @{ path = $to; made = $fold.Made } }
+    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return @{ path = $to; made = $fold.Made; quote = $quote } }
     $keep = Join-Path $fold.Path ('{0} replaced {1}.xlsx' -f [IO.Path]::GetFileNameWithoutExtension($form.name), (Get-Date).ToString('yyyy-MM-dd HHmm'))
     Move-Item -LiteralPath $to -Destination $keep
   }
   Copy-Item -LiteralPath $form.path -Destination $to
   if ((Get-Item -LiteralPath $to).Length -ne (Get-Item -LiteralPath $form.path).Length) { throw "the copy in the folder is not the same size" }
-  return @{ path = $to; made = $fold.Made }
+  return @{ path = $to; made = $fold.Made; quote = $quote }
 }
 
 # ---- one job, from the queue to Access -------------------------------------------
@@ -687,7 +700,9 @@ function Do-Job($job) {
   Log "job $($saved.id): saved $file ($want)"
   # the order form comes down now, before Access is opened (live only)
   $form = $null
-  if (-not $TestDatabase) {
+  # dealer orders only: Grinyer orders (doors into a sold QU job, or a Grinyer split) already have folders
+  $isDealer = ([string]$saved.plan.kind -eq "new") -or ([string]$saved.plan.kind -eq "split" -and -not (B $saved.plan.house))
+  if (-not $TestDatabase -and $isDealer) {
     try { $form = Get-OrderForm ([int]$saved.id) } catch { $form = @{ why = "it could not be fetched: " + $_.Exception.Message } }
     Log "job $($saved.id): order form $(if ($form.path) { $form.path + ' (' + $form.from + ')' } else { 'none, ' + $form.why })"
   }
@@ -702,7 +717,8 @@ function Do-Job($job) {
       try {
         $sv = Save-OrderForm $form $r.result.order_id
         $r.result.order_form = $sv.path
-        $r.message += ". Order form saved in " + (Split-Path -Parent $sv.path) + $(if ($sv.made) { " (folder made)" } else { "" })
+        $r.message += ". Order form saved in " + (Split-Path -Parent $sv.path) + $(if ($sv.made) { " (folder made)" } else { "" }) +
+          $(if ($sv.quote) { "; estimate folder " + $sv.quote.Path + $(if ($sv.quote.Made) { " (made)" } else { "" }) } else { "; estimate folder NOT made (cannot see $QuotesRoot)" })
         if ($form.from -eq "submitted") { $r.message += " (the one the dealer submitted)" }
       } catch { $r.message += ". Order form NOT saved in the order folder: " + $_.Exception.Message }
     } else { $r.message += ". Order form NOT saved in the order folder: " + $form.why }
@@ -792,11 +808,16 @@ function Backfill-Folders {
     if (-not $rep.result -or [string]$rep.result.target -ne "live" -or -not $rep.result.order_id -or $rep.result.order_form) { continue }
     $id = [string]$rep.id
     if ($seen[$id]) { continue }
+    $planFile = $f.FullName -replace '\.reported\.json$', '.json'
+    if (Test-Path -LiteralPath $planFile) {
+      $pl = (Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 | ConvertFrom-Json).plan
+      if (-not (([string]$pl.kind -eq "new") -or ([string]$pl.kind -eq "split" -and -not (B $pl.house)))) { Say "job ${id}: Grinyer order, folders already made by the office" "Gray"; continue }
+    } else { Say "job ${id}: no plan file, skipped" "Yellow"; continue }
     try {
       $form = Get-OrderForm ([int]$id)
       if (-not $form.path) { Say "job ${id}: no order form ($($form.why))" "Yellow"; Log "backfill job ${id}: no form, $($form.why)"; continue }
       $sv = Save-OrderForm $form $rep.result.order_id
-      Say "job ${id}: saved $($sv.path)$(if ($sv.made) { ' (folder made)' })" "Green"
+      Say "job ${id}: saved $($sv.path)$(if ($sv.made) { ' (folder made)' }); estimate folder $(if ($sv.quote) { $sv.quote.Path + $(if ($sv.quote.Made) { ' (made)' }) } else { 'not made' })" "Green"
       Log "backfill job ${id}: $($sv.path) made=$($sv.made)"
       if (-not (Test-Path -LiteralPath (Split-Path -Parent $done))) { New-Item -ItemType Directory -Path (Split-Path -Parent $done) -Force | Out-Null }
       Add-Content -LiteralPath $done -Value $id

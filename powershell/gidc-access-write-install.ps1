@@ -24,7 +24,8 @@
 #              Andrew 19 Dec: try real orders there first)
 #    -Writes   set the job to write live Access (only with Andrew's own yes)
 #    -Off      switch the job off again (gidc-job-switch -To old)
-#    -FoldersBackfill  portal 2.41: after installing, save the order form into
+#    -FoldersBackfill  portal 2.41: after installing, make the estimate and sold
+#              folders of DEALER orders and save the order form into
 #              the order folder (made when missing) for live writes made before
 # =====================================================================
 param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $FoldersBackfill)
