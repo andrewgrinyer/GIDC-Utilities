@@ -257,11 +257,11 @@
   }
 
   // Valance, bump stops and floor strip from an Access door line (Andrew 20 Dec).
-  // Small valance (3 1/2") for an opening 83" high or less, large (4 3/4") over 83",
-  // oversize 7 1/4": sizes as named in the materials tool (supply_items).
+  // Small valance (4 3/4") for an opening 83" high or less, large (5 1/2") over 83",
+  // oversize 7 1/4": sizes from Andrew 20 Dec (the materials tool names differ).
   // Oversized Valance Build Down: ticked in the measurement app (Andrew 20 Dec);
   // Access has no box for it, so the screen passes it in (sql/cut-build-down.sql).
-  var VAL_SMALL = 3.5, VAL_LARGE = 4.75, VAL_OVERSIZE = 7.25, VAL_THICK = 0.5;
+  var VAL_SMALL = 4.75, VAL_LARGE = 5.5, VAL_OVERSIZE = 7.25, VAL_THICK = 0.5;
   function trimFromLine(l, buildDown) {
     var oh = l.open_h || 0, build = !!buildDown;
     var t = { valance: l.valance > 0 ? l.valance : 0, valanceT: VAL_THICK, buildDown: build,
