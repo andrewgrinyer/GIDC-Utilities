@@ -316,23 +316,16 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   else if (rec.currency && cust.CurrencyRef?.value && cust.CurrencyRef.value !== rec.currency)
     problems.push(`"${rec.customer}" is a ${cust.CurrencyRef.value} customer in QuickBooks, but this invoice is in ${rec.currency}.`);
   const po = String(rec.lines?.[0]?.po ?? "").trim();
-  let project = cust ? await findProject(c, cust.Id, po) : null;
+  const project = cust ? await findProject(c, cust.Id, po) : null;
   // Test company only: stands in for the project the office would make, so
   // the sample shows "Dealer:Job" at the top like a real invoice.
   if (cust && opts.makeMissing && opts.address && ENV === "sandbox") {
     cust = (await qboPost(c, "customer", { Id: cust.Id, SyncToken: cust.SyncToken, sparse: true,
       CompanyName: rec.customer, BillAddr: opts.address, ShipAddr: opts.address })).Customer;
   }
-  const titled = po.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
-  if (cust && !project && po && opts.makeMissing) project = (await qboPost(c, "customer", {
-    DisplayName: titled.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
-    CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
-  })).Customer;
-  // Test company only: an earlier sample made the job as "JUNker 5661";
-  // put the name right so the sample reads like the real books.
-  if (project && opts.makeMissing && ENV === "sandbox" && po && project.DisplayName !== titled.slice(0, 100))
-    project = (await qboPost(c, "customer", { Id: project.Id, SyncToken: project.SyncToken, sparse: true,
-      DisplayName: titled.slice(0, 100) })).Customer;
+  // Andrew 20 Dec: never make a customer or sub customer for a dealer's job,
+  // not even in the TEST company; the invoice goes on the office's project
+  // when it is there, else on the dealer
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
@@ -566,11 +559,8 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   }
   // the project the office makes by hand; the TEST company gets a stand in
   const projectName = retailProjectName(street, soldOn);
-  let project = cust && projectName ? await findProject(c, cust.Id, projectName) : null;
-  if (cust && !project && projectName && opts.makeMissing && ENV === "sandbox") project = (await qboPost(c, "customer", {
-    DisplayName: projectName.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id }, CurrencyRef: { value: "CAD" },
-    BillAddr: { Line1: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" },
-  })).Customer;
+  // the office's project, when it is there (no stand in sub customers: Andrew 20 Dec)
+  const project = cust && projectName ? await findProject(c, cust.Id, projectName) : null;
   // tax: HST on everything sold; a status card job (5%) needs its own code
   const hst = inv.statusCard ? L.taxCodes.find((x) => /5\s*%|gst/i.test(x.Name) && !/zero|exempt/i.test(x.Name)) : findTax(L, "H");
   if (!hst) problems.push(inv.statusCard ? "No 5% tax code for a Status Card job in QuickBooks." : 'The tax code "HST ON" is not in QuickBooks.');
