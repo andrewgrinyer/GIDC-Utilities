@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.40 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.41 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -10273,6 +10273,16 @@ const awYes = v => /^(y|yes|true|x|1)$/i.test(String(v == null ? "" : v).trim())
 const awHouseNo = a => { const m = /^\s*(\d+[A-Za-z]?)\b/.exec(String(a || "")); return m ? m[1] : ""; };
 /* the street without its number: "10392 W State Rd 84" gives "W State Rd 84" */
 const awStreet = a => String(a || "").replace(/^\s*\d+[A-Za-z]?\s*[-,]?\s*/, "").trim();
+/* the dealer code for Access: the Dealer ID box when it holds a code (CIN, SFD),
+   else the code of the dealer who placed the order (Andrew 20 Dec: an SFD order
+   came in with "Dilorenzo" typed in the Dealer ID box) */
+function awDealerCode(order, dealer){
+  const box = String((order && order.customer_name) || "").trim();
+  if(/^[A-Z]{2,5}$/.test(box)) return box;
+  if(!dealer && order) dealer = (state.dealers || []).find(x => x.id === order.dealer_id) || null;
+  const slug = String((dealer && dealer.slug) || "").trim().toUpperCase();
+  return /^[A-Z]{2,5}$/.test(slug) ? slug : box;
+}
 function awLastName(order){
   const who = String((order && order.order_ref) || "").replace(/\s+Part\s+\d+\s*$/i, "").trim();
   return who.split(/\s+/).filter(Boolean).pop() || "";
@@ -10600,7 +10610,7 @@ function accessPlan(order, dealer, dd, me, extras, parent){
       problems.push("already linked to an Access job, so it is already in Access");
     else if(order.access_order_id)
       warnings.push("already linked to Access job " + (order.access_order_no || order.access_order_id) + ", so this goes into the TEST copy only, with TST in front of the Last Name");
-    const code = String(order.customer_name || "").trim();
+    const code = awDealerCode(order, dealer);
     const last = awLastName(order);
     const no = awHouseNo(order.customer_addr);
     if(!code) problems.push("no Dealer ID on the order");
@@ -10659,7 +10669,7 @@ async function awLoad(o){
       state.aw.live = (j || []).find(x => x.status === "written" && !awIsTest(x)) || null;
     }
     else state.aw.missing = true;                 // access-write.sql not run yet
-    const code = String(o.customer_name || "").trim();
+    const code = awDealerCode(o, null);
     if(code){
       const d = await sb("/rest/v1/access_dealer_details?select=dealer_code,street,city,province,phone,pulled_at&dealer_code=eq." +
         encodeURIComponent(code), {headers: headers()});
