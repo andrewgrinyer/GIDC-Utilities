@@ -108,6 +108,18 @@ function rest(url, body) {
   await page.keyboard.type(String(s[7])); await page.keyboard.press('Tab'); await page.waitForTimeout(700);
   ok(/initial sanded/.test(await toast()) && /4D|already/.test(await toast()), 'a scan ending in Tab works: ' + await toast());
   ok(await page.evaluate(() => document.activeElement.id) === 'scanbox', 'after a Tab scan the scan box still has the keys');
+  ok((await page.inputValue('#scanbox')) === '', 'the scan box is empty after a scan');
+  // a scanner that sends no end key at all: the burst stopping ends the scan
+  await page.click(`[data-door="${s[0]}"]`); await page.waitForTimeout(700);   // take 1A back
+  await page.keyboard.type(String(s[0])); await page.waitForTimeout(700);
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'a scan with no Enter or Tab still goes through and clears: ' + await toast());
+  // two scans back to back never run together
+  await page.keyboard.type(String(s[1])); await page.keyboard.press('Tab'); await page.keyboard.type(String(s[2])); await page.keyboard.press('Tab'); await page.waitForTimeout(900);
+  ok(/already/.test(await toast()) && /3A|Door 3/.test(await toast()), 'two scans in a row stay apart: ' + await toast());
+  // typing slowly by hand is not taken as a scan until Enter
+  await page.keyboard.type('12', { delay: 250 }); await page.waitForTimeout(400);
+  ok((await page.inputValue('#scanbox')) === '12', 'slow typing waits in the box');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(600);
   await scan('abc');
   ok(/not a sticker/.test(await toast()), 'junk is refused');
   await scan(P(7102)[0]);

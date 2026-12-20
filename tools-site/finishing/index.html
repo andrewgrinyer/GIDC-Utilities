@@ -482,17 +482,32 @@ function failCard(id){
    every key the scanner sends goes to the scan box. */
 /* Andrew 20 Dec: this scanner ends each scan with Tab, not Enter. Tab counts
    as the end of a scan everywhere on this page (nothing here needs Tab). */
+/* Andrew 20 Dec, 3.49.2: on the iPad the box did not clear after a scan and
+   the numbers ran together, so the end of a scan was not always seen. Now the
+   page does not depend on the scanner's last key at all: it collects the
+   scanner's keys itself, whatever has the cursor, and a scan is complete on
+   Enter, on Tab, or when the fast burst of keys stops (a scanner types each
+   key under 60 ms apart; 200 ms of quiet ends it). Then the box clears. */
 function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
-box.addEventListener('keydown', function(e){
-  if (isEnd(e.key)) { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
-});
+var buf = '', lastKey = 0, fast = 0, quiet = null;
+function finish(){
+  clearTimeout(quiet); quiet = null;
+  var v = (buf || box.value).trim(); buf = ''; box.value = ''; fast = 0;
+  if (v) scan(v);
+}
 document.addEventListener('keydown', function(e){
   if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
-  var k = e.key;
-  if (e.target === box) return;
-  if (k === 'Tab') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); box.focus(); return; }
-  if (/^[0-9A-Za-z*]$/.test(k) || k === 'Enter') { box.focus(); if (k !== 'Enter') { box.value += k; e.preventDefault(); } }
+  var k = e.key, now = Date.now();
+  if (isEnd(k)) { e.preventDefault(); e.stopPropagation(); finish(); box.focus(); return; }
+  if (!/^[0-9A-Za-z*]$/.test(k)) return;
+  e.preventDefault(); e.stopPropagation();          // the page types it, so nothing is lost or put in the wrong place
+  fast = now - lastKey < 60 ? fast + 1 : 0; lastKey = now;
+  buf += k; box.value = buf;
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  clearTimeout(quiet);
+  quiet = setTimeout(function(){ if (fast >= 2 && /^\D{0,3}\d{3,9}\D{0,3}$/.test(buf)) finish(); }, 200);
 }, true);
+// a key typed slowly by hand stays in the box until Enter or Tab
 function keepFocus(){
   var a = document.activeElement;
   if (!modal && a !== box) box.focus({ preventScroll: true });
