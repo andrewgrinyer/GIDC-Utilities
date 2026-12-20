@@ -18,6 +18,10 @@
 //     { "action": "start", "return_to": "https://tools.gidc.ca/quickbooks/" }
 //                              answers { url } to send the browser to Intuit
 //     { "action": "scan" }     reads the company and keeps the result in qbo_scan
+//     { "action": "dealer_check", "invoices": [ <dealer_invoices rows, unsaved> ] }
+//                              names every problem, makes nothing
+//     { "action": "dealer_send", "ids": [ <dealer_invoices ids> ] }
+//                              creates them in QuickBooks, writes qbo_* back
 //     { "action": "test_dealer" }   TEST COMPANY ONLY: copies the newest dealer
 //                              invoice into the test company (making the dealer
 //                              and items there if missing) and keeps the
@@ -341,6 +345,51 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   return { body, customer: cust, project, projectName: po };
 }
 
+// The pallet's Create In QuickBooks (portal). check: nothing is made, every
+// problem is named. send: each recorded dealer_invoices row not yet in
+// QuickBooks is created, and what QuickBooks made is written back on the row.
+async function dealerCheck(recs: any[]) {
+  const c = await accessToken();
+  const L = await lookups(c);
+  const out = [];
+  for (const rec of recs ?? []) {
+    try {
+      const { customer, project, projectName } = await dealerInvoiceBody(c, rec, L);
+      const dup = rec.invoice_no ? (await q1(c, `select Id from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [] : [];
+      out.push({ order_id: rec.order_id, ok: !dup.length, customer: customer?.DisplayName,
+        project: project?.DisplayName ?? null, expected_project: projectName,
+        problem: dup.length ? `Invoice ${rec.invoice_no} is already in QuickBooks.` : null });
+    } catch (e) {
+      out.push({ order_id: rec.order_id, ok: false, problem: String((e as Error).message ?? e) });
+    }
+  }
+  return { env: ENV, results: out };
+}
+async function dealerSend(ids: string[]) {
+  const c = await accessToken();
+  const L = await lookups(c);
+  const list = (ids ?? []).map((x) => String(x)).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  if (!list.length) return { env: ENV, results: [] };
+  const rows = await dbGet(`dealer_invoices?id=in.(${list.join(",")})&voided_at=is.null&select=*`);
+  const out = [];
+  for (const rec of rows) {
+    if (rec.qbo_id && rec.qbo_env === ENV) { out.push({ id: rec.id, ok: true, qbo_doc: rec.qbo_doc, already: true }); continue; }
+    try {
+      const { body, project, projectName } = await dealerInvoiceBody(c, rec, L);
+      const inv = (await qboPost(c, "invoice", body)).Invoice;
+      const upd = { qbo_id: inv.Id, qbo_env: ENV, qbo_doc: inv.DocNumber, qbo_customer_ref: inv.CustomerRef?.value,
+        qbo_project: project ? null : projectName, qbo_sent_at: new Date().toISOString(), qbo_error: null };
+      await dbWrite("PATCH", `dealer_invoices?id=eq.${rec.id}`, upd);
+      out.push({ id: rec.id, ok: true, qbo_doc: inv.DocNumber, total: inv.TotalAmt, on_project: Boolean(project) });
+    } catch (e) {
+      const m = String((e as Error).message ?? e);
+      await dbWrite("PATCH", `dealer_invoices?id=eq.${rec.id}`, { qbo_error: m.slice(0, 1000) });
+      out.push({ id: rec.id, ok: false, problem: m });
+    }
+  }
+  return { env: ENV, results: out };
+}
+
 async function testDealer(userId: string, invoiceId?: string) {
   if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
   const c = await accessToken();
@@ -441,6 +490,8 @@ Deno.serve(async (req) => {
       return json({ url: u.toString() });
     }
     if (body.action === "scan") return json({ ok: true, scan: await scan(userId) });
+    if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
+    if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
     return json({ error: "Unknown action." }, 400);
   } catch (e) {
