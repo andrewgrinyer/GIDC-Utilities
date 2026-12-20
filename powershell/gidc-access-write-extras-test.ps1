@@ -68,6 +68,8 @@ Set-P $plan "kind" "new"; Set-P $plan "order" "00000000-0000-0000-0000-0000000e0
 $plan.client.firstName = "1"; $plan.client.lastName = "TST Extras " + (Get-Date).ToString("HHmm")
 $plan.client.clientName = "1 " + $plan.client.lastName
 $plan.lines = @($l1, $l2, $l3); $plan.warnings = @(); $plan.problems = @()
+# the jobs these plans name are TEST's own, so the writer must not look them up in live
+Set-P $plan "testJobs" $true
 
 Write-Host ""
 Write-Host "== 1. New order with every extra" -ForegroundColor Cyan
@@ -169,6 +171,29 @@ $lr = Write-Plan $lp 0 ""
 Write-Host ("   writer: {0}  {1}" -f $lr.status, $lr.message)
 Check "linked order written" $lr.status "written"
 Check "linked order named TST" ($lr.message -match "already in Access as job 9999, so written beside it as TST Linked") $true
+
+Write-Host ""
+Write-Host "== 6. A Grinyer job made in live after the TEST copy (TST TEST5201): customer copied from live" -ForegroundColor Cyan
+$lv = Open-Db $LiveRead
+try {
+  $lo = One $lv "select top 1 o.OrderID, o.OrderNo, e.FirstName, e.LastName from Orders as o inner join Estimates as e on e.EstimateID = o.EstimateID order by o.OrderID desc"
+} finally { $lv.Close() }
+$fp = Copy-Line $plan
+Set-P $fp "kind" "doors"; Set-P $fp "order" "00000000-0000-0000-0000-0000000e0006"; Set-P $fp "accessOrderId" ([int]$lo["OrderID"]); Set-P $fp "house" $true
+$fp.testJobs = $false
+$fp.lines = @($l1)
+$fr = Write-Plan $fp 0 ""
+Write-Host ("   writer: {0}  {1}" -f $fr.status, ($fr.message -creplace "[a-z]", "x"))
+Check "live job written into TEST" $fr.status "written"
+if ($fr.status -eq "written") {
+  Check "message says copied from live" ($fr.message -match "copied from live") $true
+  $cn = Open-Db $Target
+  try {
+    $ce = One $cn "select e.FirstName as F, e.LastName as L from Estimates as e inner join Orders as o on o.EstimateID = e.EstimateID where o.OrderID = $($fr.result.order_id)"
+    Check "TEST Last Name = TST + live Last Name" ((Str $ce["L"]) -eq ("TST " + (Str $lo["LastName"]))) $true
+    Check "TEST First Name = live First Name" ((Str $ce["F"]) -eq (Str $lo["FirstName"])) $true
+  } finally { $cn.Close() }
+}
 
 Write-Host ""
 if ($ok) { Write-Host "EXTRAS TEST PASSED (TEST back end only)" -ForegroundColor Green } else { Write-Host "EXTRAS TEST HAD PROBLEMS" -ForegroundColor Red; exit 1 }

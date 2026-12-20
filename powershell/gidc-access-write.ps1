@@ -36,6 +36,20 @@
 #   lists; a line that cannot be matched stops the whole order (nothing is
 #   written) with a message that says which door and why.
 #
+#  FOLDERS AND ORDER FORM (portal 2.41, Andrew 20 Dec 2026)
+#   The Access front end used to make the customer's folders when an order
+#   went to Sold; orders written here skip it. So for a DEALER order written
+#   into LIVE Access this program makes both folders, the way the office's
+#   own are named, and copies in the order form as it stood when accepted:
+#     estimate folder  Customer Quotations\<year>\<M Month>\<Last Name, First Name - address>
+#     sold folder      Customer Orders\<year>\<M Month>\<same name>   (order form goes here)
+#   Grinyer orders already have their folders: nothing is made or copied.
+#   A folder that already exists is used (found the way the PRLD robot finds
+#   it, its finder in gidc-prld-common.ps1 copied beside this program). The form is downloaded to this server's disk first
+#   (C:\GIDC\access-write\orderforms), before Access is opened. A form that
+#   cannot be fetched or saved never changes what was written into Access:
+#   the result just says why. The TEST copy never touches the real folders.
+#
 #  It also reads each dealer's street, city, province and phone off their
 #  last Deal Doors estimate (read only, every 10 minutes) for the portal's
 #  preview.
@@ -62,6 +76,8 @@ param(
   [string] $Anon = "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj",
   [string] $Key  = $env:GIDC_KPI_KEY,
   [string] $WorkDir = "C:\GIDC\access-write",
+  [string] $OrdersRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Orders",   # portal 2.41: order form into the order folder
+  [string] $QuotesRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Quotations", # portal 2.41: the estimate folder
   [string] $LogDir  = "C:\GIDC\logs",
   [int] $PollSeconds = 5,
   [int] $DealerMinutes = 10,
@@ -69,6 +85,8 @@ param(
   [switch] $Once,
   [switch] $NoWrite,
   [switch] $NoRun,
+  [switch] $FoldersBackfill,     # portal 2.41: order form into the folder for live writes made before it
+  [string[]] $BackfillOrderNos = @(),   # only these Access job numbers (Andrew 20 Dec: just CIN Blaske 5308)
   # test only, refused unless -TestDatabase: stop part way inside the transaction
   [int] $FailAfterLines = -1,    # throw, as a dropped connection or error would
   [int] $PauseAfterLines = -1    # wait inside the transaction so the test can kill the program
@@ -77,6 +95,12 @@ param(
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+# the PRLD robot's order folder finder (Find-OrderFolder): beside this program, or in the repo
+$script:FolderFinder = $null
+foreach ($f in @((Join-Path $PSScriptRoot 'gidc-prld-common.ps1'), (Join-Path $PSScriptRoot 'prld-to-xml\gidc-prld-common.ps1'))) {
+  if (Test-Path -LiteralPath $f) { . $f; $script:FolderFinder = $f; break }
+}
+$LiveRead = $Database   # TEST mode still READS live (read only) to find a job made there after the copy
 if ($TestDatabase) { $WriteDatabase = $TestDatabase; $Database = $TestDatabase }
 
 function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
@@ -112,6 +136,25 @@ function Rows($cn, $sql) {
   return , $out
 }
 function One($cn, $sql) { $r = Rows $cn $sql; if ($r.Count) { return $r[0] } else { return $null } }
+# TEST mode only (Andrew 20 Dec, "TST TEST5201"): the TEST copy is a snapshot of live, and
+# the jobs written into it since reuse the OrderIDs live has handed out since. So a plan's
+# job is checked against live (opened read only): when TEST does not hold the same job
+# (same OrderNo and Last Name), live's job and estimate rows are returned so the customer
+# can be copied into TEST. $null = TEST holds the same job (or not in TEST mode).
+function LiveJob($cn, [int] $id) {
+  if (-not $TestDatabase -or $LiveRead -eq $TestDatabase -or -not (Test-Path -LiteralPath $LiveRead)) { return $null }
+  $lv = Open-Db $LiveRead
+  try {
+    $lo = One $lv "select * from Orders where OrderID = $id"
+    if (-not $lo) { return $null }
+    $le = One $lv "select * from Estimates where EstimateID = $([int]$lo['EstimateID'])"
+    if (-not $le) { return $null }
+  } finally { $lv.Close() }
+  $to = One $cn "select * from Orders where OrderID = $id"
+  $te = $(if ($to) { One $cn "select * from Estimates where EstimateID = $([int]$to['EstimateID'])" } else { $null })
+  if ($to -and $te -and (Str $to['OrderNo']) -eq (Str $lo['OrderNo']) -and (Str $te['LastName']) -eq (Str $le['LastName'])) { return $null }
+  return @{ o = $lo; e = $le }
+}
 function Tables($cn) {
   $t = @(); $rs = $cn.OpenSchema(20)
   while (-not $rs.EOF) { if ([string]$rs.Fields.Item("TABLE_TYPE").Value -eq "TABLE") { $t += [string]$rs.Fields.Item("TABLE_NAME").Value }; $rs.MoveNext() }
@@ -269,6 +312,13 @@ function Resolve-Colour($Lk, $line) {
   foreach ($id in $Lk.colours.Keys) { if ($w -and (Loose (ColourName $Lk.colours[$id])) -eq $w) { return [int]$id } }
   return $null
 }
+# a Doors panel row copied from the template estimate. Ordered (detail 2) is always No
+# on a new order (Andrew 20 Dec, CIN Blaske came in Ordered Yes): 1 Yes, 2 No, 3 N/A
+function DetailValue($d) {
+  if ([int]$d["D"] -eq 2) { return 2 }
+  if (Blank $d["C"]) { return $null }
+  return [int]$d["C"]
+}
 function N($v) { if (Blank $v) { return $null }; return [double]$v }
 function B($v) { return [bool]($v -eq $true -or "$v" -eq "True") }
 
@@ -340,7 +390,12 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       # (entered the old way) gets this order as a new job beside it, under the
       # same customer with TST in front of the Last Name, so the two can be compared
       $testCopy = $false
-      if ($TestDatabase -and $kind -eq "doors") {
+      $fromLive = $null
+      if ($TestDatabase -and -not $plan.testJobs -and ($kind -eq "doors" -or $kind -eq "split")) {
+        $fromLive = LiveJob $cn $(if ($kind -eq "doors") { [int]$plan.accessOrderId } else { [int]$plan.parentAccessOrderId })
+        if ($fromLive) { $testCopy = $true; $kind = "split"; $made.from_live_order_no = Str $fromLive.o['OrderNo'] }
+      }
+      if (-not $fromLive -and $TestDatabase -and $kind -eq "doors") {
         $haveNow = [int](One $cn "select count(*) as N from DoorOrders where OrderID = $([int]$plan.accessOrderId)")["N"]
         if ($haveNow -gt 0) { $testCopy = $true; $kind = "split"; $made.compare_with_job_lines = $haveNow }
       }
@@ -390,7 +445,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $nDet = 0
         foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
           [void](Insert $cn "ProductsSelectedDetails" ([ordered]@{ ProductSelectedID = $psId; ProductTypeDetailID = [int]$d["D"]
-            ProductTypeDetailValue_Checkbox = $(if (Blank $d["C"]) { $null } else { [int]$d["C"] }); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
+            ProductTypeDetailValue_Checkbox = $(DetailValue $d); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
         }
         $made.client_id = $clientId; $made.contact_id = $contactId; $made.address_id = $addressId
         $made.estimate_id = $estimateId; $made.estimate_no = $estNo; $made.order_id = $orderId; $made.order_no = $ordNo
@@ -400,10 +455,27 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
       } elseif ($kind -eq "split") {
         # Part 2 of a split (Andrew 11 Dec): its own new estimate and job under the
         # first part's customer; its doors are then deleted from the first part's job
-        $parentId = $(if ($testCopy) { [int]$plan.accessOrderId } else { [int]$plan.parentAccessOrderId })
+        $parentId = $(if ($testCopy -and $plan.kind -eq "doors") { [int]$plan.accessOrderId } else { [int]$plan.parentAccessOrderId })
+        if ($fromLive) {
+          # the customer copied from live into TEST (new rows, new ids), with TST in front
+          $le = $fromLive.e; $lo = $fromLive.o
+          $fn = Str $le["FirstName"]; $ln = "TST " + (Str $le["LastName"])
+          $tc = Insert $cn "Clients" ([ordered]@{ ClientName = ("$fn $ln").Trim(); DateTimeCreated = $now; CreatedBy = $createdBy })
+          $tk = Insert $cn "Contacts" ([ordered]@{ ClientID = $tc; ContactFirstName = $fn; ContactLastName = $ln
+            ContactPhone = $(if (Str $le["PhoneNumbers"]) { Str $le["PhoneNumbers"] } else { $null }); ContactPrimary = $true; Active = $true; DateTimeCreated = $now; CreatedBy = $createdBy })
+          $ta = Insert $cn "Addresses" ([ordered]@{ ClientID = $tc; Address1 = Str $le["Address1"]; City = Str $le["City"]; Province = Str $le["Province"]
+            BillingAddress = $true; Active = $true; DateTimeCreated = $now; CreatedBy = $createdBy })
+          $logRows.Add("Clients,$tc"); $logRows.Add("Contacts,$tk"); $logRows.Add("Addresses,$ta")
+          $pe = @{}; foreach ($k in $le.Keys) { $pe[$k] = $le[$k] }
+          $po = @{}; foreach ($k in $lo.Keys) { $po[$k] = $lo[$k] }
+          $pe["ClientID"] = $tc; $pe["ContactID"] = $tk; $pe["AddressID"] = $ta; $pe["EstimateID"] = 0
+          $po["ClientID"] = $tc; $po["ContactID"] = $tk; $po["AddressID"] = $ta
+          $made.client_id = $tc; $made.contact_id = $tk; $made.address_id = $ta
+        } else {
         $po = One $cn "select * from Orders where OrderID = $parentId"
         if (-not $po) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "Access has no job with OrderID $parentId (the first part). Nothing written." } }
         $pe = One $cn "select * from Estimates where EstimateID = $([int]$po['EstimateID'])"
+        }
         if (-not $pe) { $cn.RollbackTrans() | Out-Null; return @{ status = "refused"; message = "The first part's job has no estimate in Access. Nothing written." } }
         $estNo = [int](One $cn "select max(EstimateNo) as M from Estimates")["M"] + 1
         $ordNo = [int](One $cn "select max(OrderNo) as M from Orders")["M"] + 1
@@ -432,7 +504,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $nDet = 0
         foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
           [void](Insert $cn "ProductsSelectedDetails" ([ordered]@{ ProductSelectedID = $psId; ProductTypeDetailID = [int]$d["D"]
-            ProductTypeDetailValue_Checkbox = $(if (Blank $d["C"]) { $null } else { [int]$d["C"] }); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
+            ProductTypeDetailValue_Checkbox = $(DetailValue $d); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
         }
         # the moved doors come off the first part's job; a full copy of each row is kept
         $deleted = New-Object System.Collections.Generic.List[object]
@@ -475,6 +547,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           OrderID = $orderId; DoorOpeningNumber = [int]$l.opening; DoorLocation = Str $l.location
           DoorProductTypeID = $prodId; DoorTypeID = [int]$l.typeId; DoorCore = Str $l.core; DoorQuantity = [int]$l.qty
           DoorOpeningWidth = N $l.openW; DoorOpeningHeight = N $l.openH
+          DoorWidthManual = N $l.manualW; DoorHeightManual = N $l.manualH
           DoorOrderWidth = N $l.orderW; DoorOrderHeight = N $l.orderH; DoorOrderThickness = Str $l.thickness
           DoorOrderOverlap = N $l.overlap; DoorNote = $(if (Str $l.note) { Str $l.note } else { $null })
           DoorStyleModelList = $(if ((Str $l.model) -and $prodId -ne 1) { ((StyleName $st) + " " + (Str $l.model)).Trim() } else { StyleName $st })   # Glissade: "Glassade Square 9"
@@ -548,8 +621,70 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   $csv = Join-Path $WorkDir "writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,job,order,table,id" }
   Add-Content -LiteralPath $csv -Value ($logRows | ForEach-Object { "{0},{1},{2},{3}" -f (Get-Date).ToString("s"), $jobId, $made.order_id, $_ })
-  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as $($made.compare_with_estimate), so written beside it as $($c.lastName))" } else { "" }) } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
+  $msg = $(if ($kind -eq "new") { "Estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines" + $(if ($made.compare_with_estimate) { " (already in Access as $($made.compare_with_estimate), so written beside it as $($c.lastName))" } else { "" }) } elseif ($fromLive) { "The TEST copy does not have job $($made.from_live_order_no) (it was made in live Access after the TEST copy), so the customer was copied from live and this order written as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($testCopy) { "That job already has $($made.compare_with_job_lines) door lines (entered the old way), so this order was written beside it as estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines, with TST in front of the Last Name" } elseif ($kind -eq "split") { "Part 2: estimate $($made.estimate_no), job $($made.order_no), $($lines.Count) door lines; $($made.deleted_lines) lines removed from job $($made.parent_order_no)" } else { "$($lines.Count) door lines into job $($made.order_no)" })
   return @{ status = "written"; message = $msg; result = $made }
+}
+
+# ---- the order form, for the order folder (portal 2.41) --------------------------
+# Fetched to this server's disk BEFORE Access is opened, so nothing is downloaded
+# while Access is being written. Returns the local file, or a reason it is not there.
+function Get-OrderForm([int] $jobId) {
+  $r = Api @{ action = "orderform"; id = $jobId }
+  if (-not $r.form) { return @{ why = $(if ($r.error) { [string]$r.error } else { "the portal has no order form kept for this order" }) } }
+  $name = (([string]$r.form.name) -replace '[\\/:*?"<>|]+', ' ' -replace '\s+', ' ').Trim()
+  if (-not $name) { $name = "Order Form.xlsx" }
+  if ($name -notmatch '\.xlsx$') { $name += ".xlsx" }
+  $dir = Join-Path (Join-Path $WorkDir "orderforms") ("job-$jobId")
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $to = Join-Path $dir $name
+  Invoke-WebRequest -Uri ([string]$r.form.url) -OutFile $to -UseBasicParsing -TimeoutSec 120
+  $len = (Get-Item -LiteralPath $to).Length
+  # an .xlsx is a zip: it starts PK
+  $head = New-Object byte[] 2
+  $fs = [IO.File]::OpenRead($to); try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+  if ($len -lt 1000 -or $head[0] -ne 0x50 -or $head[1] -ne 0x4B) { Remove-Item -LiteralPath $to -Force; return @{ why = "the order form that came down is not a whole spreadsheet" } }
+  return @{ path = $to; name = $name; from = [string]$r.form.from }
+}
+
+# After a LIVE write: find (or make) the order folder from the job just written,
+# read back from Access read only, and copy the form in. The same file already
+# there is left alone; a different one with the same name is kept, renamed
+# "<name> replaced <date>.xlsx".
+function Save-OrderForm($form, $orderId) {
+  if (-not $script:FolderFinder) { throw "the order folder finder (gidc-prld-common.ps1) is not installed beside this program" }
+  if (-not (Test-Path -LiteralPath $OrdersRoot)) { throw "cannot see $OrdersRoot" }
+  $cn = Open-Db $Database
+  try { $row = One $cn "select o.OrderID, o.OrderNo, o.SalesDate, e.* from Estimates as e inner join Orders as o on o.OrderID = e.OrderID where o.OrderID = $([int]$orderId)" }
+  finally { $cn.Close() }
+  if (-not $row) { throw "Access has no job with OrderID $orderId" }
+  if (Blank $row["SalesDate"]) { throw "Access job $($row['OrderNo']) has no Sales Date, so the year and month folder is not known" }
+  $pick = { param($names) foreach ($n in $names) { if ($row.ContainsKey($n) -and -not (Blank $row[$n])) { return (Str $row[$n]) } }; return '' }
+  $acc = [pscustomobject]@{
+    OrderID = [int]$orderId; OrderNo = (Str $row["OrderNo"]); SalesDate = [datetime]$row["SalesDate"]
+    LastName = (& $pick @('e.LastName', 'LastName')); FirstName = (& $pick @('e.FirstName', 'FirstName'))
+    Address = (& $pick @('Address1', 'Address')); City = (& $pick @('City'))
+    Province = (& $pick @('Province', 'State')); Postal = (& $pick @('PostalCode', 'Postal', 'ZipCode', 'Zip'))
+  }
+  # the estimate folder, by the estimate's own date (the same day for a new dealer order)
+  $quote = $null
+  if (Test-Path -LiteralPath $QuotesRoot) {
+    $qacc = $acc.PSObject.Copy()
+    foreach ($n in 'DateTimeCreated', 'EstimateDate', 'DateCreated') {
+      if ($row.ContainsKey($n) -and -not (Blank $row[$n])) { try { $qacc.SalesDate = [datetime]$row[$n] } catch { }; break }
+    }
+    $quote = Find-OrderFolder $QuotesRoot $qacc
+  }
+  $fold = Find-OrderFolder $OrdersRoot $acc
+  $to = Join-Path $fold.Path $form.name
+  if (Test-Path -LiteralPath $to) {
+    $old = [IO.File]::ReadAllBytes($to); $new = [IO.File]::ReadAllBytes($form.path)
+    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return @{ path = $to; made = $fold.Made; quote = $quote } }
+    $keep = Join-Path $fold.Path ('{0} replaced {1}.xlsx' -f [IO.Path]::GetFileNameWithoutExtension($form.name), (Get-Date).ToString('yyyy-MM-dd HHmm'))
+    Move-Item -LiteralPath $to -Destination $keep
+  }
+  Copy-Item -LiteralPath $form.path -Destination $to
+  if ((Get-Item -LiteralPath $to).Length -ne (Get-Item -LiteralPath $form.path).Length) { throw "the copy in the folder is not the same size" }
+  return @{ path = $to; made = $fold.Made; quote = $quote }
 }
 
 # ---- one job, from the queue to Access -------------------------------------------
@@ -564,10 +699,30 @@ function Do-Job($job) {
   $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json        # from here on, the file only
   if ([int]$saved.id -ne [int]$job.id -or [string]$saved.plan.order -ne [string]$saved.order_id) { throw "The saved plan is not for this job." }
   Log "job $($saved.id): saved $file ($want)"
+  # the order form comes down now, before Access is opened (live only)
+  $form = $null
+  # dealer orders only: Grinyer orders (doors into a sold QU job, or a Grinyer split) already have folders
+  $isDealer = ([string]$saved.plan.kind -eq "new") -or ([string]$saved.plan.kind -eq "split" -and -not (B $saved.plan.house))
+  if (-not $TestDatabase -and $isDealer) {
+    try { $form = Get-OrderForm ([int]$saved.id) } catch { $form = @{ why = "it could not be fetched: " + $_.Exception.Message } }
+    Log "job $($saved.id): order form $(if ($form.path) { $form.path + ' (' + $form.from + ')' } else { 'none, ' + $form.why })"
+  }
   try {
     $r = Write-Plan $saved.plan ([int]$saved.id) ""
   } catch {
     $r = @{ status = "failed"; message = "Nothing written (the transaction was rolled back): " + $_.Exception.Message }
+  }
+  # Access is written and closed: now the copy into the order folder, which never changes the result
+  if ($form -and $r.status -eq "written" -and $r.result -and $r.result.order_id) {
+    if ($form.path) {
+      try {
+        $sv = Save-OrderForm $form $r.result.order_id
+        $r.result.order_form = $sv.path
+        $r.message += ". Order form saved in " + (Split-Path -Parent $sv.path) + $(if ($sv.made) { " (folder made)" } else { "" }) +
+          $(if ($sv.quote) { "; estimate folder " + $sv.quote.Path + $(if ($sv.quote.Made) { " (made)" } else { "" }) } else { "; estimate folder NOT made (cannot see $QuotesRoot)" })
+        if ($form.from -eq "submitted") { $r.message += " (the one the dealer submitted)" }
+      } catch { $r.message += ". Order form NOT saved in the order folder: " + $_.Exception.Message }
+    } else { $r.message += ". Order form NOT saved in the order folder: " + $form.why }
   }
   if ($TestDatabase) { $r.message = "TEST copy: " + $r.message }
   Log "job $($saved.id): $($r.status) $($r.message)"
@@ -641,4 +796,36 @@ function Run {
   }
 }
 
-if (-not $NoRun) { Run }
+# Live orders written before portal 2.41 got no order folder: once, for each
+# live write on file here without an order form copy, fetch its form and save
+# it into its folder (made when missing). Access is only read.
+function Backfill-Folders {
+  $in = Join-Path $WorkDir "incoming"
+  $done = Join-Path $WorkDir "orderforms\backfilled.txt"
+  $seen = @{}
+  if (Test-Path -LiteralPath $done) { Get-Content -LiteralPath $done | ForEach-Object { $seen[$_.Trim()] = $true } }
+  foreach ($f in (Get-ChildItem -LiteralPath $in -Filter "*.written.reported.json" | Sort-Object Name)) {
+    $rep = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $rep.result -or [string]$rep.result.target -ne "live" -or -not $rep.result.order_id -or $rep.result.order_form) { continue }
+    $id = [string]$rep.id
+    if ($seen[$id]) { continue }
+    if ($BackfillOrderNos.Count -and $BackfillOrderNos -notcontains [string]$rep.result.order_no) { continue }
+    $planFile = $f.FullName -replace '\.reported\.json$', '.json'
+    if (Test-Path -LiteralPath $planFile) {
+      $pl = (Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 | ConvertFrom-Json).plan
+      if (-not (([string]$pl.kind -eq "new") -or ([string]$pl.kind -eq "split" -and -not (B $pl.house)))) { Say "job ${id}: Grinyer order, folders already made by the office" "Gray"; continue }
+    } else { Say "job ${id}: no plan file, skipped" "Yellow"; continue }
+    try {
+      $form = Get-OrderForm ([int]$id)
+      if (-not $form.path) { Say "job ${id}: no order form ($($form.why))" "Yellow"; Log "backfill job ${id}: no form, $($form.why)"; continue }
+      $sv = Save-OrderForm $form $rep.result.order_id
+      Say "job ${id}: saved $($sv.path)$(if ($sv.made) { ' (folder made)' }); estimate folder $(if ($sv.quote) { $sv.quote.Path + $(if ($sv.quote.Made) { ' (made)' }) } else { 'not made' })" "Green"
+      Log "backfill job ${id}: $($sv.path) made=$($sv.made)"
+      if (-not (Test-Path -LiteralPath (Split-Path -Parent $done))) { New-Item -ItemType Directory -Path (Split-Path -Parent $done) -Force | Out-Null }
+      Add-Content -LiteralPath $done -Value $id
+    } catch { Say "job ${id}: NOT saved: $($_.Exception.Message)" "Red"; Log "backfill job ${id}: $($_.Exception.Message)" }
+  }
+}
+
+if ($FoldersBackfill) { if (-not $Key) { throw "No GIDC_KPI_KEY on this machine." }; Backfill-Folders }
+elseif (-not $NoRun) { Run }

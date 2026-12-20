@@ -1,0 +1,33 @@
+# Server helper (SVR-GDDC)
+
+Set up once with `setup/1-INSTALL-SERVER-HELPER.bat` (undo: `setup/3-UNDO-SERVER-HELPER.bat`).
+It installs the GitHub runner service (label `svr-gddc`) and two tasks, GIDC live and GIDC nightly.
+
+## Running things on the server
+
+GitHub Action **Server** (`.github/workflows/server.yml`), started from the Actions tab or the API:
+
+* `script: powershell/server-helper/inventory.ps1` lists every task, what it runs, when, as whom, last result, and missing scripts. Read only.
+* `script: powershell/server-helper/install-files.ps1`, `args: -From <repo folder> -To <server folder> [-Files a.ps1,b.ps1]` copies files, backing up every replaced file to `C:\GIDC\install-backups\<time>\`. Only under `C:\GIDC` or `D:\ServerFolders\Software\PowerShell Utilities`.
+* `script: powershell/server-helper/gidc-job-switch.ps1`, `args: -Name "<job>" -To new|old` moves one job from its old task into GIDC live / nightly, or back. The old task is switched off, never deleted.
+* `command:` any one PowerShell line, e.g. `Get-Content C:\GIDC\status\STATUS.txt`.
+
+## GIDC live and GIDC nightly
+
+`C:\GIDC\jobs\jobs.json` (from this folder, replaced on install) lists the jobs:
+
+```json
+{ "jobs": [
+  { "name": "dealer sync", "group": "live",
+    "execute": "powershell.exe", "arguments": "-NoProfile -ExecutionPolicy Bypass -File \"C:\\GIDC\\gidc-dealer-sync.ps1\"",
+    "workdir": "C:\\GIDC", "checkFile": "C:\\GIDC\\gidc-dealer-sync.ps1",
+    "schedule": { "everyMinutes": 60, "atMinute": 37 }, "timeoutMinutes": 30,
+    "oldTask": "GIDC dealer sync" }
+] }
+```
+
+* `group` live (frequent, scheduled by `schedule`: `everySeconds`, `everyMinutes`, `atMinute`, or `always` for a program that runs all the time and is restarted if it stops) or nightly (run once a night at 3:30 AM in list order).
+* Copy `execute`, `arguments` and `workdir` exactly from the old task (see the inventory).
+* A job only runs once its name is in `C:\GIDC\jobs\switched.json`, which only `gidc-job-switch.ps1` writes. So installing jobs.json never starts anything twice.
+* Each job has its own log `C:\GIDC\logs\jobs\<name>.log` and a timeout. One failure never stops the rest.
+* Status: `C:\GIDC\status\STATUS.txt` (and status-live.json, status-nightly.json). `!!` marks a job that needs a look.
