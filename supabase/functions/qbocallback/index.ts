@@ -615,12 +615,16 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
 }
 
 // TEST company only: the deposit box is off there, and it needs an account
+const depositNotes: string[] = [];
 async function sandboxDeposit(c: Conn) {
   try {
     const pr = (await q1(c, "select * from Preferences")).Preferences?.[0];
-    if (pr && !pr.SalesFormsPrefs?.AllowDeposit)
+    depositNotes.push(`deposit box was ${pr?.SalesFormsPrefs?.AllowDeposit ? "on" : "off"}`);
+    if (pr && !pr.SalesFormsPrefs?.AllowDeposit) {
       await qboPost(c, "preferences", { SyncToken: pr.SyncToken, sparse: true, SalesFormsPrefs: { AllowDeposit: true } });
-  } catch (_) { /* tried */ }
+      depositNotes.push("turned the deposit box on");
+    }
+  } catch (e) { depositNotes.push("could not turn the deposit box on: " + String((e as Error).message ?? e).slice(0, 300)); }
   const accts = (await q1(c, "select * from Account where AccountType in ('Bank', 'Other Current Asset')")).Account ?? [];
   return accts.find((a: any) => /undeposited/i.test(a.Name)) ?? accts.find((a: any) => a.AccountType === "Bank") ?? null;
 }
@@ -628,6 +632,7 @@ async function sandboxDeposit(c: Conn) {
 async function testRetail(userId: string, jobId?: string, given?: any) {
   if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
   const c = await accessToken();
+  depositNotes.length = 0;
   const rows = await dbGet(jobId
     ? `jobs?id=eq.${encodeURIComponent(jobId)}&select=id,data,access_estimate_id,access_order_no`
     : "jobs?data->qboInvoice=not.is.null&select=id,data,access_estimate_id,access_order_no&order=updated.desc&limit=1");
@@ -650,7 +655,7 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
     try { made = (await qboPost(c, "invoice", body)).Invoice; }
     catch (e) {
       if (!body.Deposit) throw e;
-      run.deposit_error = String((e as Error).message ?? e);       // the sample still shows, without the deposit
+      depositNotes.push("invoice refused with the deposit: " + String((e as Error).message ?? e).slice(0, 500));   // the sample still shows, without it
       delete body.Deposit; delete body.DepositToAccountRef;
       made = (await qboPost(c, "invoice", body)).Invoice;
     }
@@ -659,7 +664,7 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
       deposit: made.Deposit ?? null, balance: made.Balance, due: made.DueDate, heading: onInv?.FullyQualifiedName ?? null,
       new_customer: created, project: project?.DisplayName ?? null, expected_project: projectName,
       contract: { sub: inv.sub, tax: inv.tax, grand: inv.grand, deposit: inv.deposit },
-      matches_contract: Math.abs(Number(made.TotalAmt) - Number(inv.grand)) < 0.02 };
+      matches_contract: Math.abs(Number(made.TotalAmt) - Number(inv.grand)) < 0.02, deposit_notes: [...depositNotes] };
     run.pdf_b64 = await qboPdf(c, made.Id);
   } catch (e) {
     run.error = String((e as Error).message ?? e);
