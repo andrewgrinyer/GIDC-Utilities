@@ -131,7 +131,9 @@ function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPa
   Invoke-FdpImport $prldPath
   # 19 Dec: the XML first, because its Save box proves the right project is
   # picked (the name it suggests); the PDFs then open that same picked row.
-  Select-FdpProject $name
+  # 19 Dec: right after an import Factory Door Pro scrolls to the project and
+  # picks it, so the first try uses that pick (no typing; typing needs the
+  # robot's screen in front). The Save box name proves it; then it picks by typing.
   Invoke-FdpExportXml $name $xmlPath
   $out.Openings = Test-FdpXml $xmlPath $prld $name
   Log "XML checked: $($out.Openings) openings, project $name"

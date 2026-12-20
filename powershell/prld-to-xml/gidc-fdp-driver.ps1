@@ -619,8 +619,9 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
   # name is the picked project: that proves the right row is picked. When it
   # is not, Cancel, pick again (up to 3 times), and only then give up.
   $want = Norm ($project -replace '[\\/:*?"<>|]', ' ')
-  for ($try = 1; $try -le 3; $try++) {
-    if ($try -gt 1) { Select-FdpProject $project -Again }
+  for ($try = 1; $try -le 4; $try++) {
+    if ($try -eq 2) { Select-FdpProject $project }
+    elseif ($try -gt 2) { Select-FdpProject $project -Again }
     $start = Get-Date
     Click-Button 'export-xml'
     $dlg = Wait-Dialog '*XML*' 30
@@ -675,7 +676,7 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
     }
     throw "Factory Door Pro did not write $xmlPath"
   }
-  throw "Factory Door Pro would not pick project '$project' after 3 tries"
+  throw "Factory Door Pro would not pick project '$project' after 4 tries"
 }
 # Open the picked project (its door list), select every door, Export PDF to
 # the order folder, All openings. Factory Door Pro makes a subfolder named
