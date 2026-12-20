@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Ordered Items</title>
+
+<!-- gidc-guard
+     who: admin and manufacturing (can_use_ordered() in sql/ordered-items.sql).
+     Andrew, 20 Dec 2026: everything on order for jobs not yet Shipped or
+     Installed. First level Doors, Hardware, GDL, Paint, Supplies; second
+     level the vendor; third level the status. Doors all come from Elmira and
+     are listed by PO. Doors, GDL and handles come from Access (read only, by
+     the server program gidc-ordered-sync.ps1); Paint only from the Paint
+     ordering tool, Supplies only from Order Supplies (and its Hardware list
+     under Hardware). The rules are written at the top of
+     powershell/gidc-ordered-sync.ps1. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--tbo:#A55A00;--tbo-soft:#FFF3E0;--ord:#1F5FAF;--ord-soft:#E8F0FB;--rec:#1E7A3C;--rec-soft:#E6F4EA;--bad:#B00020;--bad-soft:#FDE7EA}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1100px;margin:0 auto;padding:26px 16px 70px}
+.back{display:inline-block;margin:0 0 10px;font-size:14px;color:var(--red);text-decoration:none;font-weight:600}
+h1{font-size:27px;margin:0 0 4px}.sub{color:var(--muted);font-size:14px;margin:0 0 10px;max-width:80ch}
+.warn{background:#FFF3E0;border:1px solid #F0C88A;color:#7A4300;border-radius:10px;padding:8px 12px;font-size:14px;margin:8px 0}
+.tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:14px 0 16px}
+.tab{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.tab:hover{border-color:var(--red)}.tab.on{border:2px solid var(--red);background:var(--red-soft);padding:11px 13px}
+.tab h3{margin:0 0 4px;font-size:17px}.tab .n{font-size:13px;color:var(--muted)}
+.bar{display:flex;height:8px;border-radius:5px;overflow:hidden;margin:8px 0 6px;background:#eee}
+.bar i{display:block}.c-to_order{background:var(--tbo)}.c-ordered{background:var(--ord)}.c-received{background:var(--rec)}.c-reordered{background:var(--bad)}
+.leg{font-size:12px;color:var(--muted);display:flex;gap:4px 10px;flex-wrap:wrap}.leg b{color:var(--ink)}
+.find{display:flex;gap:8px;margin:0 0 12px}.find input{flex:1;font:inherit;padding:8px 12px;border:1px solid var(--rule);border-radius:9px;background:#fff}
+.vendor{background:var(--card);border:1px solid var(--rule);border-radius:12px;margin:0 0 10px;overflow:hidden}
+.vh{display:flex;align-items:baseline;gap:12px;padding:12px 16px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.vh h2{font-size:18px;margin:0}.vh .via{color:var(--muted);font-size:13px}.vh .tot{margin-left:auto;font-weight:600}
+.pills{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px}
+.pill{border-radius:999px;padding:5px 12px;font:inherit;font-size:14px;font-weight:600;border:2px solid transparent;cursor:pointer}
+.pill.to_order{background:var(--tbo-soft);color:var(--tbo)}.pill.ordered{background:var(--ord-soft);color:var(--ord)}
+.pill.received{background:var(--rec-soft);color:var(--rec)}.pill.reordered{background:var(--bad-soft);color:var(--bad)}
+.pill.sel{border-color:currentColor}.pill[disabled]{opacity:.45;cursor:default}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 16px;border-top:1px solid #EFEFF2;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.po{cursor:pointer}tr.po:hover td{background:#FAFAFB}tr.po td:first-child{font-weight:600}
+td{white-space:nowrap}
+tr.lines td{white-space:normal;background:#FAFAFB;color:#3A3A40;font-size:13px;padding-top:4px}
+.ed{margin-top:8px;display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;color:var(--ink)}
+.ed input{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--rule);border-radius:7px;background:#fff}
+.ed button{font:inherit;font-size:13px;padding:4px 12px;border-radius:7px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+.hist{margin-top:6px;font-size:12.5px}
+.late{color:var(--bad);font-weight:600}.muted{color:var(--muted)}
+.empty{padding:14px 16px;color:var(--muted);font-size:14px}
+.gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">&lsaquo; All tools</a>
+  <h1>Ordered Items</h1>
+  <p class="sub">Everything on order for jobs not yet Shipped or Installed. Doors, GDL and handles come from Access every few minutes;
+    Paint from the Paint ordering tool; Supplies from Order Supplies. Pick a category, then a status. Tap a PO to see what is on it, and to enter the supplier's order confirmation, want date and arrival date. The first arrival date is the Confirmed date; a later change shows as Revised.</p>
+  <div id="state" class="sub">Reading&hellip;</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="find"><input id="find" type="search" placeholder="Find a PO, customer or item" autocomplete="off"></div>
+  <div id="list"></div>
+</div>
+<div class="gidc-build">Tools 3.55 &middot; 20 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var CATS = [
+  {key: 'doors',    name: 'Doors'},
+  {key: 'hardware', name: 'Hardware'},
+  {key: 'gdl',      name: 'GDL'},
+  {key: 'paint',    name: 'Paint'},
+  {key: 'supplies', name: 'Supplies'}
+];
+var STATUSES = [
+  {key: 'to_order',  name: 'To Be Ordered'},
+  {key: 'ordered',   name: 'Ordered'},
+  {key: 'received',  name: 'Received'},
+  {key: 'reordered', name: 'Reordered'}
+];
+var LATE_DAYS = 21;
+var S = {info: {}, saving: '', rows: [], cat: 'doors', pick: {}, open: {}, find: '', loaded_at: null, last_seen: null, error: ''};
+var $ = function(id){ return document.getElementById(id); };
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function day(d){ if (!d) return ''; var p = String(d).slice(0, 10).split('-'); return (+p[2]) + ' ' + MO[(+p[1]) - 1] + (p[0] != new Date().getFullYear() ? ' ' + p[0] : ''); }
+function daysSince(d){ if (!d) return null; var t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return Math.max(0, Math.floor((Date.now() - t.getTime()) / 864e5)); }
+function ago(t){ if (!t) return 'never'; var m = Math.round((Date.now() - new Date(t).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+function num(n){ n = +n || 0; return Math.round(n * 100) / 100 + ''; }
+function infoKey(kind, vendor, po){ return kind + '|' + vendor + '|' + po; }
+function infoOf(r){ return S.info[infoKey(r.kind, r.vendor, r.po)] || {}; }
+function today(){ return new Date().toISOString().slice(0, 10); }
+function addDays(d, n){ if (!d) return null; var t = new Date(String(d).slice(0, 10) + 'T12:00:00'); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); }
+/* want date: typed on the PO, else the PO's Needed By, else 2 weeks before the install (a guess, told to Andrew) */
+function wantOf(r){ var i = infoOf(r); if (i.want) return {d: i.want, typed: true}; if (r.needed) return {d: r.needed, typed: true}; var w = addDays(r.install, -14); return w ? {d: w, typed: false} : {d: null}; }
+function datesOf(r){ var i = infoOf(r); return (i.dates || []).filter(function(x){ return x.arrival; }); }
+/* Placed, Want, Confirmation, Confirmed (first arrival date), Revised (latest, when it changed) */
+function infoCells(r, pick, placed){
+  var i = infoOf(r), w = wantOf(r), ds = datesOf(r), first = ds[0], lastD = ds.length > 1 ? ds[ds.length - 1] : null;
+  var cur = lastD ? lastD.arrival : first ? first.arrival : null;
+  var late = pick !== 'received' && cur && ((w.d && cur > w.d) || cur < today());
+  return '<td>' + esc(day(placed)) + '</td>' +
+    '<td' + (w.typed ? '' : ' class="muted" title="2 weeks before the install"') + '>' + esc(day(w.d)) + '</td>' +
+    '<td>' + esc(i.confirmation || '') + '</td>' +
+    '<td' + (!lastD && late ? ' class="late"' : '') + '>' + esc(first ? day(first.arrival) : '') + '</td>' +
+    '<td' + (lastD && late ? ' class="late"' : '') + '>' + esc(lastD ? day(lastD.arrival) : '') + (ds.length > 2 ? ' <span class="muted">(' + (ds.length - 1) + ')</span>' : '') + '</td>';
+}
+function infoForm(r, k){
+  var i = infoOf(r), w = wantOf(r), ds = datesOf(r);
+  var hist = ds.map(function(x, n){ return (n ? 'Revised ' : 'Confirmed ') + day(x.arrival) + ' <span class="muted">(' + esc(x.by || '') + ', ' + esc(day(x.at)) + ')</span>'; }).join(' &middot; ');
+  return '<div class="ed" data-form="' + esc(k) + '">Order Confirmation <input class="cf" value="' + esc(i.confirmation || '') + '" maxlength="60">' +
+    ' Want Date <input class="wd" type="date" value="' + esc(String(i.want || '').slice(0, 10)) + '">' +
+    ' Arrival Date <input class="ar" type="date" value="' + esc(String(i.arrival || '').slice(0, 10)) + '">' +
+    ' <button class="save" data-kind="' + esc(r.kind) + '" data-vendor="' + esc(r.vendor) + '" data-po="' + esc(r.po) + '">' + (S.saving === k ? 'Saving&hellip;' : 'Save') + '</button></div>' +
+    (hist ? '<div class="hist">' + hist + '</div>' : '');
+}
+function placedOf(g){ var p = null; g.rows.forEach(function(x){ if (x.placed && (!p || x.placed < p)) p = x.placed; }); return p; }
+function fromAccess(r){ return r.order_id != null; }
+function statusName(k){ for (var i = 0; i < STATUSES.length; i++) if (STATUSES[i].key === k) return STATUSES[i].name; return k; }
+
+/* a count for a set of rows: Access rows count doors or handles (qty), POs count POs */
+function tally(rows){
+  var units = 0, pos = {}, nPo = 0;
+  rows.forEach(function(r){ if (fromAccess(r)) units += +r.qty || 0; else if (!pos[r.po]) { pos[r.po] = 1; nPo++; } });
+  return {units: units, pos: nPo, total: units + nPo};
+}
+function unitWord(cat, n){ var w = cat === 'hardware' ? 'handle' : 'door'; return n === 1 ? w : w + 's'; }
+function tallyText(cat, t){
+  var bits = [];
+  if (t.units) bits.push(num(t.units) + ' ' + unitWord(cat, t.units));
+  if (t.pos) bits.push(t.pos + ' PO' + (t.pos === 1 ? '' : 's'));
+  return bits.join(' + ') || '0';
+}
+function matches(r){
+  if (!S.find) return true;
+  var hay = [r.po, r.order_no, r.client, r.item, r.vendor, r.order_status].join(' ').toLowerCase();
+  return S.find.toLowerCase().split(/\s+/).every(function(w){ return !w || hay.indexOf(w) >= 0; });
+}
+
+function drawTabs(){
+  $('tabs').innerHTML = CATS.map(function(c){
+    var rows = S.rows.filter(function(r){ return r.kind === c.key && matches(r); });
+    var all = tally(rows), vendors = {};
+    rows.forEach(function(r){ vendors[r.vendor] = 1; });
+    var parts = STATUSES.map(function(s){ return {s: s, t: tally(rows.filter(function(r){ return r.status === s.key; }))}; })
+                        .filter(function(p){ return p.t.total; });
+    var bar = all.total ? parts.map(function(p){ return '<i class="c-' + p.s.key + '" style="width:' + (100 * p.t.total / all.total) + '%"></i>'; }).join('') : '';
+    var leg = parts.map(function(p){ return '<span><b>' + p.t.total + '</b> ' + esc(p.s.name) + '</span>'; }).join('');
+    return '<button class="tab' + (S.cat === c.key ? ' on' : '') + '" data-cat="' + c.key + '"><h3>' + esc(c.name) + '</h3>' +
+      '<div class="n">' + esc(tallyText(c.key, all)) + (Object.keys(vendors).length ? ' &middot; ' + esc(Object.keys(vendors).sort().join(', ')) : '') + '</div>' +
+      '<div class="bar">' + bar + '</div><div class="leg">' + (leg || '<span>Nothing on order</span>') + '</div></button>';
+  }).join('');
+}
+
+function groupByPo(rows){
+  var g = {}, out = [];
+  rows.forEach(function(r){
+    var k = (fromAccess(r) ? 'a' + r.order_id : 'p' + r.po);
+    if (!g[k]) { g[k] = {key: k, po: r.po || ('Order ' + (r.order_no || '')), first: r, rows: []}; out.push(g[k]); }
+    g[k].rows.push(r);
+  });
+  out.forEach(function(x){ x.qty = x.rows.reduce(function(s, r){ return s + (+r.qty || 0); }, 0); });
+  out.sort(function(a, b){ return String(a.first.since || '').localeCompare(String(b.first.since || '')) || a.po.localeCompare(b.po); });
+  return out;
+}
+
+function vendorCard(vendor, rows){
+  var key = S.cat + '|' + vendor;
+  var counts = {}; STATUSES.forEach(function(s){ counts[s.key] = rows.filter(function(r){ return r.status === s.key; }); });
+  var pick = S.pick[key];
+  if (!pick || !counts[pick].length) {
+    pick = ['ordered', 'to_order', 'reordered', 'received'].filter(function(k){ return counts[k].length; })[0] || 'ordered';
+  }
+  var t = tally(rows);
+  var acc = rows.some(fromAccess);
+  var pills = STATUSES.filter(function(s){ return counts[s.key].length || s.key !== 'reordered'; }).map(function(s){
+    var n = tally(counts[s.key]).total;
+    return '<button class="pill ' + s.key + (s.key === pick ? ' sel' : '') + '" data-key="' + esc(key) + '" data-st="' + s.key + '"' + (n ? '' : ' disabled') + '>' +
+      esc(s.name) + ' ' + n + '</button>';
+  }).join('');
+  var groups = groupByPo(counts[pick]);
+  var head, body;
+  if (acc) {
+    head = '<tr><th>PO</th><th>Order</th><th>Order Status</th><th class="num">' + (S.cat === 'hardware' ? 'Handles' : 'Doors') + '</th>' +
+      '<th>Placed</th><th>Want</th><th>Confirmation</th><th>Confirmed</th><th>Revised</th><th class="num">Days Waiting</th></tr>';
+    body = groups.map(function(g){
+      var r = g.first, placed = placedOf(g), d = daysSince(placed || r.since), late = pick !== 'received' && d != null && d > LATE_DAYS;
+      var open = S.open[key + '|' + g.key];
+      return '<tr class="po" data-open="' + esc(key + '|' + g.key) + '"><td>' + esc(g.po) + '</td><td>' + esc(r.order_no) + '</td><td>' + esc(r.order_status) + '</td>' +
+        '<td class="num">' + num(g.qty) + '</td>' + infoCells(r, pick, placed) +
+        '<td class="num' + (late ? ' late' : '') + '">' + (d == null ? '' : d) + '</td></tr>' +
+        (open ? '<tr class="lines"><td colspan="10">' + esc(r.client) + ' &middot; <span class="muted">Sold ' + esc(day(r.since)) + (r.install ? ', Install ' + esc(day(r.install)) : '') + '</span><br>' + g.rows.map(function(x){
+          return esc(x.item) + ' &middot; ' + num(x.qty) + (x.line_status ? ' &middot; <span class="muted">' + esc(x.line_status) + '</span>' : ''); }).join('<br>') + infoForm(r, key + '|' + g.key) + '</td></tr>' : '');
+    }).join('');
+  } else {
+    head = '<tr><th>PO</th><th>For</th><th class="num">Lines</th><th>Placed</th><th>Want</th><th>Confirmation</th><th>Confirmed</th><th>Revised</th><th>' + (pick === 'received' ? 'Received' : 'Days Waiting') + '</th></tr>';
+    body = groups.map(function(g){
+      var r = g.first, d = daysSince(r.since), late = pick !== 'received' && d != null && d > LATE_DAYS;
+      var open = S.open[key + '|' + g.key];
+      return '<tr class="po" data-open="' + esc(key + '|' + g.key) + '"><td>' + esc(g.po) + '</td><td>' + esc(r.client) + '</td><td class="num">' + g.rows.length + '</td>' + infoCells(r, pick, r.placed) +
+        '<td' + (late ? ' class="late"' : '') + '>' + (pick === 'received' ? esc(day(r.received_on)) : (d == null ? '' : d)) + '</td></tr>' +
+        (open ? '<tr class="lines"><td colspan="9">' + g.rows.map(function(x){
+          return esc(x.item) + ' &middot; ' + num(x.qty) + (x.unit ? ' ' + esc(x.unit) : ''); }).join('<br>') + infoForm(r, key + '|' + g.key) + '</td></tr>' : '');
+    }).join('');
+  }
+  var via = S.cat === 'doors' ? 'every door, listed by PO' : acc ? 'from Access' : S.cat === 'paint' ? 'from the Paint ordering tool' : 'from Order Supplies';
+  return '<div class="vendor"><div class="vh"><h2>' + esc(vendor) + '</h2><span class="via">' + esc(via) + '</span><span class="tot">' + esc(tallyText(S.cat, t)) + '</span></div>' +
+    '<div class="pills">' + pills + '</div>' +
+    (groups.length ? '<div class="tw"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' : '<div class="empty">Nothing ' + esc(statusName(pick)) + '.</div>') +
+    '</div>';
+}
+
+function drawList(){
+  var rows = S.rows.filter(function(r){ return r.kind === S.cat && matches(r); });
+  var vendors = {};
+  rows.forEach(function(r){ (vendors[r.vendor] = vendors[r.vendor] || []).push(r); });
+  var names = Object.keys(vendors).sort(function(a, b){ return tally(vendors[b]).total - tally(vendors[a]).total || a.localeCompare(b); });
+  $('list').innerHTML = names.length ? names.map(function(v){ return vendorCard(v, vendors[v]); }).join('')
+    : '<div class="vendor"><div class="empty">' + (S.find ? 'Nothing matches.' : 'Nothing on order here.') + '</div></div>';
+}
+
+function draw(){
+  var stale = S.last_seen && (Date.now() - new Date(S.last_seen).getTime()) > 30 * 6e4;
+  $('state').innerHTML = S.error ? '<div class="warn">' + esc(S.error) + '</div>' :
+    'Access read ' + esc(ago(S.loaded_at)) + '.' + (stale || !S.last_seen ? ' <div class="warn">The server has not sent Access for over 30 minutes, so Doors, GDL and handles may be out of date.</div>' : '');
+  drawTabs(); drawList();
+}
+
+document.addEventListener('click', function(e){
+  var sv = e.target.closest('button.save');
+  if (sv) {
+    var f = sv.closest('[data-form]'), k = f.dataset.form;
+    if (S.saving) return;
+    var body = JSON.stringify({p_kind: sv.dataset.kind, p_vendor: sv.dataset.vendor, p_po: sv.dataset.po,
+        p_confirmation: f.querySelector('.cf').value, p_arrival: f.querySelector('.ar').value || null, p_want: f.querySelector('.wd').value || null});
+    S.saving = k; draw();
+    GIDCAuth.api('/rest/v1/rpc/ordered_po_save', {method: 'POST', body: body})
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); }); })
+      .then(function(){ S.saving = ''; return load(); })
+      .catch(function(err){ S.saving = ''; S.error = 'Could not save: ' + err.message; draw(); });
+    return;
+  }
+  if (e.target.closest('.ed')) return;
+  var t = e.target.closest('[data-cat],[data-st],[data-open]');
+  if (!t) return;
+  if (t.dataset.cat) { S.cat = t.dataset.cat; }
+  else if (t.dataset.st) { S.pick[t.dataset.key] = t.dataset.st; }
+  else if (t.dataset.open) { S.open[t.dataset.open] = !S.open[t.dataset.open]; }
+  draw();
+});
+$('find').addEventListener('input', function(){ S.find = this.value.trim(); draw(); });
+
+function load(){
+  return GIDCAuth.api('/rest/v1/rpc/ordered_items', {method: 'POST', body: '{}'})
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); })
+    .then(function(j){ S.rows = j.rows || []; S.info = {}; (j.po_info || []).forEach(function(i){ S.info[infoKey(i.kind, i.vendor, i.po)] = i; }); S.loaded_at = j.loaded_at; S.last_seen = j.last_seen; S.error = ''; draw(); })
+    .catch(function(err){ S.error = 'Could not read the ordered items: ' + err.message; draw(); });
+}
+GIDCAuth.load();
+GIDCAuth.whoami().then(function(me){
+  if (!me) return;             /* the guard is already holding the page */
+  load();
+  setInterval(function(){ var a = document.activeElement; if (!(a && a.closest && a.closest('.ed')) && !S.saving) load(); }, 60000);
+});
+window.GidcOrdered = S;
+})();
+</script>
+</body>
+</html>

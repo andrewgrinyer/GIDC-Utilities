@@ -339,6 +339,18 @@ const APPS = [
     who:  ['admin', 'manufacturing']
   },
   {
+    /* Tools 3.55, Andrew 20 Dec: everything on order for jobs not yet
+       Shipped or Installed: Doors (Elmira, by PO), Hardware, GDL, Paint,
+       Supplies, by vendor and status. Access read only via the server.
+       can_use_ordered() in sql/ordered-items.sql (admin, shop). */
+    name: 'Ordered Items',
+    group: 'Production',
+    desc: 'Everything on order for jobs not yet shipped or installed: doors, hardware, GDL, paint and supplies, by vendor and status.',
+    url:  './ordered/',
+    icon: 'list',
+    who:  ['admin', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1218,6 +1230,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.54 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.55 · 20 Dec 2026</div>
 </body>
 </html>
