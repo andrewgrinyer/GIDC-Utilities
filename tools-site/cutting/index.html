@@ -95,7 +95,7 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 #mis input{font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px}
 #mis .mb{display:flex;justify-content:flex-end;gap:10px}#mis .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
 #mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
-.mkdraw{width:100%;margin:0 0 8px;padding:7px;border-radius:8px;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer}.mkdraw:disabled{opacity:.5;cursor:default}
+.mkdraw{width:100%;margin:0 0 8px;padding:7px;border-radius:8px;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer}.mkdraw:disabled{opacity:.5;cursor:default}.mkdraw.remake{border-color:#b91c1c;background:#fee2e2;color:#b91c1c}
 .rb{font-size:12px;font-weight:700;border-radius:6px;padding:2px 6px;margin:3px 0;display:inline-block}.rb.wait{background:#fef9c3;color:#854d0e}.rb.ok{background:#dcfce7;color:#166534}.rb.bad{background:#fee2e2;color:#b91c1c}
 .rbtry{font-size:12px;font-weight:700;border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:6px;padding:2px 8px;cursor:pointer}
 .note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
@@ -111,7 +111,7 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 </div>
 <div id="stale"></div>
 <div class="main">
-  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><button id="mkdraw" class="mkdraw" style="display:none">Make Missing Drawings</button><div id="orders"></div>
+  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><button id="mkdraw" class="mkdraw" style="display:none">Make Missing Drawings</button><button id="remake" class="mkdraw remake" style="display:none">Remake Failed Drawings</button><div id="orders"></div>
     <p class="note">Arrows go to earlier and later cut days. A scan finds its own order: it does not matter which side is open.</p></div>
   <div class="pane" id="paneL"></div>
   <div class="pane" id="paneR"></div>
@@ -649,9 +649,10 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('#mkdraw,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
   if (t.id === 'mkdraw') return robotAsk(robotTargets());
+  if (t.id === 'remake') return robotAsk(robotRemakeTargets());
   if (t.dataset.robot) { var ro = orderById(Number(t.dataset.robot)); return robotAsk(ro ? [ro] : []); }
   if (t.dataset.miscut) return misOpen(t.dataset.miscut, t.dataset.key);
   if (t.dataset.mreason) { MIS.reason = t.dataset.mreason; return misDraw(); }
@@ -736,9 +737,19 @@ function robotNote(o){
 function robotFailed(o){ var r = ROBOT.req[o.access_order_id]; return !!(r && r.done_at && !r.ok); }
 function robotTargets(){
   var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
-  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && missingDrawings(o) && !(r && !r.done_at); });
+  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && missingDrawings(o) && !r; });   // asked before: Remake Failed Drawings
+}
+/* Andrew 20 Dec: a plain button to remake the drawings that did not work the
+   first time: orders on the day whose robot run failed, or finished with
+   drawings still missing. */
+function robotRemakeTargets(){
+  var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
+  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && r && r.done_at && missingDrawings(o) > 0; });
 }
 function robotButton(){
+  var rb = document.getElementById('remake');
+  if (rb) { var rn = ROBOT.can ? robotRemakeTargets().length : 0; rb.style.display = rn ? '' : 'none';
+            rb.textContent = 'Remake Failed Drawings (' + rn + ' order' + (rn > 1 ? 's' : '') + ')'; }
   var b = document.getElementById('mkdraw'); if (!b) return;
   var n = ROBOT.can ? robotTargets().length : 0;
   b.style.display = ROBOT.can ? '' : 'none';
