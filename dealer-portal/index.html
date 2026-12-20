@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.42 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.43 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8919,7 +8919,10 @@ function renderOrder(){
   /* order details */
   h += '<div class="card"><div class="card-b"><div class="grid2">' +
     fld("Customer", "order_ref", o.order_ref, locked) +
-    fld("Dealer ID", "customer_name", o.customer_name, locked) +
+    /* Andrew 20 Dec: the Dealer ID is always the placing dealer's code and
+       cannot be typed over (an SFD order came in as "Dilorenzo"); the
+       database sets it too (sql/dealer-id-locked.sql) */
+    fld("Dealer ID", "customer_name", awDealerCode(Object.assign({}, o, {customer_name: ""}), null) || o.customer_name, true) +
     fld("Customer address", "customer_addr", o.customer_addr, locked) +
     fld("City", "customer_city", o.customer_city, locked) +
     /* SPECIAL NOTES
