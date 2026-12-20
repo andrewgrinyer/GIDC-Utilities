@@ -517,6 +517,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           OrderID = $orderId; DoorOpeningNumber = [int]$l.opening; DoorLocation = Str $l.location
           DoorProductTypeID = $prodId; DoorTypeID = [int]$l.typeId; DoorCore = Str $l.core; DoorQuantity = [int]$l.qty
           DoorOpeningWidth = N $l.openW; DoorOpeningHeight = N $l.openH
+          DoorWidthManual = N $l.manualW; DoorHeightManual = N $l.manualH
           DoorOrderWidth = N $l.orderW; DoorOrderHeight = N $l.orderH; DoorOrderThickness = Str $l.thickness
           DoorOrderOverlap = N $l.overlap; DoorNote = $(if (Str $l.note) { Str $l.note } else { $null })
           DoorStyleModelList = $(if ((Str $l.model) -and $prodId -ne 1) { ((StyleName $st) + " " + (Str $l.model)).Trim() } else { StyleName $st })   # Glissade: "Glassade Square 9"

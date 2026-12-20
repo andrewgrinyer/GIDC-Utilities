@@ -10280,6 +10280,9 @@ const awIsHouse = (order, dealer) => !!((order && order.form && order.form.fromJ
   (dealer && lc(dealer.slug) === GIDC_SLUG));
 /* Access door type families, by the order form's own type number */
 const AW_FLOOR_STRIP = 0.5;   // Andrew 19 Dec: floor strips are 1/2" thick
+const AW_GDL_H = 0.125;           // Andrew 20 Dec: GDL Order Height is the opening less 1/8
+const AW_GDL_BIFOLD_PAIR = 0.25;  // GDL bifold pair: Order Width 1/4 under the opening
+const AW_GDL_BIFOLD_ONE = 0.125;  // single GDL bifold: 1/8 under
 const AW_PINE = 0.75;         // Andrew 19 Dec: Add Pine on a GDL door takes 3/4" off the height
 const AW_SWING = [1, 2, 7, 8], AW_BIFOLD = [3, 11], AW_BYPASS = [4], AW_BARN = [5],
       AW_POCKET = [6], AW_PIVOT = [9, 10];
@@ -10305,11 +10308,24 @@ function awHinge(size, radius){
 /* the sizes Access holds for a line, by family (checked against 549 lines
    already in Access on 19 Dec: swings, bypass, barn, pocket and single
    bifolds match exactly; see AW_CUT_RULE for doubles and pivots) */
-function awSizes(r, t, house){
+function awSizes(r, t, house, gdl){
   const q = doorsFor(r);
   const out = {openW: null, openH: null, orderW: null, orderH: null, resizedW: 0, resizedH: 0,
-               cutW: 0, cutH: 0, overlap: null, rollers: 0, problems: []};
+               cutW: 0, cutH: 0, overlap: null, rollers: 0, manualW: null, manualH: null, problems: []};
   const w = awN(r.width), h = awN(r.height), f = r.final || {}, sold = r.sold || {};
+  /* Glissade and GDL Wood (the GDL window, Andrew 20 Dec, read off 60 GDL lines
+     in Access): the opening as measured, Manual Door the same on a bypass,
+     Order Width the opening (a bifold 1/4 under for a pair, 1/8 for a single),
+     Order Height 1/8 under (Add Pine and Floor Strip come off after). No cut,
+     resize, overlap or rollers. */
+  if(gdl){
+    out.openW = w; out.openH = h;
+    if(w == null || h == null){ out.problems.push("no size"); return out; }
+    if(AW_BIFOLD.indexOf(t) !== -1) out.orderW = awR(w - (q > 1 ? AW_GDL_BIFOLD_PAIR : AW_GDL_BIFOLD_ONE));
+    else { out.orderW = w; out.manualW = w; out.manualH = h; }
+    out.orderH = awR(h - AW_GDL_H);
+    return out;
+  }
   if(AW_SWING.indexOf(t) !== -1){
     if(house){
       /* a Grinyer order holds the measured opening, and the slab comes from
@@ -10432,7 +10448,7 @@ function awLine(r, i, order, house){
   if(!styleName) problems.push("no door style");
   if(isCustomStyle(styleSrc)) warn.push("custom style \"" + styleName + "\": the server writes it only if Access has a style by that name");
   if(!gdlLine && (!core || !thick)) problems.push("product \"" + (r.productType || "") + "\" is not on Access's list");
-  const sz = awSizes(r, t, house);
+  const sz = awSizes(r, t, house, gdlLine);
   sz.problems.forEach(p => problems.push(p));
   if(Array.isArray(r.leaves) && r.leaves.length) problems.push("one door of a split pair: split parts are written in the next step");
   const swing = AW_SWING.indexOf(t) !== -1;
@@ -10456,7 +10472,8 @@ function awLine(r, i, order, house){
   const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // always, no option (Andrew 19 Dec)
              : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
   const pineOff = pine && gdlLine ? AW_PINE : 0;
-  const byp = AW_BYPASS.indexOf(t) !== -1;
+  /* bypass hardware counts: Interior Doors only (no GDL line in Access has them, 20 Dec) */
+  const byp = AW_BYPASS.indexOf(t) !== -1 && !gdlLine;
   /* the middle door finger pulls tick: Final Measure's answer, else the sold one */
   const midPulls = f.midPulls != null && f.midPulls !== "" ? (f.midPulls === "yes" || f.midPulls === true)
                  : !!((r.sold || {}).midPulls === true || (r.sold || {}).midPulls === "true");
@@ -10504,7 +10521,8 @@ function awLine(r, i, order, house){
     location: r.location || "", doorType: r.doorType || "", typeId: t,
     productTypeId: prodId, core: gdlLine ? "0" : (core || ""), thickness: gdlLine ? "0" : (thick || ""),
     qty: doorsFor(r),
-    openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: sz.orderH,
+    openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: gdlLine ? lessH(sz.orderH) : sz.orderH,
+    manualW: sz.manualW, manualH: sz.manualH,
     resizedW: sz.resizedW, resizedH: sz.resizedH ? lessH(sz.resizedH) : sz.resizedH,
     cutW: sz.cutW, cutH: sz.cutH ? lessH(sz.cutH) : sz.cutH,
     overlap: sz.overlap, rollers: sz.rollers,
@@ -10711,6 +10729,7 @@ function awPreviewHtml(p){
       row("Door Core / Weight", l.core, "DoorCore") + row("Order Slab Thickness", l.thickness, "DoorOrderThickness") +
       row("Quantity of Doors", l.qty, "DoorQuantity") +
       row("Opening Width", l.openW, "DoorOpeningWidth") + row("Opening Height", l.openH, "DoorOpeningHeight") +
+      (l.manualW != null ? row("Manual Door Width", l.manualW, "DoorWidthManual") + row("Manual Door Height", l.manualH, "DoorHeightManual") : "") +
       row("Order Slab Width", l.orderW, "DoorOrderWidth") + row("Order Slab Height", l.orderH, "DoorOrderHeight") +
       row("Blank (resized) Width", l.resizedW, "DoorResizedWidth") + row("Blank (resized) Height", l.resizedH, "DoorResizedHeight") +
       row("Panel Cut Width", l.cutW, "DoorPanelCutWidth") + row("Panel Cut Height", l.cutH, "DoorPanelCutHeight") +
