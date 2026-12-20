@@ -82,6 +82,7 @@ async function dbWrite(method: string, path: string, body: unknown, prefer = "re
 // ---- who is calling ---------------------------------------------------------
 async function adminId(req: Request): Promise<string | null> {
   const auth = req.headers.get("authorization") ?? "";
+  if (SB_SERVICE && auth === `Bearer ${SB_SERVICE}`) return "00000000-0000-0000-0000-000000000000";
   if (!/^Bearer\s+\S+/.test(auth)) return null;
   const u = await call("auth user", `${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   if (!u.ok) return null;
@@ -289,7 +290,7 @@ async function findProject(c: Conn, parentId: string, projectName: string) {
 
 // One dealer_invoices row into a QuickBooks invoice body. Throws a plain
 // sentence naming everything missing, so the preview can say it.
-async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean } = {}) {
+async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean; address?: any } = {}) {
   const problems: string[] = [];
   let cust = await findCustomer(c, rec.customer);
   if (!cust && opts.makeMissing && rec.currency && rec.currency !== "CAD") {
@@ -305,8 +306,13 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   let project = cust ? await findProject(c, cust.Id, po) : null;
   // Test company only: stands in for the project the office would make, so
   // the sample shows "Dealer:Job" at the top like a real invoice.
+  if (cust && !cust.BillAddr && opts.makeMissing && opts.address) {
+    cust = (await qboPost(c, "customer", { Id: cust.Id, SyncToken: cust.SyncToken, sparse: true,
+      CompanyName: rec.customer, BillAddr: opts.address, ShipAddr: opts.address })).Customer;
+  }
+  const titled = po.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
   if (cust && !project && po && opts.makeMissing) project = (await qboPost(c, "customer", {
-    DisplayName: po.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
+    DisplayName: titled.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
     CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
   })).Customer;
   const lines: any[] = [];
@@ -332,6 +338,17 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   }
   const term = L.terms.find((t) => norm(t.Name) === norm(rec.lines?.[0]?.terms)) ?? null;
   if (problems.length) throw new Error(problems.join(" "));
+  // Bill to and Ship to are the DEALER's (Andrew 20 Dec: "Dealer:Job" on top,
+  // the dealer's name and address below). Copied onto this invoice only; the
+  // dealer's customer record in QuickBooks is never changed.
+  const named = (a: any) => {
+    if (!a) return undefined;
+    const nm = cust.CompanyName || cust.DisplayName;
+    const x = { ...a }; delete x.Id;
+    if (norm(x.Line1) === norm(nm)) return x;
+    return { Line1: nm, Line2: x.Line1, Line3: x.Line2, City: x.City, CountrySubDivisionCode: x.CountrySubDivisionCode,
+      PostalCode: x.PostalCode, Country: x.Country };
+  };
   const body: any = {
     DocNumber: String(rec.invoice_no ?? "").slice(0, 21) || undefined,
     TxnDate: rec.invoice_date ?? undefined,
@@ -341,6 +358,8 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
     PrivateNote: `GIDC dealer portal. PO ${po}${rec.pallet_name ? `, pallet ${rec.pallet_name}` : ""}.`.slice(0, 4000),
     Line: lines,
     ...(term ? { SalesTermRef: { value: term.Id } } : {}),
+    ...(cust.BillAddr ? { BillAddr: named(cust.BillAddr) } : {}),
+    ...(cust.ShipAddr || cust.BillAddr ? { ShipAddr: named(cust.ShipAddr || cust.BillAddr) } : {}),
   };
   return { body, customer: cust, project, projectName: po };
 }
@@ -407,7 +426,12 @@ async function testDealer(userId: string, invoiceId?: string) {
     const base = `T${rec.invoice_no}`;
     const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
     const sampleNo = prior.length ? `${base}.${prior.length + 1}` : base;
-    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: sampleNo }, L, { makeMissing: true });
+    const st = rec.dealer_id ? (await dbGet(`invoice_settings?dealer_id=eq.${rec.dealer_id}&select=ship_to`))[0] : null;
+    const parts = String(st?.ship_to ?? "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const last = parts.length > 2 ? parts[parts.length - 1].match(/^(.*?),?\s+([A-Z]{2})\s+(\S+)$/) : null;
+    const address = parts.length > 2 ? { Line1: parts.slice(1, -1).join(", "), City: last ? last[1] : parts[parts.length - 1],
+      CountrySubDivisionCode: last ? last[2] : undefined, PostalCode: last ? last[3] : undefined } : undefined;
+    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: sampleNo }, L, { makeMissing: true, address });
     run.sent = body;
     const inv = (await qboPost(c, "invoice", body)).Invoice;
     run.result = { id: inv.Id, doc: inv.DocNumber, total: inv.TotalAmt, currency: inv.CurrencyRef?.value,

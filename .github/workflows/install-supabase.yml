@@ -49,6 +49,10 @@ on:
         description: Install even if the safety check says no (Andrew must agree)
         type: boolean
         default: false
+      qbo_sample:
+        description: QuickBooks TEST company sample to make after the install (test_dealer or test_retail), or empty
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -190,3 +194,18 @@ jobs:
             else echo "::error::Installing $fn failed."; fail=1; fi
           done
           exit $fail
+
+      # Andrew 20 Dec 2026: samples are checked by Claude before Andrew is asked
+      # to look. The function refuses samples unless it is on the TEST company.
+      - name: QuickBooks sample
+        if: inputs.qbo_sample != ''
+        env:
+          SAMPLE: ${{ inputs.qbo_sample }}
+        run: |
+          set -uo pipefail
+          case "$SAMPLE" in test_dealer|test_retail) ;; *) echo "::error::Unknown sample $SAMPLE"; exit 1;; esac
+          key=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/api-keys?reveal=true" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          [ -z "$key" ] && { echo "::error::No service key"; exit 1; }
+          echo "::add-mask::$key"
+          curl -sS -X POST "https://$PROJECT_REF.supabase.co/functions/v1/qbocallback" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "{\"action\":\"$SAMPLE\"}" | jq -c 'del(.run.pdf_b64)' | head -c 4000
+          echo
