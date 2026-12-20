@@ -207,6 +207,7 @@
       b += '<rect x="' + x0 + '" y="' + (top + 10 + depth) + '" width="' + w + '" height="12" fill="#fff" stroke="#000" stroke-width="2"/>';
       b += lbl(x0 + w / 2, top + 10 + depth / 2 + 5, 'PINE 3/4" x 4" · ' + frac(pl) + ' (1/4" shorter)', 13, 'middle', '#6b4f1d');
       b += dim(x0, top + 10 + depth + 34, x0 + w, top + 10 + depth + 34, 'VALANCE ' + frac(t.valance), { bold: true, size: 15 });
+      if (t.buildDown) b += lbl(x0 + w / 2, top + 10 + depth + 58, 'UNDER THE PINE: two 2x4s (1 1/2" x 3 1/2") stacked, ' + frac(pl) + ' each', 13, 'middle', '#6b4f1d');
       b += '<text x="' + (x0 + 2) + '" y="' + (top + 4) + '" font-size="11" fill="#6b4f1d">1/8" each end</text>';
       b += dim(x0 + w + 16, top + 10, x0 + w + 16, top + 10 + depth, '4"', { size: 13 });
       // SIDE VIEW (end on): an L, pine flat on top behind the face
@@ -214,8 +215,16 @@
       b += lbl(sx - 30, top - 10, 'SIDE VIEW', 14);
       b += '<rect x="' + sx + '" y="' + sy + '" width="' + (vt * s2) + '" height="' + (vh * s2) + '" fill="#fff" stroke="#000" stroke-width="2"/>';
       b += '<rect x="' + (sx + vt * s2) + '" y="' + sy + '" width="' + (PINE_W * s2) + '" height="' + (PINE_T * s2) + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
+      if (t.buildDown) {
+        // Andrew 20 Dec: Oversized Valance Build Down = the 7 1/4" oversize valance,
+        // two 2x4s (1 1/2" x 3 1/2") stacked flat under the pine, behind the face
+        for (var j = 0; j < 2; j++) b += '<rect x="' + (sx + vt * s2) + '" y="' + (sy + (PINE_T + 1.5 * j) * s2) + '" width="' + (3.5 * s2) + '" height="' + (1.5 * s2) + '" fill="#e9d2a6" stroke="#8a6a2f" stroke-width="1.5"/>';
+        b += '<text x="' + (sx + (vt + 3.5) * s2 + 6) + '" y="' + (sy + (PINE_T + 1.5) * s2 + 5) + '" font-size="12" fill="#6b4f1d" font-weight="700">2 x 2x4</text>';
+        b += '<text x="' + (sx + (vt + 3.5) * s2 + 6) + '" y="' + (sy + (PINE_T + 1.5) * s2 + 20) + '" font-size="11" fill="#d00000">1 1/2" x 3 1/2" each</text>';
+      }
       b += dim(sx - 12, sy, sx - 12, sy + vh * s2, frac(vh), { size: 13, bold: true });
-      b += dim(sx + vt * s2, sy + PINE_T * s2 + 26, sx + (vt + PINE_W) * s2, sy + PINE_T * s2 + 26, '4"', { size: 12 });
+      var dy = sy + (PINE_T + (t.buildDown ? 3 : 0)) * s2 + 26;
+      b += dim(sx + vt * s2, dy, sx + (vt + PINE_W) * s2, dy, '4"', { size: 12 });
       b += '<text x="' + (sx + (vt + PINE_W) * s2 + 6) + '" y="' + (sy + 11) + '" font-size="12" fill="#d00000">3/4"</text>';
       b += '<text x="' + (sx + vt * s2 / 2) + '" y="' + (sy + vh * s2 + 16) + '" font-size="12" fill="#d00000" text-anchor="middle">' + frac(vt) + '</text>';
       b += lbl(sx - 30, sy + vh * s2 + 36, (t.valanceName || 'Valance') + ' ' + frac(vh) + ' high', 12);

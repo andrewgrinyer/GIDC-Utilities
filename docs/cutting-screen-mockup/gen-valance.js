@@ -6,3 +6,6 @@ const c = D.bypass(Object.assign({}, base, { doorName: '7  Bypass 3 doors', bann
   trim: { valance: 94, valanceH: 5.5, valanceT: 0.5, valanceName: 'Large valance', valanceNote: 'opening over 83" high', bumpL: 84.5, bumpR: 84.625 } }));
 fs.writeFileSync('/tmp/mock/a.html', '<html><body style="margin:0">' + a + '</body></html>');
 fs.writeFileSync('/tmp/mock/c.html', '<html><body style="margin:0">' + c + '</body></html>');
+const o = D.bypass(Object.assign({}, base, { doorName: '9  Bypass 2 doors', banner: 'BYPASS  ·  HOLLOW CORE  ·  1 3/8"  ·  SHAKER  ·  VALANCE BUILD DOWN', doors: 2, panelW: 36.5, height: 84, finger: null,
+  trim: { valance: 72, valanceH: 7.25, valanceT: 0.5, valanceName: 'Oversize valance', valanceNote: 'Oversized Valance Build Down', buildDown: true, bumpL: 88.25, bumpR: 88.375 } }));
+fs.writeFileSync('/tmp/mock/o.html', '<html><body style="margin:0">' + o + '</body></html>');
