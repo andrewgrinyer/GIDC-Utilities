@@ -316,7 +316,7 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   let project = cust ? await findProject(c, cust.Id, po) : null;
   // Test company only: stands in for the project the office would make, so
   // the sample shows "Dealer:Job" at the top like a real invoice.
-  if (cust && !cust.BillAddr && opts.makeMissing && opts.address) {
+  if (cust && opts.makeMissing && opts.address && ENV === "sandbox") {
     cust = (await qboPost(c, "customer", { Id: cust.Id, SyncToken: cust.SyncToken, sparse: true,
       CompanyName: rec.customer, BillAddr: opts.address, ShipAddr: opts.address })).Customer;
   }
@@ -438,9 +438,9 @@ async function testDealer(userId: string, invoiceId?: string) {
     const sampleNo = prior.length ? `${base}.${prior.length + 1}` : base;
     const st = rec.dealer_id ? (await dbGet(`invoice_settings?dealer_id=eq.${rec.dealer_id}&select=ship_to`))[0] : null;
     const parts = String(st?.ship_to ?? "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-    const last = parts.length > 2 ? parts[parts.length - 1].match(/^(.*?),?\s+([A-Z]{2})\s+(\S+)$/) : null;
-    const address = parts.length > 2 ? { Line1: parts.slice(1, -1).join(", "), City: last ? last[1] : parts[parts.length - 1],
-      CountrySubDivisionCode: last ? last[2] : undefined, PostalCode: last ? last[3] : undefined } : undefined;
+    const at = parts.findIndex((x, i) => i > 0 && /^(.*?),?\s+([A-Z]{2})\s+(\d{5}(-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/.test(x));
+    const m = at > 0 ? parts[at].match(/^(.*?),?\s+([A-Z]{2})\s+(\S+(?: \S+)?)$/) : null;
+    const address = m ? { Line1: parts.slice(1, at).join(", "), City: m[1], CountrySubDivisionCode: m[2], PostalCode: m[3] } : undefined;
     const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: sampleNo }, L, { makeMissing: true, address });
     run.sent = body;
     const inv = (await qboPost(c, "invoice", body)).Invoice;
