@@ -712,6 +712,8 @@ function loadRobot(){
 function robotNote(o){
   if (!ROBOT.can) return '';
   var r = ROBOT.req[o.access_order_id], miss = missingDrawings(o);
+  /* Andrew 20 Dec: once the drawings are here, say so, even while the robot's request is still open. */
+  if (r && !miss) return '<div class="rb ok">Drawings Ready</div>';
   if (r && !r.done_at) return '<div class="rb wait">Drawings: asked the robot' + (r.tries ? ', try ' + esc(r.tries) : '') + '</div>';
   if (r && r.ok) return miss ? '<div class="rb bad">Robot done, still ' + miss + ' missing</div>' : '<div class="rb ok">Drawings made by the robot</div>';
   /* Andrew 19 Dec: a failed robot run needs a way to try again; a new request replaces the failed one. */
