@@ -674,6 +674,36 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
   return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
 }
 
+// ---- TEST company only: can this app make a real QuickBooks Project? -------
+const GQL = ENV === "production" ? "https://qb.api.intuit.com/graphql" : "https://qb-sandbox.api.intuit.com/graphql";
+async function testProject(userId: string) {
+  if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
+  const c = await accessToken();
+  const run: Record<string, unknown> = { env: ENV, kind: "project", ran_by: userId };
+  try {
+    const cust = await findCustomer(c, "Dave Weir") ?? (await q1(c, "select * from Customer where Job = false maxresults 1")).Customer?.[0];
+    if (!cust) throw new Error("No customer in the test company to put a project under.");
+    const name = `2026-4259 Sagebrush Test ${new Date().toISOString().slice(11, 16).replace(":", "")}`;
+    const due = new Date(Date.now() + 56 * 864e5).toISOString();
+    const query = `mutation { projectManagementCreateProject(input: { name: ${JSON.stringify(name)}, customer: { id: ${JSON.stringify(String(cust.Id))} }, account: { id: ${JSON.stringify(String(c.realm_id))} }, dueDate: ${JSON.stringify(due)}, status: OPEN }) { id name status customer { id } } }`;
+    run.sent = { endpoint: GQL, query, customer: cust.DisplayName };
+    const res = await call("QuickBooks GraphQL", GQL, { method: "POST",
+      headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ query }) });
+    const text = await res.text();
+    let out: any; try { out = JSON.parse(text); } catch (_) { out = { raw: text.slice(0, 2000) }; }
+    run.result = { http: res.status, intuit_tid: res.headers.get("intuit_tid"), body: out };
+    if (out?.data?.projectManagementCreateProject?.id) {
+      const pr = (await q1(c, `select * from Customer where Id = '${out.data.projectManagementCreateProject.id}'`)).Customer?.[0] ?? null;
+      run.result = { ...(run.result as Record<string, unknown>), as_customer: pr ? { id: pr.Id, name: pr.FullyQualifiedName, job: pr.Job, isProject: pr.IsProject } : null };
+    } else if (!res.ok || out?.errors) run.error = `Intuit said ${res.status}: ${JSON.stringify(out?.errors ?? out).slice(0, 800)}`;
+  } catch (e) {
+    run.error = String((e as Error).message ?? e);
+  }
+  await dbWrite("POST", "qbo_test_runs", run);
+  return run;
+}
+
 // ---- the page that answers the browser after the sign in --------------------
 function back(to: string, status: string, why = "") {
   const u = new URL(RETURN_OK.test(to) ? to : DEFAULT_RETURN);
@@ -742,7 +772,9 @@ Deno.serve(async (req) => {
       const u = new URL(AUTH_URL);
       u.searchParams.set("client_id", CLIENT_ID);
       u.searchParams.set("response_type", "code");
-      u.searchParams.set("scope", "com.intuit.quickbooks.accounting");
+      // Andrew 20 Dec: test once whether Intuit lets this app make real Projects (GraphQL);
+      // only the TEST company asks for it, the real books stay accounting only
+      u.searchParams.set("scope", ENV === "sandbox" ? "com.intuit.quickbooks.accounting project-management.project" : "com.intuit.quickbooks.accounting");
       u.searchParams.set("redirect_uri", REDIRECT);
       u.searchParams.set("state", state);
       return json({ url: u.toString() });
@@ -751,6 +783,7 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
+    if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
     if (body.action === "test_retail") return json({ ok: true, run: await testRetail(userId, body.job_id, body.invoice) });
     return json({ error: "Unknown action." }, 400);
   } catch (e) {

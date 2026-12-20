@@ -203,7 +203,7 @@ jobs:
           SAMPLE: ${{ inputs.qbo_sample }}
         run: |
           set -uo pipefail
-          case "$SAMPLE" in test_dealer|test_retail) ;; *) echo "::error::Unknown sample $SAMPLE"; exit 1;; esac
+          case "$SAMPLE" in test_dealer|test_retail|test_project) ;; *) echo "::error::Unknown sample $SAMPLE"; exit 1;; esac
           key=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/api-keys?reveal=true" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
           [ -z "$key" ] && { echo "::error::No service key"; exit 1; }
           echo "::add-mask::$key"
