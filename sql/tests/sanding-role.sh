@@ -12,6 +12,8 @@ sed 's/NOTNULL_HERE//' "$D"/mock-live-shape.sql | $P t >/dev/null || exit 1
 $P t -f "$D"/mock-storage.sql >/dev/null || exit 1
 $P t -c "do \$\$ begin create role service_role nologin; exception when duplicate_object then null; end \$\$" >/dev/null
 files="cutting.sql supplies.sql finishing.sql security-tighten.sql two-sided-access.sql email-verification.sql production-board.sql finishing.sql supplies.sql sanding-role.sql sanding-role.sql"
+# the live table carries this old list (found 20 Dec 2026), the mock does not
+$P t -c "alter table public.profiles add constraint profiles_role_check check (role = any (array['user','admin','sales','manufacturing','installer','dealer','dealer_admin']))" >/dev/null || exit 1
 for f in $files; do
   echo "== $f"; $P t -f "$D"/../$f >/dev/null 2>/tmp/gidc-sql-err || { echo FAIL; cat /tmp/gidc-sql-err; exit 1; }
 done
