@@ -183,12 +183,12 @@
   }
 
   /* Andrew 20 Dec: the valance, bump stops and floor strip go on the bypass
-     drawing. Valance = MDF face with a 3/4 x 4 pine behind it, the pine 1/4
+     drawing. Valance = MDF face with a 3/4 x 3 1/2 pine behind it (Andrew 20 Dec: the pine is 3 1/2), the pine 1/4
      shorter than the valance (1/8 each end) so it fits at install. Plan and
-     side view above the doors, bump stops (3/4 x 4 pine) either side of the
+     side view above the doors, bump stops (3/4 x 3 1/2 pine) either side of the
      doors, the floor strip under them. Valance height: small valance for an
      opening 83" high or less, large over 83" (supplies rule). */
-  var PINE_T = 0.75, PINE_W = 4, PINE_SHORT = 0.25;
+  var PINE_T = 0.75, PINE_W = 3.5, PINE_SHORT = 0.25;
   function trimOf(o) {
     var t = o.trim; if (!t) return null;
     var has = t.valance > 0 || t.bumpL > 0 || t.bumpR > 0 || t.strip > 0;
@@ -205,11 +205,11 @@
       var pin = PINE_SHORT / 2 * kk;
       b += '<rect x="' + (x0 + Math.max(pin, 4)) + '" y="' + (top + 10) + '" width="' + (w - 2 * Math.max(pin, 4)) + '" height="' + depth + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
       b += '<rect x="' + x0 + '" y="' + (top + 10 + depth) + '" width="' + w + '" height="12" fill="#fff" stroke="#000" stroke-width="2"/>';
-      b += lbl(x0 + w / 2, top + 10 + depth / 2 + 5, 'PINE 3/4" x 4" · ' + frac(pl) + ' (1/4" shorter)', 13, 'middle', '#6b4f1d');
+      b += lbl(x0 + w / 2, top + 10 + depth / 2 + 5, 'PINE 3/4" x 3 1/2" · ' + frac(pl) + ' (1/4" shorter)', 13, 'middle', '#6b4f1d');
       b += dim(x0, top + 10 + depth + 34, x0 + w, top + 10 + depth + 34, 'VALANCE ' + frac(t.valance), { bold: true, size: 15 });
       if (t.buildDown) b += lbl(x0 + w / 2, top + 10 + depth + 58, 'UNDER THE PINE: two 2x4s (1 1/2" x 3 1/2") stacked, ' + frac(pl) + ' each', 13, 'middle', '#6b4f1d');
       b += '<text x="' + (x0 + 2) + '" y="' + (top + 4) + '" font-size="11" fill="#6b4f1d">1/8" each end</text>';
-      b += dim(x0 + w + 16, top + 10, x0 + w + 16, top + 10 + depth, '4"', { size: 13 });
+      b += dim(x0 + w + 16, top + 10, x0 + w + 16, top + 10 + depth, '3 1/2"', { size: 13 });
       // SIDE VIEW (end on): an L, pine flat on top behind the face
       var sx = 680, sy = 300, s2 = 16;   // 16 px per inch
       b += lbl(sx - 30, top - 10, 'SIDE VIEW', 14);
@@ -228,7 +228,7 @@
       }
       b += dim(sx - 12, sy, sx - 12, sy + vh * s2, frac(vh), { size: 13, bold: true });
       var dy = sy + (PINE_T + (t.buildDown ? 3 : 0)) * s2 + 26;
-      b += dim(sx + vt * s2, dy, sx + (vt + PINE_W) * s2, dy, '4"', { size: 12 });
+      b += dim(sx + vt * s2, dy, sx + (vt + PINE_W) * s2, dy, '3 1/2"', { size: 12 });
       b += '<text x="' + (sx + (vt + PINE_W) * s2 + 6) + '" y="' + (sy + 11) + '" font-size="12" fill="#d00000">3/4"</text>';
       b += '<text x="' + (sx + vt * s2 / 2) + '" y="' + (sy + vh * s2 + 16) + '" font-size="12" fill="#d00000" text-anchor="middle">' + frac(vt) + '</text>';
       b += lbl(sx - 30, sy + vh * s2 + 36, (t.valanceName || 'Valance') + ' ' + frac(vh) + ' high', 12);
@@ -243,7 +243,7 @@
       var dx = side === 'L' ? x - 14 : x + bw + 26;
       b += dim(dx, by - h, dx, by, frac(len), { bold: true, size: 15 });
       b += lbl(x + bw / 2, by + 18, 'BUMP STOP ' + (side === 'L' ? 'LEFT' : 'RIGHT'), 12, 'middle', '#6b4f1d');
-      b += lbl(x + bw / 2, by + 33, 'pine 3/4" x 4"', 11, 'middle', '#6b4f1d');
+      b += lbl(x + bw / 2, by + 33, 'pine 3/4" x 3 1/2"', 11, 'middle', '#6b4f1d');
     };
     stop(t.bumpL, 'L'); stop(t.bumpR, 'R');
     // floor strip under the doors
