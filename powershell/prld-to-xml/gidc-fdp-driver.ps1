@@ -77,6 +77,7 @@ public static class GidcFdp {
   // a tap of Alt, and borrowing the front window's input for a moment.
   public static bool Front(IntPtr h){
     if (IsIconic(h)) ShowWindow(h, 9);
+    bool zoomed = IsZoomed(h);
     if (GetForegroundWindow() == h) return true;
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     uint me = GetCurrentThreadId(), fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
@@ -88,7 +89,8 @@ public static class GidcFdp {
     // Still refused: no foreground lock for the robot's own login, then
     // minimise and maximise again (Windows activates a window it restores).
     SystemParametersInfo(0x2001, 0, IntPtr.Zero, 2);
-    ShowWindow(h, 6); System.Threading.Thread.Sleep(300); ShowWindow(h, 3); System.Threading.Thread.Sleep(300);
+    // 20 Dec: put it back the size it was (maximising the Export PDF box moved its Export button).
+    ShowWindow(h, 6); System.Threading.Thread.Sleep(300); ShowWindow(h, zoomed ? 3 : 9); System.Threading.Thread.Sleep(300);
     SetForegroundWindow(h); System.Threading.Thread.Sleep(300);
     return GetForegroundWindow() == h;
   }
@@ -731,7 +733,10 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
     Log "Export PDF box: folder $folder"
   } else {
     Log "Export PDF box not in front; posting the folder $folder"
-    [GidcFdp]::FakeActive($qh); [void][GidcFdp]::PostCtrlKey($qh, 0x41); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 800
+    # 20 Dec: posted typing came out doubled in this box ("DD::\\"), so the
+    # folder goes in by the clipboard: Ctrl+A, then Ctrl+V.
+    [GidcFdp]::FakeActive($qh); Set-Clipboard -Value $folder
+    [void][GidcFdp]::PostCtrlKey($qh, 0x41); [void][GidcFdp]::PostCtrlKey($qh, 0x56); Start-Sleep -Milliseconds 800
   }
   # Andrew 19 Dec: Enter does not press Export. Click the Export button: it
   # sits at the same place in the box every time (from Andrew's picture:
@@ -745,7 +750,10 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
     $closed -or $made
   }
   $r = [GidcFdp]::Rect($qh)
-  $bx = $r[0] + [int]($r[2] * 0.675); $by = $r[1] + [int]($r[3] * 0.891)
+  # 20 Dec: the buttons sit at the box's bottom right whatever its size
+  # (a maximised box put the old 67.5%/89% spot on empty space): Export is
+  # 138 across and 32 up from the bottom right corner.
+  $bx = $r[0] + $r[2] - 138; $by = $r[1] + $r[3] - 32
   Log ("Click Export at {0},{1} (box {2}x{3} at {4},{5})" -f $bx, $by, $r[2], $r[3], $r[0], $r[1])
   [GidcFdp]::PostClick($qh, $bx, $by, $false)
   $until = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $until -and -not (& $gone)) { Start-Sleep -Milliseconds 500 }
