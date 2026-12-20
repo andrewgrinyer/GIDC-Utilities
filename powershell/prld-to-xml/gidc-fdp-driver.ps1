@@ -688,12 +688,19 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   # sits at the same place in the box every time (from Andrew's picture:
   # 67.5% across, 89% down, the left one of Export and Cancel). Posted click
   # first, then the real mouse; a picture of the box if it stays open.
-  $gone = { -not ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) }
+  # 19 Dec: the box stays open while it exports, so new PDFs count as pressed too.
+  $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
+  $gone = {
+    $closed = -not ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh))
+    $made = @(Get-ChildItem -LiteralPath $out -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) }).Count -gt 0
+    $closed -or $made
+  }
   $r = [GidcFdp]::Rect($qh)
   $bx = $r[0] + [int]($r[2] * 0.675); $by = $r[1] + [int]($r[3] * 0.891)
   Log ("Click Export at {0},{1} (box {2}x{3} at {4},{5})" -f $bx, $by, $r[2], $r[3], $r[0], $r[1])
-  [GidcFdp]::PostClick($qh, $bx, $by, $false); Start-Sleep -Seconds 2
-  if (-not (& $gone)) { Log 'Box still open; real mouse click on Export'; [void][GidcFdp]::Front($qh); [GidcFdp]::Click($bx, $by, $false); Start-Sleep -Seconds 2 }
+  [GidcFdp]::PostClick($qh, $bx, $by, $false)
+  $until = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $until -and -not (& $gone)) { Start-Sleep -Milliseconds 500 }
+  if (-not (& $gone)) { Log 'Box still open; real mouse click on Export'; [void][GidcFdp]::Front($qh); [GidcFdp]::Click($bx, $by, $false); $until = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $until -and -not (& $gone)) { Start-Sleep -Milliseconds 500 } }
   if (-not (& $gone)) {
     $dir = Join-Path $script:RobotDir 'shots'
     $shot = Join-Path $dir ('{0} export pdf box.png' -f (Get-Date).ToString('yyyy-MM-dd HHmmss'))
