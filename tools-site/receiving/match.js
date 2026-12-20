@@ -149,10 +149,10 @@
     var doors = doorsOf(order, received), used = {};
     var lines = (read && read.lines || []).map(function (l, i) {
       var p = parseDesc(l.description);
-      var ordered = l.ordered != null ? Math.max(0, Math.round(l.ordered)) : (l.invoiced != null ? Math.round(l.invoiced) : 0);
+      var ordered = l.ordered != null ? Math.max(0, Math.round(l.ordered)) : (l.invoiced != null ? Math.round(l.invoiced) : 1);
       var invoiced = l.invoiced != null ? Math.max(0, Math.round(l.invoiced)) : ordered;
       if (invoiced > ordered) ordered = invoiced;
-      return { i: i, description: l.description, ordered: ordered, invoiced: invoiced, parsed: p, door: p.door, picks: [], short: 0 };
+      return { i: i, description: l.description, ordered: ordered, invoiced: invoiced, parsed: p, door: p.door, picks: [], short: 0, unsure: !!l.unsure };
     });
     // lines with fewest fitting doors go first, so a common size never takes a rare one's door
     var order_ = lines.filter(function (x) { return x.door; }).map(function (x) {
@@ -178,6 +178,37 @@
     return { lines: lines, doors: doors };
   }
 
+  /* the text read off the photo on the phone (Tesseract, page mode 6, no AI;
+     Andrew 20 Dec: the 10 second AI read was too slow). An Elmira row reads
+     "1   Door 1-3/8 x 2/2 x 8/0 1-Panel Primed Shaker #8401   1":
+     Ordered, description, Invoiced. orders = the open orders, to find the P.O. */
+  function parseText(text, orders) {
+    var raw = String(text || '').split(/\r?\n/).map(function (l) { return l.replace(/[|]/g, ' ').replace(/\s+$/, ''); });
+    var out = { supplier: /ELMIRA/i.test(text) ? 'Elmira Door + Trim' : '', slip_no: '', slip_date: '', po: '', job_tag: '', lines: [], local: true };
+    var m = /(20\d\d-\d\d-\d\d)\s+(\d{4,7})\b/.exec(text || '');
+    if (m) { out.slip_date = m[1]; out.slip_no = m[2]; }
+    // the P.O.: the line after "P.O. No.", else whichever line best names an open order
+    var best = null;
+    raw.forEach(function (l, i) {
+      var t = l.trim(); if (!t || t.length > 60 || /door\s+\d/i.test(t)) return;
+      var f = findOrders(t, orders || []), top = f.list[0];
+      var after = i > 0 && /P\s*\.?\s*O\s*\.?\s*N/i.test(raw[i - 1] || '') ? 2 : 0;
+      var sc = (top ? top.score : 0) + after;
+      if (top && (!best || sc > best.sc)) best = { sc: sc, po: t };
+    });
+    if (best && best.sc >= 4) out.po = best.po.replace(/\s{2,}/g, ' ');
+    if (!out.po) raw.forEach(function (l, i) { if (!out.po && i > 0 && /P\s*\.?\s*O\s*\.?\s*No/i.test(raw[i - 1]) && l.trim()) out.po = l.trim().replace(/\s{2,}/g, ' '); });
+    raw.forEach(function (l) {
+      var t = l.replace(/^[^0-9A-Za-z]+/, '');
+      var r = /^(\d{1,3})\s+(.*?\S)\s{2,}(\d{1,3})\s*$/.exec(t) || /^(\d{1,3})\s+(.*?[A-Za-z#].*?\S)\s+(\d{1,3})\s*$/.exec(t);
+      if (r && parseDesc(r[2]).door) { out.lines.push({ ordered: +r[1], invoiced: +r[3], description: r[2].replace(/\s{2,}/g, ' ') }); return; }
+      r = /^(\d{1,3})\s+(.*\S)\s*$/.exec(t);
+      if (r && parseDesc(r[2]).door) { out.lines.push({ ordered: +r[1], invoiced: null, unsure: true, description: r[2].replace(/\s{2,}/g, ' ') }); return; }
+      if (parseDesc(t).door) out.lines.push({ ordered: null, invoiced: null, unsure: true, description: t.replace(/\s{2,}/g, ' ') });
+    });
+    return out;
+  }
+
   /* what the Receive button sends */
   function decisions(m) {
     var panels = [], back = [];
@@ -191,6 +222,6 @@
   }
 
   var api = { norm: norm, dealerCodes: dealerCodes, parsePO: parsePO, findOrders: findOrders, parseDesc: parseDesc,
-              doorsOf: doorsOf, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
+              doorsOf: doorsOf, parseText: parseText, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcRecv = api;
 })(this);
