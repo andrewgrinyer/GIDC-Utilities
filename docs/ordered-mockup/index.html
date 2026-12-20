@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Ordered Items mockup</title>
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--tbo:#A55A00;--tbo-soft:#FFF3E0;--ord:#1F5FAF;--ord-soft:#E8F0FB;--rec:#1E7A3C;--rec-soft:#E6F4EA;--bad:#B00020;--bad-soft:#FDE7EA}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:26px 18px 50px}
+.back{color:var(--red);font-weight:600;font-size:14px}h1{font-size:27px;margin:6px 0 2px}.sub{color:var(--muted);font-size:14px;margin:0 0 14px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0 18px}
+.tab{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+.tab.on{border:2px solid var(--red);background:var(--red-soft)}
+.tab h3{margin:0 0 6px;font-size:17px}.tab .n{font-size:13px;color:var(--muted)}
+.bar{display:flex;height:8px;border-radius:5px;overflow:hidden;margin:8px 0 6px;background:#eee}
+.bar i{display:block}.t{background:var(--tbo)}.o{background:var(--ord)}.r{background:var(--rec)}.b{background:var(--bad)}
+.leg{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.leg b{color:var(--ink)}
+.vendor{background:var(--card);border:1px solid var(--rule);border-radius:12px;margin:0 0 10px;overflow:hidden}
+.vh{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--rule)}
+.vh h2{font-size:18px;margin:0}.vh .via{color:var(--muted);font-size:13px}.vh .tot{margin-left:auto;font-weight:600}
+.pills{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px}
+.pill{border-radius:999px;padding:5px 12px;font-size:14px;font-weight:600;border:1px solid transparent}
+.pill.t{background:var(--tbo-soft);color:var(--tbo)}.pill.o{background:var(--ord-soft);color:var(--ord)}.pill.r{background:var(--rec-soft);color:var(--rec)}.pill.b{background:var(--bad-soft);color:var(--bad)}
+.pill.sel{border-color:currentColor;box-shadow:0 0 0 2px currentColor inset}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 16px;border-top:1px solid #EFEFF2}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums}.late{color:var(--bad);font-weight:600}
+.note{font-size:12px;color:var(--muted);padding:6px 16px 12px}
+.sample{display:inline-block;background:#FFF8C5;border:1px solid #E5D36A;border-radius:6px;padding:1px 7px;font-size:12px;color:#6B5B00;margin-left:6px}
+.collapsed .pills{padding-bottom:12px}
+</style></head><body><div class="wrap">
+<span class="back">‹ Tools</span>
+<h1>Ordered Items</h1>
+<p class="sub">Everything on order for jobs not yet Shipped or Installed. From Access every few minutes (read only) and from Order Supplies and Paint. Tap a category, then a status, to see the orders.</p>
+
+<div class="tabs">
+ <div class="tab on"><h3>Doors</h3><div class="n">921 doors · 3 vendors</div>
+  <div class="bar"><i class="t" style="width:13%"></i><i class="o" style="width:54%"></i><i class="r" style="width:33%"></i></div>
+  <div class="leg"><span><b>123</b> To Be Ordered</span><span><b>498</b> Ordered</span><span><b>300</b> Received</span></div></div>
+ <div class="tab"><h3>Hardware</h3><div class="n">231 handle lines · JRD, Onward, Elmira</div>
+  <div class="bar"><i class="t" style="width:14%"></i><i class="o" style="width:55%"></i><i class="r" style="width:31%"></i></div>
+  <div class="leg"><span><b>33</b> To Be Ordered</span><span><b>127</b> Ordered</span><span><b>71</b> Received</span></div></div>
+ <div class="tab"><h3>GDL</h3><div class="n">100 doors · Concept SGA</div>
+  <div class="bar"><i class="t" style="width:20%"></i><i class="o" style="width:36%"></i><i class="r" style="width:44%"></i></div>
+  <div class="leg"><span><b>20</b> To Be Ordered</span><span><b>36</b> Ordered</span><span><b>44</b> Received</span></div></div>
+ <div class="tab"><h3>Paint</h3><div class="n">Paint POs (PD)<span class="sample">sample</span></div>
+  <div class="bar"><i class="o" style="width:60%"></i><i class="r" style="width:40%"></i></div>
+  <div class="leg"><span><b>3</b> Ordered</span><span><b>2</b> Received this month</span></div></div>
+ <div class="tab"><h3>Supplies</h3><div class="n">Shop, Sanding, Painting, Install, Packaging POs<span class="sample">sample</span></div>
+  <div class="bar"><i class="o" style="width:70%"></i><i class="r" style="width:30%"></i></div>
+  <div class="leg"><span><b>5</b> Ordered</span><span><b>2</b> Received this month</span></div></div>
+</div>
+
+<div class="vendor">
+ <div class="vh"><h2>Lynden</h2><span class="via">through Elmira Door + Trim</span><span class="tot">562 doors</span></div>
+ <div class="pills"><span class="pill t">To Be Ordered 113</span><span class="pill o sel">Ordered 300</span><span class="pill r">Received 149</span></div>
+ <table><thead><tr><th>Order</th><th>Customer</th><th>Order Status</th><th class="num">Doors</th><th>Sold</th><th class="num">Days Waiting</th></tr></thead><tbody>
+ <tr><td>GD 24117</td><td>Sample Customer A</td><td>Order Sent</td><td class="num">14</td><td>2 Dec</td><td class="num">18</td></tr>
+ <tr><td>GD 24120</td><td>CDC Sample 1110</td><td>Order Sent</td><td class="num">9</td><td>4 Dec</td><td class="num">16</td></tr>
+ <tr><td>GD 24088</td><td>Sample Customer B</td><td>Order Sent</td><td class="num">6</td><td>18 Nov</td><td class="num late">32</td></tr>
+ <tr><td>GD 24131</td><td>SFD Sample</td><td>Order Sent</td><td class="num">22</td><td>9 Dec</td><td class="num">11</td></tr>
+ </tbody></table>
+ <div class="note">Rows are sample names; the real page lists the real orders. Days Waiting counts from the sale date (Access has no ordered date). Over 21 days shows red.</div>
+</div>
+<div class="vendor collapsed"><div class="vh"><h2>TrimLite</h2><span class="via">through Elmira Door + Trim</span><span class="tot">280 doors</span></div>
+ <div class="pills"><span class="pill t">To Be Ordered 8</span><span class="pill o">Ordered 155</span><span class="pill r">Received 117</span></div></div>
+<div class="vendor collapsed"><div class="vh"><h2>Masonite</h2><span class="via">through Elmira Door + Trim</span><span class="tot">79 doors</span></div>
+ <div class="pills"><span class="pill t">To Be Ordered 2</span><span class="pill o">Ordered 43</span><span class="pill r">Received 34</span></div></div>
+</div></body></html>
