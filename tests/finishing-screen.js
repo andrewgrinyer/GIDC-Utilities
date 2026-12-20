@@ -43,7 +43,7 @@ const orders = [
 sql(`set role service_role; select cut_load(${lit(JSON.stringify(orders))}::jsonb, ${lit(d(-84))}, ${lit(d(28))}) \\g /dev/null`);
 sql(`update cut_state set last_seen = now() where id = 1`);
 sql(`create table if not exists production_board_lines (access_order_id int, step text, day date)`);
-sql(`delete from production_board_lines; insert into production_board_lines values (7101,'prime',${lit(d(1))}),(7101,'paint',${lit(d(4))}),(7102,'prime',${lit(d(1))}),(7103,'paint',${lit(d(0))})`);
+sql(`delete from production_board_lines; insert into production_board_lines values (7101,'prime',${lit(d(0))}),(7101,'paint',${lit(d(0))}),(7102,'prime',${lit(d(0))}),(7103,'paint',${lit(d(0))}),(7104,'prime',${lit(d(2))})`);
 sql(`grant select on production_board_lines to authenticated`);
 const P = o => orders.find(x => x.order_id === o).lines.flatMap(l => l.panels.map(p => p.id));
 
@@ -78,7 +78,7 @@ function rest(url, body) {
     const u = new URL(r.request().url());
     if (u.hostname === 'api.test') return r.fulfill({ status: 200, contentType: 'application/json', body: rest(u.href, r.request().postData()) });
     if (u.pathname === '/gate.js') return r.fulfill({ contentType: 'text/javascript', body:
-      "window.GIDCAuth={load:function(){},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
+      "window.GIDCAuth={load:function(){},whoami:function(){return Promise.resolve({role:'manufacturing'});},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
     if (u.pathname === '/guard.js') return r.fulfill({ contentType: 'text/javascript', body: '' });
     const f = path.join(ROOT, u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname);
     if (fs.existsSync(f)) return r.fulfill({ path: f });
@@ -94,6 +94,11 @@ function rest(url, body) {
   await page.waitForSelector('.o');
   const names = await page.$$eval('.sched .o .n', e => e.map(x => x.textContent));
   ok(names.length === 2 && /12028/.test(names[0]) && /12045/.test(names[1]), 'Initial Sand lists only the 2 orders marked cut (' + names.join(' | ') + ')');
+  ok(!(await page.$('#find')), 'no search box (Andrew: not needed)');
+  const focused = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+  ok((await focused()) === 'scanbox', 'cursor is in Ready to scan on load');
+  await page.click('h1, header, body', { position: { x: 5, y: 5 } }).catch(() => {});
+  ok((await focused()) === 'scanbox', 'cursor back in Ready to scan after a tap elsewhere');
   ok((await page.textContent('#n-sand')) === '12', 'Initial Sand tab counts 12 doors');
 
   // initial sand: scan, tap, already, junk, not cut
@@ -103,6 +108,26 @@ function rest(url, body) {
   ok(/initial sanded/.test(await toast()), 'scan marks a door initial sanded: ' + await toast());
   await scan(s[0]);
   ok(/already initial sanded/.test(await toast()), 'second scan says already');
+  // Andrew's scanner ends a scan with Tab, not Enter
+  await page.keyboard.type(String(s[7])); await page.keyboard.press('Tab'); await page.waitForTimeout(700);
+  ok(/initial sanded/.test(await toast()) && /4D|already/.test(await toast()), 'a scan ending in Tab works: ' + await toast());
+  ok(await page.evaluate(() => document.activeElement.id) === 'scanbox', 'after a Tab scan the scan box still has the keys');
+  ok((await page.inputValue('#scanbox')) === '', 'the scan box is empty after a scan');
+  // a scanner that sends no end key at all: the burst stopping ends the scan
+  await page.click(`[data-door="${s[0]}"]`); await page.waitForTimeout(700);   // take 1A back
+  await page.keyboard.type(String(s[0])); await page.waitForTimeout(700);
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'a scan with no Enter or Tab still goes through and clears: ' + await toast());
+  // two scans back to back never run together
+  await page.keyboard.type(String(s[1])); await page.keyboard.press('Tab'); await page.keyboard.type(String(s[2])); await page.keyboard.press('Tab'); await page.waitForTimeout(900);
+  ok(/already/.test(await toast()) && /3A|Door 3/.test(await toast()), 'two scans in a row stay apart: ' + await toast());
+  // keys passed on slowly (an iPad) with no end key still make a scan
+  await page.click(`[data-door="${s[3]}"]`); await page.waitForTimeout(700);
+  await page.keyboard.type(String(s[3]), { delay: 90 }); await page.waitForTimeout(1000);
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'slow keys, no end key: still a scan after a short pause: ' + await toast());
+  // typing slowly by hand is not taken as a scan until Enter
+  await page.keyboard.type('12', { delay: 250 }); await page.waitForTimeout(400);
+  ok((await page.inputValue('#scanbox')) === '12', 'slow typing waits in the box');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(600);
   await scan('abc');
   ok(/not a sticker/.test(await toast()), 'junk is refused');
   await scan(P(7102)[0]);
@@ -120,11 +145,13 @@ function rest(url, body) {
   // prime
   await page.click('[data-tab="prime"]'); await page.waitForTimeout(300);
   ok((await page.$$('[data-move="prime"]')).length === 2, 'Ready To Prime lists the 2 orders');
+  ok((await focused()) === 'scanbox', 'cursor in Ready to scan after a tab change');
   ok(/2 doors not initial sanded yet/.test(await page.textContent('.wrap')), 'warns that 2 Smith doors stay behind');
   await scan(s[9]);
   ok(/Prime moves whole orders/.test(await toast()), 'a scan on Prime explains where to scan');
   await page.click('[data-move="prime"][data-order="7103"]'); await page.waitForTimeout(800);
   ok(/2 doors on job 12028 primed/.test(await toast()), 'prime button: ' + await toast());
+  ok((await focused()) === 'scanbox', 'cursor in Ready to scan after an order button');
   await page.click('[data-move="prime"][data-order="7101"]'); await page.waitForTimeout(800);
   ok((await page.$$('[data-move="paint"]')).length === 0, 'the Prime tab has no paint buttons');
   ok((await page.$$('[data-undo]')).length === 2, 'Prime Done Today shows the 2 prime moves');
