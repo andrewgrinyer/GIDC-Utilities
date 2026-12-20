@@ -54,6 +54,8 @@ $n = @(); for ($i = 0; $i -lt $c.Fields.Count; $i++) { $n += [string]$c.Fields.I
 Write-Host ""; Write-Host "== DOOR ORDER PANELS COLUMNS"; Write-Host ($n -join ", ")
 Show "GDL LINE COUNTS BY PRODUCT AND TYPE" "select DoorProductTypeID, DoorTypeID, count(*) as N from DoorOrders where DoorProductTypeID in (2, 3) group by DoorProductTypeID, DoorTypeID"
 Show "GDL PANEL COUNTS BY STYLE" "select d.DoorProductTypeID, p.DoorStyleID, count(*) as N from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID where d.DoorProductTypeID in (2, 3) group by d.DoorProductTypeID, p.DoorStyleID"
+Show "GDL QUANTITY BY PRODUCT AND TYPE" "select DoorProductTypeID, DoorTypeID, DoorQuantity, count(*) as N, min(DoorOpeningWidth) as MinW, max(DoorOpeningWidth) as MaxW from DoorOrders where DoorProductTypeID in (2, 3) group by DoorProductTypeID, DoorTypeID, DoorQuantity"
+Show "GDL PANEL ROWS PER LINE (bifold)" "select d.DoorQuantity, d.DoorOpeningWidth, count(p.DoorOrderPanelID) as Panels from DoorOrders as d left join DoorOrderPanels as p on p.DoorOrderID = d.DoorOrderID where d.DoorProductTypeID in (2, 3) and d.DoorTypeID = 3 group by d.DoorOrderID, d.DoorQuantity, d.DoorOpeningWidth"
 Show "RECENT GDL DOOR LINES" ("select top $Lines o.OrderNo, d.DoorOpeningNumber, d.DoorLocation, d.DoorQuantity, d.DoorProductTypeID, d.DoorTypeID, d.DoorCore, d.DoorOrderThickness, d.DoorProductionStatusID, d.DoorOrderStatusID, d.DoorStyleModelList from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID where d.DoorProductTypeID in (2, 3) order by d.DoorOrderID desc")
 $cn.Close()
 Write-Host ""; Write-Host "Done. Nothing was written."
