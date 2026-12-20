@@ -6,10 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Receiving · GIDC</title>
 <!--
-  GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026)
+  GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026; 3.49.5 reads on the phone)
 
   For a phone in the shop. Take a photo of the supplier's packing slip
-  (Elmira Door + Trim). The slip is read (receiving edge function, Gemini),
+  (Elmira Door + Trim). The slip is read ON THE PHONE (Tesseract.js, files
+  in this folder, page mode 6; Andrew 20 Dec: no AI, the 10 second Gemini
+  read was too slow; the receiving edge function's read is no longer used),
   the P.O. No. finds the Access order (dealer code + last name + house
   number; no code = a Grinyer order), and every slip line is matched to the
   doors on the order (match.js). Staff check it and press Receive.
@@ -28,6 +30,7 @@
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="./match.js"></script>
+<script src="./tesseract.min.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
@@ -113,16 +116,33 @@ function load(){
 function orderById(id){ for (var i = 0; i < S.orders.length; i++) if (S.orders[i].access_order_id === id) return S.orders[i]; return null; }
 function clientOf(o){ return o ? (o.client || [o.last_name, o.first_name].filter(Boolean).join(', ')) : ''; }
 
-/* ---------- photo ----------------------------------------------------------- */
-function shrink(file){
+/* ---------- photo, read on the phone ------------------------------------------- */
+/* Andrew 20 Dec: no AI. Tesseract reads the photo here; the worker is started
+   when the page opens so the first slip does not wait for it. */
+var OCR = null;
+function ocr(){
+  if (!OCR) OCR = Tesseract.createWorker('eng', 1, { workerPath: './worker.min.js', corePath: './', langPath: './', gzip: true,
+      logger: function(m){ if (m.status === 'recognizing text') { var b = document.getElementById('ocrbar'); if (b) b.style.width = Math.round(m.progress * 100) + '%'; } } })
+    .then(function(w){ return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function(){ return w; }); })
+    .catch(function(e){ OCR = null; throw e; });
+  return OCR;
+}
+function prep(file){
   return new Promise(function(ok, bad){
     var img = new Image(), url = URL.createObjectURL(file);
     img.onload = function(){
-      var max = 2200, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      var W = 1700, w = img.naturalWidth, h = img.naturalHeight, k;
+      k = Math.min(1, W / w);
       var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.85));
+      // grey and stretched, so pale print and shadows read better
+      var d = g.getImageData(0, 0, c.width, c.height), p = d.data, lo = 255, hi = 0, i, v;
+      for (i = 0; i < p.length; i += 4) { v = (p[i] * 3 + p[i + 1] * 6 + p[i + 2]) / 10; p[i] = v; if (i % 64 === 0) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+      var span = Math.max(40, hi - lo);
+      for (i = 0; i < p.length; i += 4) { v = (p[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; p[i] = p[i + 1] = p[i + 2] = v; }
+      g.putImageData(d, 0, 0);
+      ok({ canvas: c, preview: c.toDataURL('image/jpeg', 0.6) });
     };
     img.onerror = function(){ URL.revokeObjectURL(url); bad(new Error('That photo could not be opened')); };
     img.src = url;
@@ -131,11 +151,13 @@ function shrink(file){
 function gotFile(f){
   if (!f) return;
   S.view = 'reading'; S.msg = ''; render();
-  shrink(f).then(function(data){
-    S.photoUrl = data;
-    return fn({ action: 'read', image: data.split(',')[1] });
-  }).then(function(r){
-    S.read = r.read || { lines: [] }; S.photo = r.photo || '';
+  var t0 = Date.now();
+  Promise.all([prep(f), ocr()]).then(function(a){
+    S.photoUrl = a[0].preview;
+    return a[1].recognize(a[0].canvas);
+  }).then(function(res){
+    S.read = R.parseText(res.data.text, S.orders); S.read.text = res.data.text; S.read.seconds = Math.round((Date.now() - t0) / 100) / 10;
+    S.photo = '';
     var f2 = R.findOrders(S.read.po, S.orders);
     S.cands = f2.list.slice(0, 8);
     S.order = S.cands.length && S.cands[0].score >= 6 && (S.cands.length < 2 || S.cands[1].score < S.cands[0].score) ? S.cands[0].order : null;
@@ -163,7 +185,7 @@ function render(){
   top.hidden = S.view === 'home' || S.view === 'reading';
   top.textContent = S.view === 'check' ? 'Start Again' : 'Back';
   title.textContent = S.view === 'check' ? 'Check the Slip' : 'Receiving';
-  app.innerHTML = S.view === 'home' ? home() : S.view === 'reading' ? '<div class="card" style="text-align:center"><div class="spin"></div><b>Reading the slip…</b><div class="muted">About 10 seconds.</div></div>'
+  app.innerHTML = S.view === 'home' ? home() : S.view === 'reading' ? '<div class="card" style="text-align:center"><div class="spin"></div><b>Reading the slip…</b><div style="height:8px;background:#e5e7eb;border-radius:4px;margin:10px 0;overflow:hidden"><div id="ocrbar" style="height:100%;width:0;background:#2563eb"></div></div><div class="muted">Read on this phone, nothing is sent anywhere.</div></div>'
                 : S.view === 'check' ? check() : doneView();
 }
 function serverNote(){
@@ -226,7 +248,7 @@ function check(){
     h += '<div class="k">Matched Access order</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
          '<button class="lnk" data-do="change">Not this order? Change it</button>';
   } else h += orderPicker();
-  if (S.photoUrl) h += '<details><summary class="lnk">See the photo</summary><img class="photo" src="' + S.photoUrl + '"></details>';
+  if (S.photoUrl) h += '<details><summary class="lnk">See the photo' + (r.seconds ? ' (read in ' + r.seconds + ' s)' : '') + '</summary><img class="photo" src="' + S.photoUrl + '"></details>';
   h += '</div>';
   if (!S.order) return h;
 
@@ -242,7 +264,7 @@ function check(){
       var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || x.short > 0 ? 't2' : 't1');
       var sym = cls === 't3' ? '?' : cls === 't2' ? '!' : '✓';
       h += '<div class="row' + first + '"><div class="tick ' + cls + '">' + sym + '</div><div class="d"><b>' + esc(x.description) + '</b>' +
-           '<div class="q">' + (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced + '</div><div class="chips">' +
+           '<div class="q">' + (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced + (x.unsure ? ' <b style="color:#b45309">(numbers not read clearly: check)</b>' : '') + '</div><div class="chips">' +
            x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>';
       if (back) h += '<span class="tag o">' + back + ' Back Ordered: stays Ordered</span> ';
       if (x.short > 0) {
@@ -337,6 +359,7 @@ document.getElementById('topbtn').addEventListener('click', function(){ S.view =
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
+  setTimeout(function(){ ocr().catch(function(){}); }, 300);   // warm the reader so the first slip is quick
   load().then(render).catch(function(e){ S.msg = 'Could not load the open orders: ' + e.message; render(); });
   setInterval(function(){ if (S.view === 'home') load().then(render).catch(function(){}); }, 20000);
 }

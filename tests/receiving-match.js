@@ -54,5 +54,29 @@ eq('already received here is skipped', R.matchSlip(read, order, { 100: true }).l
 const bf = { lines: [{ id: 1, opening: '1', type_id: 3, type: 'BiFold', order_w: 30, order_h: 80, status: 'Ordered', panels: [{ id: 1, position: 'A' }, { id: 2, position: 'B' }] }] };
 eq('bifold panels 1/3 x 6/8 (15 x 80)', R.matchSlip({ lines: [{ ordered: 2, invoiced: 2, description: 'Door 1-3/8 x 1/3 x 6/8 Flush' }] }, bf, {}).lines[0].picks.length, 2);
 eq('bifold set 2/6 x 6/8 is two panels? (one line, ordered 1 -> 1 panel)', R.matchSlip({ lines: [{ ordered: 1, invoiced: 1, description: 'Bifold 1-3/8 x 2/6 x 6/8 Flush' }] }, bf, {}).lines[0].picks.length, 1);
+
+// text read on the phone (Tesseract page mode 6) from Andrew's slip, exactly as it came out
+const OCR = `0 519.2109999  5 info                 >                                                   Date       Packing Slip #
+@        oorandtrim. com   923s Union Street         ON N38 2Y3          3 ; mL         2026-07-10         32161
+Job Tag                                                            P.O. No.
+CDC MUKHOPADHYAYA 1110
+Ordered                                                          Description                                                         invoiced
+1                    Door 1-3/8 x 2/2 x 8/0 1-Panel Primed Shaker #8401                                             1
+6                    Door 1-3/8 x 2/4 x 8/0 1-Panel Primed Shaker #8401                                              6
+3                     Door 1-3/8 x 2/6 x 8/0 1-Panel Primed Shaker #8401                                                3
+8                    Door 1-3/8 x 2/8 x 8/0 1-Panel Primed Shaker #8401                                              8
+1                     Door 1-3/8 x 2/10 x 8/0 1-Panel Primed Shaker #8401                                             1
+2
+
+Door 1-3/8 x 3/0 x 8/0 1 -Panel Primed Shaker #8401
+HST (ON) on sales`;
+const t = R.parseText(OCR, orders);
+eq('text: P.O.', t.po, 'CDC MUKHOPADHYAYA 1110');
+eq('text: slip number and date', [t.slip_no, t.slip_date], ['32161', '2026-07-10']);
+eq('text: 6 door lines', t.lines.length, 6);
+eq('text: first line', [t.lines[0].ordered, t.lines[0].invoiced, t.lines[0].description], [1, 1, 'Door 1-3/8 x 2/2 x 8/0 1-Panel Primed Shaker #8401']);
+eq('text: 2/10 line', [t.lines[4].ordered, t.lines[4].invoiced], [1, 1]);
+eq('text: broken last line is kept, marked unsure', [t.lines[5].ordered, t.lines[5].unsure, R.parseDesc(t.lines[5].description).w], [null, true, 36]);
+eq('text: back order row', R.parseText('3     Door 1-3/8 x 2/6 x 8/0 1-Panel Primed Shaker #8401     2', orders).lines[0].invoiced, 2);
 console.log(bad ? `${bad} FAILED` : 'all passed');
 process.exit(bad ? 1 : 0);
