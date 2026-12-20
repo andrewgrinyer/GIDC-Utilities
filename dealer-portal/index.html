@@ -10525,7 +10525,8 @@ function awLine(r, i, order, house){
     openW: sz.openW, openH: sz.openH, orderW: sz.orderW, orderH: gdlLine ? lessH(sz.orderH) : sz.orderH,
     manualW: sz.manualW, manualH: sz.manualH,
     resizedW: sz.resizedW, resizedH: sz.resizedH ? lessH(sz.resizedH) : sz.resizedH,
-    cutW: sz.cutW, cutH: sz.cutH ? lessH(sz.cutH) : sz.cutH,
+    /* Andrew 20 Dec: Panel Cut sizes stay blank on GDL lines */
+    cutW: gdlLine ? null : sz.cutW, cutH: gdlLine ? null : (sz.cutH ? lessH(sz.cutH) : sz.cutH),
     overlap: sz.overlap, rollers: sz.rollers,
     style: styleName, styleIdHint: styleId, model: model == null ? "" : String(model),
     paint: paint, paintIdHint: paintId,
