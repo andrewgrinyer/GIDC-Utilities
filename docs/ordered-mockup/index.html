@@ -32,7 +32,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}.late{color:var(--bad)
 <p class="sub">Everything on order for jobs not yet Shipped or Installed. From Access every few minutes (read only) and from Order Supplies and Paint. Tap a category, then a status, to see the orders.</p>
 
 <div class="tabs">
- <div class="tab on"><h3>Doors</h3><div class="n">921 doors · 3 vendors</div>
+ <div class="tab on"><h3>Doors</h3><div class="n">921 doors · Elmira, by PO</div>
   <div class="bar"><i class="t" style="width:13%"></i><i class="o" style="width:54%"></i><i class="r" style="width:33%"></i></div>
   <div class="leg"><span><b>123</b> To Be Ordered</span><span><b>498</b> Ordered</span><span><b>300</b> Received</span></div></div>
  <div class="tab"><h3>Hardware</h3><div class="n">231 handle lines · JRD, Onward, Elmira</div>
@@ -50,18 +50,14 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}.late{color:var(--bad)
 </div>
 
 <div class="vendor">
- <div class="vh"><h2>Lynden</h2><span class="via">through Elmira Door + Trim</span><span class="tot">562 doors</span></div>
- <div class="pills"><span class="pill t">To Be Ordered 113</span><span class="pill o sel">Ordered 300</span><span class="pill r">Received 149</span></div>
- <table><thead><tr><th>Order</th><th>Customer</th><th>Order Status</th><th class="num">Doors</th><th>Sold</th><th class="num">Days Waiting</th></tr></thead><tbody>
- <tr><td>GD 24117</td><td>Sample Customer A</td><td>Order Sent</td><td class="num">14</td><td>2 Dec</td><td class="num">18</td></tr>
- <tr><td>GD 24120</td><td>CDC Sample 1110</td><td>Order Sent</td><td class="num">9</td><td>4 Dec</td><td class="num">16</td></tr>
- <tr><td>GD 24088</td><td>Sample Customer B</td><td>Order Sent</td><td class="num">6</td><td>18 Nov</td><td class="num late">32</td></tr>
- <tr><td>GD 24131</td><td>SFD Sample</td><td>Order Sent</td><td class="num">22</td><td>9 Dec</td><td class="num">11</td></tr>
+ <div class="vh"><h2>Elmira Door + Trim</h2><span class="via">every door, listed by PO</span><span class="tot">921 doors</span></div>
+ <div class="pills"><span class="pill t">To Be Ordered 123</span><span class="pill o sel">Ordered 498</span><span class="pill r">Received 300</span></div>
+ <table><thead><tr><th>PO</th><th>Order Status</th><th class="num">Doors Ordered</th><th class="num">Back Ordered</th><th>Sold</th><th class="num">Days Waiting</th></tr></thead><tbody>
+ <tr><td>CDC SAMPLE 1110</td><td>Order Sent</td><td class="num">9</td><td class="num"></td><td>4 Dec</td><td class="num">16</td></tr>
+ <tr><td>SAMPLE 245</td><td>Order Sent</td><td class="num">14</td><td class="num"></td><td>2 Dec</td><td class="num">18</td></tr>
+ <tr><td>SFD SAMPLE 88</td><td>In Production</td><td class="num">22</td><td class="num">2</td><td>9 Dec</td><td class="num">11</td></tr>
+ <tr><td>SAMPLE 31</td><td>Order Sent</td><td class="num">6</td><td class="num"></td><td>18 Nov</td><td class="num late">32</td></tr>
  </tbody></table>
- <div class="note">Rows are sample names; the real page lists the real orders. Days Waiting counts from the sale date (Access has no ordered date). Over 21 days shows red.</div>
+ <div class="note">PO = dealer code + last name + house number, the same P.O. Elmira prints on the packing slip (no code = Grinyer order). Rows are samples; the real page lists every PO. Tap a PO to see its doors. Days Waiting counts from the sale date. Over 21 days shows red.</div>
 </div>
-<div class="vendor collapsed"><div class="vh"><h2>TrimLite</h2><span class="via">through Elmira Door + Trim</span><span class="tot">280 doors</span></div>
- <div class="pills"><span class="pill t">To Be Ordered 8</span><span class="pill o">Ordered 155</span><span class="pill r">Received 117</span></div></div>
-<div class="vendor collapsed"><div class="vh"><h2>Masonite</h2><span class="via">through Elmira Door + Trim</span><span class="tot">79 doors</span></div>
- <div class="pills"><span class="pill t">To Be Ordered 2</span><span class="pill o">Ordered 43</span><span class="pill r">Received 34</span></div></div>
 </div></body></html>
