@@ -73,6 +73,9 @@ $Waiting  = @("Order Pending", "Ordered", "Reordered")
 $Received = "Received"
 # orders that may move to In Production
 $OrderFrom = @("Ordered", "To Be Ordered")
+# orders never on the list: finished with. Old finished jobs still show lines at
+# Order Pending (the shop rarely moved door statuses before Dec 2026): 451 orders on 20 Dec, most Completed.
+$OrderSkip = 'complet|cancel|closed|lost|void'
 
 function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Log($m) {
@@ -177,8 +180,11 @@ function Read-Snapshot {
   } finally { $cn.Close() }
 
   $out = New-Object System.Collections.ArrayList
+  $script:skipped = @{}
   foreach ($oid in ($oids.Keys | Sort-Object)) {
     $o = $orders[$oid]; if (-not $o) { continue }
+    $osn = if (Blank $o["OrderStatusID"]) { "" } else { $os.name[[int]$o["OrderStatusID"]] }
+    if ($osn -match $OrderSkip) { $script:skipped[$osn] = 1 + [int]$script:skipped[$osn]; continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
     $ls = New-Object System.Collections.ArrayList
     foreach ($l in @($lines[$oid] | Sort-Object { [int](Num $_["DoorOpeningNumber"]) })) {
@@ -351,6 +357,8 @@ function Run {
         $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes("$json"))) -replace '-', ''
         if ($dry) {
           Say ("{0} open orders waiting for doors, read in {1:0.0} s" -f $orders.Count, ((Get-Date) - $t0).TotalSeconds) "Green"
+          Say ("  left out: " + (($script:skipped.Keys | ForEach-Object { "$_ $($script:skipped[$_])" }) -join ", "))
+          $orders | Group-Object { $_.order_status } | ForEach-Object { Say ("  status {0}: {1}" -f $_.Name, $_.Count) }
           foreach ($o in $orders | Select-Object -First 40) {
             $d = @($o.lines | ForEach-Object { @($_.panels).Count } | Measure-Object -Sum).Sum
             Say ("  job {0,-6} {1,-34} {2,-16} {3,3} lines {4,3} doors" -f $o.order_no, $o.client, $o.order_status, @($o.lines).Count, $d)

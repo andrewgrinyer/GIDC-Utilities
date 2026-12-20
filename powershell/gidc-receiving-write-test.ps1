@@ -30,7 +30,7 @@ try {
   $ord = (Q "select DoorProductionStatusID as I from def_DoorProductionStatus where ProductTypeID = 1 and DoorProductionStatusName = 'Ordered'")[0].I
   $rec = (Q "select DoorProductionStatusID as I from def_DoorProductionStatus where ProductTypeID = 1 and DoorProductionStatusName = 'Received'")[0].I
   Write-Host "Ordered = $ord, Received = $rec"
-  Write-Host "Order statuses:"; Q "select OrderStatusID as I, OrderStatusName as N, SortOrder as S from def_OrderStatus order by SortOrder" | ForEach-Object { Write-Host ("  {0} {1} (sort {2})" -f $_.I, $_.N, $_.S) }
+  Write-Host "Order statuses:"; foreach ($r in (Q "select OrderStatusID as I, OrderStatusName as N, SortOrder as S from def_OrderStatus order by SortOrder")) { Write-Host ("  {0} {1} (sort {2})" -f $r.I, $r.N, $r.S) }
   # an order with a 1 door line and a 2 door line, both waiting
   $cands = Q "select d.OrderID as O, d.DoorOrderID as L, (select count(*) from DoorOrderPanels p where p.DoorOrderID = d.DoorOrderID) as N, d.DoorProductionStatusID as S
               from DoorOrders d where d.DoorProductTypeID = 1 and d.DoorProductionStatusID in (1, $ord) order by d.OrderID desc"
