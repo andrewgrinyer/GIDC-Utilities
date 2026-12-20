@@ -28,7 +28,7 @@
 #      every door on it has been received, and only if the line is still
 #      before Received. A line further on is never moved back.
 #    Orders.OrderStatusID becomes In Production, only if the order is at
-#      Ordered or To Be Ordered.
+#      Order Sent (Access's name for ordered) or To Be Ordered.
 #
 #  START HERE. See what it would send, without sending or writing:
 #      .\gidc-receiving-sync.ps1 -WhatIf -Once
@@ -72,7 +72,7 @@ $dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
 $Waiting  = @("Order Pending", "Ordered", "Reordered")
 $Received = "Received"
 # orders that may move to In Production
-$OrderFrom = @("Ordered", "To Be Ordered")
+$OrderFrom = @("Order Sent", "To Be Ordered")   # Access has no order status "Ordered": Order Sent is it (def_OrderStatus 5, 20 Dec)
 # orders never on the list: finished with. Old finished jobs still show lines at
 # Order Pending (the shop rarely moved door statuses before Dec 2026): 451 orders on 20 Dec, most Completed.
 $OrderSkip = 'complet|cancel|closed|lost|void'

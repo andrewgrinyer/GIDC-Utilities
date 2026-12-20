@@ -10,7 +10,7 @@
 --  last name, house number; no code = a Grinyer order), every door on the
 --  slip is matched to a door on the order, staff check it and press
 --  Receive. Received doors go to Received in Access; the order goes from
---  Ordered to In Production. Back ordered doors (Invoiced less than
+--  Order Sent (Access's Ordered) or To Be Ordered to In Production. Back ordered doors (Invoiced less than
 --  Ordered) stay Ordered until a later slip brings them.
 --  Andrew said yes: a door line with 2 doors moves only when both have
 --  arrived; the order moves on the first delivery even with back orders.

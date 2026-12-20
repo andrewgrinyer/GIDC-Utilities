@@ -266,8 +266,8 @@ function check(){
   }
   var done = S.m.doors.filter(function(d){ return d.done; }).length;
   if (done) h += '<div class="muted" style="margin:0 4px 10px">' + done + ' door' + (done > 1 ? 's' : '') + ' on this order already received.</div>';
-  h += '<div class="card"><h2>Order Status</h2><div class="st"><span>' + esc(S.order.order_status || 'Ordered') + '</span> → <span class="n">In Production</span></div>' +
-       '<div class="q">Only an order at Ordered (or To Be Ordered) is moved.</div></div>';
+  h += '<div class="card"><h2>Order Status</h2><div class="st"><span>' + esc(S.order.order_status || 'Order Sent') + '</span> → <span class="n">In Production</span></div>' +
+       '<div class="q">Only an order at Order Sent or To Be Ordered is moved.</div></div>';
   var dec = decisions(), n = dec.panels.length;
   h += '<button class="big go" data-do="receive"' + (n || dec.back.length ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's')) + '</button>';
   return h;

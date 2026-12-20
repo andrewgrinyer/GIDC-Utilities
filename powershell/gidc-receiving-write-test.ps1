@@ -50,7 +50,7 @@ try {
   Check 'single door line now Received' (Q "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $($pick.one.L)")[0].S $rec
   Check 'two door line untouched' (Q "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $($pick.two.L)")[0].S $pick.two.S
   $after = (Q "select o.OrderStatusID as S, s.OrderStatusName as N from Orders o left join def_OrderStatus s on s.OrderStatusID = o.OrderStatusID where o.OrderID = $($pick.o)")[0]
-  if ($bname -in @('Ordered', 'To Be Ordered')) { Check 'order now In Production' ($after.N -replace '\s', '').ToLower() 'inproduction' } else { Check "order left at $bname" $after.S $before }
+  if ($bname -in @('Order Sent', 'To Be Ordered')) { Check 'order now In Production' ($after.N -replace '\s', '').ToLower() 'inproduction' } else { Check "order left at $bname" $after.S $before }
   Write-Host 'Same file again (want nothing):'
   & $sync -TestDatabase $copy -SlipFile $f -WorkDir (Join-Path $dir 'work')
   Check 'still Received' (Q "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $($pick.one.L)")[0].S $rec
@@ -59,4 +59,4 @@ try {
 } finally {
   Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($bad) { Write-Host "$bad FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'all passed' -ForegroundColor Green }
+if ($bad) { Write-Host "$bad FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'all passed' -ForegroundColor Green; exit 0 }
