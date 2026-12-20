@@ -1,5 +1,5 @@
 # =====================================================================
-#  GIDC  ·  Receiving server program   (Tools 3.37, 20 Dec 2026)
+#  GIDC  ·  Receiving server program   (Tools 3.38, 20 Dec 2026)
 #
 #  Andrew, 20 Dec 2026: shop staff photograph the supplier's packing slip on
 #  a phone (tools.gidc.ca/receiving/). Received doors go to Received in

@@ -1,6 +1,6 @@
 # =====================================================================
 #  GIDC  ·  Install the Receiving server program on SVR-GDDC
-#           (Tools 3.37, 20 Dec 2026; install only with Andrew's yes)
+#           (Tools 3.38, 20 Dec 2026; install only with Andrew's yes)
 #
 #  Run by the GitHub Action "Server" from the downloaded branch:
 #     script: powershell/gidc-receiving-install.ps1   args: -Test | -Writes | (none) | -Off

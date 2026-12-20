@@ -1,5 +1,5 @@
 /* GIDC Receiving · reading a packing slip and matching it to an Access order
-   (Tools 3.37, Andrew 20 Dec 2026). No page code here, so tests can run it
+   (Tools 3.38, Andrew 20 Dec 2026). No page code here, so tests can run it
    in node (tests/receiving-match.js).
 
    P.O. No. (Andrew 20 Dec): dealer code + order last name + house number,

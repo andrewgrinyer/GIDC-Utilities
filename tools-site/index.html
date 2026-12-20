@@ -251,14 +251,8 @@ const APPS = [
        all trying to agree with each other. */
     who:  'staff'
   },
-  {
-    name: 'Daily Production',
-    group: 'Production',
-    desc: 'The shop\u2019s numbers for the day: doors cut, painted, packed, and remakes.',
-    url:  './production/',
-    icon: 'doors',
-    who:  'shop'
-  },
+  /* Daily Production retired 20 Dec 2026 (Andrew): the four numbers now
+     count themselves from the shop screens (sql/door-history.sql). */
   {
     /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
        paper Cut, Prime, Paint and Packaging schedules, with installs by
@@ -309,7 +303,7 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
-    /* Tools 3.37, Andrew 20 Dec: receive supplier deliveries. Photo of the
+    /* Tools 3.38, Andrew 20 Dec: receive supplier deliveries. Photo of the
        Elmira packing slip, read and matched to the Access order; received
        doors go to Received, the order to In Production, back orders stay
        Ordered. can_use_receiving() in sql/receiving.sql (admin, shop). */
@@ -1038,6 +1032,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.37 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.38 · 20 Dec 2026</div>
 </body>
 </html>

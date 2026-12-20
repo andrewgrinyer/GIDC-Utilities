@@ -311,7 +311,10 @@ var $ = function(id){ return document.getElementById(id); };
    rather than the word the database stores. Anything not listed falls
    back to the stored word, so a source added later still reads as
    something rather than as nothing. */
-function sourceWords(source){
+function sourceWords(source, m){
+  /* Tools 3.37 (20 Dec 2026): the shop numbers count themselves from the
+     Cutting, Finishing and Packing screens (sql/door-history.sql) */
+  if(m && m.section === 'production' && source === 'computed') return 'from the shop screens';
   var said = {
     manual:   'typed in',
     access:   'from the office database',
@@ -1522,7 +1525,7 @@ function draw(){
       h += '<div class="grp">';
       if(people.length){
         h += '<div class="gh"><b>' + esc(titleCase(m.label)) + '</b><span>' +
-          esc(sourceWords(m.source) + ' · by ' +
+          esc(sourceWords(m.source, m) + ' · by ' +
               (m.split_by === 'sales_rep' ? 'salesperson' : m.split_by) +
               /* the target is named here rather than in every row. With
                  none set the rates are still shown, uncoloured, and the
@@ -1607,7 +1610,7 @@ function draw(){
           esc(people.length ? 'added up'
             : m.kind === 'level' ? 'latest reading'
             : (m.kind === 'ratio' || m.kind === 'sum') ? 'worked out'
-            : sourceWords(m.source)) +
+            : sourceWords(m.source, m)) +
           (m.unit === 'days' ? ' · days' : '') + '</span>' +
           /* and the warning, under the source it should be coming from */
           (staleNote(m) ? '<span class="stale">' + esc(staleNote(m)) + '</span>' : '') +
