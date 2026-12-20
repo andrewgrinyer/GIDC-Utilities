@@ -174,6 +174,25 @@ a.tile:active{transform:translateY(0)}
 .go{margin-left:auto;color:var(--brass-line);font-size:19px;line-height:1}
 .tile.soon .go{display:none}
 
+/* Tools 3.46, Andrew 20 Dec: pin apps to the top, Frequently Used below. */
+.cell{position:relative;min-height:100%}
+.cell .tile{height:100%}
+.cell .tile b{padding-right:34px}
+.pin{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:9px;
+  border:1px solid transparent;background:transparent;color:var(--skip);cursor:pointer;
+  display:grid;place-items:center;padding:0}
+.pin svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pin:hover,.pin:focus-visible{border-color:var(--rule);color:var(--brass-line);background:var(--card);outline:none}
+.pin.on{color:var(--brass-line)}
+.pin.on svg{fill:currentColor}
+.freq{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px}
+.freq a{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border:1px solid var(--rule);
+  border-radius:999px;background:var(--card);text-decoration:none;color:inherit;font-size:14px;font-weight:600}
+.freq a:hover,.freq a:focus-visible{border-color:var(--brass-line);color:var(--brass-line);outline:none}
+.freq .ico{width:28px;height:28px;border-radius:8px}
+.freq .ico svg{width:16px;height:16px}
+.freq small{font-weight:400;color:var(--muted);font-size:12px}
+
 .note{
   margin-top:34px;padding-top:18px;border-top:1px solid var(--rule);
   color:var(--muted);font-size:13px;
@@ -484,29 +503,91 @@ function esc(s){
 /* Andrew, 10 December: Sales, Project Management, Production,
    Installation, Accounting (Shop became Production). */
 const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting'];
+/* Tools 3.46, Andrew 20 Dec: "an option to pin apps to the top of the
+   tools page, and below those a list of frequently used". Each tile has a
+   pin button. Pinned tools sit first, in a Pinned group, in the order they
+   were pinned. Under them, Frequently Used: the tools this login opened
+   most in the last 60 days (opened at least twice, up to 6, pinned ones
+   left out). Every tool also stays in its own group, so nothing moves.
+   Kept in this browser for this login (localStorage), so a phone and a
+   computer each keep their own. */
+const PIN_KEY = 'gidc.tools.pins.', USE_KEY = 'gidc.tools.uses.';
+const FREQ_DAYS = 60, FREQ_MIN = 2, FREQ_MAX = 6;
+function store(k, v){
+  try{
+    if(v === undefined) return JSON.parse(localStorage.getItem(k) || 'null');
+    localStorage.setItem(k, JSON.stringify(v));
+  }catch(e){ return null; }
+}
+function pinsOf(me){ const p = store(PIN_KEY + me.id); return Array.isArray(p) ? p : []; }
+function usesOf(me){ const u = store(USE_KEY + me.id); return u && typeof u === 'object' ? u : {}; }
+function appKey(a){ return a.url || a.name; }
+function noteOpen(me, key){
+  const u = usesOf(me), cut = Date.now() - FREQ_DAYS * 864e5;
+  u[key] = (u[key] || []).filter(t => t > cut).concat(Date.now()).slice(-100);
+  store(USE_KEY + me.id, u);
+}
+function togglePin(me, key){
+  const p = pinsOf(me), i = p.indexOf(key);
+  if(i < 0) p.push(key); else p.splice(i, 1);
+  store(PIN_KEY + me.id, p);
+  drawGrid(me);
+}
 function drawGrid(me){
   const mine = APPS.filter(function(a){ return GIDCAuth.mayOpen(me, a.who || 'staff'); });
   const order = GROUPS.concat(mine.map(a => a.group || '').filter(g => GROUPS.indexOf(g) < 0));
   const many = order.filter(g => g && mine.some(a => (a.group || '') === g)).length > 1;
-  document.getElementById('grid').innerHTML = order.map(g => {
+  const pins = pinsOf(me);
+  const pinned = pins.map(k => mine.filter(a => a.url && appKey(a) === k)[0]).filter(Boolean);
+  const uses = usesOf(me), cut = Date.now() - FREQ_DAYS * 864e5;
+  const count = a => (uses[appKey(a)] || []).filter(t => t > cut).length;
+  const freq = mine.filter(a => a.url && pins.indexOf(appKey(a)) < 0 && count(a) >= FREQ_MIN)
+    .sort((x, y) => count(y) - count(x)).slice(0, FREQ_MAX);
+  let top = '';
+  if(pinned.length) top += '<h2 class="grp">Pinned</h2>' + pinned.map(a => tileHtml(a, pins)).join('');
+  if(freq.length) top += '<h2 class="grp">Frequently Used</h2><div class="freq">' + freq.map(a =>
+    '<a href="' + esc(a.url) + '" data-k="' + esc(appKey(a)) + '">' +
+      '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
+      esc(a.name) + ' <small>' + count(a) + ' opens</small></a>').join('') + '</div>';
+  const grid = document.getElementById('grid');
+  grid.innerHTML = top + order.map(g => {
     const list = mine.filter(a => (a.group || '') === g);
     if(!list.length) return '';
-    return (g && many ? '<h2 class="grp">' + esc(g) + '</h2>' : '') + list.map(tileHtml).join('');
+    /* With Pinned or Frequently Used on top, every group gets its heading
+       (the dashboard's is Dashboard) so the page still reads in sections. */
+    const head = top ? (g || 'Dashboard') : (g && many ? g : '');
+    return (head ? '<h2 class="grp">' + esc(head) + '</h2>' : '') +
+      list.map(a => tileHtml(a, pins)).join('');
   }).join('');
+  grid.querySelectorAll('[data-k]').forEach(function(el){
+    const k = el.getAttribute('data-k');
+    if(el.classList.contains('pin')){
+      el.onclick = function(e){ e.preventDefault(); e.stopPropagation(); togglePin(me, k); };
+    }else{
+      /* Left click, middle click and open in new tab all count. */
+      const note = function(){ noteOpen(me, k); };
+      el.addEventListener('click', note);
+      el.addEventListener('auxclick', function(e){ if(e.button === 1) note(); });
+    }
+  });
 }
-function tileHtml(a){
-  {
-    const live = !!a.url;
-    const tag  = live ? '<a class="tile" href="' + esc(a.url) + '">' : '<div class="tile soon">';
-    const end  = live ? '</a>' : '</div>';
-    return tag +
-      '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' +
-        (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
-      '<span><b>' + esc(a.name) + '</b><p>' + esc(a.desc) + '</p></span>' +
-      '<span class="foot"><span class="chip">' + (live ? 'Open' : 'Not connected yet') + '</span>' +
-      '<span class="go" aria-hidden="true">&rarr;</span></span>' +
-      end;
-  }
+const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
+function tileHtml(a, pins){
+  const live = !!a.url;
+  const k = appKey(a), on = (pins || []).indexOf(k) >= 0;
+  const tag  = live ? '<a class="tile" href="' + esc(a.url) + '" data-k="' + esc(k) + '">' : '<div class="tile soon">';
+  const end  = live ? '</a>' : '</div>';
+  return '<div class="cell">' + tag +
+    '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' +
+      (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
+    '<span><b>' + esc(a.name) + '</b><p>' + esc(a.desc) + '</p></span>' +
+    '<span class="foot"><span class="chip">' + (live ? 'Open' : 'Not connected yet') + '</span>' +
+    '<span class="go" aria-hidden="true">&rarr;</span></span>' +
+    end +
+    (live ? '<button type="button" class="pin' + (on ? ' on' : '') + '" data-k="' + esc(k) + '" title="' +
+      (on ? 'Unpin from the top' : 'Pin to the top') + '" aria-label="' + (on ? 'Unpin ' : 'Pin ') + esc(a.name) +
+      '" aria-pressed="' + on + '">' + PIN_SVG + '</button>' : '') +
+    '</div>';
 }
 
 /* ---- sign in ------------------------------------------------------------
@@ -1105,6 +1186,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.45 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.46 · 20 Dec 2026</div>
 </body>
 </html>
