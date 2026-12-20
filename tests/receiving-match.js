@@ -78,5 +78,33 @@ eq('text: first line', [t.lines[0].ordered, t.lines[0].invoiced, t.lines[0].desc
 eq('text: 2/10 line', [t.lines[4].ordered, t.lines[4].invoiced], [1, 1]);
 eq('text: broken last line is kept, marked unsure', [t.lines[5].ordered, t.lines[5].unsure, R.parseDesc(t.lines[5].description).w], [null, true, 36]);
 eq('text: back order row', R.parseText('3     Door 1-3/8 x 2/6 x 8/0 1-Panel Primed Shaker #8401     2', orders).lines[0].invoiced, 2);
+
+// GDL: a Concept SGA slip (photo docs/receiving-mockup/gdl-slip.jpg, read by Tesseract on a page like the phone's)
+const GOCR = require('fs').readFileSync(require('path').join(__dirname, '..', 'docs', 'receiving-mockup', 'gdl-slip-ocr.txt'), 'utf8');
+const G = (id, op, w, h, n, extra) => ({ id, opening: String(op), product: 3, type_id: 4, type: 'ByPass', open_w: w, open_h: h, order_w: w, order_h: h - 0.125, status: 'Order Pending',
+  panels: Array.from({ length: n }, (_, k) => ({ id: id * 10 + k, position: 'ABCD'[k] })), ...extra });
+const gOrders = [{ access_order_id: 4952, order_no: '4950', last_name: 'Shams', first_name: 'Cimi', address1: '77 Birdstone Crescent,', sales_date: '2026-09-01',
+  lines: [G(1, 1, 42.75, 80.25, 2), G(2, 2, 43.625, 80.375, 2), G(3, 3, 42.75, 80.25, 2, { status: 'Received' }),
+          { id: 4, opening: '4', product: 1, type_id: 4, type: 'ByPass', order_w: 42.75, order_h: 80.25, status: 'Ordered', panels: [{ id: 40, position: 'A' }] }] },
+  { access_order_id: 77, order_no: '77', last_name: 'Shamsi', first_name: 'Ali', address1: '9 Elm St', lines: [] },
+  { access_order_id: 78, order_no: '78', last_name: 'CDC Shams', first_name: '12', address1: '', lines: [] }];
+const g = R.parseText(GOCR, gOrders);
+eq('gdl: supplier, slip, date', [g.supplier, g.slip_no, g.slip_date], ['Concept SGA', '518935', '2026-09-09']);
+eq('gdl: P.O. from Customer Order', g.po, 'SHAMS 77');
+eq('gdl: two set lines, 1 each', g.lines.map(l => [l.ordered, l.gdl, R.parseDesc(l.description).w, R.parseDesc(l.description).h]), [[1, true, 42.75, 80.25], [1, true, 43.625, 80.375]]);
+eq('gdl: order found first', R.findOrders(g.po, gOrders).list[0].order.order_no, '4950');
+const gm = R.matchSlip(g, gOrders[0], {});
+eq('gdl: each set takes every door of its line, never the received line 3 or the interior door', R.decisions(gm), { panels: [10, 11, 20, 21], back: [] });
+eq('gdl: nothing short', gm.lines.map(x => x.short), [0, 0]);
+eq('gdl: opening off by more than 1/2 does not match', R.matchSlip({ lines: [{ ordered: 1, invoiced: 1, description: 'SLID OPENING; 44 1/2 X 80 1/4"' }] }, gOrders[0], {}).lines[0].short, 1);
+eq('gdl: qty read clearly as 2.', R.parseText('CONCEPT SGA\n048513201W2200  48" X 80-1/2" 2P TRAD.(1026)   2.  EA\nSLID CLEAR MIR\nOPENING; 42 3/4" X 80 1/4"', gOrders).lines[0].ordered, 2);
+eq('gdl: back ordered set stays', R.decisions(R.matchSlip({ lines: [{ ordered: 1, invoiced: 0, description: 'OPENING; 43 5/8" X 80 3/8"' }] }, gOrders[0], {})), { panels: [], back: [{ panel: 20, description: 'OPENING; 43 5/8" X 80 3/8"' }, { panel: 21, description: 'OPENING; 43 5/8" X 80 3/8"' }] });
+eq('gdl: an Elmira slip never matches a GDL line', R.matchSlip({ lines: [{ ordered: 1, invoiced: 1, description: 'Door 1-3/8 x 3/6 x 6/8 Bypass' }] }, gOrders[0], {}).lines[0].picks.length, 0);
+// the same slip where the Customer Order row did not read: found by the openings
+const g2 = R.parseText(require('fs').readFileSync(require('path').join(__dirname, '..', 'docs', 'receiving-mockup', 'gdl-slip-ocr-no-po.txt'), 'utf8'), gOrders);
+eq('gdl no P.O.: both sets still read', g2.lines.length, 2);
+const bs = R.ordersBySizes(g2, gOrders.concat(orders), {});
+eq('gdl no P.O.: order found by the openings, picked', [bs[0].order.order_no, bs[0].n, !!bs[0].auto], ['4950', 2, true]);
+eq('elmira: sizes alone never auto pick a 1 line slip', !!(R.ordersBySizes({ lines: [{ ordered: 1, invoiced: 1, description: 'Door 1-3/8 x 2/4 x 8/0 Shaker' }] }, orders, {})[0] || {}).auto, false);
 console.log(bad ? `${bad} FAILED` : 'all passed');
 process.exit(bad ? 1 : 0);

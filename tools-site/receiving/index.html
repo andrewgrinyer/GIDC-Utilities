@@ -161,6 +161,12 @@ function gotFile(f){
     var f2 = R.findOrders(S.read.po, S.orders);
     S.cands = f2.list.slice(0, 8);
     S.order = S.cands.length && S.cands[0].score >= 6 && (S.cands.length < 2 || S.cands[1].score < S.cands[0].score) ? S.cands[0].order : null;
+    S.bySize = false;
+    if (!S.order) {   // P.O. not read (or not clear): find the order by the sizes on the slip
+      var bs = R.ordersBySizes(S.read, S.orders, S.received);
+      if (bs.length && bs[0].auto) { S.order = bs[0].order; S.bySize = true; }
+      var seen = {}; S.cands = bs.slice(0, 4).concat(S.cands).filter(function(c){ return seen[c.order.access_order_id] ? false : (seen[c.order.access_order_id] = true); }).slice(0, 8);
+    }
     S.search = '';
     rematch(); S.view = 'check'; render();
   }).catch(function(e){ S.view = 'home'; S.msg = 'The slip could not be read: ' + e.message + '. Try again with the whole page flat in good light.'; render(); });
@@ -228,7 +234,7 @@ function orderPicker(){
   var h = '<div class="k">Pick the order</div>';
   if (S.cands.length) {
     h += '<select data-pick="order" class="need"><option value="">Pick the order this slip is for…</option>' +
-      S.cands.map(function(c){ return '<option value="' + c.order.access_order_id + '">' + esc(clientOf(c.order)) + ' · Job ' + esc(c.order.order_no) + '</option>'; }).join('') + '</select>';
+      S.cands.map(function(c){ return '<option value="' + c.order.access_order_id + '">' + esc(clientOf(c.order)) + ' · Job ' + esc(c.order.order_no) + (c.bySize ? ' · sizes fit ' + c.n + ' line' + (c.n > 1 ? 's' : '') : '') + '</option>'; }).join('') + '</select>';
   }
   h += '<input type="search" data-search placeholder="Search any open order by name or job" value="' + esc(S.search) + '">';
   if (S.search.length >= 2) {
@@ -245,7 +251,7 @@ function check(){
     if (r.supplier || r.slip_no) h += '<div class="k">' + esc([r.supplier, r.slip_no ? 'Packing Slip ' + r.slip_no : '', r.slip_date].filter(Boolean).join(' · ')) + '</div>';
   }
   if (S.order) {
-    h += '<div class="k">Matched Access order</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
+    h += '<div class="k">Matched Access order' + (S.bySize ? ' (found by the opening sizes: the P.O. was not read)' : '') + '</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
          '<button class="lnk" data-do="change">Not this order? Change it</button>';
   } else h += orderPicker();
   if (S.photoUrl) h += '<details><summary class="lnk">See the photo' + (r.seconds ? ' (read in ' + r.seconds + ' s)' : '') + '</summary><img class="photo" src="' + S.photoUrl + '"></details>';
@@ -332,7 +338,7 @@ app.addEventListener('click', function(e){
   if (t.dataset.do === 'pick') return document.getElementById('file2').click();
   if (t.dataset.do === 'nophoto') return noPhoto();
   if (t.dataset.do === 'home') { S.view = 'home'; S.msg = ''; return render(); }
-  if (t.dataset.do === 'change') { S.order = null; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
+  if (t.dataset.do === 'change') { S.order = null; S.bySize = false; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
   if (t.dataset.do === 'receive') return receive();
   if (t.dataset.order) { S.order = orderById(+t.dataset.order); rematch(); return render(); }
   if (t.dataset.chip) { var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]]; pk.received = !pk.received; return render(); }

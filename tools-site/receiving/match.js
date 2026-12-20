@@ -274,6 +274,21 @@
     return out;
   }
 
+  /* when the P.O. was not read: the open orders whose waiting doors fit the slip's
+     lines, most lines first. GDL openings are typed to the 1/8", so a GDL slip
+     whose every set fits one order only names that order (auto = true). */
+  function ordersBySizes(read, orders, received) {
+    var want = (read && read.lines || []).filter(function (l) { return parseDesc(l.description).door; }).length, out = [];
+    if (!want) return out;
+    (orders || []).forEach(function (o) {
+      var m = matchSlip(read, o, received), n = m.lines.filter(function (x) { return x.door && x.picks.length && !x.short; }).length;
+      if (n) out.push({ order: o, n: n, full: n === want, score: 0, bySize: true });
+    });
+    out.sort(function (a, b) { return b.n - a.n; });
+    if (out.length && out[0].full && (out.length < 2 || out[1].n < out[0].n) && (read.gdl || want >= 3)) out[0].auto = true;
+    return out;
+  }
+
   /* what the Receive button sends */
   function decisions(m) {
     var panels = [], back = [];
@@ -287,6 +302,6 @@
   }
 
   var api = { norm: norm, dealerCodes: dealerCodes, parsePO: parsePO, findOrders: findOrders, parseDesc: parseDesc,
-              doorsOf: doorsOf, parseText: parseText, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
+              doorsOf: doorsOf, parseText: parseText, ordersBySizes: ordersBySizes, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcRecv = api;
 })(this);

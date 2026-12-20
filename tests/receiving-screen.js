@@ -10,6 +10,9 @@ const L = (op, w, n, extra) => ({ id: line++, opening: String(op), type_id: 1, t
 const ORDERS = [{ access_order_id: 5288, order_no: '5288', last_name: 'CDC Mukhopadhyaya', first_name: '1110', client: 'CDC Mukhopadhyaya, 1110', order_status: 'Ordered', sales_date: '2026-06-20',
   lines: [L(1, 26, 1), L(2, 28, 1), L(3, 28, 1), L(4, 28, 1), L(5, 30, 1), L(6, 30, 1), L(7, 28, 1), L(8, 28, 1), L(9, 28, 1), L(10, 30, 1), L(11, 32, 1), L(12, 32, 1), L(13, 32, 1),
           L(14, 32, 1), L(15, 32, 1), L(16, 32, 1), L(17, 32, 1), L(18, 32, 1), L(19, 36, 1), L(20, 36, 1), L(21, 24, 1)] },
+  { access_order_id: 4952, order_no: '4950', last_name: 'Shams', first_name: 'Cimi', address1: '77 Birdstone Crescent,', client: 'Shams, Cimi', order_status: 'Order Sent', sales_date: '2026-09-01',
+    lines: [{ id: 901, opening: '1', product: 3, type_id: 4, type: 'ByPass', open_w: 42.75, open_h: 80.25, status: 'Order Pending', style: 'Glissade Square', panels: [{ id: 9011, position: 'A' }, { id: 9012, position: 'B' }] },
+            { id: 902, opening: '2', product: 3, type_id: 4, type: 'ByPass', open_w: 43.625, open_h: 80.375, status: 'Order Pending', style: 'Glissade Square', panels: [{ id: 9021, position: 'A' }, { id: 9022, position: 'B' }] }] },
   { access_order_id: 5100, order_no: '5100', last_name: 'SFD Andruczyk', first_name: '2685', client: 'SFD Andruczyk, 2685', order_status: 'In Production', lines: [L(1, 30, 1)] }];
 const READ = { supplier: 'Elmira Door + Trim', slip_no: '32161', slip_date: '2026-07-10', po: 'CDC MUKHOPADHYAYA 1110', lines: [
   { ordered: 1, invoiced: 1, description: 'Door 1-3/8 x 2/2 x 8/0 1-Panel Primed Shaker #8401' },
@@ -64,5 +67,17 @@ const STUB = `window.GIDCAuth = { load(){}, api(p, o){
   await pg.screenshot({ path: out + '/3-done.png', fullPage: true });
   await pg.click('[data-do=home]'); await pg.waitForTimeout(300);
   ok('waiting for the server shown', (await pg.textContent('#app')).includes('Waiting for the server'));
+  // GDL: a Concept SGA slip (Andrew 20 Dec), read for real on the page
+  await pg.goto('http://gidc.test/receiving/'); await pg.waitForSelector('[data-do=camera]');
+  await pg.setInputFiles('#file', path.join(__dirname, '..', 'docs', 'receiving-mockup', 'gdl-slip.jpg'));
+  await pg.waitForSelector('[data-do=receive]', { timeout: 60000 });
+  const gt = await pg.textContent('#app');
+  ok('gdl: order matched', gt.includes('Shams, Cimi'));
+  ok('gdl: sets shown by opening', gt.includes('GDL set · opening 42.75 x 80.25') && gt.includes('GDL set · opening 43.625 x 80.375'));
+  ok('gdl: receive 4 doors', (await pg.textContent('[data-do=receive]')).trim() === 'Receive 4 Doors');
+  await pg.screenshot({ path: out + '/4-gdl-check.png', fullPage: true });
+  await pg.click('[data-do=receive]'); await pg.waitForSelector('.ok');
+  const gs = await pg.evaluate(() => window.__sent);
+  ok('gdl: sent both sets', JSON.stringify(gs.p_panels.slice().sort()) === JSON.stringify([9011, 9012, 9021, 9022]) && gs.p_order === 4952);
   await b.close(); console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
 })();
