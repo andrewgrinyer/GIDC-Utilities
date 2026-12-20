@@ -24,8 +24,10 @@
 #              Andrew 19 Dec: try real orders there first)
 #    -Writes   set the job to write live Access (only with Andrew's own yes)
 #    -Off      switch the job off again (gidc-job-switch -To old)
+#    -FoldersBackfill  portal 2.41: after installing, save the order form into
+#              the order folder (made when missing) for live writes made before
 # =====================================================================
-param([switch] $Test, [switch] $Writes, [switch] $Off)
+param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $FoldersBackfill)
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
 $name = 'access write'
@@ -39,6 +41,9 @@ if ($Off) {
 if (-not $env:GIDC_REPO) { $env:GIDC_REPO = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
 & (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/gidc-access-write.ps1' -To 'C:\GIDC'
 if (-not (Test-Path -LiteralPath 'C:\GIDC\gidc-access-write.ps1')) { throw 'gidc-access-write.ps1 did not arrive in C:\GIDC' }
+# portal 2.41: the PRLD robot's order folder finder, for the order form copy
+& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/prld-to-xml/gidc-prld-common.ps1' -To 'C:\GIDC'
+if (-not (Test-Path -LiteralPath 'C:\GIDC\gidc-prld-common.ps1')) { throw 'gidc-prld-common.ps1 did not arrive in C:\GIDC' }
 
 # 2. the job
 $p = Join-Path $jobsDir 'jobs.json'
@@ -85,5 +90,10 @@ else { & (Join-Path $jobsDir 'gidc-job-switch.ps1') -Name $name -To new }
 
 if (-not $env:GIDC_KPI_KEY -and -not [Environment]::GetEnvironmentVariable('GIDC_KPI_KEY', 'Machine')) {
   Write-Host 'WARNING: no GIDC_KPI_KEY on this machine; the job will stop with "No GIDC_KPI_KEY".' -ForegroundColor Yellow
+}
+if ($FoldersBackfill) {
+  if (-not $env:GIDC_KPI_KEY) { $env:GIDC_KPI_KEY = [Environment]::GetEnvironmentVariable('GIDC_KPI_KEY', 'Machine') }
+  Write-Host 'Order forms into the order folders for live writes made before portal 2.41:' -ForegroundColor Cyan
+  & powershell.exe -ExecutionPolicy Bypass -NoProfile -File 'C:\GIDC\gidc-access-write.ps1' -FoldersBackfill
 }
 Write-Host 'Done. Log: C:\GIDC\logs\jobs\access write.log and C:\GIDC\logs\access-write.log.' -ForegroundColor Green

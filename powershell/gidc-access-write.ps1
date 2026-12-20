@@ -36,6 +36,17 @@
 #   lists; a line that cannot be matched stops the whole order (nothing is
 #   written) with a message that says which door and why.
 #
+#  ORDER FORM INTO THE ORDER FOLDER (portal 2.41, Andrew 20 Dec 2026)
+#   When an order is written into LIVE Access, the order form as it stood
+#   when it was accepted is copied into the customer's order folder,
+#   Customer Orders\<year>\<M Month>\<Last Name, First Name - address>.
+#   The folder is found the same way the PRLD robot finds it (its finder in
+#   gidc-prld-common.ps1, copied beside this program), and made the same way
+#   when there is none. The form is downloaded to this server's disk first
+#   (C:\GIDC\access-write\orderforms), before Access is opened. A form that
+#   cannot be fetched or saved never changes what was written into Access:
+#   the result just says why. The TEST copy never touches the real folders.
+#
 #  It also reads each dealer's street, city, province and phone off their
 #  last Deal Doors estimate (read only, every 10 minutes) for the portal's
 #  preview.
@@ -62,6 +73,7 @@ param(
   [string] $Anon = "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj",
   [string] $Key  = $env:GIDC_KPI_KEY,
   [string] $WorkDir = "C:\GIDC\access-write",
+  [string] $OrdersRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Orders",   # portal 2.41: order form into the order folder
   [string] $LogDir  = "C:\GIDC\logs",
   [int] $PollSeconds = 5,
   [int] $DealerMinutes = 10,
@@ -69,6 +81,7 @@ param(
   [switch] $Once,
   [switch] $NoWrite,
   [switch] $NoRun,
+  [switch] $FoldersBackfill,     # portal 2.41: order form into the folder for live writes made before it
   # test only, refused unless -TestDatabase: stop part way inside the transaction
   [int] $FailAfterLines = -1,    # throw, as a dropped connection or error would
   [int] $PauseAfterLines = -1    # wait inside the transaction so the test can kill the program
@@ -77,6 +90,11 @@ param(
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+# the PRLD robot's order folder finder (Find-OrderFolder): beside this program, or in the repo
+$script:FolderFinder = $null
+foreach ($f in @((Join-Path $PSScriptRoot 'gidc-prld-common.ps1'), (Join-Path $PSScriptRoot 'prld-to-xml\gidc-prld-common.ps1'))) {
+  if (Test-Path -LiteralPath $f) { . $f; $script:FolderFinder = $f; break }
+}
 $LiveRead = $Database   # TEST mode still READS live (read only) to find a job made there after the copy
 if ($TestDatabase) { $WriteDatabase = $TestDatabase; $Database = $TestDatabase }
 
@@ -602,6 +620,59 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
   return @{ status = "written"; message = $msg; result = $made }
 }
 
+# ---- the order form, for the order folder (portal 2.41) --------------------------
+# Fetched to this server's disk BEFORE Access is opened, so nothing is downloaded
+# while Access is being written. Returns the local file, or a reason it is not there.
+function Get-OrderForm([int] $jobId) {
+  $r = Api @{ action = "orderform"; id = $jobId }
+  if (-not $r.form) { return @{ why = $(if ($r.error) { [string]$r.error } else { "the portal has no order form kept for this order" }) } }
+  $name = (([string]$r.form.name) -replace '[\\/:*?"<>|]+', ' ' -replace '\s+', ' ').Trim()
+  if (-not $name) { $name = "Order Form.xlsx" }
+  if ($name -notmatch '\.xlsx$') { $name += ".xlsx" }
+  $dir = Join-Path (Join-Path $WorkDir "orderforms") ("job-$jobId")
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $to = Join-Path $dir $name
+  Invoke-WebRequest -Uri ([string]$r.form.url) -OutFile $to -UseBasicParsing -TimeoutSec 120
+  $len = (Get-Item -LiteralPath $to).Length
+  # an .xlsx is a zip: it starts PK
+  $head = New-Object byte[] 2
+  $fs = [IO.File]::OpenRead($to); try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+  if ($len -lt 1000 -or $head[0] -ne 0x50 -or $head[1] -ne 0x4B) { Remove-Item -LiteralPath $to -Force; return @{ why = "the order form that came down is not a whole spreadsheet" } }
+  return @{ path = $to; name = $name; from = [string]$r.form.from }
+}
+
+# After a LIVE write: find (or make) the order folder from the job just written,
+# read back from Access read only, and copy the form in. The same file already
+# there is left alone; a different one with the same name is kept, renamed
+# "<name> replaced <date>.xlsx".
+function Save-OrderForm($form, $orderId) {
+  if (-not $script:FolderFinder) { throw "the order folder finder (gidc-prld-common.ps1) is not installed beside this program" }
+  if (-not (Test-Path -LiteralPath $OrdersRoot)) { throw "cannot see $OrdersRoot" }
+  $cn = Open-Db $Database
+  try { $row = One $cn "select o.OrderID, o.OrderNo, o.SalesDate, e.* from Estimates as e inner join Orders as o on o.OrderID = e.OrderID where o.OrderID = $([int]$orderId)" }
+  finally { $cn.Close() }
+  if (-not $row) { throw "Access has no job with OrderID $orderId" }
+  if (Blank $row["SalesDate"]) { throw "Access job $($row['OrderNo']) has no Sales Date, so the year and month folder is not known" }
+  $pick = { param($names) foreach ($n in $names) { if ($row.ContainsKey($n) -and -not (Blank $row[$n])) { return (Str $row[$n]) } }; return '' }
+  $acc = [pscustomobject]@{
+    OrderID = [int]$orderId; OrderNo = (Str $row["OrderNo"]); SalesDate = [datetime]$row["SalesDate"]
+    LastName = (& $pick @('e.LastName', 'LastName')); FirstName = (& $pick @('e.FirstName', 'FirstName'))
+    Address = (& $pick @('Address1', 'Address')); City = (& $pick @('City'))
+    Province = (& $pick @('Province', 'State')); Postal = (& $pick @('PostalCode', 'Postal', 'ZipCode', 'Zip'))
+  }
+  $fold = Find-OrderFolder $OrdersRoot $acc
+  $to = Join-Path $fold.Path $form.name
+  if (Test-Path -LiteralPath $to) {
+    $old = [IO.File]::ReadAllBytes($to); $new = [IO.File]::ReadAllBytes($form.path)
+    if ($old.Length -eq $new.Length -and -not (Compare-Object $old $new -SyncWindow 0)) { return @{ path = $to; made = $fold.Made } }
+    $keep = Join-Path $fold.Path ('{0} replaced {1}.xlsx' -f [IO.Path]::GetFileNameWithoutExtension($form.name), (Get-Date).ToString('yyyy-MM-dd HHmm'))
+    Move-Item -LiteralPath $to -Destination $keep
+  }
+  Copy-Item -LiteralPath $form.path -Destination $to
+  if ((Get-Item -LiteralPath $to).Length -ne (Get-Item -LiteralPath $form.path).Length) { throw "the copy in the folder is not the same size" }
+  return @{ path = $to; made = $fold.Made }
+}
+
 # ---- one job, from the queue to Access -------------------------------------------
 function Do-Job($job) {
   $in = Join-Path $WorkDir "incoming"
@@ -614,10 +685,27 @@ function Do-Job($job) {
   $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json        # from here on, the file only
   if ([int]$saved.id -ne [int]$job.id -or [string]$saved.plan.order -ne [string]$saved.order_id) { throw "The saved plan is not for this job." }
   Log "job $($saved.id): saved $file ($want)"
+  # the order form comes down now, before Access is opened (live only)
+  $form = $null
+  if (-not $TestDatabase) {
+    try { $form = Get-OrderForm ([int]$saved.id) } catch { $form = @{ why = "it could not be fetched: " + $_.Exception.Message } }
+    Log "job $($saved.id): order form $(if ($form.path) { $form.path + ' (' + $form.from + ')' } else { 'none, ' + $form.why })"
+  }
   try {
     $r = Write-Plan $saved.plan ([int]$saved.id) ""
   } catch {
     $r = @{ status = "failed"; message = "Nothing written (the transaction was rolled back): " + $_.Exception.Message }
+  }
+  # Access is written and closed: now the copy into the order folder, which never changes the result
+  if ($form -and $r.status -eq "written" -and $r.result -and $r.result.order_id) {
+    if ($form.path) {
+      try {
+        $sv = Save-OrderForm $form $r.result.order_id
+        $r.result.order_form = $sv.path
+        $r.message += ". Order form saved in " + (Split-Path -Parent $sv.path) + $(if ($sv.made) { " (folder made)" } else { "" })
+        if ($form.from -eq "submitted") { $r.message += " (the one the dealer submitted)" }
+      } catch { $r.message += ". Order form NOT saved in the order folder: " + $_.Exception.Message }
+    } else { $r.message += ". Order form NOT saved in the order folder: " + $form.why }
   }
   if ($TestDatabase) { $r.message = "TEST copy: " + $r.message }
   Log "job $($saved.id): $($r.status) $($r.message)"
@@ -691,4 +779,30 @@ function Run {
   }
 }
 
-if (-not $NoRun) { Run }
+# Live orders written before portal 2.41 got no order folder: once, for each
+# live write on file here without an order form copy, fetch its form and save
+# it into its folder (made when missing). Access is only read.
+function Backfill-Folders {
+  $in = Join-Path $WorkDir "incoming"
+  $done = Join-Path $WorkDir "orderforms\backfilled.txt"
+  $seen = @{}
+  if (Test-Path -LiteralPath $done) { Get-Content -LiteralPath $done | ForEach-Object { $seen[$_.Trim()] = $true } }
+  foreach ($f in (Get-ChildItem -LiteralPath $in -Filter "*.written.reported.json" | Sort-Object Name)) {
+    $rep = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $rep.result -or [string]$rep.result.target -ne "live" -or -not $rep.result.order_id -or $rep.result.order_form) { continue }
+    $id = [string]$rep.id
+    if ($seen[$id]) { continue }
+    try {
+      $form = Get-OrderForm ([int]$id)
+      if (-not $form.path) { Say "job ${id}: no order form ($($form.why))" "Yellow"; Log "backfill job ${id}: no form, $($form.why)"; continue }
+      $sv = Save-OrderForm $form $rep.result.order_id
+      Say "job ${id}: saved $($sv.path)$(if ($sv.made) { ' (folder made)' })" "Green"
+      Log "backfill job ${id}: $($sv.path) made=$($sv.made)"
+      if (-not (Test-Path -LiteralPath (Split-Path -Parent $done))) { New-Item -ItemType Directory -Path (Split-Path -Parent $done) -Force | Out-Null }
+      Add-Content -LiteralPath $done -Value $id
+    } catch { Say "job ${id}: NOT saved: $($_.Exception.Message)" "Red"; Log "backfill job ${id}: $($_.Exception.Message)" }
+  }
+}
+
+if ($FoldersBackfill) { if (-not $Key) { throw "No GIDC_KPI_KEY on this machine." }; Backfill-Folders }
+elseif (-not $NoRun) { Run }
