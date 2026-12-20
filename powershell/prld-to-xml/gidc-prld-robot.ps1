@@ -124,18 +124,19 @@ $mutex = New-Object Threading.Mutex($false, 'Global\GidcPrldRobot')
 if (-not $Preview -and -not $mutex.WaitOne(0)) { Write-Host 'Another PRLD robot is already running.'; exit 0 }
 
 # Factory Door Pro, start to finish: import the PRLD, (door PDFs), the XML.
-function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs) {
+function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs, [string] $name) {
+  if (-not $name) { $name = $prld.Project }   # Factory Door Pro names the project after the PRLD file
   $out = @{ Pdfs = $null; Openings = 0 }
   [void](Start-Fdp $cfg)
   Invoke-FdpImport $prldPath
   # 19 Dec: the XML first, because its Save box proves the right project is
   # picked (the name it suggests); the PDFs then open that same picked row.
-  Select-FdpProject $prld.Project
-  Invoke-FdpExportXml $prld.Project $xmlPath
-  $out.Openings = Test-FdpXml $xmlPath $prld
-  Log "XML checked: $($out.Openings) openings, project $($prld.Project)"
+  Select-FdpProject $name
+  Invoke-FdpExportXml $name $xmlPath
+  $out.Openings = Test-FdpXml $xmlPath $prld $name
+  Log "XML checked: $($out.Openings) openings, project $name"
   if ($pdfs) {
-    $out.Pdfs = Invoke-FdpExportPdfs $prld.Project $folder $prld.Openings.Count
+    $out.Pdfs = Invoke-FdpExportPdfs $name $folder $prld.Openings.Count
     Log "Made $($out.Pdfs) door PDFs"
   }
   Stop-Fdp
@@ -149,17 +150,18 @@ function Add-Picture($res) {
   try { if ($shot -and (Get-Item -LiteralPath $shot).Length -lt 3MB) { $res.picture = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shot)) } } catch { }
 }
 
-# Andrew 19 Dec: the files the robot saves are named after the project with
-# the dealer's code taken off the front (the Access last name starts with
-# the dealer code, e.g. "CIN Hoskins") and GIDCRB on the end.
+# Andrew 19 Dec: the robot's files are named after the CUSTOMER (the Access
+# last name, which is what the dealer typed, with the dealer code taken off
+# the front: "CIN Hoskins" -> "Hoskins"), with GIDCRB on the end. The PRLD is
+# saved under that name too, so Factory Door Pro's project (named after the
+# file) and its PDF folder carry it: "Hoskins GIDCRB.xml", "Hoskins GIDCRB\3.pdf".
+# The PDFs keep their opening numbers (the Cutting screen reads "3.pdf").
 function Get-OutName([string] $project, $acc) {
-  $name = ($project -replace '[\\/:*?"<>|]', ' ').Trim()
-  $last = ([string]$acc.LastName).Trim()
-  $first = ($last -split '\s+')[0]
-  if ($first -cmatch '^[A-Z]{2,5}$' -and $last -match '\s') {
-    $stripped = ($name -replace ('^' + [regex]::Escape($first) + '[\s_\-]+'), '').Trim()
-    if ($stripped) { $name = $stripped }
-  }
+  $last = (([string]$acc.LastName) -replace '[\\/:*?"<>|]', ' ').Trim()
+  $parts = @($last -split '\s+' | Where-Object { $_ })
+  if ($parts.Count -gt 1 -and $parts[0] -cmatch '^[A-Z]{2,5}$') { $parts = $parts[1..($parts.Count - 1)] }
+  $name = ($parts -join ' ').Trim(' ', '-', '_', ',')
+  if (-not $name) { $name = ($project -replace '[\\/:*?"<>|]', ' ').Trim() }
   return ($name + ' GIDCRB')
 }
 function Do-Job($job) {
@@ -187,9 +189,9 @@ function Do-Job($job) {
         $(if ([int]$job.stage -eq 2) { " and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe)" } else { ' and attach it to the order' }))
       return
     }
-    $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes
+    $prldPath = Save-PrldInFolder $fold.Path $outName $bytes
     Log "Saved $prldPath"
-    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath ([int]$job.stage -eq 2)
+    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath ([int]$job.stage -eq 2) $outName
     $res.pdfs = $done.Pdfs; $n = $done.Openings
     if ([int]$job.stage -eq 1) {
       $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
@@ -228,22 +230,25 @@ function Do-Request($q) {
       $bytes = [IO.File]::ReadAllBytes($tmp); Remove-Item -LiteralPath $tmp -Force
       $prld = Read-Prld $bytes
       Log "PRLD from the portal: $($q.prld_name)"
-      if (-not $Preview) { $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes } else { $prldPath = '(preview)' }
+      $srcBytes = $bytes
     } else {
       # newest .prld in the folder (or one folder down), not the robot's own "replaced" copies
       $f = @(Get-ChildItem -LiteralPath $fold.Path -Filter *.prld -File -Recurse -Depth 1 -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -notmatch ' replaced \d' } | Sort-Object LastWriteTime -Descending) | Select-Object -First 1
       if (-not $f) { throw "No PRLD for this order, neither on the portal nor in $($fold.Path)" }
       $prldPath = $f.FullName
-      $prld = Read-Prld ([IO.File]::ReadAllBytes($prldPath))
+      $srcBytes = [IO.File]::ReadAllBytes($prldPath)
+      $prld = Read-Prld $srcBytes
       Log "PRLD from the order folder: $prldPath"
     }
     Log ("PRLD project '{0}', openings {1}" -f $prld.Project, ($prld.Openings -join ' '))
     $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
     $outName = Get-OutName $prld.Project $acc
     $xmlPath = Join-Path $fold.Path ($outName + '.xml')
+    # the robot's own copy of the PRLD under the customer name (the dealer's file stays as it is)
+    if (-not $Preview) { $prldPath = Save-PrldInFolder $fold.Path $outName $srcBytes; Log "Saved $prldPath" }
     if ($Preview) { Log "PREVIEW: would make $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe) and save $xmlPath"; return }
-    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true
+    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true $outName
     $res.pdfs = $done.Pdfs
     $res.ok = $true
     $res.message = "$($done.Pdfs) door PDFs and the final XML saved"

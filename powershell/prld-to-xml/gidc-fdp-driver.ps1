@@ -715,10 +715,6 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
     $n = @(Get-ChildItem -LiteralPath $out -Filter *.pdf -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) }).Count
     if ($n -ge $doors -and $doors -gt 0) {
       Start-Sleep -Seconds 2; [void](Wait-FdpReady 120); Assert-NoSurprise 'the PDFs'
-      # Andrew 19 Dec: every file the robot saves ends in GIDCRB ("3.pdf" -> "3 GIDCRB.pdf")
-      Get-ChildItem -LiteralPath $out -Filter *.pdf | Where-Object { $_.LastWriteTime -ge $start.AddSeconds(-2) -and $_.BaseName -notmatch ' GIDCRB$' } | ForEach-Object {
-        Move-Item -LiteralPath $_.FullName -Destination (Join-Path $out ($_.BaseName + ' GIDCRB.pdf')) -Force
-      }
       return $n
     }
     Start-Sleep -Seconds 1
