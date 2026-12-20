@@ -60,7 +60,19 @@ body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab
 .main{flex:1;display:flex;min-height:0}
 .sched{width:270px;flex:0 0 270px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto;-webkit-overflow-scrolling:touch}
 .sched h3{margin:2px 0 8px;font-size:16px}
-#find{width:100%;font-size:16px;padding:8px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
+/* Tools 3.49 (Andrew 20 Dec): a bar under the top with the search.
+   It is drawn once and never redrawn, so nothing in it loses its place. */
+.sub{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 10px;background:#fff;border-bottom:1px solid #cfd6df}
+#find{flex:1;min-width:0;height:44px;display:flex;align-items:center;font-size:16px;padding:0 12px;border:2px solid #9aa5b4;border-radius:9px;color:#111;background:#fff;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;-webkit-user-select:none}
+#find.empty{color:#888}#find.on{border-color:#2563eb;box-shadow:0 0 0 3px #bfdbfe}
+#findx{height:44px;min-width:44px;border:0;border-radius:9px;background:#e5e7eb;font-size:20px;font-weight:800;cursor:pointer}
+/* our own keypad: a scanner is a keyboard, and while one is paired the iPad hides its own */
+#pad{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#1f2937;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.25)}
+#pad[hidden]{display:none}
+#pad .r{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
+#pad button{flex:0 1 76px;height:52px;border:0;border-radius:9px;background:#f3f4f6;font-size:21px;font-weight:700;cursor:pointer;font-family:inherit;color:#111}
+#pad button.wide{flex:0 1 200px;font-size:17px}#pad button.go{background:#2563eb;color:#fff}#pad button.dim{background:#9ca3af;color:#111}
+body.padopen .main{padding-bottom:310px}
 .o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px;cursor:pointer}
 .o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
 .o.on{border:3px solid #2563eb;background:#eff6ff}
@@ -122,7 +134,11 @@ body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
 </div>
 <div id="stale"></div>
+<div class="sub">
+  <div id="find" class="empty">Search job no or name</div><button id="findx" title="Clear the search" hidden>&#215;</button>
+</div>
 <div class="main" id="main"></div>
+<div id="pad" hidden></div>
 <script>
 (function(){
 'use strict';
@@ -301,7 +317,10 @@ function render(){
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
   [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
-  var keepFind = document.activeElement && document.activeElement.id === 'find', pos = keepFind ? document.activeElement.selectionStart : 0;
+  var fd = document.getElementById('find');
+  fd.textContent = state.q ? state.q + (padOpen ? '|' : '') : (padOpen ? '|' : 'Search job no or name');
+  fd.className = (state.q ? '' : 'empty') + (padOpen ? ' on' : '');
+  document.getElementById('findx').hidden = !state.q;
   var keepScroll = {}; [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ keepScroll[e.className] = e.scrollTop; });
   var M = document.getElementById('main');
   if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
@@ -309,21 +328,19 @@ function render(){
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
   else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
-  var f = document.getElementById('find');
-  if (f) { f.value = state.q; if (keepFind) { f.focus(); try { f.setSelectionRange(pos, pos); } catch (e) {} } }
 }
-function searchBox(){ return '<input id="find" type="search" autocomplete="off" placeholder="Search job no or name">'; }
 function doorTab(tab, list){
   var open = orderById(state.open[tab]);
+  if (open && list.indexOf(open) < 0 && state.q) open = null;   // a search opens what it found
   if (open && list.indexOf(open) < 0 && !state.q) {
     // keep an order open while it is being worked, even once it is done; else the first
     var keep = open && doorsOf(open).length && (Date.now() - (state.openedAt || 0) < 30 * 60000);
     if (!keep) open = null;
   }
-  if (open && list.indexOf(open) < 0 && open._c) list = [open].concat(list);   // just finished: stays in view a while
+  if (open && list.indexOf(open) < 0 && open._c && !state.q) list = [open].concat(list);   // just finished: stays in view a while
   if (!open && list.length) { open = list[0]; state.open[tab] = open.access_order_id; }
   var S = SANDS[tab], head = S ? S.head : 'Doors To QC';
-  var h = '<div class="sched">' + searchBox() + '<h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
+  var h = '<div class="sched"><h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
   if (!list.length) h += '<div class="empty">' + (state.q ? 'No order matches.' : S ? S.none : 'Nothing waiting for QC.') + '</div>';
   list.forEach(function(o){
     var c = o._c, n = o._n, done, of, sub;
@@ -348,7 +365,11 @@ function doorTab(tab, list){
   h += '<div class="ph"><div><div class="t">' + esc(name(open)) + '</div><div class="s">' + esc(sub2.join(' \u00b7 ')) + '</div></div><div class="p">' + top + '</div></div>';
   h += '<div class="hint">' + (S ? 'Scan a door sticker, or tap a door to mark it ' + S.did + '. Tap a green door again to take it back.'
                                              : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
-  h += '<div class="grid">' + ds.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  /* Andrew 20 Dec: only doors marked cut. On Initial Sand a door not cut yet is
+     left off (a line says how many); it shows once Cutting scans it. */
+  var shown = tab === 'sand' ? ds.filter(function(d){ return d.stage >= 1; }) : ds, hidden = ds.length - shown.length;
+  h += '<div class="grid">' + shown.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  if (hidden) h += '<div class="foot"><b>' + plural(hidden, 'door') + ' on this order ' + (hidden === 1 ? 'is' : 'are') + ' not marked cut yet</b>, so ' + (hidden === 1 ? 'it is' : 'they are') + ' not shown. ' + (hidden === 1 ? 'It shows' : 'They show') + ' once the Cutting screen scans ' + (hidden === 1 ? 'it' : 'them') + '.</div>';
   h += '<div class="foot">Saved here as you go. Access moves a few seconds later, once every door on a line has reached the step.</div>';
   return h + '</div>';
 }
@@ -386,7 +407,7 @@ function paintTab(L, only){
       '<div class="day">' + (day ? (step === 'prime' ? 'Prime ' : 'Paint ') + nice(day) : '') + '</div>' +
       '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
   }
-  var h = '<div class="wrap"><div>' + searchBox() + '</div>';
+  var h = '<div class="wrap">';
   if (only === 'prime') h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No initial sanded doors waiting.</div>') + '</div>';
   else h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No final sanded doors waiting.</div>') + '</div>';
   // today's order moves, newest first, with Undo
@@ -475,28 +496,67 @@ function failCard(id){
   });
 }
 
+/* Andrew 20 Dec: on the iPad the search box got no keyboard, and the scanner
+   typed into it. A paired scanner IS a keyboard, so iOS hides its own. Now the
+   search is not a text box: tapping it opens our own keypad, and every key the
+   scanner (or any keyboard) sends goes to the scan box. With the keypad open, a
+   keyboard can type into the search too, but a burst of digits ending in Enter
+   (a scanner: keys under 50 ms apart) is still a scan. */
+/* Andrew 20 Dec: this scanner ends each scan with Tab, not Enter. Tab counts
+   as the end of a scan everywhere on this page (nothing here needs Tab). */
+function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
 box.addEventListener('keydown', function(e){
-  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
+  if (isEnd(e.key)) { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
 });
-// keystrokes anywhere go to the scan box (a scanner is a keyboard)
+var burst = { chars: '', last: 0, slow: false }, padOpen = false;
 document.addEventListener('keydown', function(e){
-  var t = e.target;
-  if (modal || t === box || (t && t.id === 'find') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
-});
-// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
-var findAt = 0;
-document.addEventListener('input', function(e){ if (e.target.id === 'find') { state.q = e.target.value; findAt = Date.now(); render(); } });
-document.addEventListener('keydown', function(e){
-  if (!e.target || e.target.id !== 'find') return;
-  findAt = Date.now();
-  if (e.key === 'Escape') { state.q = ''; render(); box.focus(); }
-  if (e.key === 'Enter') { e.preventDefault(); box.focus(); }
+  if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
+  var now = Date.now(), k = e.key;
+  if (k.length === 1) {
+    if (now - burst.last > 50) { burst.slow = burst.chars.length > 0; burst.chars = ''; }
+    burst.chars += k; burst.last = now;
+  }
+  if (padOpen) {
+    e.preventDefault();
+    if (isEnd(k)) {
+      var b = burst.chars; burst.chars = '';
+      if (/^\d{3,}$/.test(b) && now - burst.last < 200) {      // a scanner burst: take it back out of the search and scan it
+        if (state.q.slice(-b.length) === b) state.q = state.q.slice(0, -b.length);
+        render(); scan(b); return;
+      }
+      return closePad();
+    }
+    if (k === 'Escape') return closePad();
+    if (k === 'Backspace') { state.q = state.q.slice(0, -1); return render(); }
+    if (k.length === 1) { state.q += k; render(); }
+    return;
+  }
+  if (e.target === box) return;
+  if (k === 'Tab') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); box.focus(); return; }
+  if (/^[0-9A-Za-z*]$/.test(k) || k === 'Enter') { box.focus(); if (k !== 'Enter') { box.value += k; e.preventDefault(); } }
 }, true);
-document.addEventListener('focusin', function(e){ if (e.target.id === 'find') findAt = Date.now(); });
+var PAD = [['1','2','3','4','5','6','7','8','9','0'], ['Q','W','E','R','T','Y','U','I','O','P'], ['A','S','D','F','G','H','J','K','L'], ['Z','X','C','V','B','N','M','\u232b']];
+function openPad(){
+  var pad = document.getElementById('pad');
+  pad.innerHTML = PAD.map(function(r){ return '<div class="r">' + r.map(function(k){ return '<button data-k="' + k + '"' + (k === '\u232b' ? ' class="dim"' : '') + '>' + k + '</button>'; }).join('') + '</div>'; }).join('') +
+    '<div class="r"><button class="wide dim" data-k="clear">Clear</button><button class="wide" data-k=" ">Space</button><button class="wide go" data-k="done">Done</button></div>';
+  pad.hidden = false; padOpen = true; document.body.classList.add('padopen'); render();
+}
+function closePad(){ document.getElementById('pad').hidden = true; padOpen = false; document.body.classList.remove('padopen'); render(); }
+document.getElementById('pad').addEventListener('click', function(e){
+  var b = e.target.closest('[data-k]'); if (!b) return;
+  e.stopPropagation();
+  var k = b.dataset.k;
+  if (k === 'done') return closePad();
+  if (k === 'clear') state.q = '';
+  else if (k === '\u232b') state.q = state.q.slice(0, -1);
+  else state.q += k.toLowerCase();
+  render();
+});
+document.getElementById('find').addEventListener('click', function(e){ e.stopPropagation(); if (padOpen) closePad(); else openPad(); });
+document.getElementById('findx').addEventListener('click', function(e){ e.stopPropagation(); state.q = ''; render(); });
 function keepFocus(){
   var a = document.activeElement;
-  if (a && a.id === 'find' && Date.now() - findAt < 20000) return;
   if (!modal && a !== box) box.focus({ preventScroll: true });
   box.classList.toggle('lost', !document.hasFocus());
 }

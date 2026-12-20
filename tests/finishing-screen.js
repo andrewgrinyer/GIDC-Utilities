@@ -43,7 +43,7 @@ const orders = [
 sql(`set role service_role; select cut_load(${lit(JSON.stringify(orders))}::jsonb, ${lit(d(-84))}, ${lit(d(28))}) \\g /dev/null`);
 sql(`update cut_state set last_seen = now() where id = 1`);
 sql(`create table if not exists production_board_lines (access_order_id int, step text, day date)`);
-sql(`delete from production_board_lines; insert into production_board_lines values (7101,'prime',${lit(d(1))}),(7101,'paint',${lit(d(4))}),(7102,'prime',${lit(d(1))}),(7103,'paint',${lit(d(0))})`);
+sql(`delete from production_board_lines; insert into production_board_lines values (7101,'prime',${lit(d(0))}),(7101,'paint',${lit(d(0))}),(7102,'prime',${lit(d(0))}),(7103,'paint',${lit(d(0))}),(7104,'prime',${lit(d(2))})`);
 sql(`grant select on production_board_lines to authenticated`);
 const P = o => orders.find(x => x.order_id === o).lines.flatMap(l => l.panels.map(p => p.id));
 
@@ -78,7 +78,7 @@ function rest(url, body) {
     const u = new URL(r.request().url());
     if (u.hostname === 'api.test') return r.fulfill({ status: 200, contentType: 'application/json', body: rest(u.href, r.request().postData()) });
     if (u.pathname === '/gate.js') return r.fulfill({ contentType: 'text/javascript', body:
-      "window.GIDCAuth={load:function(){},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
+      "window.GIDCAuth={load:function(){},whoami:function(){return Promise.resolve({role:'manufacturing'});},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
     if (u.pathname === '/guard.js') return r.fulfill({ contentType: 'text/javascript', body: '' });
     const f = path.join(ROOT, u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname);
     if (fs.existsSync(f)) return r.fulfill({ path: f });
@@ -94,6 +94,21 @@ function rest(url, body) {
   await page.waitForSelector('.o');
   const names = await page.$$eval('.sched .o .n', e => e.map(x => x.textContent));
   ok(names.length === 2 && /12028/.test(names[0]) && /12045/.test(names[1]), 'Initial Sand lists only the 2 orders marked cut (' + names.join(' | ') + ')');
+  // search: our own keypad; slow typing searches, a scanner burst still scans
+  await page.click('#find'); await page.waitForTimeout(200);
+  ok(await page.isVisible('#pad'), 'tapping search opens the keypad');
+  for (const k of ['1','2','0','4','5']) await page.click(`#pad [data-k="${k}"]`);
+  ok((await page.$$('.sched .o')).length === 1 && /12045/.test(await page.textContent('.sched')), 'keypad 12045 finds Smith');
+  ok(/12045/.test(await page.textContent('.ph .t')), 'and opens it');
+  await shot('3-search-keypad.png');
+  await page.click('#pad [data-k="clear"]');
+  await page.keyboard.type('wong', { delay: 120 });
+  ok(/wong/.test(await page.textContent('#find')) && /12028/.test(await page.textContent('.sched')), 'slow typing on a keyboard goes into the search');
+  await scan(P(7101)[9]);
+  ok(/initial sanded/.test(await toast()) && /^wong/.test(await page.textContent('#find')), 'a scanner burst with the keypad open still scans, search untouched: ' + await toast());
+  await page.click('#findx'); await page.click('#pad [data-k="done"]'); await page.waitForTimeout(200);
+  ok(!(await page.isVisible('#pad')) && (await page.$$('.sched .o')).length === 2, 'Done closes the keypad, clear shows both orders');
+  sql(`update finish_marks set state = 'undone' where panel_id = ${P(7101)[9]}`); await page.reload(); await page.waitForSelector('.o');
   ok((await page.textContent('#n-sand')) === '12', 'Initial Sand tab counts 12 doors');
 
   // initial sand: scan, tap, already, junk, not cut
@@ -103,6 +118,10 @@ function rest(url, body) {
   ok(/initial sanded/.test(await toast()), 'scan marks a door initial sanded: ' + await toast());
   await scan(s[0]);
   ok(/already initial sanded/.test(await toast()), 'second scan says already');
+  // Andrew's scanner ends a scan with Tab, not Enter
+  await page.keyboard.type(String(s[7])); await page.keyboard.press('Tab'); await page.waitForTimeout(700);
+  ok(/initial sanded/.test(await toast()) && /4D|already/.test(await toast()), 'a scan ending in Tab works: ' + await toast());
+  ok(await page.evaluate(() => document.activeElement.id) === 'scanbox', 'after a Tab scan the scan box still has the keys');
   await scan('abc');
   ok(/not a sticker/.test(await toast()), 'junk is refused');
   await scan(P(7102)[0]);
