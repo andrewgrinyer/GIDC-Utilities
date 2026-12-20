@@ -174,7 +174,7 @@ a.tile:active{transform:translateY(0)}
 .go{margin-left:auto;color:var(--brass-line);font-size:19px;line-height:1}
 .tile.soon .go{display:none}
 
-/* Tools 3.44, Andrew 20 Dec: pin apps to the top, Frequently Used below. */
+/* Tools 3.46, Andrew 20 Dec: pin apps to the top, Frequently Used below. */
 .cell{position:relative;min-height:100%}
 .cell .tile{height:100%}
 .cell .tile b{padding-right:34px}
@@ -503,7 +503,7 @@ function esc(s){
 /* Andrew, 10 December: Sales, Project Management, Production,
    Installation, Accounting (Shop became Production). */
 const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting'];
-/* Tools 3.44, Andrew 20 Dec: "an option to pin apps to the top of the
+/* Tools 3.46, Andrew 20 Dec: "an option to pin apps to the top of the
    tools page, and below those a list of frequently used". Each tile has a
    pin button. Pinned tools sit first, in a Pinned group, in the order they
    were pinned. Under them, Frequently Used: the tools this login opened
@@ -1186,6 +1186,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.44 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.46 · 20 Dec 2026</div>
 </body>
 </html>
