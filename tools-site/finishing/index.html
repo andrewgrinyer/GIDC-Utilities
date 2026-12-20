@@ -486,8 +486,8 @@ function failCard(id){
    the numbers ran together, so the end of a scan was not always seen. Now the
    page does not depend on the scanner's last key at all: it collects the
    scanner's keys itself, whatever has the cursor, and a scan is complete on
-   Enter, on Tab, or when the fast burst of keys stops (a scanner types each
-   key under 60 ms apart; 200 ms of quiet ends it). Then the box clears. */
+   Enter, on Tab, or when the keys stop: 4 or more digits and then a quiet
+   spell (200 ms after a fast burst, 500 ms otherwise). Then the box clears. */
 function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
 var buf = '', lastKey = 0, fast = 0, quiet = null;
 function finish(){
@@ -505,7 +505,9 @@ document.addEventListener('keydown', function(e){
   buf += k; box.value = buf;
   if (document.activeElement !== box) box.focus({ preventScroll: true });
   clearTimeout(quiet);
-  quiet = setTimeout(function(){ if (fast >= 2 && /^\D{0,3}\d{3,9}\D{0,3}$/.test(buf)) finish(); }, 200);
+  // 3.49.3: an iPad can pass a scanner's keys on slower than a computer, so
+  // any 4 or more digits followed by a short quiet spell is a scan
+  quiet = setTimeout(function(){ if (/^\D{0,3}\d{4,9}\D{0,3}$/.test(buf)) finish(); }, fast >= 2 ? 200 : 500);
 }, true);
 // a key typed slowly by hand stays in the box until Enter or Tab
 function keepFocus(){

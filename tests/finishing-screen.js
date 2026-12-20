@@ -116,6 +116,10 @@ function rest(url, body) {
   // two scans back to back never run together
   await page.keyboard.type(String(s[1])); await page.keyboard.press('Tab'); await page.keyboard.type(String(s[2])); await page.keyboard.press('Tab'); await page.waitForTimeout(900);
   ok(/already/.test(await toast()) && /3A|Door 3/.test(await toast()), 'two scans in a row stay apart: ' + await toast());
+  // keys passed on slowly (an iPad) with no end key still make a scan
+  await page.click(`[data-door="${s[3]}"]`); await page.waitForTimeout(700);
+  await page.keyboard.type(String(s[3]), { delay: 90 }); await page.waitForTimeout(1000);
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'slow keys, no end key: still a scan after a short pause: ' + await toast());
   // typing slowly by hand is not taken as a scan until Enter
   await page.keyboard.type('12', { delay: 250 }); await page.waitForTimeout(400);
   ok((await page.inputValue('#scanbox')) === '12', 'slow typing waits in the box');
