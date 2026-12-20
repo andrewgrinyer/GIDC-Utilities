@@ -604,12 +604,28 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
       try { Wait-Gone $dlg 10 } catch { }
       continue
     }
-    Set-DialogText $dlg $xmlPath
-    Press-DialogButton $dlg @('1') @('Save')
-    try {   # "already exists, replace it?" (Andrew: XMLs are always redone)
-      $c = Wait-Dialog '*Confirm*' 4
-      Press-DialogButton $c @('6', 'CommandButton_6') @('Yes')
-    } catch { }
+    # 19 Dec: the Save box ignored a path put in by WM_SETTEXT (it saved to
+    # its own folder), so the path is typed with the keyboard, then Enter.
+    $dh = [IntPtr]$dlg.Current.NativeWindowHandle
+    [void][GidcFdp]::Front($dh)
+    if ([GidcFdp]::IsFront($dh)) {
+      [void][GidcFdp]::SetName($dh, '')
+      [System.Windows.Forms.SendKeys]::SendWait((Escape-Keys $xmlPath)); Start-Sleep -Milliseconds 500
+      Log ("Save box name now: " + [GidcFdp]::GetName($dh))
+      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    } else {
+      Log 'Save box is not in front; filling it the old way'
+      Set-DialogText $dlg $xmlPath
+      Press-DialogButton $dlg @('1') @('Save')
+    }
+    # "already exists, replace it?" carries the Save box's own title (Andrew: XMLs are always redone)
+    $stop = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $stop) {
+      $c = Get-FdpWindows | Where-Object { $_.Current.ClassName -eq '#32770' -and [IntPtr]$_.Current.NativeWindowHandle -ne $dh } | Select-Object -First 1
+      if ($c) { Log ("Replace box: " + (Get-BoxText $c) + "; Yes"); [GidcFdp]::Command([IntPtr]$c.Current.NativeWindowHandle, 6); Start-Sleep -Milliseconds 800; break }
+      if (-not [GidcFdp]::IsWindow($dh) -or -not [GidcFdp]::IsWindowVisible($dh)) { break }
+      Start-Sleep -Milliseconds 400
+    }
     try { Wait-Gone $dlg 30 } catch { }
     [void](Wait-FdpReady 120)
     Assert-NoSurprise 'saving the XML'
