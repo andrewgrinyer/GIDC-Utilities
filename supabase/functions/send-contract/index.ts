@@ -92,6 +92,19 @@ type Job = {
 };
 const revLabel = (r: number) => "Change Order " + String(r).padStart(3, "0");   // 2.57: a contract signed again after a change
 
+/* 20 Dec 2026: who an estimate comes from. The office address may be
+   written plain (orders@grinyer.ca) or with a name ("Grinyer <orders@...>"). */
+const addrOf = (v: string) => (v.match(/<([^>]+)>/)?.[1] ?? v).trim();
+const nameSafe = (v: string) => v.replace(/["<>\r\n,;]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+export function estimateFrom(office: string, rep: string, repName: string): string {
+  const officeAddr = addrOf(office);
+  const domain = officeAddr.split("@")[1]?.toLowerCase() ?? "";
+  const name = nameSafe(repName);
+  if (EMAIL.test(rep) && domain && domain !== "resend.dev" && rep.split("@")[1].toLowerCase() === domain)
+    return name ? `${name} <${rep}>` : rep;
+  return name ? `${name} at Grinyer <${officeAddr}>` : office;
+}
+
 /* 2.35: the email that carries a Summary Estimate */
 function quoteEmailFor(j: Job, repName: string, total: string, valid: string) {
   const who = String(j.customer ?? "").trim() || "Customer";
@@ -225,13 +238,22 @@ Deno.serve(async (req) => {
     const bcc = (Deno.env.get("CONTRACT_EMAIL_BCC") ?? "")
       .split(",").map((s) => s.trim()).filter((s) => EMAIL.test(s));
 
-    const from = Deno.env.get("CONTRACT_EMAIL_FROM")
+    const office = Deno.env.get("CONTRACT_EMAIL_FROM")
       ?? Deno.env.get("ORDER_EMAIL_FROM")
       ?? "onboarding@resend.dev";
+    /* 20 Dec 2026, Andrew: an estimate comes FROM the salesperson who sent
+       it, and replies go back to them, not to orders@. Resend only sends
+       from a domain it has verified, and the one we know is verified is the
+       office address's own (orders@grinyer.ca sends today). So a salesperson
+       whose login is on that domain sends as themselves; anyone else (a
+       login on another domain) sends from the office address as "Name at Grinyer", and
+       replies still go to them. Contracts are unchanged. */
+    const repName = String(prof.name ?? job.salesRep ?? "").trim();
+    const from = quote ? estimateFrom(office, rep, repName) : office;
     const mail = quote
-      ? quoteEmailFor(job, String(prof.name ?? job.salesRep ?? "").trim(), String(body.total ?? ""), String(body.valid ?? ""))
-      : emailFor(job, String(prof.name ?? job.salesRep ?? "").trim());
-    console.log(`sending "${mail.subject}" for job ${id} to ${to.length} addresses`);
+      ? quoteEmailFor(job, repName, String(body.total ?? ""), String(body.valid ?? ""))
+      : emailFor(job, repName);
+    console.log(`sending "${mail.subject}" for job ${id} to ${to.length} addresses, from ${from.replace(/^.*</, "<")}`);
 
     const sent = await call("resend", "https://api.resend.com/emails", {
       method: "POST",
