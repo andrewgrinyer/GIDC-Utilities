@@ -45,7 +45,15 @@ Show "DOOR TYPES" "select * from def_DoorTypes"
 Show "DOOR STYLES FOR GDL (product types 2 and 3)" "select * from def_DoorStyles where DoorProductTypeID in (2, 3)"
 Show "DOOR PRODUCTION STATUSES" "select * from def_DoorProductionStatus"
 Show "GDL COLOURS (frame, insert type, insert colour)" "select * from def_DoorColours where DoorProductTypeID in (2, 3)"
-Show "RECENT GDL DOOR LINES" ("select top $Lines o.OrderNo, d.DoorOpeningNumber, d.DoorLocation, d.DoorQuantity, d.DoorProductTypeID, d.DoorTypeID, d.DoorStyleID, d.DoorModel, d.DoorStyleModelList, d.DoorCore, d.DoorOrderThickness, d.DoorProductionStatusID, d.DoorOrderStatusID, d.DoorFrameColourID, d.DoorInsertTypeID, d.DoorInsertColourID, d.DoorPaintColourID, d.DoorRollerSetNumber, d.DoorOpeningWidth, d.DoorOpeningHeight from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID where d.DoorProductTypeID in (2, 3) order by d.DoorOrderID desc")
-Show "GDL LINE COUNTS BY PRODUCT, TYPE, STYLE" "select d.DoorProductTypeID, d.DoorTypeID, d.DoorStyleID, count(*) as Lines from DoorOrders as d where d.DoorProductTypeID in (2, 3) group by d.DoorProductTypeID, d.DoorTypeID, d.DoorStyleID"
+# the style and model live on the panel rows (DoorOrderPanels), not on the door line
+$c = $cn.Execute("select top 1 * from DoorOrders")
+$n = @(); for ($i = 0; $i -lt $c.Fields.Count; $i++) { $n += [string]$c.Fields.Item($i).Name }; $c.Close()
+Write-Host ""; Write-Host "== DOOR ORDERS COLUMNS"; Write-Host ($n -join ", ")
+$c = $cn.Execute("select top 1 * from DoorOrderPanels")
+$n = @(); for ($i = 0; $i -lt $c.Fields.Count; $i++) { $n += [string]$c.Fields.Item($i).Name }; $c.Close()
+Write-Host ""; Write-Host "== DOOR ORDER PANELS COLUMNS"; Write-Host ($n -join ", ")
+Show "GDL LINE COUNTS BY PRODUCT AND TYPE" "select DoorProductTypeID, DoorTypeID, count(*) as N from DoorOrders where DoorProductTypeID in (2, 3) group by DoorProductTypeID, DoorTypeID"
+Show "GDL PANEL COUNTS BY STYLE" "select d.DoorProductTypeID, p.DoorStyleID, count(*) as N from DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID where d.DoorProductTypeID in (2, 3) group by d.DoorProductTypeID, p.DoorStyleID"
+Show "RECENT GDL DOOR LINES" ("select top $Lines o.OrderNo, d.DoorOpeningNumber, d.DoorLocation, d.DoorQuantity, d.DoorProductTypeID, d.DoorTypeID, d.DoorCore, d.DoorOrderThickness, d.DoorProductionStatusID, d.DoorOrderStatusID, d.DoorStyleModelList from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID where d.DoorProductTypeID in (2, 3) order by d.DoorOrderID desc")
 $cn.Close()
 Write-Host ""; Write-Host "Done. Nothing was written."
