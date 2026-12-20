@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.44 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.45 · 20 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -7002,6 +7002,7 @@ async function openInvoicing(palletId, btn){
       state.inv.reason[o.id] = isRedo(o) ? (REDO_LABEL[o.redo_reason] || "Remake") : "";
       state.inv.lines[o.id] = buildInvoiceLines(o, back);
     });
+    state.inv.qbo = await qboDirect();
     state.view = "invoice";
     render();
   }catch(err){
@@ -7187,7 +7188,7 @@ function renderInvoice(){
     '<div class="row" style="gap:8px;margin-left:auto">' +
     '<button class="btn" data-invstep="1">Back</button>' +
     '<button class="btn primary" data-invmake="1"' + (blocked ? " disabled" : "") +
-    ">Make the QuickBooks files</button></div></div></div>";
+    ">" + (v.qbo ? "Create In QuickBooks" : "Make the QuickBooks files") + "</button></div></div></div>";
   $("app").innerHTML = h;
 }
 function invCField(label, k, val, type){
@@ -7245,6 +7246,29 @@ function saveCsv(text, name){
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
 
+/* ---- 2.45, Andrew 20 Dec 2026: straight into QuickBooks -----------------
+   When the tools are connected to the REAL QuickBooks (tools.gidc.ca/
+   quickbooks, qbocallback function), the pallet's last step creates the
+   invoices in QuickBooks instead of downloading files: one invoice per
+   order, on the dealer's project for that job ("Dealer:Lastname 123") when
+   the office has made it. Every problem (dealer not a QuickBooks customer,
+   wrong currency, item or tax code missing, number taken) is named before
+   anything is made. While only the TEST company is connected, the files
+   stay as they were. Andrew: the manual file buttons go once this is live. */
+async function qboFn(body){
+  const r = await sb("/functions/v1/qbocallback", {method: "POST", headers: headers(true), body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ("QuickBooks connection refused (" + r.status + ")"));
+  return j;
+}
+async function qboDirect(){
+  try{
+    const st = await qboFn({action: "status"});
+    const test = (() => { try{ return localStorage.getItem("gidc:qbo-test") === "1"; }catch(_){ return false; } })();
+    return st.connected && st.keys && (st.env === "production" || test) ? {env: st.env, company: st.connected.company} : null;
+  }catch(_){ return null; }
+}
+
 /* the rows as they go into the file and into dealer_invoices.lines */
 function invoiceRecord(o, i){
   const v = state.inv, s = v.settings;
@@ -7283,6 +7307,22 @@ async function makeInvoices(btn){
   const clash = nos.find(n => taken.has(n));
   if(clash) return toast("Invoice " + clash + " has been used already. Start from " + nextInvoiceNo() + ".");
   const recs = picked.map(invoiceRecord);
+  if(v.qbo){
+    if(btn){ btn.disabled = true; btn.textContent = "Checking QuickBooks…"; }
+    let chk;
+    try{ chk = await qboFn({action: "dealer_check", invoices: recs.filter(x => x.charge === "charge")}); }
+    catch(err){ if(btn){ btn.disabled = false; btn.textContent = "Create In QuickBooks"; } return toast(err.message); }
+    if(btn){ btn.disabled = false; btn.textContent = "Create In QuickBooks"; }
+    const bad = (chk.results || []).filter(x => !x.ok);
+    if(bad.length){
+      await sure({title: "QuickBooks would refuse " + bad.length + (bad.length === 1 ? " invoice" : " invoices"),
+        what: bad.map(x => { const o = picked.find(y => y.id === x.order_id); return (o ? (o.order_ref || "") + ": " : "") + x.problem; }).join("  ·  "),
+        detail: "Nothing was made. Fix these in QuickBooks or on this screen, then press Create In QuickBooks again.",
+        final: "", go: "OK"});
+      return;
+    }
+    v.qboCheck = chk.results || [];
+  }
   const total = cents(recs.reduce((a, x) => a + x.total, 0));
   const free = recs.filter(x => x.charge === "no_charge").length;
   const ok = await sure({
@@ -7290,12 +7330,16 @@ async function makeInvoices(btn){
     what: s.qbo_customer + ", " + money(total) + " " + (s.currency || "") + ", numbers " +
           nos[0] + (nos.length > 1 ? " to " + nos[nos.length - 1] : "") +
           (free ? ". " + free + " of them no charge." : "."),
-    detail: "They are recorded against each order so none can be billed twice, " +
+    detail: v.qbo
+      ? "Each one is created in QuickBooks (" + (v.qbo.company || v.qbo.env) + ") and recorded against its order, so none can be billed twice. " +
+        "No charge orders are recorded here only. An invoice whose job is not a project in QuickBooks yet goes on the dealer and moves onto the project once the office makes it." +
+        (v.customs.make ? " The customs papers are made for the whole pallet and kept on it." : "")
+      : "They are recorded against each order so none can be billed twice, " +
             "and one file per order downloads" + (recs.length > 1 ? " in a zip" : "") +
             ". Import them in QuickBooks under Settings, Import data, Invoices." +
             (v.customs.make ? " The customs papers are made for the whole pallet and kept on it." : ""),
     final: "A recorded invoice can be voided from this screen, not deleted.",
-    go: "Make them"
+    go: v.qbo ? "Create them" : "Make them"
   });
   if(!ok) return;
   if(btn){ btn.disabled = true; btn.textContent = "Making…"; }
@@ -7328,7 +7372,15 @@ async function makeInvoices(btn){
         body: JSON.stringify(uniq)});
     }catch(_){}
     made.sort((a, b) => nos.indexOf(a.invoice_no) - nos.indexOf(b.invoice_no));
-    saveInvoiceFiles(made, v.pallet.name);
+    let qboMsg = "";
+    if(v.qbo){
+      try{
+        const sent = await qboFn({action: "dealer_send", ids: made.filter(x => x.charge === "charge").map(x => x.id)});
+        const okN = (sent.results || []).filter(x => x.ok).length, badR = (sent.results || []).filter(x => !x.ok);
+        qboMsg = " " + okN + (okN === 1 ? " is" : " are") + " in QuickBooks." +
+          (badR.length ? " " + badR.length + " did not go in: " + badR.map(x => x.problem).join(" ") : "");
+      }catch(err){ qboMsg = " QuickBooks did not take them: " + err.message + " They are recorded here; press Create In QuickBooks on the pallet to try again."; }
+    }else saveInvoiceFiles(made, v.pallet.name);
     state.invoices = await loadInvoices();
     /* the papers come after the invoices, from what was recorded, and a
        failure here does not undo the invoices: the pallet offers them again */
@@ -7340,11 +7392,12 @@ async function makeInvoices(btn){
     state.inv = null;
     state.view = "pallets";
     render();
-    toast(made.length + (made.length === 1 ? " invoice made. The file is" : " invoices made. The zip of files is") +
+    toast(v.qbo ? made.length + (made.length === 1 ? " invoice recorded." : " invoices recorded.") + qboMsg + customsMsg
+      : made.length + (made.length === 1 ? " invoice made. The file is" : " invoices made. The zip of files is") +
           " in your downloads." + customsMsg);
   }catch(err){
     toast(err.message);
-    if(btn){ btn.disabled = false; btn.textContent = "Make the QuickBooks files"; }
+    if(btn){ btn.disabled = false; btn.textContent = v.qbo ? "Create In QuickBooks" : "Make the QuickBooks files"; }
   }
 }
 

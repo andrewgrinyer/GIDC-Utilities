@@ -402,8 +402,12 @@ async function testDealer(userId: string, invoiceId?: string) {
     source: { id: rec.id, invoice_no: rec.invoice_no, customer: rec.customer, currency: rec.currency, lines: rec.lines } };
   try {
     const L = await lookups(c);
-    // a sample number, so it never takes one the real books will want
-    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: `T${rec.invoice_no}` }, L, { makeMissing: true });
+    // a sample number, so it never takes one the real books will want;
+    // pressed again, the next sample is T1257.2, T1257.3 and so on
+    const base = `T${rec.invoice_no}`;
+    const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
+    const sampleNo = prior.length ? `${base}.${prior.length + 1}` : base;
+    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: sampleNo }, L, { makeMissing: true });
     run.sent = body;
     const inv = (await qboPost(c, "invoice", body)).Invoice;
     run.result = { id: inv.Id, doc: inv.DocNumber, total: inv.TotalAmt, currency: inv.CurrencyRef?.value,
