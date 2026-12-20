@@ -95,6 +95,10 @@ function rest(url, body) {
   const names = await page.$$eval('.sched .o .n', e => e.map(x => x.textContent));
   ok(names.length === 2 && /12028/.test(names[0]) && /12045/.test(names[1]), 'Initial Sand lists only the 2 orders marked cut (' + names.join(' | ') + ')');
   ok(!(await page.$('#find')), 'no search box (Andrew: not needed)');
+  const focused = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+  ok((await focused()) === 'scanbox', 'cursor is in Ready to scan on load');
+  await page.click('h1, header, body', { position: { x: 5, y: 5 } }).catch(() => {});
+  ok((await focused()) === 'scanbox', 'cursor back in Ready to scan after a tap elsewhere');
   ok((await page.textContent('#n-sand')) === '12', 'Initial Sand tab counts 12 doors');
 
   // initial sand: scan, tap, already, junk, not cut
@@ -141,11 +145,13 @@ function rest(url, body) {
   // prime
   await page.click('[data-tab="prime"]'); await page.waitForTimeout(300);
   ok((await page.$$('[data-move="prime"]')).length === 2, 'Ready To Prime lists the 2 orders');
+  ok((await focused()) === 'scanbox', 'cursor in Ready to scan after a tab change');
   ok(/2 doors not initial sanded yet/.test(await page.textContent('.wrap')), 'warns that 2 Smith doors stay behind');
   await scan(s[9]);
   ok(/Prime moves whole orders/.test(await toast()), 'a scan on Prime explains where to scan');
   await page.click('[data-move="prime"][data-order="7103"]'); await page.waitForTimeout(800);
   ok(/2 doors on job 12028 primed/.test(await toast()), 'prime button: ' + await toast());
+  ok((await focused()) === 'scanbox', 'cursor in Ready to scan after an order button');
   await page.click('[data-move="prime"][data-order="7101"]'); await page.waitForTimeout(800);
   ok((await page.$$('[data-move="paint"]')).length === 0, 'the Prime tab has no paint buttons');
   ok((await page.$$('[data-undo]')).length === 2, 'Prime Done Today shows the 2 prime moves');
