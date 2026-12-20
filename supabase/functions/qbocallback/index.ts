@@ -772,9 +772,9 @@ Deno.serve(async (req) => {
       const u = new URL(AUTH_URL);
       u.searchParams.set("client_id", CLIENT_ID);
       u.searchParams.set("response_type", "code");
-      // Andrew 20 Dec: test once whether Intuit lets this app make real Projects (GraphQL);
-      // only the TEST company asks for it, the real books stay accounting only
-      u.searchParams.set("scope", ENV === "sandbox" ? "com.intuit.quickbooks.accounting project-management.project" : "com.intuit.quickbooks.accounting");
+      // invoicing only. Andrew 20 Dec tested the Projects scope: Intuit said
+      // "invalid scope" (the app's partner tier does not include Projects)
+      u.searchParams.set("scope", "com.intuit.quickbooks.accounting");
       u.searchParams.set("redirect_uri", REDIRECT);
       u.searchParams.set("state", state);
       return json({ url: u.toString() });
