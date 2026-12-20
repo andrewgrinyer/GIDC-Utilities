@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Receiving · GIDC</title>
+<!--
+  GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026)
+
+  For a phone in the shop. Take a photo of the supplier's packing slip
+  (Elmira Door + Trim). The slip is read (receiving edge function, Gemini),
+  the P.O. No. finds the Access order (dealer code + last name + house
+  number; no code = a Grinyer order), and every slip line is matched to the
+  doors on the order (match.js). Staff check it and press Receive.
+
+  Andrew 20 Dec: received doors go to Received in Access, the order from
+  Ordered to In Production (on the first delivery, even with back orders).
+  Back ordered doors (Invoiced less than Ordered) stay Ordered; a later slip
+  receives them. A door line with 2 doors moves only once both arrived.
+  A slip line that matches no door shows red and a door can be picked by
+  hand. Nothing changes in Access until Receive is pressed; the server
+  program (gidc-receiving-sync.ps1) then writes Access locally.
+
+  Who: admin and manufacturing (can_use_receiving() in sql/receiving.sql).
+-->
+<script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="./match.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
+.top{background:#14181f;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;position:sticky;top:0;z-index:5}
+.top img{height:26px;background:#fff;border-radius:4px;padding:2px 5px}
+.top .b{margin-left:auto;font-size:14px;background:#334155;border-radius:8px;padding:7px 11px;font-weight:600;border:0;color:#fff}
+.wrap{padding:12px;max-width:640px;margin:0 auto}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid #d5dbe3}
+h2{font-size:17px;margin:0 0 8px}
+.big{display:block;width:100%;border:0;border-radius:14px;padding:17px;font-size:19px;font-weight:800;color:#fff;background:#2563eb;margin-bottom:10px;cursor:pointer}
+.big.go{background:#16a34a}.big.gray{background:#64748b;font-size:16px;padding:12px}
+.big:disabled{opacity:.5}
+.k{color:#555;font-size:13px;margin-top:6px}.k:first-child{margin-top:0}.v{font-weight:700;font-size:16px}
+.row{display:flex;gap:9px;align-items:flex-start;border-top:1px solid #e5e7eb;padding:9px 0}
+.row.first,.row:first-of-type{border-top:0}
+.tick{flex:0 0 30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:17px}
+.t1{background:#16a34a}.t2{background:#d97706}.t3{background:#dc2626}.t0{background:#94a3b8}
+.d{flex:1;min-width:0;font-size:14px}.d b{font-size:15px}
+.q{font-size:13px;color:#444;margin-top:2px}
+.tag{display:inline-block;font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff;margin-top:4px}
+.g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}.s{background:#64748b}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{border:0;border-radius:20px;padding:6px 11px;font-size:14px;font-weight:700;color:#fff;cursor:pointer}
+.chip.rec{background:#16a34a}.chip.back{background:#d97706}
+select,input[type=search]{width:100%;font-size:16px;padding:8px;border-radius:8px;border:2px solid #cbd5e1;margin-top:6px;background:#fff}
+select.need{border-color:#dc2626}
+.st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex-wrap:wrap}.st span{background:#e2e8f0;border-radius:8px;padding:5px 9px}.st .n{background:#dcfce7;color:#166534}
+.ok{font-size:40px;text-align:center}
+.muted{color:#666;font-size:14px}
+.err{background:#fee2e2;color:#991b1b;border-color:#fca5a5;font-weight:600}
+.spin{width:44px;height:44px;border:5px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:sp 1s linear infinite;margin:20px auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+.photo{max-width:100%;border-radius:10px;display:block;margin-top:8px}
+.lnk{background:none;border:0;color:#2563eb;font-weight:700;font-size:14px;padding:4px 0;cursor:pointer}
+.warn{background:#fef3c7;border-color:#fcd34d}
+#file,#file2{display:none}
+</style>
+</head>
+<body>
+<div class="top"><img src="/cutting/grinyer-logo.png" alt="Grinyer"><span id="title">Receiving</span><button class="b" id="topbtn" hidden></button></div>
+<div class="wrap" id="app"><div class="spin"></div></div>
+<input type="file" id="file" accept="image/*" capture="environment">
+<input type="file" id="file2" accept="image/*">
+<script>
+(function(){
+'use strict';
+var R = window.GidcRecv;
+var S = { view: 'home', orders: [], received: {}, slips: [], back: [], rev: -1, last_seen: null,
+          read: null, photo: '', photoUrl: '', order: null, cands: [], m: null, extra: {}, busy: false, msg: '', done: null, search: '' };
+var app = document.getElementById('app');
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+function rows(path){ return api(path).then(function(r){ return r.ok ? r.json() : []; }); }
+function rpc(fn, args){
+  return api('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); });
+}
+function fn(body){
+  return api('/functions/v1/receiving', { method: 'POST', body: JSON.stringify(body) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('Refused (' + r.status + ')')); return j; }); });
+}
+var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function when(t){ var d = new Date(t); var h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
+  return d.getDate() + ' ' + MO[d.getMonth()] + ', ' + ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); }
+
+/* ---------- data ------------------------------------------------------------ */
+function load(){
+  var since = new Date(Date.now() - 30 * 864e5).toISOString();
+  return Promise.all([
+    rows('/rest/v1/recv_orders?select=*'),
+    rows('/rest/v1/recv_panels?select=panel_id'),
+    rows('/rest/v1/recv_slips?select=id,access_order_id,order_no,client,po,slip_no,received,backordered,received_by_name,received_at,state,note&received_at=gte.' + since + '&order=received_at.desc&limit=60'),
+    rows('/rest/v1/recv_backorders?select=slip_id,panel_id,door_order_id,access_order_id,description'),
+    rows('/rest/v1/recv_state?select=revision,last_seen&id=eq.1')
+  ]).then(function(a){
+    S.orders = a[0]; S.received = {}; a[1].forEach(function(p){ S.received[p.panel_id] = true; });
+    S.slips = a[2];
+    S.back = a[3].filter(function(b){ return !S.received[b.panel_id]; });
+    var st = a[4][0] || {}; S.rev = st.revision; S.last_seen = st.last_seen;
+  });
+}
+function orderById(id){ for (var i = 0; i < S.orders.length; i++) if (S.orders[i].access_order_id === id) return S.orders[i]; return null; }
+function clientOf(o){ return o ? (o.client || [o.last_name, o.first_name].filter(Boolean).join(', ')) : ''; }
+
+/* ---------- photo ----------------------------------------------------------- */
+function shrink(file){
+  return new Promise(function(ok, bad){
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function(){
+      var max = 2200, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = function(){ URL.revokeObjectURL(url); bad(new Error('That photo could not be opened')); };
+    img.src = url;
+  });
+}
+function gotFile(f){
+  if (!f) return;
+  S.view = 'reading'; S.msg = ''; render();
+  shrink(f).then(function(data){
+    S.photoUrl = data;
+    return fn({ action: 'read', image: data.split(',')[1] });
+  }).then(function(r){
+    S.read = r.read || { lines: [] }; S.photo = r.photo || '';
+    var f2 = R.findOrders(S.read.po, S.orders);
+    S.cands = f2.list.slice(0, 8);
+    S.order = S.cands.length && S.cands[0].score >= 6 && (S.cands.length < 2 || S.cands[1].score < S.cands[0].score) ? S.cands[0].order : null;
+    S.search = '';
+    rematch(); S.view = 'check'; render();
+  }).catch(function(e){ S.view = 'home'; S.msg = 'The slip could not be read: ' + e.message + '. Try again with the whole page flat in good light.'; render(); });
+}
+function noPhoto(){ S.read = { supplier: '', po: '', lines: [] }; S.photo = ''; S.photoUrl = ''; S.cands = []; S.order = null; S.search = ''; rematch(); S.view = 'check'; render(); }
+
+function rematch(){
+  S.extra = {};
+  S.m = S.order ? R.matchSlip(S.read, S.order, S.received) : null;
+}
+function doorBy(pid){ var d = S.m && S.m.doors; for (var i = 0; d && i < d.length; i++) if (d[i].panel === pid) return d[i]; return null; }
+function usedSet(){ var u = {}; if (S.m) S.m.lines.forEach(function(x){ x.picks.forEach(function(p){ u[p.panel] = true; }); }); Object.keys(S.extra).forEach(function(k){ u[k] = true; }); return u; }
+function decisions(){
+  var d = S.m ? R.decisions(S.m) : { panels: [], back: [] };
+  Object.keys(S.extra).forEach(function(k){ if (S.extra[k]) d.panels.push(+k); });
+  return d;
+}
+
+/* ---------- screens ------------------------------------------------------- */
+function render(){
+  var top = document.getElementById('topbtn'), title = document.getElementById('title');
+  top.hidden = S.view === 'home' || S.view === 'reading';
+  top.textContent = S.view === 'check' ? 'Start Again' : 'Back';
+  title.textContent = S.view === 'check' ? 'Check the Slip' : 'Receiving';
+  app.innerHTML = S.view === 'home' ? home() : S.view === 'reading' ? '<div class="card" style="text-align:center"><div class="spin"></div><b>Reading the slip…</b><div class="muted">About 10 seconds.</div></div>'
+                : S.view === 'check' ? check() : doneView();
+}
+function serverNote(){
+  if (!S.last_seen) return '<div class="card warn">The server program has not been seen yet, so Access is not being written. Receiving still records everything here.</div>';
+  var age = (Date.now() - new Date(S.last_seen).getTime()) / 60000;
+  return age > 10 ? '<div class="card warn">The server program was last seen ' + Math.round(age) + ' minutes ago. Receipts are kept and written into Access when it is back.</div>' : '';
+}
+function home(){
+  var h = '';
+  if (S.msg) h += '<div class="card err">' + esc(S.msg) + '</div>';
+  h += serverNote();
+  h += '<button class="big" data-do="camera">Take Photo of Packing Slip</button>';
+  h += '<button class="big gray" data-do="pick">Choose a Photo Already Taken</button>';
+  // back orders still open, per order
+  var by = {};
+  S.back.forEach(function(b){ (by[b.access_order_id] = by[b.access_order_id] || []).push(b); });
+  var ids = Object.keys(by);
+  h += '<div class="card"><h2>Back Orders Still Open</h2>';
+  if (!ids.length) h += '<div class="muted">None.</div>';
+  ids.forEach(function(id, i){
+    var o = orderById(+id), list = by[id];
+    h += '<div class="row' + (i ? '' : ' first') + '"><div class="tick t2">' + list.length + '</div><div class="d"><b>' + esc(clientOf(o) || ('Order ' + id)) + '</b>' +
+         '<div class="q">' + list.length + ' door' + (list.length > 1 ? 's' : '') + ' back ordered' + (o ? ' · Job ' + esc(o.order_no) : '') + '</div></div></div>';
+  });
+  h += '</div>';
+  h += '<div class="card"><h2>Received Lately</h2>';
+  var shown = S.slips.filter(function(s){ return s.state !== 'undone'; });
+  if (!shown.length) h += '<div class="muted">Nothing yet.</div>';
+  shown.forEach(function(s, i){
+    var st = s.state === 'written' ? '<span class="tag g">Written to Access</span>' : s.state === 'new' ? '<span class="tag s">Waiting for the server</span>'
+           : s.state === 'error' ? '<span class="tag r">Problem: ' + esc(s.note || '') + '</span>' : '<span class="tag s">' + esc(s.note || 'Nothing to write') + '</span>';
+    h += '<div class="row' + (i ? '' : ' first') + '"><div class="tick ' + (s.state === 'error' ? 't3' : 't1') + '">' + (s.state === 'error' ? '!' : '✓') + '</div><div class="d"><b>' + esc(s.client || s.po || ('Job ' + s.order_no)) + '</b>' +
+         '<div class="q">' + s.received + ' received' + (s.backordered ? ', ' + s.backordered + ' back ordered' : '') + ' · ' + esc(s.received_by_name || '') + ', ' + when(s.received_at) + (s.slip_no ? ' · Slip ' + esc(s.slip_no) : '') + '</div>' + st +
+         (s.state === 'new' || s.state === 'error' ? ' <button class="lnk" data-undo="' + s.id + '">Take Back</button>' : '') + '</div></div>';
+  });
+  h += '</div><button class="big gray" data-do="nophoto">Receive Without a Photo</button>';
+  return h;
+}
+function orderPicker(){
+  var h = '<div class="k">Pick the order</div>';
+  if (S.cands.length) {
+    h += '<select data-pick="order" class="need"><option value="">Pick the order this slip is for…</option>' +
+      S.cands.map(function(c){ return '<option value="' + c.order.access_order_id + '">' + esc(clientOf(c.order)) + ' · Job ' + esc(c.order.order_no) + '</option>'; }).join('') + '</select>';
+  }
+  h += '<input type="search" data-search placeholder="Search any open order by name or job" value="' + esc(S.search) + '">';
+  if (S.search.length >= 2) {
+    var q = S.search.toUpperCase(), hit = S.orders.filter(function(o){ return (clientOf(o) + ' ' + o.order_no + ' ' + (o.address1 || '')).toUpperCase().indexOf(q) !== -1; }).slice(0, 12);
+    h += hit.length ? hit.map(function(o){ return '<div class="row"><div class="d"><b>' + esc(clientOf(o)) + '</b><div class="q">Job ' + esc(o.order_no) + ' · ' + esc(o.order_status || '') + '</div></div><button class="chip rec" data-order="' + o.access_order_id + '">Pick</button></div>'; }).join('')
+                    : '<div class="muted">No open order found.</div>';
+  }
+  return h;
+}
+function check(){
+  var r = S.read || {}, h = '<div class="card">';
+  if (r.po || r.slip_no) {
+    h += '<div class="k">P.O. No. on the slip</div><div class="v">' + esc(r.po || 'not read') + '</div>';
+    if (r.supplier || r.slip_no) h += '<div class="k">' + esc([r.supplier, r.slip_no ? 'Packing Slip ' + r.slip_no : '', r.slip_date].filter(Boolean).join(' · ')) + '</div>';
+  }
+  if (S.order) {
+    h += '<div class="k">Matched Access order</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
+         '<button class="lnk" data-do="change">Not this order? Change it</button>';
+  } else h += orderPicker();
+  if (S.photoUrl) h += '<details><summary class="lnk">See the photo</summary><img class="photo" src="' + S.photoUrl + '"></details>';
+  h += '</div>';
+  if (!S.order) return h;
+
+  var used = usedSet(), free = S.m.doors.filter(function(d){ return !d.done && !used[d.panel]; });
+  var opts = function(){ return '<option value="">Pick the door this is for…</option>' + free.map(function(d){ return '<option value="' + d.panel + '">' + esc(R.doorName(d) + ' · ' + d.type + ' · ' + R.sizeText(d)) + '</option>'; }).join(''); };
+  if (S.m.lines.length) {
+    h += '<div class="card"><h2>Lines on the Slip</h2>';
+    S.m.lines.forEach(function(x, i){
+      var p = x.parsed, size = p.w ? (p.w + ' x ' + p.h) : '';
+      var first = i ? '' : ' first';
+      if (!x.door) { h += '<div class="row' + first + '"><div class="tick t0">·</div><div class="d"><b>' + esc(x.description) + '</b><div class="q">Not a door</div></div></div>'; return; }
+      var rec = x.picks.filter(function(pk){ return pk.received; }).length, back = x.picks.length - rec;
+      var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || x.short > 0 ? 't2' : 't1');
+      var sym = cls === 't3' ? '?' : cls === 't2' ? '!' : '✓';
+      h += '<div class="row' + first + '"><div class="tick ' + cls + '">' + sym + '</div><div class="d"><b>' + esc(x.description) + '</b>' +
+           '<div class="q">' + (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced + '</div><div class="chips">' +
+           x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>';
+      if (back) h += '<span class="tag o">' + back + ' Back Ordered: stays Ordered</span> ';
+      if (x.short > 0) {
+        h += '<span class="tag r">' + x.short + ' Not Matched</span>';
+        if (free.length) h += '<select class="need" data-add="' + i + '">' + opts() + '</select>';
+      }
+      h += '</div></div>';
+    });
+    h += '<div class="muted">Tap a door to switch it between Received and Back Ordered.</div></div>';
+  }
+  // any other door on the order, ticked by hand
+  var others = S.m.doors.filter(function(d){ return !d.done && !(used[d.panel] && !(d.panel in S.extra)); });
+  if (others.length) {
+    h += '<div class="card"><details' + (S.m.lines.length ? '' : ' open') + '><summary class="lnk">Other doors on this order (' + others.length + ')</summary>';
+    others.forEach(function(d, i){
+      var on = !!S.extra[d.panel];
+      h += '<div class="row' + (i ? '' : ' first') + '"><div class="d"><b>' + esc(R.doorName(d)) + '</b><div class="q">' + esc(d.type + ' · ' + R.sizeText(d) + ' · ' + d.style + ' · ' + d.status) + '</div></div>' +
+           '<button class="chip ' + (on ? 'rec' : 'back') + '" style="' + (on ? '' : 'background:#94a3b8') + '" data-extra="' + d.panel + '">' + (on ? 'Received ✓' : 'Tick') + '</button></div>';
+    });
+    h += '</details></div>';
+  }
+  var done = S.m.doors.filter(function(d){ return d.done; }).length;
+  if (done) h += '<div class="muted" style="margin:0 4px 10px">' + done + ' door' + (done > 1 ? 's' : '') + ' on this order already received.</div>';
+  h += '<div class="card"><h2>Order Status</h2><div class="st"><span>' + esc(S.order.order_status || 'Order Sent') + '</span> → <span class="n">In Production</span></div>' +
+       '<div class="q">Only an order at Order Sent or To Be Ordered is moved.</div></div>';
+  var dec = decisions(), n = dec.panels.length;
+  h += '<button class="big go" data-do="receive"' + (n || dec.back.length ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's')) + '</button>';
+  return h;
+}
+function doneView(){
+  var d = S.done || {};
+  return '<div class="card" style="text-align:center"><div class="ok">✅</div><h2>' + esc(d.client) + ' Received</h2>' +
+    '<div class="q">' + d.received + ' door' + (d.received === 1 ? '' : 's') + ' set to Received, order set to In Production.' +
+    (d.backordered ? '<br>' + d.backordered + ' back ordered: they stay Ordered.' : '') +
+    (d.already ? '<br>' + d.already + ' were already received before.' : '') +
+    '<br>Access is updated by the server within a minute.</div></div>' +
+    '<button class="big" data-do="camera">Next Packing Slip</button><button class="big gray" data-do="home">Done</button>';
+}
+
+/* ---------- actions ----------------------------------------------------------- */
+function receive(){
+  if (S.busy || !S.order) return;
+  var dec = decisions(), r = S.read || {};
+  var lines = S.m.lines.map(function(x){ return { description: x.description, ordered: x.ordered, invoiced: x.invoiced,
+    received: x.picks.filter(function(p){ return p.received; }).map(function(p){ return p.panel; }),
+    back: x.picks.filter(function(p){ return !p.received; }).map(function(p){ return p.panel; }), not_matched: x.short }; });
+  S.busy = true; render();
+  rpc('recv_receive', { p_order: S.order.access_order_id, p_panels: dec.panels, p_back: dec.back,
+    p_slip: { supplier: r.supplier || '', slip_no: r.slip_no || '', slip_date: r.slip_date || '', po: r.po || '', photo: S.photo,
+              read: S.read, lines: { slip: lines, by_hand: Object.keys(S.extra).filter(function(k){ return S.extra[k]; }).map(Number) } } })
+  .then(function(res){
+    S.busy = false; S.done = { client: clientOf(S.order), received: res.received, backordered: res.backordered, already: res.already };
+    S.view = 'done'; render(); return load();
+  }).catch(function(e){ S.busy = false; alertBox(e.message); });
+}
+function alertBox(m){ S.msg = m; var c = document.createElement('div'); c.className = 'card err'; c.textContent = m; app.insertBefore(c, app.firstChild); window.scrollTo(0, 0); }
+
+app.addEventListener('click', function(e){
+  var t = e.target.closest('[data-do],[data-chip],[data-extra],[data-order],[data-undo]'); if (!t) return;
+  if (t.dataset.do === 'camera') return document.getElementById('file').click();
+  if (t.dataset.do === 'pick') return document.getElementById('file2').click();
+  if (t.dataset.do === 'nophoto') return noPhoto();
+  if (t.dataset.do === 'home') { S.view = 'home'; S.msg = ''; return render(); }
+  if (t.dataset.do === 'change') { S.order = null; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
+  if (t.dataset.do === 'receive') return receive();
+  if (t.dataset.order) { S.order = orderById(+t.dataset.order); rematch(); return render(); }
+  if (t.dataset.chip) { var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]]; pk.received = !pk.received; return render(); }
+  if (t.dataset.extra) { var id = +t.dataset.extra; if (S.extra[id]) delete S.extra[id]; else S.extra[id] = true; return render(); }
+  if (t.dataset.undo) {
+    if (!confirm('Take this slip back? Nothing has been written into Access yet.')) return;
+    rpc('recv_undo', { p_slip: +t.dataset.undo }).then(load).then(render).catch(function(er){ alertBox(er.message); });
+  }
+});
+app.addEventListener('change', function(e){
+  var t = e.target;
+  if (t.dataset.pick === 'order' && t.value) { S.order = orderById(+t.value); rematch(); return render(); }
+  if (t.dataset.add && t.value) {
+    var x = S.m.lines[+t.dataset.add];
+    x.picks.push({ panel: +t.value, received: x.picks.filter(function(p){ return p.received; }).length < x.invoiced });
+    x.short = Math.max(0, x.short - 1); return render();
+  }
+});
+app.addEventListener('input', function(e){
+  if (e.target.hasAttribute('data-search')) {
+    S.search = e.target.value; var pos = e.target.selectionStart; render();
+    var s = app.querySelector('[data-search]'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (er) {} }
+  }
+});
+document.getElementById('topbtn').addEventListener('click', function(){ S.view = 'home'; S.msg = ''; render(); });
+['file', 'file2'].forEach(function(id){ var el = document.getElementById(id); el.addEventListener('change', function(){ var f = el.files && el.files[0]; el.value = ''; gotFile(f); }); });
+
+function start(){
+  if (!window.GIDCAuth) return;
+  GIDCAuth.load();
+  load().then(render).catch(function(e){ S.msg = 'Could not load the open orders: ' + e.message; render(); });
+  setInterval(function(){ if (S.view === 'home') load().then(render).catch(function(){}); }, 20000);
+}
+window.GidcReceiving = S;
+start();
+})();
+</script>
+</body>
+</html>

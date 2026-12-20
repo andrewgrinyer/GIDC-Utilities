@@ -303,6 +303,18 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
+    /* Tools 3.38, Andrew 20 Dec: receive supplier deliveries. Photo of the
+       Elmira packing slip, read and matched to the Access order; received
+       doors go to Received, the order to In Production, back orders stay
+       Ordered. can_use_receiving() in sql/receiving.sql (admin, shop). */
+    name: 'Receiving',
+    group: 'Production',
+    desc: 'Take a photo of the supplier\u2019s packing slip. Received doors are marked Received and the order In Production; back ordered doors stay Ordered.',
+    url:  './receiving/',
+    icon: 'receipt',
+    who:  ['admin', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1020,6 +1032,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.37 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.38 · 20 Dec 2026</div>
 </body>
 </html>
