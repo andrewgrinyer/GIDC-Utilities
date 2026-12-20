@@ -69,3 +69,38 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.qbo_status() from public, anon;
 grant execute on function public.qbo_status() to authenticated;
+
+-- ---------- Step two (20 Dec 2026): dealer invoices straight in --------
+-- What QuickBooks made for each dealer invoice. qbo_id already exists from
+-- dealer-invoicing.sql; these say where and when, or why it failed.
+do $$ begin
+  if to_regclass('public.dealer_invoices') is not null then
+    alter table public.dealer_invoices add column if not exists qbo_env text;
+    alter table public.dealer_invoices add column if not exists qbo_doc text;
+    alter table public.dealer_invoices add column if not exists qbo_customer_ref text;
+    alter table public.dealer_invoices add column if not exists qbo_project text;
+    alter table public.dealer_invoices add column if not exists qbo_sent_at timestamptz;
+    alter table public.dealer_invoices add column if not exists qbo_error text;
+  end if;
+end $$;
+
+-- Sample runs against the TEST company only: what was sent, what came back,
+-- and the invoice as QuickBooks prints it (PDF, base64).
+create table if not exists public.qbo_test_runs (
+  id         bigint generated always as identity primary key,
+  env        text not null,
+  kind       text not null,
+  ran_at     timestamptz not null default now(),
+  ran_by     uuid,
+  source     jsonb,
+  sent       jsonb,
+  result     jsonb,
+  pdf_b64    text,
+  error      text
+);
+alter table public.qbo_test_runs enable row level security;
+revoke all on public.qbo_test_runs from anon, authenticated;
+grant select on public.qbo_test_runs to authenticated;
+drop policy if exists qbo_test_runs_admin_read on public.qbo_test_runs;
+create policy qbo_test_runs_admin_read on public.qbo_test_runs
+  for select to authenticated using (public.is_admin());

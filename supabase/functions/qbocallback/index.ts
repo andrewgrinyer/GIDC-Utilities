@@ -4,7 +4,7 @@
 // the connection to QuickBooks: the one time Connect QuickBooks sign in, the
 // tokens that keep it connected, and a read only scan of the company so the
 // invoice builder matches how customers, projects, products and tax codes are
-// set up today. It never writes anything into QuickBooks.
+// set up today. Writing is invoicing only (see writing into QuickBooks below).
 //
 // Two kinds of caller:
 //
@@ -18,6 +18,10 @@
 //     { "action": "start", "return_to": "https://tools.gidc.ca/quickbooks/" }
 //                              answers { url } to send the browser to Intuit
 //     { "action": "scan" }     reads the company and keeps the result in qbo_scan
+//     { "action": "test_dealer" }   TEST COMPANY ONLY: copies the newest dealer
+//                              invoice into the test company (making the dealer
+//                              and items there if missing) and keeps the
+//                              printed PDF in qbo_test_runs, for a sample
 //
 // Secrets: QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENV (sandbox or production).
 // Needs sql/qbo-connect.sql. Deploy named exactly qbocallback with Verify JWT
@@ -214,6 +218,149 @@ async function scan(userId: string) {
   return result;
 }
 
+// ---- writing into QuickBooks ------------------------------------------------
+// Andrew 20 Dec 2026: invoicing only. This file creates Customers (test company
+// only, for samples), Items (test company only), and Invoices, and reads the
+// rest. It never makes a Payment or any other money record.
+type Conn = { realm_id: string; access_token: string };
+async function qboPost(c: Conn, entity: string, body: unknown) {
+  const r = await call(`qbo post ${entity}`, `${API}/v3/company/${c.realm_id}/${entity}?minorversion=${MINOR}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = j?.Fault?.Error?.[0];
+    throw new Error(`QuickBooks refused the ${entity} (${r.status}): ${e ? `${e.Message} ${e.Detail ?? ""}` : JSON.stringify(j).slice(0, 300)}`);
+  }
+  return j;
+}
+async function qboPdf(c: Conn, invoiceId: string) {
+  const r = await call("qbo pdf", `${API}/v3/company/${c.realm_id}/invoice/${invoiceId}/pdf?minorversion=${MINOR}`,
+    { headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/pdf" } }, 40000);
+  if (!r.ok) throw new Error(`QuickBooks would not print the invoice (${r.status})`);
+  const u = new Uint8Array(await r.arrayBuffer());
+  let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const q1 = async (c: Conn, sql: string) =>
+  ((await qbo(c, `query?query=${encodeURIComponent(sql)}`)).QueryResponse ?? {}) as Record<string, any[]>;
+const esc = (s: string) => String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const money2 = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
+
+// The letters on the printed invoice are QuickBooks Canada's tax code
+// abbreviations. The dealer settings keep the letter (E, Z, H).
+const TAX_BY_LETTER: Record<string, string[]> = {
+  E: ["exempt"], Z: ["zero-rated", "zero rated"], H: ["hst on"], G: ["gst"], O: ["out of scope"],
+};
+async function lookups(c: Conn) {
+  const [items, taxCodes, terms] = await Promise.all([queryAll(c, "Item"), queryAll(c, "TaxCode"), queryAll(c, "Term")]);
+  return { items, taxCodes, terms };
+}
+function findItem(L: Awaited<ReturnType<typeof lookups>>, name: string) {
+  const n = norm(name);
+  return L.items.find((x) => x.Active !== false && norm(x.FullyQualifiedName) === n) ??
+    L.items.find((x) => x.Active !== false && norm(x.Name) === n) ?? null;
+}
+function findTax(L: Awaited<ReturnType<typeof lookups>>, code: string) {
+  const c = String(code ?? "").trim();
+  const names = TAX_BY_LETTER[c.toUpperCase()] ?? [norm(c)];
+  return L.taxCodes.find((x) => names.includes(norm(x.Name))) ?? L.taxCodes.find((x) => norm(x.Name) === norm(c)) ?? null;
+}
+async function findCustomer(c: Conn, name: string) {
+  const r = await q1(c, `select * from Customer where DisplayName = '${esc(name)}'`);
+  return (r.Customer ?? []).find((x: any) => !x.ParentRef) ?? (r.Customer ?? [])[0] ?? null;
+}
+// The office makes the project by hand (Andrew 20 Dec). Found by its name
+// under the customer; until then the invoice goes on the customer and is
+// moved onto the project once it appears.
+async function findProject(c: Conn, parentId: string, projectName: string) {
+  if (!projectName) return null;
+  const r = await q1(c, `select * from Customer where Job = true`);
+  const want = norm(projectName);
+  return (r.Customer ?? []).find((x: any) => x.ParentRef?.value === parentId && norm(x.DisplayName) === want) ?? null;
+}
+
+// One dealer_invoices row into a QuickBooks invoice body. Throws a plain
+// sentence naming everything missing, so the preview can say it.
+async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean } = {}) {
+  const problems: string[] = [];
+  let cust = await findCustomer(c, rec.customer);
+  if (!cust && opts.makeMissing && rec.currency && rec.currency !== "CAD") {
+    try { await qboPost(c, "companycurrency", { Code: rec.currency }); } catch (_) { /* already on */ }
+  }
+  if (!cust && opts.makeMissing) cust = (await qboPost(c, "customer", {
+    DisplayName: rec.customer, CompanyName: rec.customer, CurrencyRef: { value: rec.currency || "USD" },
+  })).Customer;
+  if (!cust) problems.push(`The dealer "${rec.customer}" is not a customer in QuickBooks. Type it exactly as QuickBooks has it.`);
+  else if (rec.currency && cust.CurrencyRef?.value && cust.CurrencyRef.value !== rec.currency)
+    problems.push(`"${rec.customer}" is a ${cust.CurrencyRef.value} customer in QuickBooks, but this invoice is in ${rec.currency}.`);
+  const po = String(rec.lines?.[0]?.po ?? "").trim();
+  const project = cust ? await findProject(c, cust.Id, po) : null;
+  const lines: any[] = [];
+  for (const l of rec.lines ?? []) {
+    let item = findItem(L, l.item);
+    if (!item && opts.makeMissing) {
+      const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
+      item = (await qboPost(c, "item", { Name: String(l.item).slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
+      L.items.push(item);
+    }
+    if (!item) { problems.push(`The item "${l.item}" is not in QuickBooks.`); continue; }
+    const tax = findTax(L, l.tax);
+    if (!tax) problems.push(`The tax code "${l.tax}" is not in QuickBooks.`);
+    // Andrew 20 Dec: the discount goes in as a real negative line
+    const isDiscount = /discount/i.test(String(l.item)) || /^\s*discount\b/i.test(String(l.desc));
+    const sign = isDiscount ? -1 : 1;
+    const rate = sign * Math.abs(money2(l.rate));
+    const qty = Number(l.qty) || 0;
+    lines.push({
+      DetailType: "SalesItemLineDetail", Amount: money2(rate * qty), Description: String(l.desc ?? "").slice(0, 4000),
+      SalesItemLineDetail: { ItemRef: { value: item.Id }, Qty: qty, UnitPrice: rate, ...(tax ? { TaxCodeRef: { value: tax.Id } } : {}) },
+    });
+  }
+  const term = L.terms.find((t) => norm(t.Name) === norm(rec.lines?.[0]?.terms)) ?? null;
+  if (problems.length) throw new Error(problems.join(" "));
+  const body: any = {
+    DocNumber: String(rec.invoice_no ?? "").slice(0, 21) || undefined,
+    TxnDate: rec.invoice_date ?? undefined,
+    CustomerRef: { value: (project ?? cust).Id },
+    CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
+    GlobalTaxCalculation: "TaxExcluded",
+    PrivateNote: `GIDC dealer portal. PO ${po}${rec.pallet_name ? `, pallet ${rec.pallet_name}` : ""}.`.slice(0, 4000),
+    Line: lines,
+    ...(term ? { SalesTermRef: { value: term.Id } } : {}),
+  };
+  return { body, customer: cust, project, projectName: po };
+}
+
+async function testDealer(userId: string, invoiceId?: string) {
+  if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
+  const c = await accessToken();
+  const rows = await dbGet(invoiceId
+    ? `dealer_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=*`
+    : "dealer_invoices?voided_at=is.null&charge=eq.charge&select=*&order=created_at.desc&limit=1");
+  const rec = rows[0];
+  if (!rec) throw new Error("No dealer invoice to copy yet.");
+  const run: Record<string, unknown> = { env: ENV, kind: "dealer", ran_by: userId,
+    source: { id: rec.id, invoice_no: rec.invoice_no, customer: rec.customer, currency: rec.currency, lines: rec.lines } };
+  try {
+    const L = await lookups(c);
+    // a sample number, so it never takes one the real books will want
+    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: `T${rec.invoice_no}` }, L, { makeMissing: true });
+    run.sent = body;
+    const inv = (await qboPost(c, "invoice", body)).Invoice;
+    run.result = { id: inv.Id, doc: inv.DocNumber, total: inv.TotalAmt, currency: inv.CurrencyRef?.value,
+      customer: inv.CustomerRef?.name, project: project?.DisplayName ?? null, expected_project: projectName };
+    run.pdf_b64 = await qboPdf(c, inv.Id);
+  } catch (e) {
+    run.error = String((e as Error).message ?? e);
+  }
+  await dbWrite("POST", "qbo_test_runs", run);
+  return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
+}
+
 // ---- the page that answers the browser after the sign in --------------------
 function back(to: string, status: string, why = "") {
   const u = new URL(RETURN_OK.test(to) ? to : DEFAULT_RETURN);
@@ -288,6 +435,7 @@ Deno.serve(async (req) => {
       return json({ url: u.toString() });
     }
     if (body.action === "scan") return json({ ok: true, scan: await scan(userId) });
+    if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
     return json({ error: "Unknown action." }, 400);
   } catch (e) {
     console.log("error", String((e as Error).message ?? e));
