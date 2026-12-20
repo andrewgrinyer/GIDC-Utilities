@@ -9,3 +9,6 @@ fs.writeFileSync('/tmp/mock/c.html', '<html><body style="margin:0">' + c + '</bo
 const o = D.bypass(Object.assign({}, base, { doorName: '9  Bypass 2 doors', banner: 'BYPASS  ·  HOLLOW CORE  ·  1 3/8"  ·  SHAKER  ·  VALANCE BUILD DOWN', doors: 2, panelW: 36.5, height: 84, finger: null,
   trim: { valance: 72, valanceH: 7.25, valanceT: 0.5, valanceName: 'Oversize valance', valanceNote: 'Oversized Valance Build Down', buildDown: true, bumpL: 88.25, bumpR: 88.375 } }));
 fs.writeFileSync('/tmp/mock/o.html', '<html><body style="margin:0">' + o + '</body></html>');
+const bf = D.bifold(Object.assign({}, base, { doorName: '3  BiFold', banner: 'BIFOLD  ·  HOLLOW CORE  ·  1 3/8"  ·  SHAKER  ·  TOP MINI VALANCE', panels: 4, nominalW: 60, factoryW: 59, openingW: 59.5, height: 78.25, factoryH: 79, offH: 0.75, pins: ['A','D'],
+  trim: { title: 'MINI VALANCE', valance: 59.5, valanceH: 1.25, valanceT: 0.4331, valanceTLabel: '11 mm', face: 'stop', valanceName: 'Door stop 11 mm x 1 1/4"', valanceNote: 'top mini valance, narrow part down' } }));
+fs.writeFileSync('/tmp/mock/bf.html', '<html><body style="margin:0">' + bf + '</body></html>');
