@@ -63,6 +63,8 @@ public static class GidcFdp {
   public static bool SetName(IntPtr dlg, string text){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return false; SendMessage(e, 0x000C, IntPtr.Zero, text); return true; }
   public static string GetName(IntPtr dlg){ var e = NameEdit(dlg); if (e == IntPtr.Zero) return null; var b = new System.Text.StringBuilder(1024); SendMessage(e, 0x000D, (IntPtr)1024, b); return b.ToString(); }
   public static void Command(IntPtr dlg, int id){ PostMessage(dlg, 0x0111, (IntPtr)id, IntPtr.Zero); }
+  // 20 Dec: "Confirm Save As" is a task dialog (no button windows): TDM_CLICK_BUTTON presses Yes without the keyboard.
+  public static void TaskButton(IntPtr dlg, int id){ PostMessage(dlg, 0x0466, (IntPtr)id, IntPtr.Zero); }
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -656,11 +658,19 @@ function Invoke-FdpExportXml([string] $project, [string] $xmlPath) {
       if ($c) {
         $ch = [IntPtr]$c.Current.NativeWindowHandle
         Log ("Replace box: " + (Get-BoxText $c) + "; Yes")
-        [GidcFdp]::Command($ch, 6); Start-Sleep -Milliseconds 800
-        if ([GidcFdp]::IsWindow($ch) -and [GidcFdp]::IsWindowVisible($ch)) {   # still there: Alt+Y with the keyboard
+        # 20 Dec: the old WM_COMMAND did not press Yes on this box when the
+        # robot screen was not in front. Try, in order: UI Automation Yes
+        # button, the task dialog's own click message, WM_COMMAND, Alt+Y.
+        $up = { [GidcFdp]::IsWindow($ch) -and [GidcFdp]::IsWindowVisible($ch) }
+        try { Press-DialogButton $c @('CommandButton_6') @('Yes', '&Yes') } catch { Log ("No Yes button to UI Automation: " + $_.Exception.Message) }
+        Start-Sleep -Milliseconds 600
+        if (& $up) { Log 'Yes by task dialog message'; [GidcFdp]::TaskButton($ch, 6); Start-Sleep -Milliseconds 800 }
+        if (& $up) { Log 'Yes by WM_COMMAND'; [GidcFdp]::Command($ch, 6); Start-Sleep -Milliseconds 800 }
+        if (& $up) {
           [void][GidcFdp]::Front($ch); if ([GidcFdp]::IsFront($ch)) { [System.Windows.Forms.SendKeys]::SendWait('%y') } else { [GidcFdp]::PostKey($ch, 0x59) }
           Start-Sleep -Milliseconds 800
         }
+        if (& $up) { Log 'Replace box still open after every way of pressing Yes' } else { Log 'Replace box answered Yes' }
         break
       }
       if (-not [GidcFdp]::IsWindow($dh) -or -not [GidcFdp]::IsWindowVisible($dh)) { break }
