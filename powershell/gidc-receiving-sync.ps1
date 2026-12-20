@@ -72,7 +72,11 @@ $dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
 # Interior Doors 1 = Order Pending 1, Ordered 2, Received 3; Grinyer Door Line 3 = 15, 16, 17)
 # GDL (Andrew 20 Dec 2026): Concept SGA packing slips mark GDL door lines Received too.
 $Products = @(1, 3)
-$Waiting  = @("Order Pending", "Ordered", "Reordered")
+$Waiting  = @("Order Pending", "Ordered", "Reordered", "QC Failed")
+# a door that arrived damaged puts its line at QC Failed (Andrew 20 Dec); the
+# replacement, received later, may move the line from these back to Received
+$Damaged  = "QC Failed"
+$Replaced = @("QC Failed", "Reordered")
 $Received = "Received"
 # orders that may move to In Production
 $OrderFrom = @("Order Sent", "To Be Ordered")   # Access has no order status "Ordered": Order Sent is it (def_OrderStatus 5, 20 Dec)
@@ -260,7 +264,7 @@ function Write-Slips($slips) {
     $log = New-Object System.Collections.ArrayList
     try {
       $ds = Door-Statuses $cn; $os = Order-Statuses $cn
-      foreach ($pt in $Products) { if (-not $ds.ContainsKey($pt) -or -not $ds[$pt].id[$Received]) { throw "Access has no door status called $Received for product type $pt" } }
+      foreach ($pt in $Products) { foreach ($nm in @($Received, $Damaged)) { if (-not $ds.ContainsKey($pt) -or -not $ds[$pt].id[$nm]) { throw "Access has no door status called $nm for product type $pt" } } }
       $inProd = $os.squash["inproduction"]; if (-not $inProd) { throw "Access has no order status called In Production" }
       $from = @($OrderFrom | ForEach-Object { $os.squash[(Squash $_)] } | Where-Object { $_ })
       # work out every change first, then write them all in one go
@@ -274,12 +278,20 @@ function Write-Slips($slips) {
           if ([int]$cur[0]["O"] -ne [int]$s.order_id) { [void]$p.notes.Add("door line $lid is on another order"); continue }
           $pt = if (Blank $cur[0]["P"]) { 1 } else { [int]$cur[0]["P"] }
           if ($Products -notcontains $pt) { [void]$p.notes.Add("door line $lid is product type $pt, not received here"); continue }
-          $st = $ds[$pt]; $rec = $st.id[$Received]
+          $st = $ds[$pt]
+          $want = if ((Str $l.target) -eq $Damaged) { $Damaged } else { $Received }
+          $rec = $st.id[$want]
           $now = if (Blank $cur[0]["S"]) { 0 } else { [int]$cur[0]["S"] }
           if ($now -and -not $st.rank.ContainsKey($now)) { [void]$p.notes.Add("door line $lid has a status of another product type"); continue }
           $rNow = if ($st.rank.ContainsKey($now)) { $st.rank[$now] } else { 0 }
-          if ($now -eq $rec -or $rNow -ge $st.rank[$rec]) { continue }   # already Received or further on: left alone
-          [void]$p.lines.Add(@{ line = $lid; from = $now; to = $rec })
+          $back = @($Replaced | ForEach-Object { $st.id[$_] }) -contains $now   # the replacement for a damaged door
+          if ($now -eq $rec) { continue }
+          if ($want -eq $Received -and $back) { }                               # QC Failed / Reordered -> Received: allowed
+          elseif ($rNow -ge $st.rank[$rec]) {                                    # already there or further on: left alone
+            if ($want -eq $Damaged) { [void]$p.notes.Add("door line $lid is past QC Failed already, left alone") }
+            continue
+          }
+          [void]$p.lines.Add(@{ line = $lid; from = $now; to = $rec; dmg = ($want -eq $Damaged) })
         }
         $oc = Rows $cn "select OrderStatusID as S from Orders where OrderID = $([int]$s.order_id)"
         if (-not $oc.Count) { [void]$p.notes.Add("order $($s.order_no) is not in Access") }
@@ -332,7 +344,9 @@ function Write-Slips($slips) {
           [void]$log.Add(('{0},{1},order,{2},{3},{4}' -f (Get-Date).ToString("s"), $s.slip, $s.order_id, $p.order.from, $p.order.to))
         }
         $bits = @()
-        if ($p.lines.Count) { $bits += "$($p.lines.Count) door line(s) to Received" }
+        $nd = @($p.lines | Where-Object { $_.dmg }).Count
+        if ($p.lines.Count - $nd) { $bits += "$($p.lines.Count - $nd) door line(s) to Received" }
+        if ($nd) { $bits += "$nd damaged door line(s) to QC Failed" }
         if ($p.order) { $bits += "order to In Production" }
         $bits += @($p.notes)
         $r = @{ slip = [int64]$s.slip; order_id = [int]$s.order_id; lines = @($lines)
