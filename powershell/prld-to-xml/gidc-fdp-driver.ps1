@@ -670,26 +670,25 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
   Type-Keys '^a' 'CTRLA'                               # Andrew 19 Dec: Ctrl+A picks every opening first
   Start-Sleep -Milliseconds 500
   Click-Button 'export-pdf'
-  # The program's own "Export PDF" box (All openings is the default) and the
-  # folder box can come in either order: answer whichever shows.
-  $folderDone = $false; $asked = $false; $stop = (Get-Date).AddSeconds(40)
-  while ((Get-Date) -lt $stop -and -not ($folderDone -and ($asked -or (Get-Date) -gt $askBy))) {
-    $w = Get-FdpWindows | Where-Object { $_.Current.Name -like '*Folder*' -or $_.Current.ClassName -eq '#32770' -or $_.Current.Name -eq 'Export PDF' } | Select-Object -First 1
-    if ($w -and ($w.Current.Name -like '*Folder*' -or $w.Current.ClassName -eq '#32770')) {
-      Log 'Folder box: the order folder'
-      Set-DialogText $w $folder
-      Press-DialogButton $w @('1') @('Select Folder')
-      try { Wait-Gone $w 20 } catch { }
-      $folderDone = $true; $askBy = (Get-Date).AddSeconds(6)
-    } elseif ($w) {
-      Log 'Export PDF box: Enter (All openings)'
-      [GidcFdp]::PostKey([IntPtr]$w.Current.NativeWindowHandle, 0x0D); $asked = $true
-      Start-Sleep -Milliseconds 800
-    } else { Start-Sleep -Milliseconds 500 }
+  # Andrew 19 Dec: the program's own "Export PDF" box has a Folder field (the
+  # cursor starts in it), All openings already chosen, and an Export button.
+  # Type the order folder (same place as the XML) and press Enter = Export.
+  $q = Wait-Dialog 'Export PDF' 30
+  $qh = [IntPtr]$q.Current.NativeWindowHandle
+  [void][GidcFdp]::Front($qh); Start-Sleep -Milliseconds 400
+  if ([GidcFdp]::IsFront($qh)) {
+    [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.SendKeys]::SendWait((Escape-Keys $folder)); Start-Sleep -Milliseconds 500
+    Log "Export PDF box: folder $folder, Export"
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  } else {
+    Log "Export PDF box not in front; posting the folder $folder"
+    [GidcFdp]::FakeActive($qh); [GidcFdp]::PostText($qh, $folder); Start-Sleep -Milliseconds 500; [GidcFdp]::PostKey($qh, 0x0D)
   }
-  if (-not $folderDone) {
-    $seen = @(Get-FdpWindows | ForEach-Object { "'{0}' ({1})" -f $_.Current.Name, $_.Current.ClassName }) -join ', '
-    throw "The folder box for the PDFs did not open within 40 seconds (Factory Door Pro windows: $seen)"
+  Start-Sleep -Seconds 2
+  if ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) {
+    $shot = Save-Shot 'export pdf box still open'; $script:LastShot = $shot
+    throw "The Export PDF box did not take the folder (picture: $shot)"
   }
   $out = Join-Path $folder (($project -replace '[\\/:*?"<>|]', ' ').Trim())
   $stop = (Get-Date).AddSeconds(60 + 15 * $doors)
