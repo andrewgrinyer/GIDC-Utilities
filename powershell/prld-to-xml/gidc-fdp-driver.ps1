@@ -375,7 +375,13 @@ function Click-RowBelow([string] $name) {
 # Andrew 19 Dec: a project opens with a double click on its row (Enter does
 # nothing). Find the picked (blue) row under the list header and double click it.
 function Open-PickedRow([string] $name) {
-  $b = Find-Button $name
+  $b = $null
+  try { $b = Find-Button $name 5 } catch { }
+  if (-not $b) {   # no header picture: scan from below the toolbar, in the name column
+    $h = Get-FdpHandle; $rr = [GidcFdp]::Rect($h)
+    $b = [pscustomobject]@{ H = $h; X = $rr[0] + 20; Y = $rr[1] + 160; Ht = 0 }
+    Log 'No list header picture; looking for the picked row from the top of the list'
+  }
   [void][GidcFdp]::Front($b.H); Start-Sleep -Milliseconds 600   # active window = blue picked row
   $rect = [GidcFdp]::Rect($b.H)
   $x = $b.X - $rect[0] + 100                    # inside the Project Name column
@@ -587,7 +593,10 @@ function Invoke-FdpImport([string] $prldPath) {
 # name (a Qt list jumps to the row starting with what is typed). Proven
 # afterwards by the name the Save box suggests.
 function Select-FdpProject([string] $project, [switch] $Again) {
-  Click-RowBelow 'project-list-header'
+  # 19 Dec: after importing a NEW project Factory Door Pro scrolls to it and
+  # picks it, and the header picture was not found then; type the name anyway
+  # (the Save box name still proves the pick).
+  try { Click-RowBelow 'project-list-header' } catch { Log ("No list header picture ({0}); typing the name into the list as it is" -f $_.Exception.Message); [void][GidcFdp]::Front((Get-FdpHandle)) }
   Start-Sleep -Milliseconds 600                       # let the list's type ahead forget any old letters
   if ($Again) {                                       # slower: one key at a time
     Type-Keys (Escape-Keys $project) $project -Slow
