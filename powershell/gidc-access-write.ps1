@@ -289,6 +289,13 @@ function Resolve-Colour($Lk, $line) {
   foreach ($id in $Lk.colours.Keys) { if ($w -and (Loose (ColourName $Lk.colours[$id])) -eq $w) { return [int]$id } }
   return $null
 }
+# a Doors panel row copied from the template estimate. Ordered (detail 2) is always No
+# on a new order (Andrew 20 Dec, CIN Blaske came in Ordered Yes): 1 Yes, 2 No, 3 N/A
+function DetailValue($d) {
+  if ([int]$d["D"] -eq 2) { return 2 }
+  if (Blank $d["C"]) { return $null }
+  return [int]$d["C"]
+}
 function N($v) { if (Blank $v) { return $null }; return [double]$v }
 function B($v) { return [bool]($v -eq $true -or "$v" -eq "True") }
 
@@ -415,7 +422,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $nDet = 0
         foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
           [void](Insert $cn "ProductsSelectedDetails" ([ordered]@{ ProductSelectedID = $psId; ProductTypeDetailID = [int]$d["D"]
-            ProductTypeDetailValue_Checkbox = $(if (Blank $d["C"]) { $null } else { [int]$d["C"] }); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
+            ProductTypeDetailValue_Checkbox = $(DetailValue $d); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
         }
         $made.client_id = $clientId; $made.contact_id = $contactId; $made.address_id = $addressId
         $made.estimate_id = $estimateId; $made.estimate_no = $estNo; $made.order_id = $orderId; $made.order_no = $ordNo
@@ -474,7 +481,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
         $nDet = 0
         foreach ($d in (Rows $cn "select ProductTypeDetailID as D, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = $([int]$tpl['P']) order by ProductTypeDetailID")) {
           [void](Insert $cn "ProductsSelectedDetails" ([ordered]@{ ProductSelectedID = $psId; ProductTypeDetailID = [int]$d["D"]
-            ProductTypeDetailValue_Checkbox = $(if (Blank $d["C"]) { $null } else { [int]$d["C"] }); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
+            ProductTypeDetailValue_Checkbox = $(DetailValue $d); DateTimeCreated = $now; CreatedBy = $createdBy })); $nDet++
         }
         # the moved doors come off the first part's job; a full copy of each row is kept
         $deleted = New-Object System.Collections.Generic.List[object]
