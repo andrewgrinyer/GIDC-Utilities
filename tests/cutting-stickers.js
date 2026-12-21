@@ -21,6 +21,12 @@ const order = { access_order_id: 4955, order_no: '4953', client: 'HULL, 1534', c
       sheet: { product: 'Interior Doors', DoorRollerSetNumber: '0', handle: '', DoorAddPine: false },
       panels: [{ id: 15360, number: 1, position: 'A', active: true, style: 'Flat Slab', model: 'Lynden' }, { id: 15361, number: 2, position: 'B', style: 'Flat Slab', model: 'Lynden' }] }
   ] };
+// a big order: 7 bypass openings with everything filled in, for the 5 per page check
+const big = JSON.parse(JSON.stringify(order)); big.access_order_id = 4960; big.order_no = '4960'; big.client = 'LONGNAME, 99';
+big.lines = Array.from({ length: 7 }, (_, i) => Object.assign(JSON.parse(JSON.stringify(order.lines[0])), { id: 9000 + i, opening: String(i + 1),
+  note: i === 2 ? 'Customer signed off on over width.' : '', router: true, bore: true, mag_catch: true, restile: true,
+  sheet: { product: 'Interior Doors', DoorRollerSetNumber: '2', DoorFloorGuideNumber: '1', DoorFingerPullNumber: '2', DoorHingeQuantity: '3', handle: 'Collins', handle_finish: 'Black', frame: 'Pecan', trim_style: 'Colonial' },
+  panels: [{ id: 20000 + i * 3, number: i * 3 + 1, position: 'A', style: 'Mercer' }, { id: 20001 + i * 3, number: i * 3 + 2, position: 'B', style: 'Mercer' }, { id: 20002 + i * 3, number: i * 3 + 3, position: 'C', style: 'Mercer' }] }));
 // one old letterless trim scan already on line 8598: it fills the valance
 const scans = [{ id: 1, kind: 'trim', how: 'scan', access_order_id: 4955, door_order_id: 8598, panel_id: null, state: 'nothing', part: null, scanned_at: new Date().toISOString() }];
 let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  ') + m); if (!ok) failed++; };
@@ -42,7 +48,7 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
       if (fn === 'cut_stickers_printed') return J({ ok: true, printed: 1 });
       return J(null); }
     if (u.pathname.endsWith('/cut_state')) return J([{ revision: 1, last_seen: new Date().toISOString() }]);
-    if (u.pathname.endsWith('/cut_orders')) return J([order]);
+    if (u.pathname.endsWith('/cut_orders')) return J([order, big]);
     if (u.pathname.endsWith('/cut_scans')) { check(u.search.includes('part'), 'scans are read with their piece'); return J(scans); }
     if (u.pathname.endsWith('/cut_sticker_prints')) return J([{ access_order_id: 4955, code: '15371', printed_at: new Date().toISOString() }]);
     return J([]);
@@ -92,7 +98,20 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   check(bs && bs.body.includes('Opening 6') && bs.body.includes('Opening 2'), 'build sheet has both openings');
   check(!/Roller Sets<\/th><td>0|Floor Guides|Frame Colour|Barn Door Track|Add Pine/.test(bs.body), 'fields that do not apply are left off');
   check(bs.body.includes('Cut on Router') && bs.body.includes('Mag Catch') && bs.body.includes('Add Floor Strip'), 'ticked fields show');
+  await pg.click('[data-open="R"][data-id="4960"]');
+  await pg.click('#paneR [data-bs]');
+  const bb = await pg.evaluate(() => window.__docs.pop());
+  check(/size:8\.5in 11in/.test(bb.css) && bb.body.includes('grinyer-logo.png'), 'letter size, logo at the top');
+  const p4 = await b.newPage({ viewport: { width: 816, height: 1056 } });
+  const logo = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'cutting', 'grinyer-logo.png')).toString('base64');
+  await p4.setContent('<html><head><style>' + bb.css + '</style></head><body>' + bb.body.replace(/https:\/\/tools\.test\/cutting\/grinyer-logo\.png/g, logo) + '</body></html>');
+  await p4.waitForTimeout(300);
+  await p4.pdf({ path: '/tmp/bs-big.pdf', width: '8.5in', height: '11in', preferCSSPageSize: true });
+  const firstPage = await p4.evaluate(() => { const usable = (11 - 0.7) * 96; return [...document.querySelectorAll('.op')].filter(e => e.getBoundingClientRect().bottom <= usable).length; });
+  check(firstPage >= 5, 'at least 5 openings on the first page: ' + firstPage);
   if (SHOTS) {
+    fs.copyFileSync('/tmp/bs-big.pdf', path.join(SHOTS, '5-build-sheet-7-openings.pdf'));
+    await p4.setViewportSize({ width: 816, height: 1056 }); await p4.screenshot({ path: path.join(SHOTS, '5-build-sheet-page-1.png') });
     const p2 = await b.newPage({ viewport: { width: 900, height: 600 }, deviceScaleFactor: 2 });
     await p2.setContent('<html><head><style>body{background:#888;padding:20px;margin:0}' + st.css.replace(/@page\{[^}]*\}/, '') + '.stk{margin:0 0 14px;box-shadow:0 1px 4px #0006}</style></head><body>' + st.body + '</body></html>');
     await p2.screenshot({ path: path.join(SHOTS, '3-stickers-printed.png'), fullPage: true });

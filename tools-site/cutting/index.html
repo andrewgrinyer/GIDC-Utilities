@@ -820,11 +820,12 @@ function printStickers(side, key){
    opening. Letter paper. */
 function bsRows(pairs){
   return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0'; })
-    .map(function(p){ return '<tr><th>' + esc(p[0]) + '</th><td>' + (p[1] === true ? '&#10003; Yes' : esc(p[1])) + '</td></tr>'; }).join('');
+    .map(function(p){ return '<div class="f"><span>' + esc(p[0]) + '</span><b>' + (p[1] === true ? '&#10003; Yes' : esc(p[1])) + '</b></div>'; }).join('');
 }
 function buildSheetHtml(o){
   var info = o.info || {}, name = String(o.client || '').replace(/,\s*/, ' ');
-  var h = '<div class="hd"><div><div class="cn">' + esc(name) + '</div><div>Order No: <b>' + esc(o.order_no) + '</b>' +
+  var logo = new URL('grinyer-logo.png', location.href).href;
+  var h = '<div class="hd"><img src="' + logo + '" alt="Grinyer"><div class="hm"><div class="cn">' + esc(name) + '</div><div>Order No: <b>' + esc(o.order_no) + '</b>' +
           (info.sold ? ' &nbsp; Order Date: <b>' + esc(info.sold) + '</b>' : '') + ' &nbsp; Cut Date: <b>' + esc(nice(o.cut_date)) + '</b></div></div>' +
           '<div class="ad">' + (info.phone ? '<div>' + esc(info.phone) + '</div>' : '') + (info.address ? '<div>' + esc(info.address) + '</div>' : '') + '</div></div>';
   var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
@@ -833,12 +834,12 @@ function buildSheetHtml(o){
     var core = coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core;
     var parts = trimParts(l);
     var left = bsRows([
-      ['Door Product Type', x.product], ['Door Type', l.type], ['Location', l.location],
+      ['Product', x.product],
       ['Opening Size', l.open_w > 0 ? F(l.open_w) + ' w x ' + F(l.open_h || 0) + ' h' : ''],
       ['Panel Size', sz.w > 0 ? F(sz.w) + ' w x ' + F(sz.h || 0) + ' h' + (/each$/.test(sz.txt) ? ' each' : '') : ''],
-      ['Core / Thickness', [core, thick(l.thick)].filter(Boolean).join(' ')],
+      ['Core', [coreKind(l.core) === 'hollow' ? 'HC' : coreKind(l.core) === 'solid' ? 'SC' : l.core, thick(l.thick)].filter(Boolean).join(' ')],
       ['Door Overlap', l.overlap], ['Paint Colour', l.colour], ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
-      ['Valance', l.valance > 0 ? F(l.valance) : ''], ['Bump Stops', l.bump_stops ? 'Left ' + F(l.bump_l || 0) + ', Right ' + F(l.bump_r || 0) : ''],
+      ['Valance', l.valance > 0 ? F(l.valance) : ''], ['Bump Stops', l.bump_stops ? 'L ' + F(l.bump_l || 0) + ', R ' + F(l.bump_r || 0) : ''],
       ['Track', [x.DoorTrackNumber > 0 ? x.DoorTrackNumber + ' x' : '', x.DoorTrackLength > 0 ? F(Number(x.DoorTrackLength)) : ''].filter(Boolean).join(' ')]
     ]);
     var right = bsRows([
@@ -849,27 +850,27 @@ function buildSheetHtml(o){
       ['Astragal', l.astragal], ['Flush Bolt', l.flush_bolt], ['Jamb / Thickness', l.jamb ? (l.jamb_thick && l.jamb_thick !== '0' ? l.jamb_thick : true) : ''],
       ['Add Pine', x.DoorAddPine], ['Add Floor Strip', l.floor_strip], ['Barn Door Track', x.DoorBarnTrack], ['Re-Rail', l.rerail], ['Re-Stile', l.restile]
     ]);
-    var doors = ps.length ? '<table class="dr"><tr><th>Door</th><th>Style and Model</th><th>Pin / Active</th><th>Sticker</th></tr>' + ps.map(function(p){
-        var sm = [p.style, p.model && p.model !== p.style ? p.model : ''].filter(Boolean).join(' · ');
-        return '<tr><td>' + esc((p.number != null ? p.number + ' ' : '') + (p.position || '')) + '</td><td>' + esc(sm) + '</td><td>' +
-               esc([p.active ? 'Active' : '', p.pin ? 'Pin' : ''].filter(Boolean).join(', ')) + '</td><td>' + p.id + '</td></tr>'; }).join('') + '</table>' : '';
-    var trim = parts.length ? '<div class="tr">Trim stickers: ' + parts.map(function(pt){ return PART_NAME[pt] + ' ' + l.id + pt; }).join(' · ') + '</div>' : '';
+    var doors = ps.length ? '<div class="dr">' + ps.map(function(p){
+        var sm = [p.style, p.model && p.model !== p.style ? p.model : ''].filter(Boolean).join(' - ');
+        var pa = [p.active ? 'Active' : '', p.pin ? 'Pin' : ''].filter(Boolean).join(', ');
+        return '<span><b>' + esc((p.number != null ? p.number + ' ' : '') + (p.position || '')) + '</b> ' + esc(sm) + (pa ? ' (' + esc(pa) + ')' : '') + ' <i>' + p.id + '</i></span>'; }).join('') + '</div>' : '';
+    var trim = parts.length ? '<div class="dr">' + parts.map(function(pt){ return '<span>' + PART_NAME[pt] + ' <i>' + l.id + pt + '</i></span>'; }).join('') + '</div>' : '';
     h += '<div class="op"><div class="oh"><b>Opening ' + esc(l.opening) + '</b>' + (l.qty ? '<span>Qty ' + esc(l.qty) + '</span>' : '') +
+         '<span>' + esc(l.type || '') + '</span>' + (l.location ? '<span>' + esc(l.location) + '</span>' : '') +
          (l.gdl ? '<span>GDL: bump stops only</span>' : '') + '</div>' +
-         (l.note ? '<div class="nt">Note: ' + esc(l.note) + '</div>' : '') +
-         '<div class="cols"><table class="kv">' + left + '</table><table class="kv">' + right + '</table></div>' + doors + trim +
-         '<div class="sn">Shop Notes</div></div>';
+         '<div class="bd"><div class="mn">' + (l.note ? '<div class="nt">Note: ' + esc(l.note) + '</div>' : '') +
+         '<div class="fs">' + left + right + '</div>' + doors + trim + '</div><div class="sn">Shop Notes</div></div></div>';
   });
   return h;
 }
-var BS_CSS = '@page{size:letter;margin:.45in}body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#000;margin:0}' +
-  '.hd{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}.hd .cn{font-size:16pt;font-weight:700}.ad{text-align:right;font-weight:700}' +
-  '.op{border:1px solid #000;border-radius:4px;padding:6px 8px;margin-bottom:10px;break-inside:avoid;page-break-inside:avoid}' +
-  '.oh{display:flex;gap:18px;align-items:baseline;background:#000;color:#fff;margin:-6px -8px 6px;padding:4px 8px}.oh b{font-size:12pt}' +
-  '.nt{font-weight:700;background:#eee;padding:3px 6px;margin-bottom:4px}' +
-  '.cols{display:flex;gap:14px}.kv{flex:1;border-collapse:collapse;align-self:flex-start}.kv th{text-align:left;font-weight:400;color:#333;width:42%;padding:1px 4px 1px 0;vertical-align:top}.kv td{font-weight:700;padding:1px 0}' +
-  '.dr{width:100%;border-collapse:collapse;margin-top:6px}.dr th{background:#ddd;text-align:left;padding:2px 5px;font-size:9pt}.dr td{border-bottom:1px solid #ccc;padding:2px 5px}' +
-  '.tr{margin-top:4px;font-size:9pt}.sn{margin-top:6px;border-top:1px dashed #888;height:.55in;font-size:8pt;color:#666;padding-top:2px}';
+var BS_CSS = '@page{size:8.5in 11in;margin:.35in}body{font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#000;margin:0;line-height:1.2}' +
+  '.hd{display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:5px;margin-bottom:6px}.hd img{height:.55in}.hm{flex:1}.hd .cn{font-size:14pt;font-weight:700}.ad{text-align:right;font-weight:700}' +
+  '.op{border:1px solid #000;border-radius:3px;margin-bottom:6px;break-inside:avoid;page-break-inside:avoid}' +
+  '.oh{display:flex;gap:14px;align-items:baseline;background:#000;color:#fff;padding:2px 6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.oh b{font-size:10.5pt}' +
+  '.bd{display:flex}.mn{flex:1;padding:3px 6px}.sn{width:1.45in;border-left:1px dashed #888;font-size:7pt;color:#666;padding:2px 4px}' +
+  '.nt{font-weight:700;background:#eee;padding:1px 4px;margin-bottom:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+  '.fs{display:grid;grid-template-columns:repeat(3,1fr);column-gap:10px}.f{display:flex;gap:5px;white-space:nowrap;overflow:hidden}.f span{color:#444}' +
+  '.dr{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:2px;padding-top:2px;border-top:1px solid #ccc}.dr i{font-style:normal;color:#555;font-size:7.5pt}';
 function printBuildSheet(side){
   var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
   GIDC_STICKERS.printDoc('Build Sheet ' + o.order_no, BS_CSS, buildSheetHtml(o));
