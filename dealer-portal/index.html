@@ -1096,7 +1096,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.51 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.52 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -4381,7 +4381,7 @@ async function loadDealerNames(dealerId){
 }
 
 async function loadPricing(){
-  const pl = {price:{}, so:{}, extras:{}, alias:{}, ok:false};
+  const pl = {price:{}, so:{}, soW:{}, extras:{}, alias:{}, ok:false};
   try{
     /* MASONITE IS S/O FOR NOW (2.44)
      * Andrew 20 Dec: the Masonite dealer prices are completely wrong, so
@@ -4392,8 +4392,12 @@ async function loadPricing(){
      * sold in; only unitPrice treats a ticked cell as empty, so the line
      * says S/O and stays out of the estimate, the same as gidc_order_total.
      * If the column is not there yet the list is read the old way. */
-    const p0 = sb("/rest/v1/wholesale_prices?select=style,size_key,price,special_order&limit=5000",
-                {headers: headers()});
+    /* 2.52: and so_widths, slab widths a row prices S/O (22" x 6/8 mirror,
+       Andrew 21 Dec). Without the column the list is read without it. */
+    const p0 = sb("/rest/v1/wholesale_prices?select=style,size_key,price,special_order,so_widths&limit=5000",
+                {headers: headers()})
+      .then(r => r.ok ? r : sb("/rest/v1/wholesale_prices?select=style,size_key,price,special_order&limit=5000",
+                               {headers: headers()}));
     const [p, e, a] = await Promise.all([
       p0.then(r => r.ok ? r :
         sb("/rest/v1/wholesale_prices?select=style,size_key,price&limit=5000", {headers: headers()})),
@@ -4404,6 +4408,8 @@ async function loadPricing(){
     (await p.json()).forEach(r => {
       pl.price[pnorm(r.style) + "|" + r.size_key] = r.price == null ? null : Number(r.price);
       if(r.special_order === true) pl.so[pnorm(r.style) + "|" + r.size_key] = true;
+      if(Array.isArray(r.so_widths) && r.so_widths.length)
+        pl.soW[pnorm(r.style) + "|" + r.size_key] = r.so_widths.map(Number);
     });
     (await e.json()).forEach(r => { pl.extras[r.key] = Number(r.amount); });
     if(a.ok) (await a.json()).forEach(r => { pl.alias[pnorm(r.order_style)] = pnorm(r.price_style); });
@@ -4470,6 +4476,16 @@ function unitPrice(r){
   if(!core || !hk) return null;
   const v = pl.price[st + "|" + hk + "|" + core];
   if(pl.so && pl.so[st + "|" + hk + "|" + core]) return null;   /* Masonite, 2.44 */
+  /* 22" x 6/8 mirror, 2.52: a slab width the row marks S/O. The slab is the
+     Proliner's stock slab, or else one door's width the way checks() works
+     it out; gidc_so_width does the same in the database. */
+  const soW = pl.soW && pl.soW[st + "|" + hk + "|" + core];
+  if(soW){
+    const t = lc(r.doorType), w = num(r.width), q = doorsFor(r);
+    const slab = r.stdW != null && num(r.stdW) ? num(r.stdW)
+               : (BYPASS_TYPES.indexOf(t) !== -1 || /swing/i.test(t)) ? w : w / q;
+    if(slab && soW.some(x => Math.abs(slab - x) < 0.5)) return null;
+  }
   return (typeof v === "number" && v > 0) ? v : null;
 }
 

@@ -12,11 +12,11 @@ with lines as (
                    then nullif(r ->> 'width', '')::numeric
                    else nullif(r ->> 'width', '')::numeric
                         / greatest(1, coalesce(nullif(r ->> 'qty', '')::numeric, 1)::int) end, 0) - 22) < 0.5)
-select order_ref, customer_name, status, order_total, public.gidc_order_total(o.form) as now_total,
+select o.order_ref, o.customer_name, o.status, o.order_total, public.gidc_order_total(o.form) as now_total,
        count(*) as mirror22_lines,
        string_agg(l.r ->> 'doorStyle' || ' ' || coalesce(l.r ->> 'doorType', '') || ' w' || coalesce(l.r ->> 'width', '') ||
                   ' std' || coalesce(l.r ->> 'stdW', '') || ' h' || coalesce(l.r ->> 'height', ''), '; ') as lines,
        (select count(*) from public.dealer_invoices i where i.order_id = l.id and i.voided_at is null) as invoices
   from lines l join public.dealer_orders o on o.id = l.id
- group by order_ref, customer_name, status, order_total, o.form, l.id
- order by status, order_ref;
+ group by o.order_ref, o.customer_name, o.status, o.order_total, o.form, l.id
+ order by o.status, o.order_ref;
