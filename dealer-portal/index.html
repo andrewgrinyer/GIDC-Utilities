@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.46 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.47 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -1719,6 +1719,10 @@ async function signIn(email, password){
    email_verified_at with email-verification.sql. */
 /* 2.28: measure_tech is the Measure Tech tick (final-measure.sql, 10 Dec) */
 const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at,measure_tech",
+                /* 2.47, Andrew 21 Dec: email-verification.sql has not run, so the
+                   asks with email_verified_at fail and the tick went with them:
+                   a sales login with the tick was told it had no dealer. */
+                "id,name,role,dealer_role,dealer_id,measure_tech",
                 "id,name,role,dealer_role,dealer_id,email_verified_at",
                 "id,name,role,dealer_role,dealer_id", "id,name,role,dealer_id"];
 async function whoami(){

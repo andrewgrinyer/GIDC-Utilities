@@ -518,6 +518,9 @@ not an error, which hid two silent failures. An RPC without
 - The portal order shows the hardware sign off and where the change order stands (form.changeOrder).
 - Tests: sql/tests/change-orders.sh, tests/final-measure-change-order.js, tests/change-order-review.js, tests/change-order-tick.js, tests/sold-order-portal.js.
 
+### Final Measure tick lost at sign in (Andrew 21 Dec): Tools 3.64, portal 2.47
+- profiles has NO email_verified_at on the live database (email-verification.sql has not run). A question naming a missing column is refused, and every fallback without that column also left out measure_tech, so a sales login with the Measure Tech tick had no Final Measure tile and could not sign in to the dealer portal. Both now ask for measure_tech without email_verified_at as the second step. When a column is added to a sign in question, test it with each older column missing. Test: tests/tick-without-verified.js.
+
 ### Final Measure door from the dealer portal (Andrew 19 Dec): portal 2.35, Final Measure 1.30
 - On a Grinyer order made from a sold job (form.fromJob, not a split Part 2, which is not a Final Measure job), each door has an FM button beside its check. Only administrators and Grinyer logins see it; dealers never.
 - It opens finalmeasure.gidc.ca/#order=<order id>&door=<door number> in a popup over the order (an iframe; both sites are gidc.ca, so Final Measure keeps its own sign in there). Open in New Tab gives the same link. Final Measure opens that door, then takes the link off the address.

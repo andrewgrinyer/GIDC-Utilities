@@ -55,6 +55,10 @@
        active              the installer roles
        measure_tech        final-measure.sql (the Measure Tech tick, 10 Dec) */
   var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech',
+             /* Tools 3.64, Andrew 21 Dec: email-verification.sql has not run,
+                so both asks with email_verified_at fail and the tick was lost
+                with them: Final Measure never showed for a sales login. */
+             'id,name,role,dealer_role,active,measure_tech',
              'id,name,role,dealer_role,active,email_verified_at',
              'id,name,role,dealer_role,active', 'id,name,role,active', 'id,name,role'];
   function whoami(step){
