@@ -106,5 +106,15 @@ eq('gdl no P.O.: both sets still read', g2.lines.length, 2);
 const bs = R.ordersBySizes(g2, gOrders.concat(orders), {});
 eq('gdl no P.O.: order found by the openings, picked', [bs[0].order.order_no, bs[0].n, !!bs[0].auto], ['4950', 2, true]);
 eq('elmira: sizes alone never auto pick a 1 line slip', !!(R.ordersBySizes({ lines: [{ ordered: 1, invoiced: 1, description: 'Door 1-3/8 x 2/4 x 8/0 Shaker' }] }, orders, {})[0] || {}).auto, false);
+// 21 Dec: a real Elmira slip with inch marks ("26" x 80"): the line was not read, staff ticked by hand
+const ST = require('fs').readFileSync(require('path').join(__dirname, '..', 'docs', 'receiving-mockup', 'elmira-inch-marks-ocr.txt'), 'utf8');
+const sOrders = [{ access_order_id: 4943, order_no: '4943', last_name: 'CDC Sheehy', first_name: '1630', address1: '1630 Elm', lines: [] }, { access_order_id: 9, last_name: 'CDC Jacobs', first_name: '9405', lines: [] },
+                 { access_order_id: 10, last_name: 'Tennant', first_name: 'John', address1: '13 Desjardins Ave', lines: [] }];
+const st = R.parseText(ST, sOrders);
+eq('inch marks: line read', st.lines.map(l => [l.ordered, l.invoiced, R.parseDesc(l.description).w, R.parseDesc(l.description).h]), [[2, 2, 26, 80]]);
+// 21 Dec (Andrew: hard to find the order): the name and number anywhere in the text, a letter misread forgiven
+const ft = R.findInText(ST.replace('CDC Sheehy 1630', 'CDC Sheahy\n1630'), sOrders);
+eq('whole text: misread name still finds the order', [ft[0].order.order_no, !!ft[0].auto], ['4943', true]);
+eq('whole text: a near name with the wrong number is not picked', !!(R.findInText('P.O. No. CDC Jakobs 1111', sOrders)[0] || {}).auto, false);
 console.log(bad ? `${bad} FAILED` : 'all passed');
 process.exit(bad ? 1 : 0);

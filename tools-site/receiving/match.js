@@ -103,6 +103,8 @@
       out.style = u.slice(0, g.index).replace(/^\s*\d{6,}\w*\s+/, '').replace(/\s+/g, ' ').trim();
       return out;
     }
+    // inch marks: Elmira also writes "Door 1-3/8 x 26" x 80" Flush" (21 Dec, CDC Sheehy slip)
+    u = u.replace(/["\u201c\u201d\u2033]/g, ' ').replace(/\s+/g, ' ');
     var m = /(\d+(?:[-\s]\d+\/\d+)?|\d*\.\d+)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)/.exec(u);
     var rest = u;
     if (m) {
@@ -289,6 +291,51 @@
     return out;
   }
 
+  /* Andrew 21 Dec: the order was hard to find. When the P.O. line does not
+     name an order clearly, look through the WHOLE text read off the photo:
+     an order scores when its last name is there (a letter or two misread is
+     forgiven on longer names), its house number is there, and its dealer
+     code. auto = one clear winner. */
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i]; var low = i;
+      for (j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < low) low = cur[j]; }
+      if (low > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function findInText(text, orders) {
+    var U = String(text || '').toUpperCase();
+    var toks = U.split(/[^A-Z0-9]+/).filter(Boolean), wordSet = {}, numSet = {};
+    toks.forEach(function (t) { if (/^\d+[A-Z]?$/.test(t)) numSet[t] = true; else if (/^[A-Z]{3,}$/.test(t)) wordSet[t] = true; });
+    var words = Object.keys(wordSet), codes = dealerCodes(orders), out = [];
+    (orders || []).forEach(function (o) {
+      var t = norm(o.last_name).split(' '), code = '';
+      if (t.length >= 2 && codes[t[0]]) code = t.shift();
+      var names = t.filter(function (w) { return /^[A-Z]{3,}$/.test(w); });
+      if (!names.length) return;
+      var sc = 0;
+      names.forEach(function (n) {
+        if (wordSet[n]) { sc += 6; return; }
+        var tol = n.length >= 8 ? 2 : n.length >= 5 ? 1 : 0, best = 9;
+        if (tol) words.forEach(function (w) { if (best > 1) { var d = lev(n, w, tol); if (d < best) best = d; } });
+        if (best <= tol) sc += best === 1 ? 4 : 3;
+      });
+      if (!sc) return;
+      var num = code ? String(o.first_name || '').trim().toUpperCase() : houseNo(o.address1);
+      if (num && numSet[num]) sc += 3;
+      if (code && wordSet[code]) sc += 1;
+      out.push({ order: o, score: sc, inText: true });
+    });
+    out.sort(function (a, b) { return b.score - a.score; });
+    if (out.length && out[0].score >= 7 && (out.length < 2 || out[0].score - out[1].score >= 2)) out[0].auto = true;
+    return out;
+  }
+
   /* what the Receive button sends */
   function decisions(m) {
     var panels = [], back = [];
@@ -302,6 +349,6 @@
   }
 
   var api = { norm: norm, dealerCodes: dealerCodes, parsePO: parsePO, findOrders: findOrders, parseDesc: parseDesc,
-              doorsOf: doorsOf, parseText: parseText, ordersBySizes: ordersBySizes, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
+              doorsOf: doorsOf, parseText: parseText, ordersBySizes: ordersBySizes, findInText: findInText, doorName: doorName, sizeText: sizeText, fit: fit, matchSlip: matchSlip, decisions: decisions, frac: frac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcRecv = api;
 })(this);

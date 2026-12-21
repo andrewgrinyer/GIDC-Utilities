@@ -164,6 +164,11 @@ function gotFile(f){
     S.cands = f2.list.slice(0, 8);
     S.order = S.cands.length && S.cands[0].score >= 6 && (S.cands.length < 2 || S.cands[1].score < S.cands[0].score) ? S.cands[0].order : null;
     S.bySize = false;
+    if (!S.order) {   // P.O. not clear: look for an order's name and number anywhere on the slip (Andrew 21 Dec)
+      var ft = R.findInText(S.read.text, S.orders);
+      if (ft.length && ft[0].auto) S.order = ft[0].order;
+      var seen0 = {}; S.cands = ft.slice(0, 4).concat(S.cands).filter(function(c){ return seen0[c.order.access_order_id] ? false : (seen0[c.order.access_order_id] = true); }).slice(0, 8);
+    }
     if (!S.order) {   // P.O. not read (or not clear): find the order by the sizes on the slip
       var bs = R.ordersBySizes(S.read, S.orders, S.received);
       if (bs.length && bs[0].auto) { S.order = bs[0].order; S.bySize = true; }
