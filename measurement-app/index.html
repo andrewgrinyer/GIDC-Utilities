@@ -5962,6 +5962,12 @@ function sizeCheckRaw(op, o, msrp){
     if(bk){ need = res.bifold.w; list = BIFOLD_COLS; }      // 2.99.17: a Yes on the sheet, at its own width
     if(!list){ so(L.name + ' bifolds are 6\'8", 7\'0" and 8\'0" only'); return res; }
   }
+  /* 2.99.26, Andrew 21 Dec: 22" x 6'8" mirror doors are special order, so
+     the line prices S/O like any special order door (the dealer portal does
+     the same from 2.52) */
+  if(h === 80 && MIRROR_22_SO.indexOf(style) >= 0 && Math.abs(need - 22) < 0.5){
+    so('22" x 6\'8" mirror doors are special order'); return res;
+  }
   if(BYPASS_TYPES.indexOf(type) >= 0){
     if(w > BYPASS_OPEN_MAX + 0.01){ so('Bypass openings go up to ' + BYPASS_OPEN_MAX + '"'); return res; }
     if(need > BYPASS_PANEL_MAX + 0.01){
@@ -5995,6 +6001,7 @@ function sizeCheckRaw(op, o, msrp){
   }
   return res;
 }
+const MIRROR_22_SO = ['1 Lite Mirror', '1 Lite Mirror Double Sided', 'DSM Mirror Shaker Cut'];
 const SIZE_WORD = {ok:'Stock', check:'Check', so:'Special order', none:'Not checked'};
 // 2.99.17: a bifold width the style does not come in is Not available (red, like special order, price N/A)
 const sizeWord = z => z.na ? 'Not available' : SIZE_WORD[z.status];
@@ -10711,6 +10718,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.25 · 21 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.26 · 21 Dec 2026</div>
 </body>
 </html>

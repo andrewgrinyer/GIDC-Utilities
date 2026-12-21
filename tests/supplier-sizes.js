@@ -37,6 +37,11 @@ const CASES = [
   ['2.99.17: bifold 36 1/2 takes the 36 unit, Stock on the sheet', 'Bifold', '1.375 Hollow', 'Kingston', 36.5, 80, 1, 'ok'],
   ['Lynden bifold at 7\'0" is stock (Andrew 19 Nov, in the price list)', 'Bifold', '1.375 Hollow', 'Kingston', 30, 84, 1, 'ok'],
   ['2.99.17: Kingston bifold at 8\'0" is Call on the sheet: special order', 'Bifold', '1.375 Hollow', 'Kingston', 30, 96, 1, 'so', 'longer lead'],
+  // 2.99.26, Andrew 21 Dec: 22" x 6'8" mirror doors are special order
+  ['2.99.26: mirror 22 x 80 is special order', 'Single Swing', '1.375 Solid', '1 Lite Mirror', 22, 80, 1, 'so', 'mirror doors are special order'],
+  ['2.99.26: double sided mirror 22 x 80 is special order', 'Single Swing', '1.375 Solid', '1 Lite Mirror Double Sided', 22, 80, 1, 'so', 'mirror doors are special order'],
+  ['2.99.26: mirror 24 x 80 is not', 'Single Swing', '1.375 Solid', '1 Lite Mirror', 24, 80, 1, 'ok'],
+  ['2.99.26: mirror 22 x 84 is not', 'Single Swing', '1.375 Solid', '1 Lite Mirror', 22, 84, 1, 'ok'],
   ['Masonite 36 x 80', 'Single Swing', '1.375 Hollow', 'Riverside', 36, 80, 1, 'ok'],
   ['Masonite 40 wide', 'Single Swing', '1.375 Hollow', 'Riverside', 40, 80, 1, 'so'],
   ['Masonite 7\'0" select style', 'Single Swing', '1.375 Hollow', 'Livingston', 30, 84, 1, 'ok'],
