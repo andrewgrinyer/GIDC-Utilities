@@ -6,6 +6,7 @@
 <title>QuickBooks Connection · GIDC</title>
 <!--
   GIDC QuickBooks Connection (Tools 3.52, 3.53 sample dealer invoice, Andrew 20 Dec 2026)
+  Tools 3.65: Disconnect QuickBooks button (Intuit questionnaire).
   Tools 3.62 (Andrew 21 Dec, "build this out in full"): Automatic GIDC
   Invoices switch with its first sold date, Projects To Make (each invoice
   waiting for the office's project, with the exact name to copy), and the
@@ -91,18 +92,29 @@ function drawStatus(){
   h += '<div class="row" style="margin-top:14px">' +
     '<button class="b" id="connect"' + (st.keys && !S.busy ? '' : ' disabled') + '>' + (st.connected ? 'Connect QuickBooks Again' : 'Connect QuickBooks') + '</button>' +
     (st.connected ? '<button class="b alt" id="doscan"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Working…' : 'Scan The Company') + '</button>' : '') +
+    (st.connected ? '<button class="b alt" id="dodisc"' + (S.busy ? ' disabled' : '') + '>Disconnect QuickBooks</button>' : '') +
     (st.connected && st.env === 'sandbox' ? '<button class="b alt" id="dotest"' + (S.busy ? ' disabled' : '') + '>Make A Sample Dealer Invoice</button>' : '') +
     '</div>';
   el.innerHTML = h;
   var c = document.getElementById('connect'); if (c) c.onclick = connect;
   var s = document.getElementById('doscan'); if (s) s.onclick = doScan;
   var t = document.getElementById('dotest'); if (t) t.onclick = doTest;
+  var x = document.getElementById('dodisc'); if (x) x.onclick = doDisconnect;
 }
 
 function connect(){
   S.busy = true; drawStatus();
   fn({ action: 'start', return_to: location.origin + location.pathname })
     .then(function(j){ location.href = j.url; })
+    .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
+}
+/* Tools 3.65: Disconnect revokes the connection at Intuit and removes it here.
+   Nothing reaches QuickBooks again until Connect QuickBooks is pressed. */
+function doDisconnect(){
+  if (!confirm('Disconnect QuickBooks? No invoices are made or moved until it is connected again.')) return;
+  S.busy = true; drawStatus();
+  fn({ action: 'disconnect' })
+    .then(function(){ S.busy = false; S.st.connected = null; drawStatus(); note('good', 'QuickBooks is disconnected.'); })
     .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
 }
 function doScan(){
