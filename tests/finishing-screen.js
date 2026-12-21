@@ -99,6 +99,12 @@ function rest(url, body) {
   ok((await focused()) === 'scanbox', 'cursor is in Ready to scan on load');
   await page.click('h1, header, body', { position: { x: 5, y: 5 } }).catch(() => {});
   ok((await focused()) === 'scanbox', 'cursor back in Ready to scan after a tap elsewhere');
+  // Tools 3.63: nothing a touch lands on may open the iPad keyboard
+  const editable = () => page.evaluate(() => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); });
+  ok((await page.$$('input, textarea, [contenteditable]')).length === 0, 'no text box on the page, so no keyboard');
+  for (const t of ['sand', 'prime', 'final', 'paint', 'qc', 'sand']) { await page.tap(`[data-tab="${t}"]`); await page.waitForTimeout(100); if (await editable()) ok(false, 'a touch on ' + t + ' put the cursor in a text box'); }
+  await page.tap('#scanbox');
+  ok(!(await editable()), 'touching the tabs and the scan box never puts the cursor in a text box');
   ok((await page.textContent('#n-sand')) === '12', 'Initial Sand tab counts 12 doors');
 
   // initial sand: scan, tap, already, junk, not cut
@@ -112,21 +118,21 @@ function rest(url, body) {
   await page.keyboard.type(String(s[7])); await page.keyboard.press('Tab'); await page.waitForTimeout(700);
   ok(/initial sanded/.test(await toast()) && /4D|already/.test(await toast()), 'a scan ending in Tab works: ' + await toast());
   ok(await page.evaluate(() => document.activeElement.id) === 'scanbox', 'after a Tab scan the scan box still has the keys');
-  ok((await page.inputValue('#scanbox')) === '', 'the scan box is empty after a scan');
+  ok((await page.textContent('#scanbox')) === '', 'the scan box is empty after a scan');
   // a scanner that sends no end key at all: the burst stopping ends the scan
   await page.click(`[data-door="${s[0]}"]`); await page.waitForTimeout(700);   // take 1A back
   await page.keyboard.type(String(s[0])); await page.waitForTimeout(700);
-  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'a scan with no Enter or Tab still goes through and clears: ' + await toast());
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.textContent('#scanbox')) === '', 'a scan with no Enter or Tab still goes through and clears: ' + await toast());
   // two scans back to back never run together
   await page.keyboard.type(String(s[1])); await page.keyboard.press('Tab'); await page.keyboard.type(String(s[2])); await page.keyboard.press('Tab'); await page.waitForTimeout(900);
   ok(/already/.test(await toast()) && /3A|Door 3/.test(await toast()), 'two scans in a row stay apart: ' + await toast());
   // keys passed on slowly (an iPad) with no end key still make a scan
   await page.click(`[data-door="${s[3]}"]`); await page.waitForTimeout(700);
   await page.keyboard.type(String(s[3]), { delay: 90 }); await page.waitForTimeout(1000);
-  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.inputValue('#scanbox')) === '', 'slow keys, no end key: still a scan after a short pause: ' + await toast());
+  ok(/initial sanded/.test(await toast()) && !/already/.test(await toast()) && (await page.textContent('#scanbox')) === '', 'slow keys, no end key: still a scan after a short pause: ' + await toast());
   // typing slowly by hand is not taken as a scan until Enter
   await page.keyboard.type('12', { delay: 250 }); await page.waitForTimeout(400);
-  ok((await page.inputValue('#scanbox')) === '12', 'slow typing waits in the box');
+  ok((await page.textContent('#scanbox')) === '12', 'slow typing waits in the box');
   await page.keyboard.press('Enter'); await page.waitForTimeout(600);
   await scan('abc');
   ok(/not a sticker/.test(await toast()), 'junk is refused');
@@ -193,9 +199,11 @@ function rest(url, body) {
   ok(/not painted yet/.test(await toast()), 'a final sanded door cannot pass QC: ' + await toast());
   await page.click('[data-open="7103"]'); await page.waitForTimeout(300);
   await page.click(`[data-fail="${w[1]}"]`); await page.waitForTimeout(200);
+  await page.tap('#why'); ok(await editable(), 'the fail card note can still be typed in');
   await page.fill('#why', 'run on edge');
   await shot('8-qc-fail-card.png');
   await page.click('[data-go]'); await page.waitForTimeout(800);
+  ok(!(await editable()), 'after the fail card the keyboard has nothing to stay open on');
   ok(/sent back to repaint/.test(await toast()), 'fail to repaint: ' + await toast());
   ok(/REPAINT: run on edge/.test(await page.textContent('.grid')), 'tile shows REPAINT with the note');
   await shot('9-qc-built.png');
