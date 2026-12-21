@@ -468,7 +468,6 @@ function renderDrawing(side, o, it){
     [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
       .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
   if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
-  info += '<div><button class="stkbtn" data-stk1="' + side + '" data-key="' + it.key + '">Print This Sticker</button></div>';
   info += misBox(side, it) + boreBox(side, it);
   if (it.kind === 'trim') {
     var d = doneOf(it);
@@ -490,8 +489,7 @@ function renderDrawing(side, o, it){
     return;
   }
   var svg = ourSheet(o, l);
-  box.innerHTML = '<div class="col">' + boreBar(it) + '<div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) +
-    '<div class="note">Drawn by this screen from Access: finished panel sizes' + (inList(BYPASS, l.type_id) ? (finger(l) ? ', Finger Pull ' + finger(l) + ' holes' : ', no handle holes (handle is not a finger pull)') : '') + '.</div></div>';
+  box.innerHTML = '<div class="col">' + boreBar(it) + '<div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) + '</div>';
 }
 
 /* Andrew 18 Dec: a photo of the door style beside the drawing, so the
