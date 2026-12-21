@@ -413,11 +413,9 @@ async function dealerCheck(recs: any[]) {
   for (const rec of recs ?? []) {
     try {
       const { customer, project, projectName } = await dealerInvoiceBody(c, rec, L);
-      // retail (CAD) and dealer (USD) invoices keep separate number series in
-      // the real books, so only a dealer invoice in the same currency is a clash
-      const cur = String(rec.currency || "USD").toUpperCase();
-      const dup = rec.invoice_no ? ((await q1(c, `select * from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [])
-        .filter((x: any) => String(x.CurrencyRef?.value ?? "").toUpperCase() === cur) : [];
+      // real books: the number is given at send time from the shared run, so
+      // only the TEST company checks the typed number
+      const dup = rec.invoice_no && ENV === "sandbox" ? (await q1(c, `select Id from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [] : [];
       out.push({ order_id: rec.order_id, ok: !dup.length, customer: customer?.DisplayName,
         project: project?.DisplayName ?? null, expected_project: projectName,
         problem: dup.length ? `Invoice ${rec.invoice_no} is already in QuickBooks.` : null });
@@ -438,8 +436,10 @@ async function dealerSend(ids: string[]) {
     if (rec.qbo_id && rec.qbo_env === ENV) { out.push({ id: rec.id, ok: true, qbo_doc: rec.qbo_doc, already: true }); continue; }
     try {
       const { body, project, projectName } = await dealerInvoiceBody(c, rec, L);
+      // real books: the next number of the shared run, put on the record too
+      if (ENV === "production") body.DocNumber = await claimNumber(c);
       const inv = (await qboPost(c, "invoice", body)).Invoice;
-      const upd = { qbo_id: inv.Id, qbo_env: ENV, qbo_doc: inv.DocNumber, qbo_customer_ref: inv.CustomerRef?.value,
+      const upd = { qbo_id: inv.Id, qbo_env: ENV, qbo_doc: inv.DocNumber, ...(ENV === "production" && inv.DocNumber ? { invoice_no: inv.DocNumber } : {}), qbo_customer_ref: inv.CustomerRef?.value,
         qbo_project: project ? null : projectName, qbo_sent_at: new Date().toISOString(), qbo_error: null };
       await dbWrite("PATCH", `dealer_invoices?id=eq.${rec.id}`, upd);
       out.push({ id: rec.id, ok: true, qbo_doc: inv.DocNumber, total: inv.TotalAmt, on_project: Boolean(project) });
@@ -720,14 +720,28 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
 // ---- GIDC retail for real: one invoice per sold job (Andrew 20 and 21 Dec) ---
 // The invoice of the signed contract (job.data.qboInvoice, or sent by the
 // Quotation Utility's catch up) goes in once; qbo_retail_invoices remembers it.
-// Andrew 21 Dec: retail keeps its own number series, the next after the
-// highest CAD invoice; dealers keep the numbers from the pallet (USD).
-async function nextRetailNumber(c: Conn) {
-  const recent = (await q1(c, "select * from Invoice orderby MetaData.CreateTime desc maxresults 200")).Invoice ?? [];
-  const nos = recent.filter((x: any) => x.CurrencyRef?.value === "CAD" && /^\d+$/.test(String(x.DocNumber ?? "")))
-    .map((x: any) => Number(x.DocNumber));
-  if (!nos.length) throw new Error("No numbered CAD invoice found to follow; the next retail number is unknown.");
-  return String(Math.max(...nos) + 1);
+// Andrew 21 Dec: retail and dealer invoices share ONE run of numbers ("dealer
+// invoice numbers should follow in succession with the retail invoices"). The
+// floor is the highest plain number in QuickBooks plus one; the database hands
+// numbers out under a lock so two made at once never share one.
+async function highestNumber(c: Conn) {
+  const recent = (await q1(c, "select * from Invoice orderby MetaData.CreateTime desc maxresults 300")).Invoice ?? [];
+  const nos = recent.map((x: any) => String(x.DocNumber ?? "")).filter((x: string) => /^\d{1,9}$/.test(x)).map(Number);
+  if (!nos.length) throw new Error("No numbered invoice found in QuickBooks to follow on from.");
+  return Math.max(...nos);
+}
+async function claimNumber(c: Conn) {
+  const floor = (await highestNumber(c)) + 1;
+  const r = await call("db claim number", `${SB_URL}/rest/v1/rpc/qbo_claim_numbers`, { method: "POST", headers: svc,
+    body: JSON.stringify({ p_env: ENV, p_floor: floor, p_count: 1 }) });
+  if (!r.ok) throw new Error(`The next invoice number could not be taken (${r.status}). Is sql/qbo-connect.sql installed?`);
+  return String(await r.json());
+}
+async function nextNumber() {
+  const c = await accessToken();
+  const floor = (await highestNumber(c)) + 1;
+  const row = (await dbGet(`qbo_numbers?env=eq.${ENV}&select=last_no`))[0];
+  return { next: Math.max(floor, Number(row?.last_no ?? 0) + 1) };
 }
 async function retailSend(userId: string, jobId: string, given?: any) {
   if (!jobId) throw new Error("Which job?");
@@ -746,7 +760,7 @@ async function retailSend(userId: string, jobId: string, given?: any) {
   try {
     const L = await lookups(c);
     let docNumber: string | undefined;
-    if (ENV === "production") docNumber = await nextRetailNumber(c);
+    if (ENV === "production") docNumber = await claimNumber(c);
     if (ENV === "sandbox") {            // test numbers never take one the real books will want
       const base = `T${job.access_order_no ?? job.id.slice(0, 8)}`;
       const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
@@ -1111,6 +1125,7 @@ Deno.serve(async (req) => {
       u.searchParams.set("state", state);
       return json({ url: u.toString() });
     }
+    if (body.action === "next_number") return json({ ok: true, ...(await nextNumber()) });
     if (body.action === "disconnect") return json({ ok: true, ...(await disconnect()) });
     if (body.action === "scan") return json({ ok: true, scan: await scan(userId) });
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
