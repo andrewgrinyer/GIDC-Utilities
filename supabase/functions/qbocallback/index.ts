@@ -303,6 +303,8 @@ async function findProject(c: Conn, parentId: string, projectName: string) {
 
 // One dealer_invoices row into a QuickBooks invoice body. Throws a plain
 // sentence naming everything missing, so the preview can say it.
+// "JUNker 5661" as the dealer typed it reads "Junker 5661"
+const jobTitle = (po: string) => String(po ?? "").trim().toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
 async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean; address?: any } = {}) {
   const problems: string[] = [];
   let cust = await findCustomer(c, rec.customer);
@@ -367,6 +369,8 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
     CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
     GlobalTaxCalculation: "TaxExcluded",
     PrivateNote: `GIDC dealer portal. PO ${po}${rec.pallet_name ? `, pallet ${rec.pallet_name}` : ""}.`.slice(0, 4000),
+    // Andrew 21 Dec: no projects, so the job name is printed on the invoice instead
+    ...(po ? { CustomerMemo: { value: `Job: ${jobTitle(po)}` } } : {}),
     Line: lines,
     ...(term ? { SalesTermRef: { value: term.Id } } : {}),
     ...(cust.BillAddr ? { BillAddr: named(cust.BillAddr) } : {}),
