@@ -49,12 +49,14 @@
   function sheet(o, body) {
     // Andrew 21 Dec: drawings bigger on screen. The order and door details are a
     // compact header (the side panel shows them too), so the doors get the room.
-    var SH = 905, shift = o.bigNote ? 115 : 150, h = '';
+    var shift = o.bigNote ? 115 : 150, h = '';
+    var SH = o.sheetBottom ? Math.min(905, Math.max(600, o.sheetBottom - shift)) : 905;
     h += '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 ' + SH + '" width="850" height="' + SH + '" font-family="Segoe UI, Arial, sans-serif">';
     h += '<rect width="850" height="' + SH + '" fill="#fff"/>';
     var line1 = String(o.project || '') + '   ·   ' + String(o.doorName || '');
-    h += '<text x="30" y="34" font-size="26" font-weight="800"' + (line1.length * 26 * 0.55 > 560 ? ' textLength="560" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(line1) + '</text>';
-    h += '<text x="820" y="34" font-size="18" font-weight="700" text-anchor="end">Job ' + esc(o.job) + ' · Cut ' + esc(o.cutDate) + '</text>';
+    var jobTxt = 'Job ' + String(o.job || '') + ' · Cut ' + String(o.cutDate || ''), jobW = Math.min(jobTxt.length * 18 * 0.55, 300);
+    h += '<text x="30" y="34" font-size="26" font-weight="800"' + fitW(line1, 26, 790 - jobW - 24) + '>' + esc(line1) + '</text>';
+    h += '<text x="820" y="34" font-size="18" font-weight="700" text-anchor="end"' + fitW(jobTxt, 18, 300) + '>' + esc(jobTxt) + '</text>';
     var line2 = [o.location, o.blank ? 'Blank ' + o.blank : ''].filter(Boolean).join('   ·   ');
     h += '<text x="30" y="62" font-size="19"' + (line2.length * 19 * 0.52 > 790 ? ' textLength="790" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(line2) + '</text>';
     // the CNC loading banner Andrew asked for on every drawing
@@ -97,7 +99,7 @@
     area = area || { w: 720, h: 560, y: 330 };
     var total = widths.reduce(function (a, b) { return a + b; }, 0) + gapIn * (widths.length - 1);
     var k = Math.min(area.w / total, area.h / height);
-    var x = 425 - total * k / 2, y = area.y;
+    var x = (area.cx || 425) - total * k / 2, y = area.y;
     var boxes = widths.map(function (w) { var b = { x: x, y: y, w: w * k, h: height * k }; x += (w + gapIn) * k; return b; });
     return { k: k, boxes: boxes };
   }
@@ -113,7 +115,7 @@
     var fin = r.cuts.map(function (c) { return facP - c.left - c.right; });
     var finalW = o.factoryW - r.off;
     var T = trimOf(o);
-    var L = layout(fin.map(function () { return facP; }), o.height, n === 4 ? 2.5 : 3, T ? { w: 720, h: 370, y: 495 } : { w: 720, h: 510, y: 365 });
+    var L = layout(fin.map(function () { return facP; }), o.height, n === 4 ? 2.5 : 3, T ? { w: 720, h: 360, y: 507 } : { w: 720, h: 510, y: 365 });
     var b = DEFS;
     if (T) b += trimViews(o, T, L);
     L.boxes.forEach(function (bx, i) {
@@ -153,7 +155,7 @@
     // o: doors 2|3|4, panelW, height, finger: 'Round'|'Square'|null
     var n = o.doors, letters = o.letters || 'ABCDEFGH'.slice(0, n).split('');
     var T = trimOf(o);
-    var L = layout(letters.map(function () { return o.panelW; }), o.height, 3, T ? { w: 600, h: (T.strip > 0 ? 380 : 450), y: 520 } : { w: 720, h: 600, y: 330 });
+    var L = layout(letters.map(function () { return o.panelW; }), o.height, 3, T ? { w: 600, h: (T.strip > 0 ? 370 : (T.bumpL > 0 || T.bumpR > 0 ? 440 : 470)), y: 532 } : { w: 740, h: 630, y: 330, cx: 445 });
     var b = DEFS, k = L.k;
     if (T) b += trimViews(o, T, L);
     L.boxes.forEach(function (bx, i) {
@@ -200,7 +202,11 @@
     var first = L.boxes[0];
     b += dim(first.x - 26, first.y, first.x - 26, first.y + first.h, frac(o.height) + ' finished height', { bold: true, size: 16 });
     var fnote = (o.finger ? 'Finger Pull ' + o.finger + ': 2 1/8" bore, centre 36" from the bottom, 2 3/8" in from the edge.' : (o.midPulls ? 'Middle door only: 2 1/8" bore, centre 36" from the bottom, 2 3/8" in from each edge.' : 'Handle: None. No holes.')) + (o.midPulls ? '  MIDDLE DOOR FINGER PULLS BOTH SIDES.' : '');
-    b += '<text x="40" y="' + (T ? 1040 : 1010) + '" font-size="21" font-weight="700"' + fitLen(fnote, 21) + '>' + esc(fnote) + '</text>';
+    // a wide set (3 or 4 wide doors) is limited by the width: end the sheet under the
+    // doors, so the screen shows it bigger instead of leaving white space below
+    var fy = T ? 1040 : Math.min(1010, first.y + first.h + 64);
+    if (!T) o.sheetBottom = fy + 22;
+    b += '<text x="40" y="' + fy + '" font-size="21" font-weight="700"' + fitLen(fnote, 21) + '>' + esc(fnote) + '</text>';
     return sheet(o, b);
   }
 
@@ -222,20 +228,20 @@
     if (t.valance > 0) {
       var vh = t.valanceH || 0, vt = t.valanceT || 0.5, pl = t.valance - PINE_SHORT;
       // PLAN VIEW, from above: the valance face in front, the pine behind it
-      var top = 296, x0 = 70, w = 520, kk = w / t.valance, depth = 46;   // depth drawn bigger than scale so it reads
-      b += lbl(x0, top - 22, (t.title || 'VALANCE') + '  PLAN VIEW (from above)', 18);
+      var top = 310, x0 = 70, w = 520, kk = w / t.valance, depth = 46;   // depth drawn bigger than scale so it reads
+      b += lbl(x0, top - 22, (t.title || 'VALANCE') + '  PLAN VIEW (from above)', 18).replace('y="' + (top - 22) + '"', 'y="' + (top - 16) + '"');
       var pin = PINE_SHORT / 2 * kk;
       b += '<rect x="' + (x0 + Math.max(pin, 4)) + '" y="' + (top + 10) + '" width="' + (w - 2 * Math.max(pin, 4)) + '" height="' + depth + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
       b += '<rect x="' + x0 + '" y="' + (top + 10 + depth) + '" width="' + w + '" height="12" fill="#fff" stroke="#000" stroke-width="2"/>';
       b += lbl(x0 + w / 2, top + 10 + depth / 2 + 5, 'PINE 3/4" x 3 1/2" · ' + frac(pl) + ' (1/4" shorter)', 17, 'middle', '#6b4f1d');
       b += dim(x0, top + 10 + depth + 46, x0 + w, top + 10 + depth + 46, (t.title || 'VALANCE') + ' ' + frac(t.valance), { bold: true, size: 15 });
       if (t.buildDown) b += lbl(x0 + w / 2, top + 10 + depth + 70, 'UNDER THE PINE: two 2x4s (1 1/2" x 3 1/2") stacked, ' + frac(pl) + ' each', 17, 'middle', '#6b4f1d');
-      b += '<text x="' + (x0 + 2) + '" y="' + (top + 4) + '" font-size="18" fill="#6b4f1d">1/8" each end</text>';
-      b += dim(x0 + w + 30, top + 10, x0 + w + 30, top + 10 + depth, '3 1/2"', { size: 18, bold: true, noScale: true });
+      b += '<text x="' + (x0 + w) + '" y="' + (top + 4) + '" font-size="18" fill="#6b4f1d" text-anchor="end">1/8" short each end</text>';
+      b += dim(x0 + w + 44, top + 10, x0 + w + 44, top + 10 + depth, '3 1/2"', { size: 18, bold: true, noScale: true });
       // SIDE VIEW (end on): an L, pine flat on top behind the face
       var stopFace = t.face === 'stop';
-      var sx = stopFace ? 660 : 680, sy = 300, s2 = stopFace ? 32 : 16;   // px per inch; the mini valance is small, so drawn bigger
-      b += lbl(sx - 30, top - 22, 'SIDE VIEW', 18);
+      var sx = 704, sy = 314, s2 = stopFace ? 24 : 16;   // px per inch; the mini valance is small, so drawn bigger
+      b += lbl(sx - 30, top - 16, 'SIDE VIEW', 18);
       var fx2 = sx + vt * s2, fb = sy + vh * s2, ch = Math.min(vt * s2 * 0.6, 5);
       if (stopFace) {
         // Andrew 20 Dec: bifold top mini valance = a door stop (11 mm x 1 1/4") as the face,
@@ -247,24 +253,28 @@
         // the face board, with the small chamfer on its bottom front edge (Andrew's photo)
         b += '<path d="M' + sx + ',' + sy + ' L' + fx2 + ',' + sy + ' L' + fx2 + ',' + fb + ' L' + (sx + ch) + ',' + fb + ' L' + sx + ',' + (fb - ch) + ' Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/>';
         b += '<line x1="' + (sx - 2) + '" y1="' + (fb - 2) + '" x2="' + (sx - 34) + '" y2="' + (fb + 22) + '" stroke="#555" stroke-width="1"/>';
-        b += '<text x="' + (sx - 36) + '" y="' + (fb + 34) + '" font-size="18" fill="#555" text-anchor="end">small chamfer</text>';
+        b += '<text x="' + (sx - 36) + '" y="' + (fb + 30) + '" font-size="18" fill="#555" text-anchor="end">small chamfer</text>';
       }
       b += '<rect x="' + (sx + vt * s2) + '" y="' + sy + '" width="' + (PINE_W * s2) + '" height="' + (PINE_T * s2) + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
       if (t.buildDown) {
         // Andrew 20 Dec: Oversized Valance Build Down = the 7 1/4" oversize valance,
         // two 2x4s (1 1/2" x 3 1/2") stacked flat under the pine, behind the face
         for (var j = 0; j < 2; j++) b += '<rect x="' + (sx + vt * s2) + '" y="' + (sy + (PINE_T + 1.5 * j) * s2) + '" width="' + (3.5 * s2) + '" height="' + (1.5 * s2) + '" fill="#e9d2a6" stroke="#8a6a2f" stroke-width="1.5"/>';
-        b += '<text x="' + (sx + (vt + 3.5) * s2 + 6) + '" y="' + (sy + (PINE_T + 1.5) * s2 + 5) + '" font-size="19" fill="#6b4f1d" font-weight="700">2 x 2x4</text>';
+        b += '<text x="' + (sx + (vt + 3.5) * s2 + 6) + '" y="' + (sy + (PINE_T + 1.5) * s2 + 5) + '" font-size="18" fill="#6b4f1d" font-weight="700">2 x 2x4</text>';
       }
-      b += dim(sx - 12, sy, sx - 12, sy + vh * s2, frac(vh), { size: 19, bold: true, noScale: true });
-      var dy = stopFace ? fb + 38 : sy + (PINE_T + (t.buildDown ? 3 : 0)) * s2 + 26;
+      if (stopFace) {
+        // too short for a dimension line: the height is written beside it
+        b += '<text x="' + (sx - 10) + '" y="' + (sy + vh * s2 / 2 + 7) + '" font-size="19" font-weight="700" fill="#d00000" text-anchor="end">' + frac(vh) + '</text>';
+      } else b += dim(sx - 12, sy, sx - 12, sy + vh * s2, frac(vh), { size: 19, bold: true, noScale: true });
+      var dy = stopFace ? fb + 52 : Math.max(sy + (PINE_T + (t.buildDown ? 3 : 0)) * s2 + 40, fb + 36);
       b += dim(sx + vt * s2, dy, sx + (vt + PINE_W) * s2, dy, '3 1/2"', { size: 18, bold: true, noScale: true });
       b += '<text x="' + (sx + (vt + PINE_W) * s2 + 6) + '" y="' + (sy + 11) + '" font-size="19" font-weight="700" fill="#d00000">3/4"</text>';
-      b += stopFace ? '<text x="' + (fx2 + 2) + '" y="' + (fb + 16) + '" font-size="19" font-weight="700" fill="#d00000" text-anchor="end">' + (t.valanceTLabel || frac(vt)) + '</text>'
-                    : '<text x="' + (sx + vt * s2 / 2) + '" y="' + (sy + vh * s2 + 16) + '" font-size="19" font-weight="700" fill="#d00000" text-anchor="middle">' + (t.valanceTLabel || frac(vt)) + '</text>';
-      var vName = (t.valanceName || 'Valance') + (stopFace ? '' : ' ' + frac(vh) + ' high'), room = 842 - (sx - 30);
-      b += '<text x="' + (sx - 30) + '" y="' + (sy + vh * s2 + (stopFace ? 64 : 40)) + '" font-size="19" font-weight="700"' + fitW(vName, 19, room) + '>' + esc(vName) + '</text>';
-      if (t.valanceNote) b += '<text x="' + (sx - 30) + '" y="' + (sy + vh * s2 + (stopFace ? 86 : 62)) + '" font-size="18" fill="#555"' + fitW(t.valanceNote, 18, room) + '>' + esc(t.valanceNote) + '</text>';
+      // face thickness, written beside the bottom of the face, clear of the chamfer line
+      b += '<text x="' + (fx2 + 6) + '" y="' + (fb + (stopFace ? 20 : 2)) + '" font-size="19" font-weight="700" fill="#d00000">' + (t.valanceTLabel || frac(vt)) + '</text>';
+      var vName = (t.valanceName || 'Valance') + (stopFace ? '' : ' ' + frac(vh) + ' high'), nx = 604, room = 842 - nx;
+      var ny = Math.max(dy + 28, fb + 54);
+      b += '<text x="' + nx + '" y="' + ny + '" font-size="19" font-weight="700"' + fitW(vName, 19, room) + '>' + esc(vName) + '</text>';
+      if (t.valanceNote && !t.buildDown) b += '<text x="' + nx + '" y="' + (ny + 22) + '" font-size="18" fill="#555"' + fitW(t.valanceNote, 18, room) + '>' + esc(t.valanceNote) + '</text>';
     }
     // bump stops either side of the doors, to the same scale as the doors
     var bw = Math.max(PINE_T * k, 9), by = first.y + first.h;
@@ -272,7 +282,7 @@
       if (!(len > 0)) return;
       var x = side === 'L' ? first.x - 70 : last.x + last.w + 70 - bw, h = len * k;
       b += '<rect x="' + x + '" y="' + (by - h) + '" width="' + bw + '" height="' + h + '" fill="#f3e3c3" stroke="#8a6a2f" stroke-width="1.5"/>';
-      var dx = side === 'L' ? x - 14 : x + bw + 26;
+      var dx = side === 'L' ? x - 14 : x + bw + 46;   // the label sits left of a vertical line, so keep it off the stop
       b += dim(dx, by - h, dx, by, frac(len), { bold: true, size: 15 });
       b += lbl(x + bw / 2, by + 18, 'BUMP STOP ' + (side === 'L' ? 'LEFT' : 'RIGHT'), 18, 'middle', '#6b4f1d');
       b += lbl(x + bw / 2, by + 37, 'pine 3/4" x 3 1/2"', 17, 'middle', '#6b4f1d');
