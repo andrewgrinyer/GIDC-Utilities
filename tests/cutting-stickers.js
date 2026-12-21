@@ -74,7 +74,9 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   for (const w of [1280, 1920, 2560]) {
     await pg.setViewportSize({ width: w, height: Math.round(w * 9 / 16) }); await pg.waitForTimeout(300);
     const bw = await pg.locator('#drawL .borebtn').evaluate(e => e.getBoundingClientRect().width).catch(() => 0);
-    check(bw > 0 && bw <= 112, 'Remove Handle Bore stays small at ' + w + ' wide: ' + Math.round(bw) + ' px');
+    check(bw > 0 && bw <= 102, 'Remove Handle Bore stays small at ' + w + ' wide: ' + Math.round(bw) + ' px');
+    const clip = await pg.locator('#drawL .actrow button').evaluateAll(bs => bs.some(b => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > b.closest('.info').getBoundingClientRect().right + 1));
+    check(!clip, 'no button text clipped at ' + w);
     if (SHOTS) await pg.locator('#drawL .info').screenshot({ path: path.join(SHOTS, 'info-' + w + '.png') });
   }
   await pg.setViewportSize({ width: 1600, height: 1000 });
