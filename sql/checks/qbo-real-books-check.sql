@@ -19,7 +19,7 @@ door_names as (select distinct l->>'name' as n from jobs j, jsonb_array_elements
 select json_build_object(
   'connection', (select json_agg(json_build_object('env', env, 'company', company_name, 'realm', realm_id, 'at', connected_at)) from qbo_connection),
   'scan', (select json_build_object('at', scanned_at, 'env', env, 'company', result->'company'->>'name', 'country', result->'company'->>'country',
-            'prefs', result->'preferences' - 'custom_fields' - 'tax', 'tax_prefs', result->'preferences'->'tax', 'counts', result->'counts') from s),
+            'prefs', (result->'preferences') - 'custom_fields' - 'tax', 'tax_prefs', result->'preferences'->'tax', 'counts', result->'counts') from s),
   'tax_codes', (select json_agg(t->>'name') from s, jsonb_array_elements(s.result->'tax_codes') t where coalesce((t->>'active')::boolean, true)),
   'terms', (select json_agg(t->>'name') from s, jsonb_array_elements(s.result->'terms') t),
   'retail_items_missing', (select json_agg(n) from need_retail where lower(n) not in (select fq from items)),
