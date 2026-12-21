@@ -25,7 +25,7 @@
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
-<script src="drawings.js"></script>
+<script src="drawings.js?v=3.77"></script>
 <script src="door-photos.js"></script>
 <script src="stickers.js"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
@@ -79,6 +79,12 @@ tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done 
 .ban{background:#111;color:#ffd400;font-weight:800;text-align:center;font-size:15px;padding:6px 8px;border-radius:6px}
 .ast{background:#c00000;color:#fff;font-weight:800;text-align:center;font-size:19px;padding:6px;border-radius:6px}
 .sheet{flex:1;min-height:0;border:1px solid #ddd;aspect-ratio:850/1100;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}
+.sheet.ours{aspect-ratio:850/905}
+.sheet{cursor:zoom-in}
+/* Andrew 21 Dec: drawings bigger. Tap a drawing and it fills the whole screen; tap again, Esc or a scan closes it */
+.bigdraw{position:fixed;top:32px;left:0;right:0;bottom:0;z-index:100000;padding:8px;box-sizing:border-box;background:#fff;display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.bigdraw svg,.bigdraw img{height:100%;width:auto;max-width:100%;display:block;object-fit:contain}
+.bigdraw .bdx{position:fixed;top:44px;right:18px;font:700 20px system-ui,sans-serif;background:#111;color:#fff;border-radius:8px;padding:10px 18px}
 .sheet svg,.sheet canvas{width:100%;height:100%;display:block;object-fit:contain}
 /* the photo takes whatever room is left in the column, so it never needs a scroll bar */
 .photo{margin-top:6px;text-align:center;font-weight:700;font-size:14px;flex:1 1 0;min-height:60px;display:flex;flex-direction:column;align-items:center}.photo img{display:block;flex:1 1 0;min-height:0;max-width:100%;max-height:340px;object-fit:contain;margin:0 auto 4px;border:1px solid #ddd;border-radius:6px;background:#fff}.pnote{background:#b91c1c;color:#fff;border-radius:6px;padding:3px 10px;margin-top:3px;font-size:15px}.photo.none{color:#888;font-weight:400}
@@ -507,7 +513,7 @@ function renderDrawing(side, o, it){
     return;
   }
   var svg = ourSheet(o, l);
-  box.innerHTML = '<div class="col">' + boreBar(it) + '<div class="sheet">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) + '</div>';
+  box.innerHTML = '<div class="col">' + boreBar(it) + '<div class="sheet ours">' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) + '</div>';
 }
 
 /* Andrew 18 Dec: a photo of the door style beside the drawing, so the
@@ -707,8 +713,25 @@ function send(code, order, line, panel, part){
     return load();
   }).catch(function(e){ beep(false); toast('bad', e.message); });
 }
+function bigClose(){ var o = document.querySelector('.bigdraw'); if (o) o.remove(); }
+function bigOpen(sh){
+  var svg = sh.querySelector('svg'), cv = sh.querySelector('canvas'), inner = '';
+  if (svg) inner = svg.outerHTML;
+  else if (cv) { try { inner = '<img alt="" src="' + cv.toDataURL('image/png') + '">'; } catch (er) { return; } }
+  else return;
+  bigClose();
+  var o = document.createElement('div'); o.className = 'bigdraw';
+  o.innerHTML = inner + '<div class="bdx">Close &#10005;</div>';
+  document.body.appendChild(o);
+}
+document.addEventListener('click', function(e){
+  if (e.target.closest('.bigdraw')) { bigClose(); return; }
+  var sh = e.target.closest('.sheet');
+  if (sh && !e.target.closest('button,a')) bigOpen(sh);
+});
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape') bigClose(); });
 box.addEventListener('keydown', function(e){
-  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) send(v); }
+  if (e.key === 'Enter') { bigClose(); e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) send(v); }
 });
 // keystrokes anywhere on the page go to the scan box (a scanner is a keyboard)
 document.addEventListener('keydown', function(e){
