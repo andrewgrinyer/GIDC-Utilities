@@ -5,8 +5,10 @@
    copies.
 
    Face ID is a passkey. It belongs to gidc.ca, so one set up opens every
-   site. It is offered on iPhones only: the shop iPads are shared, and a
-   passkey proves who may unlock the device, not who is holding it.
+   site. It is offered on iPhones, and to administrators on their own
+   computer (Windows Hello, or Touch ID on a Mac), so a lost phone does not
+   lock them out. Never on an iPad: the shop ones are shared, and a passkey
+   proves who may unlock the device, not who is holding it.
 
    Nothing here is the lock. The database refuses a login that still owes
    its code (sql/signin-security.sql) whatever page is asking. */
@@ -49,16 +51,21 @@ window.GIDCSignin = (function(){
     return {id: c.id, rawId: b2u(c.rawId), type: c.type, response: out,
             clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {}};
   }
-  var iphone = /iPhone/.test(navigator.userAgent);
-  function canFace(){
-    if(!iphone || !window.PublicKeyCredential || !navigator.credentials) return Promise.resolve(false);
+  var UA = navigator.userAgent, iphone = /iPhone/.test(UA);
+  /* an iPad calls itself a Macintosh, but no Mac has a touch screen */
+  var kind = iphone ? 'Face ID' : /Windows NT/.test(UA) ? 'Windows Hello'
+           : /Macintosh/.test(UA) && !navigator.maxTouchPoints ? 'Touch ID' : '';
+  var here = iphone ? 'phone' : 'computer';
+  /* offering: whether to suggest it. Otherwise a computer shows the button
+     only once it has been set up there. */
+  function canFace(offering){
+    if(!kind || (!iphone && !offering && !ls(OWN)) || !window.PublicKeyCredential || !navigator.credentials) return Promise.resolve(false);
     try{ return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function(){ return false; }); }
     catch(e){ return Promise.resolve(false); }
   }
   function said(e){
-    if(e && e.name === 'NotAllowedError') return new Error('Face ID was cancelled, or is not set up on this phone yet. Use your password.');
-    if(e && e.name === 'InvalidStateError') return new Error('Face ID is already set up on this phone.');
-    if(e && e.code === 'passkey_disabled') return new Error('Face ID is not switched on yet. Use your password.');
+    if(e && e.name === 'NotAllowedError') return new Error(kind + ' was cancelled, or is not set up on this ' + here + ' yet. Use your password.');
+    if(e && e.code === 'passkey_disabled') return new Error(kind + ' is not switched on yet. Use your password.');
     return e;
   }
   function face(){
@@ -69,6 +76,7 @@ window.GIDCSignin = (function(){
         return auth('POST', '/auth/v1/passkeys/authentication/verify', {challenge_id: o.challenge_id, credential: pack(c)}); });
     }).then(function(j){ ls(OWN, '1'); return j; }).catch(function(e){ throw said(e); });
   }
+  /* already there (a Mac shares the iPhone's through iCloud) counts as set up */
   function addFace(){
     var t = C.get().access_token;
     return auth('POST', '/auth/v1/passkeys/registration/options', {}, t).then(function(o){
@@ -78,7 +86,7 @@ window.GIDCSignin = (function(){
         {userVerification: 'required', residentKey: 'required', authenticatorAttachment: 'platform'});
       return navigator.credentials.create({publicKey: p}).then(function(c){
         return auth('POST', '/auth/v1/passkeys/registration/verify', {challenge_id: o.challenge_id, credential: pack(c)}, t); });
-    }).then(function(){ ls(OWN, '1'); }).catch(function(e){ throw said(e); });
+    }).catch(function(e){ if(!e || e.name !== 'InvalidStateError') throw said(e); }).then(function(){ ls(OWN, '1'); });
   }
 
   /* ---- the sheet every question is asked on ---- */
@@ -181,10 +189,11 @@ window.GIDCSignin = (function(){
     return owes(s.access_token).then(function(st){
       return (st.admin && !st.has_code && !st.need && Date.now() > Number(ls(CODELATER) || 0)
         ? setUpCode(s, false).then(function(j){ if(j) keep(Object.assign({user: s.user}, j)); else ls(CODELATER, String(Date.now() + 864e5)); }) : Promise.resolve())
-        .then(canFace).then(function(can){
-          if(!can || !st.face_ok || ls(OWN) || Date.now() < Number(ls(LATER) || 0)) return;
-          return sheet('<h2>Use Face ID next time?</h2><p>Sign in to every Grinyer app by looking at your phone. Only do this on your own phone, never on a shared one.</p>' +
-            '<div class="e" role="alert"></div><button id="go">Set up Face ID</button><button id="no" class="q">Not now</button>',
+        .then(function(){ return canFace(true); }).then(function(can){
+          if(!can || (!iphone && !st.admin) || !st.face_ok || ls(OWN) || Date.now() < Number(ls(LATER) || 0)) return;
+          return sheet('<h2>Use ' + kind + ' next time?</h2><p>' + (iphone ? 'Sign in to every Grinyer app by looking at your phone. Only do this on your own phone, never on a shared one.'
+              : 'Sign in to every Grinyer app from this computer, even if you lose your phone. Only do this on a computer nobody else can unlock.') + '</p>' +
+            '<div class="e" role="alert"></div><button id="go">Set up ' + kind + '</button><button id="no" class="q">Not now</button>',
             {go: function(){ return addFace().then(function(){ return true; }); },
              no: function(){ ls(LATER, String(Date.now() + 14 * 864e5)); return false; }}); }); })
       .catch(function(){ /* an offer never gets in the way */ });
@@ -200,7 +209,7 @@ window.GIDCSignin = (function(){
     function same(j){ if(old && old.user && j.user && j.user.id !== old.user.id) throw new Error('That is a different login. Press Someone else.'); return done(j).then(function(){ return true; }); }
     busy = canFace().then(function(can){
       return sheet('<h2>Sign in again</h2><p>' + esc(why || 'You have been signed out. Your work on this page is still here.') + '</p>' +
-        (can ? '<button id="fc" class="q">Sign in with Face ID</button>' : '') +
+        (can ? '<button id="fc" class="q">Sign in with ' + kind + '</button>' : '') +
         '<label for="gidc-u">Email or sign in name</label><input id="gidc-u" autocapitalize="none" autocorrect="off" autocomplete="username" value="' + esc(show) + '">' +
         '<label for="gidc-p">Password</label><input id="gidc-p" type="password" autocomplete="current-password"><div class="e" role="alert"></div>' +
         '<button id="go">Sign in</button><button id="no" class="q">Someone else</button>',
@@ -235,7 +244,7 @@ window.GIDCSignin = (function(){
   function button(before, then, fail){
     canFace().then(function(can){
       if(!can || !before || !before.parentNode || before.parentNode.querySelector('.gidc-face')) return;
-      style(); var b = document.createElement('button'); b.type = 'button'; b.className = 'gidc-face'; b.textContent = 'Sign in with Face ID';
+      style(); var b = document.createElement('button'); b.type = 'button'; b.className = 'gidc-face'; b.textContent = 'Sign in with ' + kind;
       b.style.margin = '0 0 14px';
       b.addEventListener('click', function(e){ e.stopPropagation(); b.disabled = true;
         face().then(done).then(then).catch(function(x){ b.disabled = false; fail(x); }); });

@@ -47,12 +47,14 @@ const server = http.createServer((q, r) => { let raw = ''; q.on('data', c => raw
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15';
+const PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
 const SITES = {tools: ['tools-site/', '#si-u', '#si-p', '#si-go', '#grid.show'], measurement: ['measurement-app/', '#si-u', '#si-p', '[data-signin]', '#app:has-text("No jobs yet")'],
   final: ['final-measure/', '#em', '#pw', '[data-signin]', '.v-list'], dealer: ['dealer-portal/', '#si-u', '#si-p', '#si-go', 'text=Sign out']};
 (async () => {
   await new Promise(ok => server.listen(0, ok)); origin = 'http://localhost:' + server.address().port;
   let browser; const launch = () => chromium.launch(process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: 'chrome'});
-  const open = async (site, ua, w, h) => { const c = await browser.newContext({userAgent: ua || IPHONE, viewport: {width: w || 390, height: h || 844}, deviceScaleFactor: 2, serviceWorkers: 'block'});
+  const open = async (site, ua, w, h) => { const c = await browser.newContext({userAgent: ua || IPHONE, viewport: {width: w || 390, height: h || 844}, deviceScaleFactor: 2, hasTouch: ua === IPAD || !ua, serviceWorkers: 'block'});
     const p = await c.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message)); p.setDefaultTimeout(9000);
     const cdp = await c.newCDPSession(p); await cdp.send('WebAuthn.enable'); p.va = (await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})).authenticatorId; p.cdp = cdp;
     await p.goto(origin + '/' + SITES[site][0]); return p; };
@@ -96,9 +98,21 @@ const SITES = {tools: ['tools-site/', '#si-u', '#si-p', '#si-go', '#grid.show'],
       check('an older sign in elsewhere is asked for the code', await sheet(p) === 'Enter your code'); await p.fill('#gidc-code', '123456'); await p.click('#gidc-si #go'); await p.waitForSelector(SITES[s][4]);
       check('no page errors (administrator)', !p.errs.length, p.errs); await p.context().close();
 
+      // an administrator's own computer, and nobody else's
+      for(const [ua, name] of [[PC, 'Windows Hello'], [MAC, 'Touch ID']]){
+        reset('admin', {factors: [{id: 'f1', status: 'verified', factor_type: 'totp'}]}); p = await open(s, ua, 1280, 800); await p.waitForTimeout(250);
+        check(name + ': no button before it is set up', !(await p.$('.gidc-face'))); await typed(p, s); await sheet(p); await p.fill('#gidc-code', '123456'); await p.click('#gidc-si #go');
+        await p.waitForFunction(n => ((document.querySelector('#gidc-si h2') || {}).textContent || '') === 'Use ' + n + ' next time?', name); check(name + ': an administrator is offered it', true);
+        if(s === 'tools' && ua === PC) await shot(p, '6-pc-offer'); await p.click('#gidc-si #go'); await p.waitForSelector('#gidc-si', {state: 'detached'});
+        await p.evaluate(() => localStorage.removeItem('gidc:session')); await p.reload(); await p.waitForSelector('.gidc-face'); if(s === 'tools' && ua === PC) await shot(p, '7-pc-signin');
+        check(name + ': the button says so', await p.textContent('.gidc-face') === 'Sign in with ' + name); await p.click('.gidc-face'); await p.waitForSelector(SITES[s][4]); await p.waitForTimeout(200);
+        check(name + ': in with no phone and no code', !!(await signed(p)) && !(await p.$('#gidc-si')) && db.uv); check(name + ': no page errors', !p.errs.length, p.errs); await p.context().close(); }
+      reset('sales'); p = await open(s, PC, 1280, 800); await typed(p, s); await p.waitForSelector(SITES[s][4]); await p.waitForTimeout(400); check('sales on a computer: nothing offered', !(await p.$('#gidc-si')) && !!(await signed(p))); await p.context().close();
+
       // iPad, and before the SQL is in
       reset(s === 'tools' ? 'manufacturing' : 'sales'); p = await open(s, IPAD, 1024, 768); await p.waitForTimeout(300); check('no Face ID button on an iPad', !(await p.$('.gidc-face')));
       await typed(p, s); await p.waitForSelector(SITES[s][4]); await p.waitForTimeout(300); check('an iPad signs in as it always did', !(await p.$('#gidc-si')) && !!(await signed(p))); await p.context().close();
+      reset('admin', {factors: [{id: 'f1', status: 'verified', factor_type: 'totp'}]}); p = await open(s, IPAD, 1024, 768); await typed(p, s); await sheet(p); await p.fill('#gidc-code', '123456'); await p.click('#gidc-si #go'); await p.waitForSelector(SITES[s][4]); await p.waitForTimeout(400); check('an administrator on an iPad gives the code and is not offered a passkey', !(await p.$('#gidc-si')) && !!(await signed(p))); await p.context().close();
       reset('admin', {noSql: true}); p = await open(s, IPAD, 1024, 768); await typed(p, s); await p.waitForSelector(SITES[s][4]); await p.waitForTimeout(200); check('works before the SQL is installed', !(await p.$('#gidc-si'))); await p.context().close();
     }catch(e){ check(s + ' ran to the end', false, e.message.slice(0, 500)); }
     await browser.close();
