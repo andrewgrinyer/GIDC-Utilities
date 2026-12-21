@@ -2,7 +2,7 @@
 -- scan compared with what the invoices need (retail item names, dealer items
 -- and dealer customers, tax codes, settings). No tokens are shown.
 with s as (select * from qbo_scan order by scanned_at desc limit 1),
-items as (select lower(i->>'full') as full, i->>'full' as shown from s, jsonb_array_elements(s.result->'items') i
+items as (select lower(i->>'full') as fq, i->>'full' as shown from s, jsonb_array_elements(s.result->'items') i
           where coalesce((i->>'active')::boolean, true)),
 cust as (select lower(c->>'name') as name, c->>'currency' as cur from s, jsonb_array_elements(s.result->'customers') c),
 need_retail(n) as (values ('Closet'),('Credit Card Fee'),('Discount'),('GMD Doors:Astragal'),('GMD Doors:Barn Door Tracking'),
@@ -22,14 +22,14 @@ select json_build_object(
             'prefs', result->'preferences' - 'custom_fields' - 'tax', 'tax_prefs', result->'preferences'->'tax', 'counts', result->'counts') from s),
   'tax_codes', (select json_agg(t->>'name') from s, jsonb_array_elements(s.result->'tax_codes') t where coalesce((t->>'active')::boolean, true)),
   'terms', (select json_agg(t->>'name') from s, jsonb_array_elements(s.result->'terms') t),
-  'retail_items_missing', (select json_agg(n) from need_retail where lower(n) not in (select full from items)),
-  'dealer_items_missing', (select json_agg(n) from dealer_items where lower(n) not in (select full from items)),
+  'retail_items_missing', (select json_agg(n) from need_retail where lower(n) not in (select fq from items)),
+  'dealer_items_missing', (select json_agg(n) from dealer_items where lower(n) not in (select fq from items)),
   'dealer_customers', (select json_agg(json_build_object('name', x.customer, 'found', c.name is not null, 'currency', c.cur))
                         from (select distinct customer from dealer_invoices where created_at > now() - interval '120 days' and voided_at is null) x
                         left join cust c on c.name = lower(x.customer)),
-  'door_styles', (select json_agg(json_build_object('style', n, 'gmd_item', exists(select 1 from items where full = lower('GMD Doors:' || n)))) from door_names),
-  'hardware_items', (select json_agg(shown) from items where full like 'hardware:%'),
-  'gmd_door_items', (select json_agg(shown) from items where full like 'gmd doors:%'),
+  'door_styles', (select json_agg(json_build_object('style', n, 'gmd_item', exists(select 1 from items where fq = lower('GMD Doors:' || n)))) from door_names),
+  'hardware_items', (select json_agg(shown) from items where fq like 'hardware:%'),
+  'gmd_door_items', (select json_agg(shown) from items where fq like 'gmd doors:%'),
   'recent_invoices', (select json_agg(json_build_object('no', i->>'number', 'date', i->>'date', 'cur', i->>'currency', 'deposit', i->'deposit', 'template', i->'template'))
                        from (select jsonb_array_elements(result->'recent_invoices') i from s) z)
 ) as qbo;
