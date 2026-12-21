@@ -198,8 +198,20 @@ Deno.serve(async (req) => {
       } catch (e) { profileEmails = `not sent (${(e as Error)?.message ?? e})`; }
     }
 
+    /* Andrew 21 Dec 2026: QuickBooks retail invoices for jobs Access now shows
+       sold, and invoices moved onto projects the office made. Never fails the sync. */
+    let quickbooks: unknown = undefined;
+    if (!preview) {
+      try {
+        const qb = await call("quickbooks", `${url}/functions/v1/qbocallback`,
+          { method: "POST", headers: { "Content-Type": "application/json", "x-gidc-key": secret }, body: JSON.stringify({ action: "auto" }) }, 25000);
+        quickbooks = qb.ok ? await qb.json().catch(() => undefined)
+          : qb.status === 404 ? "qbocallback is not deployed yet" : `not run (${qb.status})`;
+      } catch (e) { quickbooks = `not run (${(e as Error)?.message ?? e})`; }
+    }
+
     return json({ staged: rows.length, dropped: dropped.length ? dropped : undefined, ...result,
-                  profile_emails: profileEmails });
+                  profile_emails: profileEmails, quickbooks });
   } catch (e) {
     console.log("failed:", (e as Error)?.message ?? e);
     return json({ error: (e as Error)?.message ?? "Something went wrong" }, 500);

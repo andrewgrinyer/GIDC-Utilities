@@ -687,24 +687,102 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
   return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
 }
 
+// ---- GIDC retail for real: one invoice per sold job (Andrew 20 and 21 Dec) ---
+// The invoice of the signed contract (job.data.qboInvoice, or sent by the
+// Quotation Utility's catch up) goes in once; qbo_retail_invoices remembers it.
+async function retailSend(userId: string, jobId: string, given?: any) {
+  if (!jobId) throw new Error("Which job?");
+  const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=*`))[0];
+  if (done?.qbo_id) return { job_id: jobId, ok: true, already: true, doc: done.doc, total: done.total };
+  const job = (await dbGet(`jobs?id=eq.${encodeURIComponent(jobId)}&select=id,data,access_estimate_id,access_order_no`))[0];
+  if (!job) throw new Error("That job is not there.");
+  const acc = job.access_estimate_id ? (await dbGet(`access_customers?estimate_id=eq.${job.access_estimate_id}&select=*`))[0] : null;
+  if (!acc?.sold_on) throw new Error("Access does not show this job as sold yet.");
+  const inv = given ?? job.data?.qboInvoice;
+  if (!inv || !Array.isArray(inv.lines)) throw new Error("The invoice is not worked out yet. Open the job in the Quotation Utility and press QuickBooks Invoice.");
+  const c = await accessToken();
+  const record = (x: Record<string, unknown>) => dbWrite("POST", "qbo_retail_invoices?on_conflict=env,job_id",
+    { env: ENV, job_id: job.id, order_no: job.access_order_no, invoice: inv, sent_by: /^0{8}-/.test(userId) ? null : userId, ...x },
+    "resolution=merge-duplicates,return=minimal");
+  try {
+    const L = await lookups(c);
+    let docNumber: string | undefined;
+    if (ENV === "sandbox") {            // test numbers never take one the real books will want
+      const base = `T${job.access_order_no ?? job.id.slice(0, 8)}`;
+      const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
+      docNumber = prior.length ? `${base}.${prior.length + 1}` : base;
+    }
+    const { body, project, projectName } = await retailInvoiceBody(c, job, acc, inv, L, { makeMissing: ENV === "sandbox", docNumber });
+    let note: string | null = null;
+    if (body.Deposit) {
+      const a = ENV === "sandbox" ? await sandboxDeposit(c)
+        : ((await q1(c, "select * from Account where AccountType = 'Other Current Asset'")).Account ?? []).find((x: any) => /undeposited/i.test(x.Name)) ?? null;
+      if (a) body.DepositToAccountRef = { value: a.Id };
+    }
+    let made: any;
+    try { made = (await qboPost(c, "invoice", body)).Invoice; }
+    catch (e) {
+      if (!body.Deposit || ENV !== "sandbox") throw e;
+      note = "Made without the deposit: the test company's deposit box is off.";
+      delete body.Deposit; delete body.DepositToAccountRef;
+      made = (await qboPost(c, "invoice", body)).Invoice;
+    }
+    const custId = project ? project.ParentRef?.value : made.CustomerRef?.value;
+    await record({ qbo_id: made.Id, doc: made.DocNumber, customer_ref: custId ?? null, customer_name: made.CustomerRef?.name ?? null,
+      project_name: projectName || null, project_ref: project?.Id ?? null, moved_at: project ? new Date().toISOString() : null,
+      total: made.TotalAmt, error: note });
+    return { job_id: jobId, ok: true, doc: made.DocNumber, total: made.TotalAmt, on_project: Boolean(project), project: projectName, note };
+  } catch (e) {
+    const m = String((e as Error).message ?? e);
+    await record({ error: m.slice(0, 1000) });
+    return { job_id: jobId, ok: false, problem: m };
+  }
+}
+
+// Every run (the minute sync calls it): retail jobs sold since the switch on
+// date get their invoice, and invoices move onto projects the office made.
+async function autoRun() {
+  const st = (await dbGet(`qbo_settings?env=eq.${ENV}&select=*`))[0];
+  const conn = (await dbGet(`qbo_connection?env=eq.${ENV}&select=env`))[0];
+  if (!conn) return { env: ENV, skipped: "QuickBooks is not connected." };
+  const out: Record<string, unknown> = { env: ENV };
+  if (st?.retail_auto && st?.retail_from) {
+    const sold = await dbGet(`access_customers?sold_on=gte.${st.retail_from}&select=estimate_id`);
+    const ids = sold.map((x: any) => x.estimate_id).filter(Boolean);
+    const sent: unknown[] = [];
+    if (ids.length) {
+      const jobs = await dbGet(`jobs?access_estimate_id=in.(${ids.slice(0, 300).join(",")})&data->qboInvoice=not.is.null&select=id`);
+      const have = new Set((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&select=job_id,qbo_id,created_at,error`))
+        .filter((r: any) => r.qbo_id || Date.now() - new Date(r.created_at).getTime() < 864e5)   // a failure tries again next day
+        .map((r: any) => r.job_id));
+      for (const j of jobs.filter((x: any) => !have.has(x.id)).slice(0, 5)) sent.push(await retailSend("00000000-0000-0000-0000-000000000000", j.id));
+    }
+    out.retail = sent;
+  } else out.retail = "off";
+  out.projects = await moveToProjects();
+  return out;
+}
+
 // ---- the hand over to projects (Andrew 21 Dec) -------------------------------
 // The office makes the project by hand in QuickBooks (dealer: "Junker 5661"
 // under the dealer; retail: "2026-4259 Sagebrush" under the customer). Each run
 // looks for it and moves the invoice onto it: the invoice's customer becomes the
 // project. Nothing else on the invoice changes.
 async function moveToProjects() {
+  const since = new Date(Date.now() - 180 * 864e5).toISOString();
+  const retail = await dbGet(`qbo_retail_invoices?env=eq.${ENV}&moved_at=is.null&qbo_id=not.is.null&project_name=not.is.null&created_at=gte.${since}&select=*`);
+  const dealer = await dbGet(`dealer_invoices?qbo_env=eq.${ENV}&qbo_id=not.is.null&qbo_project=not.is.null&qbo_moved_at=is.null&voided_at=is.null&qbo_sent_at=gte.${since}&select=id,qbo_id,qbo_doc,qbo_customer_ref,qbo_project,customer`);
+  if (!retail.length && !dealer.length) return { env: ENV, moved: [], waiting: [], failed: [] };   // nothing to ask QuickBooks
   const c = await accessToken();
   const jobs = await queryAll(c, "Customer", "Job = true");
   const findUnder = (parent: string, name: string) =>
     jobs.find((x: any) => x.ParentRef?.value === String(parent) && norm(x.DisplayName) === norm(name)) ?? null;
-  const since = new Date(Date.now() - 180 * 864e5).toISOString();
   const moved: unknown[] = [], waiting: unknown[] = [], failed: unknown[] = [];
   const move = async (qboId: string, project: any) => {
     const inv = (await qbo(c, `invoice/${qboId}`)).Invoice;
     if (inv.CustomerRef?.value === project.Id) return inv;
     return (await qboPost(c, "invoice", { Id: inv.Id, SyncToken: inv.SyncToken, sparse: true, CustomerRef: { value: project.Id } })).Invoice;
   };
-  const retail = await dbGet(`qbo_retail_invoices?env=eq.${ENV}&moved_at=is.null&qbo_id=not.is.null&project_name=not.is.null&created_at=gte.${since}&select=*`);
   for (const r of retail) {
     const pr = findUnder(r.customer_ref, r.project_name);
     if (!pr) { waiting.push({ kind: "retail", doc: r.doc, customer: r.customer_name, project: r.project_name }); continue; }
@@ -714,7 +792,6 @@ async function moveToProjects() {
       moved.push({ kind: "retail", doc: r.doc, project: pr.FullyQualifiedName });
     } catch (e) { failed.push({ kind: "retail", doc: r.doc, why: String((e as Error).message ?? e).slice(0, 300) }); }
   }
-  const dealer = await dbGet(`dealer_invoices?qbo_env=eq.${ENV}&qbo_id=not.is.null&qbo_project=not.is.null&qbo_moved_at=is.null&voided_at=is.null&qbo_sent_at=gte.${since}&select=id,qbo_id,qbo_doc,qbo_customer_ref,qbo_project,customer`);
   for (const d of dealer) {
     const pr = findUnder(d.qbo_customer_ref, d.qbo_project) ?? findUnder(d.qbo_customer_ref, jobTitle(d.qbo_project));
     if (!pr) { waiting.push({ kind: "dealer", doc: d.qbo_doc, customer: d.customer, project: jobTitle(d.qbo_project) }); continue; }
@@ -803,9 +880,13 @@ Deno.serve(async (req) => {
       if (url.searchParams.has("state") || url.searchParams.has("code")) return await callback(url);
       return json({ ok: true, what: "GIDC QuickBooks connection", env: ENV });
     }
+    const body = await req.json().catch(() => ({}));
+    // the minute sync (measurement-sync) may run the automatic step only
+    const kpiKey = Deno.env.get("KPI_IMPORT_KEY") ?? "";
+    const gidcKey = req.headers.get("x-gidc-key") ?? "";
+    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     const userId = await adminId(req);
     if (!userId) return json({ error: "Administrators only." }, 403);
-    const body = await req.json().catch(() => ({}));
     const keys = Boolean(CLIENT_ID && CLIENT_SECRET);
 
     if (body.action === "status") {
@@ -836,6 +917,8 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
+    if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice)) });
+    if (body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     if (body.action === "move_projects") return json({ ok: true, ...(await moveToProjects()) });
     if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
     if (body.action === "test_retail") return json({ ok: true, run: await testRetail(userId, body.job_id, body.invoice) });

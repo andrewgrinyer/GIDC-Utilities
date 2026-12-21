@@ -142,3 +142,23 @@ begin
     alter table public.dealer_invoices add column if not exists qbo_moved_at timestamptz;
   end if;
 end $$;
+
+-- When retail invoices go in by themselves: jobs sold on or after retail_from,
+-- while retail_auto is on. The TEST company starts on (from 21 Dec 2026); the
+-- real books start off until Andrew switches them on.
+create table if not exists public.qbo_settings (
+  env          text primary key check (env in ('sandbox','production')),
+  retail_auto  boolean not null default false,
+  retail_from  date,
+  updated_at   timestamptz not null default now()
+);
+alter table public.qbo_settings enable row level security;
+revoke all on public.qbo_settings from anon, authenticated;
+grant select on public.qbo_settings to authenticated;
+drop policy if exists qbo_settings_admin_read on public.qbo_settings;
+create policy qbo_settings_admin_read on public.qbo_settings
+  for select to authenticated using (public.is_admin());
+insert into public.qbo_settings (env, retail_auto, retail_from) values ('sandbox', true, date '2026-12-21')
+  on conflict (env) do nothing;
+insert into public.qbo_settings (env, retail_auto, retail_from) values ('production', false, null)
+  on conflict (env) do nothing;
