@@ -48,6 +48,8 @@ try {
     foreach ($d in @($db.Containers.Item("Scripts").Documents)) { if ($d.Name -eq "AutoExec") { $hasAutoExec = $true } }
   } finally { $db.Close() }
   "Startup form was: $($saved['StartUpForm'])   AutoExec macro: $hasAutoExec"
+  # no startup form and no AutoExec now, so nothing runs on open; code must be enabled for the editor and compile
+  $acc.AutomationSecurity = 1
   $acc.OpenCurrentDatabase($out, $true)
   if ($hasAutoExec) { $acc.DoCmd.Rename("AutoExec_gidcoff", 4, "AutoExec") }   # 4 = acMacro
   "IsCompiled before: $($acc.IsCompiled)"
@@ -94,6 +96,9 @@ try {
     "Table links point at: " + ($links -join " ; ")
   } finally { $db.Close() }
   "DONE: $out  ($((Get-Item -LiteralPath $out).Length) bytes)"
+} catch {
+  "FAILED: $($_.Exception.Message)  at line $($_.InvocationInfo.ScriptLineNumber)"
+  throw
 } finally {
   try { $acc.Quit() } catch { }
   [void][Runtime.InteropServices.Marshal]::ReleaseComObject($acc)
