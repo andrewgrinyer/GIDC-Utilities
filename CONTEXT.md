@@ -536,3 +536,11 @@ Andrew, 20 Dec: when the homeowner cannot confirm the paint colour at the measur
 - Sent again once a colour is signed for (kind 'change', the homeowner called or emailed to change it), the signed form files a change order (was = the colour on the line) and emails the change order group and the salesperson.
 - Signed, the order updates by itself: portal order (Final Measure and the dealer portal read it) and Access. Every new sign off, and a declined change order, queues access_paint_writes; the cutting server program writes DoorOrders.DoorPaintColourID/Name/Code locally (Write-Paint), backup first, logged in access-writes.csv. A job not in Access yet is left: the colour travels with the order. 12A door numbers cannot match (Access holds whole numbers).
 - Pieces: sql/paint-signoff.sql (paint_signoffs, access_paint_writes, gidc_paint_remote_apply, trigger dealer_orders_paint_signoff_trg that also keeps a sign off by email over an older phone copy), edge function paint-signoff (Verify JWT OFF), cutting-sync actions paint_pending/paint_report, measurement-app/paint.html + grinyer-logo.png, Final Measure 1.31. Tests: sql/tests/paint-signoff.sh, tests/paint-signoff.js.
+
+### Sign in: Face ID, the administrator code, sign out times (Andrew 21 Dec 2026, built, NOT LIVE yet)
+- shared/gidc-signin.js is the one copy; scripts/port-signin.js puts it into the four sites and account.html. Never edit the copies.
+- Andrew: Face ID on personal iPhones only (old shared iPads keep passwords). A passkey for gidc.ca, so one set up opens every site. Administrators get a six digit code as well as the password; Face ID counts instead of it.
+- sql/signin-security.sql: the database refuses a login that owes its code before every request (gidc_request_check, pgrst.db_pre_request); sign out times are rows in signin_limits, applied by pg_cron; signin_exempt holds the TV login. gidc_reset_signin(user) helps a lost phone.
+- A sign in that ran out is asked for again on top of the page, so nothing typed is lost.
+- Going live: the TV login into signin_exempt, the SQL, passkeys on in Supabase (relying party gidc.ca, the four https origins), the four sites, then a real iPhone. require_admin_code only once every administrator has a code.
+- Tests: sql/tests/signin-security.sh, tests/signin.js, tests/signin-account.js.

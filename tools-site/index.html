@@ -1192,8 +1192,16 @@ function attempt(){
   var btn = $('si-go'), err = $('si-err');
   err.classList.remove('show');
   btn.disabled = true; btn.textContent = 'Signing in\u2026';
-  GIDCAuth.signIn($('si-u').value.trim(), $('si-p').value)
-    .then(function(){ return GIDCAuth.whoami(); })
+  GIDCAuth.signIn($('si-u').value.trim(), $('si-p').value).then(letIn)
+    .catch(function(e){
+      btn.disabled = false; btn.textContent = 'Sign in';
+      err.textContent = e.message || 'Could not sign in'; err.classList.add('show');
+    });
+}
+/* signed in, by password or Face ID: who is it, and is this their site */
+function letIn(){
+  var btn = $('si-go');
+  return GIDCAuth.whoami()
     .then(function(me){
       btn.disabled = false; btn.textContent = 'Sign in';
       if(!me) throw new Error('Signed in, but your account has no profile yet');
@@ -1206,19 +1214,18 @@ function attempt(){
         throw new Error(GIDCAuth.whyNot(me));
       }
       showSignedIn(me);
-    })
-    .catch(function(e){
-      btn.disabled = false; btn.textContent = 'Sign in';
-      err.textContent = e.message || 'Could not sign in'; err.classList.add('show');
+      GIDCSignin.offers();
     });
 }
+GIDCSignin.button(document.querySelector('label[for=si-u]'), letIn, function(e){
+  var err = $('si-err'); err.textContent = e.message || 'Could not sign in'; err.classList.add('show'); });
 $('si-go').addEventListener('click', attempt);
 ['si-u','si-p'].forEach(function(id){
   $(id).addEventListener('keydown', function(e){ if(e.key === 'Enter') attempt(); });
 });
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
-  if(GIDCAuth.worksHere(me)) return showSignedIn(me);
+  if(GIDCAuth.worksHere(me)){ showSignedIn(me); if(!me.offline) GIDCSignin.offers(); return; }
   /* Signed in as a dealer, here or on the portal in the same browser: this
      site is not theirs, so the session goes and the reason stays on screen. */
   if(me){
@@ -1230,6 +1237,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.55 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.56 · 20 Dec 2026</div>
 </body>
 </html>
