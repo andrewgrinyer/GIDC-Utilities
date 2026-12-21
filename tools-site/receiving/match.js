@@ -269,7 +269,12 @@
       });
     });
     if (best && best.sc >= 4) out.po = best.po.replace(/\s{2,}/g, ' ');
-    if (!out.po) raw.forEach(function (l, i) { if (!out.po && i > 0 && /P\s*\.?\s*O\s*\.?\s*No/i.test(raw[i - 1]) && l.trim()) out.po = l.trim().replace(/\s{2,}/g, ' '); });
+    // else the line under "P.O. No.", but only if it looks like a name and a number:
+    // Andrew 21 Dec saw "aki lh 2ei" shown as the P.O. (a smudge read as letters)
+    if (!out.po) raw.forEach(function (l, i) {
+      var t = l.trim().replace(/\s{2,}/g, ' ');
+      if (!out.po && i > 0 && /P\s*\.?\s*O\s*\.?\s*No/i.test(raw[i - 1]) && /[A-Za-z]{4,}/.test(t) && /(^|\s)\d{1,6}[A-Za-z]?(\s|$)/.test(t)) out.po = t;
+    });
     raw.forEach(function (l) {
       var t = l.replace(/^[^0-9A-Za-z]+/, '');
       var r = /^(\d{1,3})\s+(.*?\S)\s{2,}(\d{1,3})\s*$/.exec(t) || /^(\d{1,3})\s+(.*?[A-Za-z#].*?\S)\s+(\d{1,3})\s*$/.exec(t);

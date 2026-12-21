@@ -125,5 +125,7 @@ eq('kendall: Job Tag beside the P.O. on one line', R.findOrders(R.parseText(KT('
 eq('kendall: misread name, whole text finds it', (R.findInText(KT('KENOALL 15'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
 eq('kendall: 15 read as L5', (R.findInText(KT('Kendall L5'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
 eq('kendall: run together', (R.findInText(KT('KENDALL15'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
+eq('a smudge is never shown as the P.O.', R.parseText(KT('aki lh 2ei'), kOrders).po, '');
+eq('an unknown name and number still shows', R.parseText(KT('Zimmerman 88'), kOrders).po, 'Zimmerman 88');
 console.log(bad ? `${bad} FAILED` : 'all passed');
 process.exit(bad ? 1 : 0);

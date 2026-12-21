@@ -262,7 +262,7 @@ function orderPicker(){
 function check(){
   var r = S.read || {}, h = '<div class="card">';
   if (r.po || r.slip_no) {
-    h += '<div class="k">P.O. No. on the slip</div><div class="v">' + esc(r.po || 'not read') + '</div>';
+    h += '<div class="k">P.O. No. on the slip</div><div class="v">' + (r.po ? esc(r.po) : 'Not read clearly: pick or search the order below') + '</div>';
     if (r.supplier || r.slip_no) h += '<div class="k">' + esc([r.supplier, r.slip_no ? 'Packing Slip ' + r.slip_no : '', r.slip_date].filter(Boolean).join(' · ')) + '</div>';
   }
   if (S.order) {
