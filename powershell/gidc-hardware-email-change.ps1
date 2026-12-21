@@ -20,6 +20,11 @@ param(
   [string] $New     = "mike@elmiradoorandtrim.com"
 )
 $ErrorActionPreference = "Stop"
+# VBIDE objects need late bound calls from PowerShell
+function G($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
+function M($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
+function Comps($proj) { $cs = G $proj "VBComponents"; $n = [int](G $cs "Count"); for ($i = 1; $i -le $n; $i++) { M $cs "Item" @($i) } }
+function Dump($proj) { $h = [ordered]@{}; foreach ($c in @(Comps $proj)) { $m = G $c "CodeModule"; $n = [int](G $m "CountOfLines"); $h[[string](G $c "Name")] = $(if ($n -gt 0) { [string](G $m "Lines" @(1, $n)) } else { "" }) }; $h }
 $src = Join-Path $Root $Source
 $outDir = Join-Path (Join-Path $Root "Front End - Versions") $OutName
 $out = Join-Path $outDir "Grinyer.accdb"
@@ -54,11 +59,6 @@ try {
   if ($hasAutoExec) { $acc.DoCmd.Rename("AutoExec_gidcoff", 4, "AutoExec") }   # 4 = acMacro
   "IsCompiled before: $($acc.IsCompiled)"
   $proj = G (G $acc "VBE") "ActiveVBProject"
-  # VBIDE objects need late bound calls from PowerShell
-  function G($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
-  function M($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
-  function Comps($proj) { $cs = G $proj "VBComponents"; $n = [int](G $cs "Count"); for ($i = 1; $i -le $n; $i++) { M $cs "Item" @($i) } }
-  function Dump($proj) { $h = [ordered]@{}; foreach ($c in @(Comps $proj)) { $m = G $c "CodeModule"; $n = [int](G $m "CountOfLines"); $h[[string](G $c "Name")] = $(if ($n -gt 0) { [string](G $m "Lines" @(1, $n)) } else { "" }) }; $h }
   $b = Dump $proj
   "Modules: $($b.Count)"
   $hits = @()
