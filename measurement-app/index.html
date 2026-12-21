@@ -4735,6 +4735,7 @@ function keepPortalLines(job){
 async function saveJob(job){
   job.updated = Date.now();
   keepPortalLines(job);                              // 2.99: what the dealer portal order is made from
+  await keepQboInvoice(job);                         // 2.99.25: what the QuickBooks invoice is made from
   job.closetCount = (job.closets || []).length;      // 2.64.2: for the job list
   if(SB){
     const row = {id:job.id, owner_name:job.owner, customer:job.customer,
@@ -8205,6 +8206,22 @@ async function sendToPortal(id){
       ? 'The dealer portal link is not set up yet. Run sold-jobs-to-portal.sql in Supabase.' : (e.message || 'Not sent'));
   }
 }
+/* 2.99.25, Andrew 21 Dec: the QuickBooks invoice is worked out when the
+   contract is signed and kept on the job, so the invoice can go in by itself
+   when Access shows the job sold. Worked out again only if the signed contract
+   changes. Never stops a save. */
+async function invoiceOf(job){
+  await getCalc();
+  const keep = state.job; state.job = job;
+  try{ calcJob(job); return Object.assign(qboInvoice(job), {fp:job.signed.fp}); }
+  finally{ state.job = keep; if(keep && keep !== job) try{ calcJob(keep); }catch(e){} }
+}
+async function keepQboInvoice(job){
+  try{
+    if(!SB || !signedOk(job) || (job.qboInvoice && job.qboInvoice.fp === job.signed.fp)) return;
+    job.qboInvoice = await invoiceOf(job);
+  }catch(e){ /* never stops a save */ }
+}
 /* 2.99.23: the invoice is read off the signed contract here, on the job, and
    kept on the job (job.qboInvoice); the QuickBooks connection makes it. While
    only the TEST company is connected it makes a sample there, numbered T and
@@ -8215,19 +8232,58 @@ async function sendToQbo(id){
   if(!job) return toast('Open the job first');
   if(!job.signed || !job.signed.at) return toast('This job has no signed contract');
   if(!signedOk(job)) return toast('Open Option ' + (job.signed.opt || 'A') + ', the signed one, first.');
-  if(!await sure({title:'Make the QuickBooks invoice?', what:'The signed contract for ' + (job.customer || 'this job') + ' goes into QuickBooks as an invoice.',
-    why:'While only the QuickBooks TEST company is connected, it goes there as a sample (numbered T and the Access job number). Your real books are not touched.',
-    final:'Open it on the QuickBooks Connection page in Tools afterwards.', go:'Make It', goClass:'btn-primary'})) return;
+  if(!await sure({title:'Make the QuickBooks invoice?', what:'The signed contract for ' + (job.customer || 'this job') + ' goes into QuickBooks as an invoice, once.',
+    why:'A job that already has its invoice is not made again.',
+    final:'', go:'Make It', goClass:'btn-primary'})) return;
   try{
-    await getCalc(); calcJob(job);
-    job.qboInvoice = qboInvoice(job);
+    job.qboInvoice = await invoiceOf(job);
     await saveJob(job);
-    const r = await sb('/functions/v1/qbocallback', {method:'POST', headers:sbHeaders(true),
-      body:JSON.stringify({action:'test_retail', job_id:job.id})});
-    const out = await r.json().catch(() => ({}));
-    if(!r.ok || out.error || (out.run && out.run.error)) throw new Error(out.error || (out.run && out.run.error) || 'QuickBooks said no');
-    toast('Sample ' + ((out.run && out.run.result && out.run.result.doc) || '') + ' made in the QuickBooks TEST company. Open it on the QuickBooks Connection page in Tools.');
+    const out = await qboSend(job.id, job.qboInvoice);
+    toast(out.already ? 'Already in QuickBooks as invoice ' + (out.doc || '') : 'Invoice ' + (out.doc || '') + ' made in QuickBooks' + (out.note ? '. ' + out.note : ''));
   }catch(e){ toast(e.message || 'Not made'); }
+}
+async function qboSend(jobId, invoice){
+  const r = await sb('/functions/v1/qbocallback', {method:'POST', headers:sbHeaders(true),
+    body:JSON.stringify({action:'retail_send', job_id:jobId, invoice})});
+  const out = await r.json().catch(() => ({}));
+  if(!r.ok || out.error) throw new Error(out.error || 'QuickBooks said no');
+  if(out.ok === false || out.problem) throw new Error(out.problem || 'QuickBooks said no');
+  return out;
+}
+/* 2.99.25, Andrew 20 Dec: a catch up for jobs Access shows sold that have no
+   QuickBooks invoice yet. Each job's signed contract is worked out here, one
+   at a time, and sent; anything that cannot go is listed with the reason. */
+async function qboCatchUp(){
+  if(!isAdmin()) return toast('Only an administrator can do this');
+  let done = new Set();
+  try{
+    const r = await sb('/rest/v1/qbo_retail_invoices?select=job_id&qbo_id=not.is.null', {headers:sbHeaders()});
+    if(!r.ok) throw new Error('The QuickBooks invoice list is not set up yet');
+    done = new Set((await r.json()).map(x => x.job_id));
+  }catch(e){ return toast(e.message); }
+  // only the jobs the list shows now: set the From date (or a search) first, so
+  // jobs already invoiced the old way (CSV) are not invoiced twice
+  const due = state.jobs.filter(jobFilters).filter(j => accSold(accRow(j)) && !done.has(j.id));
+  if(!due.length) return toast('Every sold job is already in QuickBooks');
+  if(!await sure({title:'Invoice ' + due.length + ' sold job' + (due.length === 1 ? '' : 's') + '?',
+    what:due.slice(0, 12).map(j => j.customer || j.id).join(', ') + (due.length > 12 ? ' and ' + (due.length - 12) + ' more' : '') + '.',
+    why:'These are the sold jobs the list shows now with no QuickBooks invoice from this tool. Jobs already invoiced the old way are not known here, so set the From date first. Each signed contract goes in once; a job with no signed contract, or changed since signing, is listed and left.',
+    final:'', go:'Invoice Them', goClass:'btn-primary'})) return;
+  const made = [], left = [];
+  for(let i = 0; i < due.length; i++){
+    const j = due[i], name = j.customer || j.id;
+    toast('QuickBooks ' + (i + 1) + ' of ' + due.length + ': ' + name);
+    try{
+      const job = await loadJob(j.id);
+      if(!job || !job.signed || !job.signed.at){ left.push(name + ': no signed contract'); continue; }
+      if((job.signed.opt || 'A') !== activeOpt(job)) switchOpt(job, job.signed.opt || 'A');
+      if(!signedOk(job)){ left.push(name + ': changed since it was signed, open it and check'); continue; }
+      const out = await qboSend(job.id, await invoiceOf(job));
+      made.push(name + (out.already ? ' (already there)' : ' ' + (out.doc || '')));
+    }catch(e){ left.push(name + ': ' + (e.message || 'not made')); }
+  }
+  await sure({title:'QuickBooks catch up done', what:made.length + ' invoiced' + (made.length ? ': ' + made.join(', ') : '') + '.',
+    why:left.length ? 'Left for you: ' + left.join('; ') + '.' : 'Nothing was left.', final:'', go:'OK', goClass:'btn-primary'});
 }
 async function accClick(d){
   if(!canLinkAccess()) return toast('Only office staff or an administrator can link jobs to Access');
@@ -8294,6 +8350,7 @@ async function accClick(d){
 function renderJobs(){
   $('#bar').innerHTML = '<h1>Door orders</h1>' +
     '<span class="crumb">' + esc(state.me.name) + (isAdmin() ? ' (admin)' : '') + '</span>' +
+    (SB && isAdmin() ? '<button class="btn btn-ghost btn-sm" data-qbocatch="1">QuickBooks Catch Up</button>' : '') +
     '<button class="btn btn-ghost btn-sm" data-signout="1">Sign out</button>';
   // every signed-in user can see and open every job
   const visible = sortJobs(state.jobs.filter(jobFilters));
@@ -8748,7 +8805,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['toportal','toqbo','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','toqbo','qbocatch','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8809,6 +8866,7 @@ document.addEventListener('click', async e => {
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
   if(d.toqbo){ e.stopImmediatePropagation(); return sendToQbo(d.toqbo); }            // 2.99.23
+  if(d.qbocatch){ e.stopImmediatePropagation(); return qboCatchUp(); }               // 2.99.25
   if(d.review !== undefined){
     // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
     const op = job && qtyMissing(job);
@@ -10653,6 +10711,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.24 · 20 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.25 · 21 Dec 2026</div>
 </body>
 </html>
