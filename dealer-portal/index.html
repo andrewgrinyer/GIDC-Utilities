@@ -627,6 +627,7 @@ td.price small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 /* 2.33 Write To Access preview */
+.field label .req{color:#b42318;font-weight:700}
 #awbox{position:fixed;inset:0;background:rgba(10,15,25,.55);display:none;align-items:flex-start;justify-content:center;z-index:900;overflow:auto;padding:30px 12px}
 #awbox .aw-card{background:#fff;border-radius:10px;max-width:860px;width:100%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 #awbox h3{margin:0 0 10px}#awbox h4{margin:16px 0 6px}
@@ -1064,7 +1065,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.45 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.48 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -8937,8 +8938,8 @@ function renderOrder(){
        cannot be typed over (an SFD order came in as "Dilorenzo"); the
        database sets it too (sql/dealer-id-locked.sql) */
     fld("Dealer ID", "customer_name", awDealerCode(Object.assign({}, o, {customer_name: ""}), null) || o.customer_name, true) +
-    fld("Customer address", "customer_addr", o.customer_addr, locked) +
-    fld("City", "customer_city", o.customer_city, locked) +
+    fld("Customer address <span class=\"req\">*</span>", "customer_addr", o.customer_addr, locked) +
+    fld("City <span class=\"req\">*</span>", "customer_city", o.customer_city, locked) +
     /* SPECIAL NOTES
        One note for the order rather than one per line, which is what
        was asked for and what the order form has room for. It prints at
@@ -9579,6 +9580,15 @@ const fld = (label, k, v, locked) =>
 /* A dealer administrator never edits, so every order is read only to them
    whatever its status. For everybody else it is the submitted ones. */
 const isLocked = o => !isAdmin() && (isDealerAdmin() || o.status !== "draft");
+/* Andrew 21 Dec: customer address and city are required before an order is
+   submitted; the address needs its house number. "" = nothing missing */
+function needAddr(o){
+  const a = String((o && o.customer_addr) || "").trim(), c = String((o && o.customer_city) || "").trim();
+  if(!a) return "Type the customer's address (house number and street) before submitting.";
+  if(!/^\s*\d+/.test(a)) return "The customer's address needs its house number, e.g. 123 Main St.";
+  if(!c) return "Type the customer's city before submitting.";
+  return "";
+}
 
 /* ---------------- the workbook ---------------- */
 /* Same shape as the dealer's own order form. Filling the Pricing Sheet is
@@ -10288,6 +10298,19 @@ const awR = n => n == null ? null : Math.round(n * 100000) / 100000;
 const awYes = v => /^(y|yes|true|x|1)$/i.test(String(v == null ? "" : v).trim());
 /* the house number at the front of an address: "2685 Main St" gives 2685 */
 const awHouseNo = a => { const m = /^\s*(\d+[A-Za-z]?)\b/.exec(String(a || "")); return m ? m[1] : ""; };
+/* the dealer's street (no number), city, state and phone: the dealer's record
+   in the portal first (city box "Oberlin, OH" gives city and state), then what
+   Access holds from their last order (Andrew 21 Dec) */
+function awDealerAddress(dealer, dd){
+  const d = dealer || {}, a = dd || {};
+  const cityBox = String(d.city || "").trim();
+  const m = /^(.*?)[,\s]+([A-Za-z]{2})(?:\s+[A-Za-z0-9 ]{3,10})?$/.exec(cityBox);
+  const street = awStreet(d.address) || String(a.street || "").trim();
+  const city = (m ? m[1].trim() : cityBox) || String(a.city || "").trim();
+  const province = (m ? m[2].toUpperCase() : "") || String(a.province || "").trim();
+  const phone = String(d.phone || "").trim() || String(a.phone || "").trim();
+  return {street: street, city: city, province: province, phone: phone};
+}
 /* the street without its number: "10392 W State Rd 84" gives "W State Rd 84" */
 const awStreet = a => String(a || "").replace(/^\s*\d+[A-Za-z]?\s*[-,]?\s*/, "").trim();
 /* the dealer code for Access: the Dealer ID box when it holds a code (CIN, SFD),
@@ -10636,13 +10659,20 @@ function accessPlan(order, dealer, dd, me, extras, parent, changes){
     const no = awHouseNo(order.customer_addr);
     if(!code) problems.push("no Dealer ID on the order");
     if(!last) problems.push("no customer name on the order");
-    if(!no) problems.push("the customer's address has no house number");
-    if(!dd) problems.push("no address for " + (code || "this dealer") + " in Access yet: the server reads it off their last order there");
+    if(!String(order.customer_addr || "").trim()) problems.push("the order has no customer address: type it in the Customer address box and press Save");
+    else if(!no) problems.push("the customer's address has no house number");
+    /* Andrew 21 Dec (CLE, a new dealer): the dealer's street, city, state and
+       phone come from the dealer's own record here in the portal; what Access
+       holds from their last order is only the fallback */
+    const da = awDealerAddress(dealer, dd);
+    if(!da.street) problems.push("no street address for " + (code || "this dealer") + ": add it to the dealer on the Dealers screen");
+    if(!da.city) problems.push("no city for " + (code || "this dealer") + ": add it to the dealer on the Dealers screen");
+    if(!da.province) problems.push("no state or province for " + (code || "this dealer") + ": put it after the city on the Dealers screen, e.g. Oberlin, OH");
     const first = no, lastName = (code + " " + last).trim();
     client = {
       firstName: first, lastName: lastName, clientName: (first + " " + lastName).trim(),
-      address1: dd ? (no + " " + dd.street).trim() : "", city: dd ? dd.city || "" : "",
-      province: dd ? dd.province || "" : "", phone: dd ? dd.phone || "" : "",
+      address1: da.street ? (no + " " + da.street).trim() : "", city: da.city,
+      province: da.province, phone: da.phone,
       dealerCode: code
     };
   }
@@ -12149,6 +12179,10 @@ function orderBody(o){
 async function saveOrder(status){
   const o = state.order;
   if(status === "under_review"){
+    /* Andrew 21 Dec: the customer's address and city are required (the house
+       number goes into Access and onto the production stickers) */
+    const addrGap = needAddr(o);
+    if(addrGap) return toast(addrGap);
     const off = (o.form.rows || []).filter(r => outOfStep(r));
     if(off.length)
       return toast(off.length + (off.length === 1 ? " line does" : " lines do") +
