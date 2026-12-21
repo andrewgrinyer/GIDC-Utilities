@@ -29,6 +29,7 @@ select json_build_object(
                         left join cust c on c.name = lower(x.customer)),
   'door_styles', (select json_agg(json_build_object('style', n, 'gmd_item', exists(select 1 from items where fq = lower('GMD Doors:' || n)))) from door_names),
   'hardware_items', (select json_agg(shown) from items where fq like 'hardware:%'),
+  'top_items', (select json_agg(shown) from items where fq not like '%:%'),
   'gmd_door_items', (select json_agg(shown) from items where fq like 'gmd doors:%'),
   'recent_invoices', (select json_agg(json_build_object('no', i->>'number', 'date', i->>'date', 'cur', i->>'currency', 'deposit', i->'deposit', 'template', i->'template'))
                        from (select jsonb_array_elements(result->'recent_invoices') i from s) z)
