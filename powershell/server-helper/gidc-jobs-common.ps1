@@ -39,7 +39,7 @@ function Set-GidcSwitched([string[]] $names) {
 # failed on the locked log for hours), the job writes to <job>-b.log instead.
 function Get-GidcLogPath($job) {
   $base = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-'))
-  foreach ($p in @($base + '.log', $base + '-b.log')) { if (Test-GidcFileFree $p) { return $p } }
+  foreach ($p in @(($base + '.log'), ($base + '-b.log'))) { if (Test-GidcFileFree $p) { return $p } }
   return $base + '.log'
 }
 
