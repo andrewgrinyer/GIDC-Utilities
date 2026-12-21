@@ -114,7 +114,7 @@ try {
       # job's time limit. If one will not stop, the job logs to <job>-b.log.
       $mainLog = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-') + '.log')
       if (-not (Test-GidcFileFree $mainLog)) {
-        $gone = @(Stop-GidcLeftovers $job $timeout)
+        $gone = @(); try { $gone = @(Stop-GidcLeftovers $job $timeout) } catch { }
         if ($gone.Count) { Write-Host ("{0}: stopped copies left running (started, pid): {1}" -f $name, ($gone -join ', ')); Start-Sleep -Seconds 2 }
       }
       try {

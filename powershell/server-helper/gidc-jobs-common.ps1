@@ -76,7 +76,11 @@ function Start-GidcJob($job) {
 
 function Stop-GidcTree([int] $procId) {
   if ($IsLinux) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue; return }
-  & taskkill.exe /T /F /PID $procId 2>&1 | Out-Null
+  # Windows PowerShell 5.1 turns taskkill's error text into a stopping error
+  # under ErrorActionPreference Stop (20 Dec: a process taskkill could not end
+  # made GIDC live exit), so run it with Continue and ignore what it says.
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & taskkill.exe /T /F /PID $procId 2>&1 | Out-Null } catch { } finally { $ErrorActionPreference = $old }
 }
 
 # Stops processes running this job's script that are older than its time
@@ -95,7 +99,7 @@ function Stop-GidcLeftovers($job, [double] $olderThanMinutes) {
     if ($i -lt 0 -or $p.CreationDate -gt $cut) { continue }
     if ($rest -and $cl.Substring($i + $script.Length).IndexOf($rest, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
     Stop-GidcTree ([int]$p.ProcessId)
-    "{0:HH:mm} {1}" -f $p.CreationDate, $p.ProcessId
+    if (-not (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue)) { "{0:HH:mm} {1}" -f $p.CreationDate, $p.ProcessId }
   }
 }
 
