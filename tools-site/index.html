@@ -174,6 +174,25 @@ a.tile:active{transform:translateY(0)}
 .go{margin-left:auto;color:var(--brass-line);font-size:19px;line-height:1}
 .tile.soon .go{display:none}
 
+/* Tools 3.46, Andrew 20 Dec: pin apps to the top, Frequently Used below. */
+.cell{position:relative;min-height:100%}
+.cell .tile{height:100%}
+.cell .tile b{padding-right:34px}
+.pin{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:9px;
+  border:1px solid transparent;background:transparent;color:var(--skip);cursor:pointer;
+  display:grid;place-items:center;padding:0}
+.pin svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pin:hover,.pin:focus-visible{border-color:var(--rule);color:var(--brass-line);background:var(--card);outline:none}
+.pin.on{color:var(--brass-line)}
+.pin.on svg{fill:currentColor}
+.freq{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px}
+.freq a{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border:1px solid var(--rule);
+  border-radius:999px;background:var(--card);text-decoration:none;color:inherit;font-size:14px;font-weight:600}
+.freq a:hover,.freq a:focus-visible{border-color:var(--brass-line);color:var(--brass-line);outline:none}
+.freq .ico{width:28px;height:28px;border-radius:8px}
+.freq .ico svg{width:16px;height:16px}
+.freq small{font-weight:400;color:var(--muted);font-size:12px}
+
 .note{
   margin-top:34px;padding-top:18px;border-top:1px solid var(--rule);
   color:var(--muted);font-size:13px;
@@ -200,9 +219,11 @@ a.tile:active{transform:translateY(0)}
   <div class="grid gated" id="grid"></div>
   <div id="signin">
     <h2>Sign in</h2>
-    <p class="sub">Use the same email and password as the measurement app.</p>
-    <label for="si-u">Email</label>
-    <input id="si-u" type="email" autocapitalize="none" autocomplete="username">
+    <p class="sub">Use the same email and password as the measurement app. Shop logins with
+       no email use their sign in name.</p>
+    <label for="si-u">Email or sign in name</label>
+    <input id="si-u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"
+           autocomplete="username">
     <label for="si-p">Password</label>
     <input id="si-p" type="password" autocomplete="current-password">
     <button id="si-go">Sign in</button>
@@ -236,7 +257,8 @@ const APPS = [
     desc: 'Raise a go back from site: who was there, what went wrong, what is needed to finish.',
     url:  './goback/',
     icon: 'back',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Company Dashboard',
@@ -248,21 +270,25 @@ const APPS = [
        purpose: who actually sees the figures is kpi_may_read() in the
        database, and the dashboard says so plainly to anybody not on that
        list. One list in one place beats a tile and a page and a policy
-       all trying to agree with each other. */
-    who:  'staff'
+       all trying to agree with each other.
+       Tools 3.50: the painting role too (kpi_may_read() has painting).
+       Tools 3.57, Andrew 21 Dec: manufacturing sees the Production group
+       only, so not this. */
+    who:  ['admin', 'user', 'sales', 'painting']
   },
   /* Daily Production retired 20 Dec 2026 (Andrew): the four numbers now
      count themselves from the shop screens (sql/door-history.sql). */
   {
     /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
        paper Cut, Prime, Paint and Packaging schedules, with installs by
-       truck. Everybody who works here: can_see_production_board(). */
+       truck. Everybody who works here: can_see_production_board().
+       Tools 3.57: 'team' no longer holds manufacturing, so it is named. */
     name: 'Production Board',
     group: 'Production',
     desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
     url:  './board/',
     icon: 'chart',
-    who:  'team'
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     /* Tools 3.26, Andrew 18 Dec: the cutting screen. The day's cut
@@ -287,7 +313,9 @@ const APPS = [
     desc: 'Initial Sand, Prime & Paint, Final Sand and QC for the iPad. Scan or tap each door as it is sanded and checked; move whole orders to primed and painted.',
     url:  './finishing/',
     icon: 'doors',
-    who:  ['admin', 'user', 'manufacturing']
+    /* Tools 3.48: the sanding role too, with the two sanding tabs only.
+       Tools 3.50: the painting role, every tab. */
+    who:  ['admin', 'user', 'manufacturing', 'sanding', 'painting']
   },
   {
     /* Tools 3.30, Andrew 18 Dec: pack the dealer pallets. The packing list
@@ -315,12 +343,25 @@ const APPS = [
     who:  ['admin', 'manufacturing']
   },
   {
+    /* Tools 3.55, Andrew 20 Dec: everything on order for jobs not yet
+       Shipped or Installed: Doors (Elmira, by PO), Hardware, GDL, Paint,
+       Supplies, by vendor and status. Access read only via the server.
+       can_use_ordered() in sql/ordered-items.sql (admin, shop). */
+    name: 'Ordered Items',
+    group: 'Production',
+    desc: 'Everything on order for jobs not yet shipped or installed: doors, hardware, GDL, paint and supplies, by vendor and status.',
+    url:  './ordered/',
+    icon: 'list',
+    who:  ['admin', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
     url:  './gobacks/',
     icon: 'list',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Door Inventory',
@@ -329,8 +370,9 @@ const APPS = [
     url:  './inventory/',
     icon: 'doors',
     /* Andrew, 12 November. Everybody who works here can look; adding and
-       changing is staff, which the page and the database both hold. */
-    who:  'team'
+       changing is staff, which the page and the database both hold.
+       Tools 3.50: the painting role too, seeing and changing. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer', 'painting']
   },
   {
     name: 'Order Supplies',
@@ -342,6 +384,18 @@ const APPS = [
        Sanding and Install Supplies. Production and administrators, as
        Paint was: can_use_paint() and can_use_supplies() in the database. */
     who:  'shop'
+  },
+  {
+    /* Tools 3.48, Andrew 20 Dec: the sanding role orders sanding supplies
+       and nothing else, so it gets the Sanding Supplies list on its own.
+       Everybody else reaches it under Order Supplies. can_use_supply_list()
+       in sql/sanding-role.sql. */
+    name: 'Sanding Supplies',
+    group: 'Production',
+    desc: 'Mirka discs and sheets, pads, vacuum bags, Bondo, DryDex and Wood Pro: count stock, order, and mark deliveries received.',
+    url:  './supplies/order/?c=sanding',
+    icon: 'cart',
+    who:  ['sanding']
   },
   {
     name: 'Sales Map',
@@ -428,6 +482,16 @@ const APPS = [
     who:  'admin'
   },
   {
+    /* Tools 3.52, Andrew 20 Dec: invoices straight into QuickBooks Online.
+       Step one: connect, and read how the books are set up. Admins only. */
+    name: 'QuickBooks Connection',
+    group: 'Accounting',
+    desc: 'Connect the tools to QuickBooks Online and scan how customers, projects, products and tax codes are set up.',
+    url:  './quickbooks/',
+    icon: 'receipt',
+    who:  'admin'
+  },
+  {
     name: 'Contract to QuickBooks',
     group: 'Accounting',
     desc: 'Pull the line items off a signed contract and export the invoice and customer CSVs.',
@@ -482,29 +546,91 @@ function esc(s){
 /* Andrew, 10 December: Sales, Project Management, Production,
    Installation, Accounting (Shop became Production). */
 const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting'];
+/* Tools 3.46, Andrew 20 Dec: "an option to pin apps to the top of the
+   tools page, and below those a list of frequently used". Each tile has a
+   pin button. Pinned tools sit first, in a Pinned group, in the order they
+   were pinned. Under them, Frequently Used: the tools this login opened
+   most in the last 60 days (opened at least twice, up to 6, pinned ones
+   left out). Every tool also stays in its own group, so nothing moves.
+   Kept in this browser for this login (localStorage), so a phone and a
+   computer each keep their own. */
+const PIN_KEY = 'gidc.tools.pins.', USE_KEY = 'gidc.tools.uses.';
+const FREQ_DAYS = 60, FREQ_MIN = 2, FREQ_MAX = 6;
+function store(k, v){
+  try{
+    if(v === undefined) return JSON.parse(localStorage.getItem(k) || 'null');
+    localStorage.setItem(k, JSON.stringify(v));
+  }catch(e){ return null; }
+}
+function pinsOf(me){ const p = store(PIN_KEY + me.id); return Array.isArray(p) ? p : []; }
+function usesOf(me){ const u = store(USE_KEY + me.id); return u && typeof u === 'object' ? u : {}; }
+function appKey(a){ return a.url || a.name; }
+function noteOpen(me, key){
+  const u = usesOf(me), cut = Date.now() - FREQ_DAYS * 864e5;
+  u[key] = (u[key] || []).filter(t => t > cut).concat(Date.now()).slice(-100);
+  store(USE_KEY + me.id, u);
+}
+function togglePin(me, key){
+  const p = pinsOf(me), i = p.indexOf(key);
+  if(i < 0) p.push(key); else p.splice(i, 1);
+  store(PIN_KEY + me.id, p);
+  drawGrid(me);
+}
 function drawGrid(me){
   const mine = APPS.filter(function(a){ return GIDCAuth.mayOpen(me, a.who || 'staff'); });
   const order = GROUPS.concat(mine.map(a => a.group || '').filter(g => GROUPS.indexOf(g) < 0));
   const many = order.filter(g => g && mine.some(a => (a.group || '') === g)).length > 1;
-  document.getElementById('grid').innerHTML = order.map(g => {
+  const pins = pinsOf(me);
+  const pinned = pins.map(k => mine.filter(a => a.url && appKey(a) === k)[0]).filter(Boolean);
+  const uses = usesOf(me), cut = Date.now() - FREQ_DAYS * 864e5;
+  const count = a => (uses[appKey(a)] || []).filter(t => t > cut).length;
+  const freq = mine.filter(a => a.url && pins.indexOf(appKey(a)) < 0 && count(a) >= FREQ_MIN)
+    .sort((x, y) => count(y) - count(x)).slice(0, FREQ_MAX);
+  let top = '';
+  if(pinned.length) top += '<h2 class="grp">Pinned</h2>' + pinned.map(a => tileHtml(a, pins)).join('');
+  if(freq.length) top += '<h2 class="grp">Frequently Used</h2><div class="freq">' + freq.map(a =>
+    '<a href="' + esc(a.url) + '" data-k="' + esc(appKey(a)) + '">' +
+      '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
+      esc(a.name) + ' <small>' + count(a) + ' opens</small></a>').join('') + '</div>';
+  const grid = document.getElementById('grid');
+  grid.innerHTML = top + order.map(g => {
     const list = mine.filter(a => (a.group || '') === g);
     if(!list.length) return '';
-    return (g && many ? '<h2 class="grp">' + esc(g) + '</h2>' : '') + list.map(tileHtml).join('');
+    /* With Pinned or Frequently Used on top, every group gets its heading
+       (the dashboard's is Dashboard) so the page still reads in sections. */
+    const head = top ? (g || 'Dashboard') : (g && many ? g : '');
+    return (head ? '<h2 class="grp">' + esc(head) + '</h2>' : '') +
+      list.map(a => tileHtml(a, pins)).join('');
   }).join('');
+  grid.querySelectorAll('[data-k]').forEach(function(el){
+    const k = el.getAttribute('data-k');
+    if(el.classList.contains('pin')){
+      el.onclick = function(e){ e.preventDefault(); e.stopPropagation(); togglePin(me, k); };
+    }else{
+      /* Left click, middle click and open in new tab all count. */
+      const note = function(){ noteOpen(me, k); };
+      el.addEventListener('click', note);
+      el.addEventListener('auxclick', function(e){ if(e.button === 1) note(); });
+    }
+  });
 }
-function tileHtml(a){
-  {
-    const live = !!a.url;
-    const tag  = live ? '<a class="tile" href="' + esc(a.url) + '">' : '<div class="tile soon">';
-    const end  = live ? '</a>' : '</div>';
-    return tag +
-      '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' +
-        (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
-      '<span><b>' + esc(a.name) + '</b><p>' + esc(a.desc) + '</p></span>' +
-      '<span class="foot"><span class="chip">' + (live ? 'Open' : 'Not connected yet') + '</span>' +
-      '<span class="go" aria-hidden="true">&rarr;</span></span>' +
-      end;
-  }
+const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
+function tileHtml(a, pins){
+  const live = !!a.url;
+  const k = appKey(a), on = (pins || []).indexOf(k) >= 0;
+  const tag  = live ? '<a class="tile" href="' + esc(a.url) + '" data-k="' + esc(k) + '">' : '<div class="tile soon">';
+  const end  = live ? '</a>' : '</div>';
+  return '<div class="cell">' + tag +
+    '<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">' +
+      (ICONS[a.icon] || ICONS.wrench) + '</svg></span>' +
+    '<span><b>' + esc(a.name) + '</b><p>' + esc(a.desc) + '</p></span>' +
+    '<span class="foot"><span class="chip">' + (live ? 'Open' : 'Not connected yet') + '</span>' +
+    '<span class="go" aria-hidden="true">&rarr;</span></span>' +
+    end +
+    (live ? '<button type="button" class="pin' + (on ? ' on' : '') + '" data-k="' + esc(k) + '" title="' +
+      (on ? 'Unpin from the top' : 'Pin to the top') + '" aria-label="' + (on ? 'Unpin ' : 'Pin ') + esc(a.name) +
+      '" aria-pressed="' + on + '">' + PIN_SVG + '</button>' : '') +
+    '</div>';
 }
 
 /* ---- sign in ------------------------------------------------------------
@@ -536,7 +662,7 @@ function showSignedIn(me){
    longer manage logins; they send people here.
 
    Each login has two kinds of access, either, both or neither:
-     Team access    role         admin, user, sales, manufacturing, installer
+     Team access    role         admin, user, sales, manufacturing, installer, sanding, painting
      Dealer access  dealer_role  dealer, dealer_admin, for one dealer
    That is two-sided-access.sql, and this screen is its other half.
 
@@ -552,11 +678,26 @@ function showSignedIn(me){
    not an administrator: the database decides that, not this page. */
 var PEOPLE = {open:false, rows:[], dealers:[], editing:null, pending:{}, verify:null};
 
+/* Tools 3.41, Andrew 20 Dec: shop employees with no email address. The
+   No Email tick on the add form takes a sign in name and a password typed
+   here, because there is no mailbox for an invitation. The login is stored
+   as <sign in name>@shop.gidc.ca, nothing is ever sent there, and it counts
+   as confirmed from the start. Set password on their row replaces the
+   Password link. Anybody with an email still chooses their own password. */
+var SHOP_END = '@shop.gidc.ca';
+function isShop(email){ return /@shop\.gidc\.ca$/i.test(String(email || '')); }
+function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$/i, ''); }
+
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer'};
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'installer', 'admin'];
+  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting'};
+/* Tools 3.48, Andrew 20 Dec: Sanding sees the Initial Sand and Final Sand
+   tabs of Finishing and the Sanding Supplies list, nothing else
+   (sql/sanding-role.sql). */
+/* Tools 3.50, Andrew 20 Dec: Painting sees Finishing, all of Order
+   Supplies, Door Inventory and the Company Dashboard (sql/painting-role.sql). */
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'admin'];
 /* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
    (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
    the row (profiles.measure_tech) on top of their team access, not a team
@@ -747,12 +888,17 @@ function drawPeople(loading, err){
     h += '<tr>' +
       (editing
         ? '<td class="who"><input id="eu-name" type="text" value="' + esc(u.name || '') + '">' +
-          '<input id="eu-email" type="email" autocapitalize="none" value="' +
-            esc(u.email || '') + '"></td>'
+          (isShop(u.email)
+            ? '<input id="eu-email" type="text" autocapitalize="none" title="Sign in name" value="' +
+              esc(signInName(u.email)) + '"></td>'
+            : '<input id="eu-email" type="email" autocapitalize="none" value="' +
+              esc(u.email || '') + '"></td>')
         : '<td class="who"><b>' + esc(u.name || '—') + '</b>' +
           (self ? ' <span class="sub">(you)</span>' : '') +
           (u.active === false ? ' <span class="sub">stood down</span>' : '') +
-          '<span class="mail">' + esc(u.email || '—') + '</span></td>') +
+          '<span class="mail">' + (isShop(u.email)
+            ? 'Sign in name: ' + esc(signInName(u.email)) + ' (no email)'
+            : esc(u.email || '—')) + '</span></td>') +
       /* Your own team access is not yours to change here: one slip and the
          last administrator is gone. */
       '<td data-l="Team access">' + (self ? esc(TEAM_LABEL[u.role] || u.role || 'None')
@@ -770,7 +916,8 @@ function drawPeople(loading, err){
                 esc(u.id) + '">' + dealerOptions(u.dealer_id || '') + '</select>' : '') +
       '</div></td>' +
       (PEOPLE.verify !== null
-        ? '<td data-l="Address">' + (u.email_verified ? '<span class="ok">Confirmed</span>'
+        ? '<td data-l="Address">' + (isShop(u.email) ? '<span class="sub">No email</span>'
+                                     : u.email_verified ? '<span class="ok">Confirmed</span>'
                                      : '<span class="sub">Not yet</span>') + '</td>'
         : '') +
       (PEOPLE.seen ? seenCell(PEOPLE.seen[u.id]) : '') +
@@ -779,8 +926,11 @@ function drawPeople(loading, err){
         ? '<button class="mini go" data-usave="' + esc(u.id) + '">Save</button>' +
           '<button class="mini" data-ucancel="1">Cancel</button>'
         : '<button class="mini" data-uedit="' + esc(u.id) + '">Edit</button>' +
-          '<button class="mini" data-reset="' + esc(u.id) + '" title="Emails them a link ' +
-            'to choose a password">Password link</button>' +
+          (isShop(u.email)
+            ? '<button class="mini" data-setpw="' + esc(u.id) + '" title="No email, so you ' +
+              'type their new password">Set password</button>'
+            : '<button class="mini" data-reset="' + esc(u.id) + '" title="Emails them a link ' +
+              'to choose a password">Password link</button>') +
           (self && !(PEOPLE.verify !== null && !u.email_verified) ? '' :
             '<details class="more"><summary class="mini">More</summary><div class="menu">' +
             (PEOPLE.verify !== null && !u.email_verified
@@ -799,7 +949,14 @@ function drawPeople(loading, err){
 
   h += '<div class="add"><div class="row">' +
     '<div><label>Full name</label><input id="nu-name" type="text" placeholder="Sanchita Kaur"></div>' +
-    '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>' +
+    '<div><label class="tick" style="margin-top:22px"><input id="nu-noemail" type="checkbox"' +
+      (PEOPLE.noEmail ? ' checked' : '') + '> No Email, Skip Verification</label></div>' +
+    (PEOPLE.noEmail
+      ? '<div><label>Sign in name</label><input id="nu-signin" type="text" autocapitalize="none" ' +
+          'autocorrect="off" spellcheck="false" placeholder="mike.s"></div>' +
+        '<div><label>Password</label><input id="nu-pw" type="text" autocapitalize="none" ' +
+          'autocorrect="off" spellcheck="false" placeholder="6 or more"></div>'
+      : '<div><label>Email</label><input id="nu-email" type="email" autocapitalize="none"></div>') +
     '<div><label>Team access</label><select id="nu-team">' +
       options(TEAM_PICK, TEAM_LABEL, 'user', 'None') + '</select></div>' +
     (hasTechCol() ? '<div><label>Measure Tech</label><label class="tick"><input id="nu-tech" type="checkbox"> ' +
@@ -808,10 +965,14 @@ function drawPeople(loading, err){
       options(DEALER_PICK, DEALER_LABEL, '', 'None') + '</select></div>' +
     '<div><label>For which dealer</label><select id="nu-dealer">' + dealerOptions('') +
       '</select></div>' +
-    '<div><button class="mini go" data-add="1">Send the invitation</button></div>' +
+    '<div><button class="mini go" data-add="1">' +
+      (PEOPLE.noEmail ? 'Make the login' : 'Send the invitation') + '</button></div>' +
     '</div><p class="note ' + (PEOPLE.msg && PEOPLE.msg.good ? 'ok' : 'bad') + '" id="nu-msg">' +
       esc(PEOPLE.msg ? PEOPLE.msg.text : '') + '</p>' +
-    '<p class="note">They get an email with a link to choose their own password, and ' +
+    '<p class="note">No Email, Skip Verification is for shop employees with no email ' +
+    'address: type a sign in name and a password, tell them both, and they sign in with ' +
+    'the name instead of an email. Nothing is emailed and no confirmation is needed. ' +
+    'Set password on their row changes it. Otherwise: they get an email with a link to choose their own password, and ' +
     'following it confirms their address. The link works once and runs out after a while; ' +
     'Password link on their row sends a fresh one. Team access opens this site and the ' +
     'measurement app. Tick Measure Tech for anybody who does final measures, on top of ' +
@@ -834,7 +995,7 @@ function rowOf(id){ return PEOPLE.rows.filter(function(x){ return x.id === id; }
 
 document.addEventListener('click', function(e){
   var t = e.target.closest && e.target.closest('[data-reset],[data-verify],[data-verifyall],' +
-          '[data-require],[data-uedit],[data-ucancel],[data-usave],[data-rm],[data-add],[data-active]');
+          '[data-require],[data-uedit],[data-ucancel],[data-usave],[data-rm],[data-add],[data-active],[data-setpw]');
   if(!t || !PEOPLE.open) return;
   var d = t.dataset;
   function busy(label){ t.disabled = true; t.textContent = label; }
@@ -878,6 +1039,19 @@ document.addEventListener('click', function(e){
     userAction({action:'reset', id:d.reset}, 'send that link')
       .then(function(){ drawPeople(); peopleMsg('A link to choose a password has gone to ' +
         (r.email || 'them') + '.', true); })
+      .catch(function(err){ drawPeople(); peopleMsg(err.message); });
+    return;
+  }
+  if(d.setpw !== undefined){
+    var sp = rowOf(d.setpw);
+    var pw = prompt('New password for ' + (sp.name || 'this login') + ' (sign in name ' +
+                    signInName(sp.email) + '). At least 6 characters.');
+    if(pw === null) return;
+    if(pw.length < 6) return peopleMsg('The password has to be at least 6 characters');
+    busy('Saving…');
+    userAction({action:'set_password', id:d.setpw, password:pw}, 'set that password')
+      .then(function(){ drawPeople(); peopleMsg('Password changed for ' + (sp.name || 'them') +
+        '. Sign in name: ' + signInName(sp.email) + '.', true); })
       .catch(function(err){ drawPeople(); peopleMsg(err.message); });
     return;
   }
@@ -941,10 +1115,28 @@ document.addEventListener('click', function(e){
   }
 
   if(d.add !== undefined){
-    var name = $('nu-name').value.trim(), email = $('nu-email').value.trim();
+    var name = $('nu-name').value.trim();
     var team = $('nu-team').value, drole = $('nu-dealerrole').value, dealer = $('nu-dealer').value;
     var ntech = !!($('nu-tech') && $('nu-tech').checked);
     if(name.length < 2) return peopleMsg('Give the person a name');
+    if(PEOPLE.noEmail){
+      var sname = $('nu-signin').value.trim().toLowerCase(), spw = $('nu-pw').value;
+      if(!/^[a-z0-9][a-z0-9._-]{1,29}$/.test(sname))
+        return peopleMsg('A sign in name is 2 to 30 letters or numbers, no spaces');
+      if(spw.length < 6) return peopleMsg('The password has to be at least 6 characters');
+      if(drole) return peopleMsg('A login with no email cannot have dealer access');
+      if(!team && !ntech) return peopleMsg('Give them team access');
+      busy('Saving…');
+      userAction({action:'create', no_email:true, name:name, sign_in:sname, password:spw,
+                  role:team, measure_tech: ntech}, 'create that login')
+        .then(function(){ PEOPLE.noEmail = false; loadPeople();
+          peopleMsg('Login made for ' + name + '. Sign in name: ' + sname +
+                    '. Give them the password you typed.', true); })
+        .catch(function(err){ t.disabled = false; t.textContent = 'Make the login';
+                              peopleMsg(err.message); });
+      return;
+    }
+    var email = $('nu-email').value.trim();
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return peopleMsg('That is not an email address');
     if(!team && !drole && !ntech) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
     if(drole && !dealer) return peopleMsg('Choose which dealer their dealer access is for');
@@ -963,6 +1155,16 @@ document.addEventListener('click', function(e){
 document.addEventListener('change', function(e){
   var t = e.target, d = t.dataset || {};
   if(!PEOPLE.open) return;
+  if(t.id === 'nu-noemail'){
+    /* Keep what was already typed in the rest of the form. */
+    var keep = {name: $('nu-name').value, team: $('nu-team').value,
+                tech: !!($('nu-tech') && $('nu-tech').checked)};
+    PEOPLE.noEmail = !!t.checked; drawPeople();
+    $('nu-name').value = keep.name; $('nu-team').value = keep.team;
+    if($('nu-tech')) $('nu-tech').checked = keep.tech;
+    if(PEOPLE.noEmail){ $('nu-dealerrole').value = ''; }
+    return;
+  }
   var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick;
   if(!id) return;
   var u = rowOf(id), change;
@@ -1002,8 +1204,9 @@ function attempt(){
       if(!me) throw new Error('Signed in, but your account has no profile yet');
       /* A dealer's login is a real login here, so being recognised is not
          enough: let go of the session and say where they belong. An
-         installer does belong, with one tile. */
-      if(!GIDCAuth.isStaff(me) && !GIDCAuth.isInstaller(me)){
+         installer does belong, with one tile, and the sanding role with
+         two (Tools 3.48). */
+      if(!GIDCAuth.worksHere(me)){
         GIDCAuth.signOut();
         throw new Error(GIDCAuth.whyNot(me));
       }
@@ -1020,7 +1223,7 @@ $('si-go').addEventListener('click', attempt);
 });
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
-  if(GIDCAuth.isStaff(me) || GIDCAuth.isInstaller(me)) return showSignedIn(me);
+  if(GIDCAuth.worksHere(me)) return showSignedIn(me);
   /* Signed in as a dealer, here or on the portal in the same browser: this
      site is not theirs, so the session goes and the reason stays on screen. */
   if(me){
@@ -1032,6 +1235,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.40 · 20 Dec 2026</div>
+<div class="gidc-build">Tools 3.64 · 21 Dec 2026</div>
 </body>
 </html>

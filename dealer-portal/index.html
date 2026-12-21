@@ -1720,6 +1720,10 @@ async function signIn(email, password){
    email_verified_at with email-verification.sql. */
 /* 2.28: measure_tech is the Measure Tech tick (final-measure.sql, 10 Dec) */
 const WHOAMI = ["id,name,role,dealer_role,dealer_id,email_verified_at,measure_tech",
+                /* 2.47, Andrew 21 Dec: email-verification.sql has not run, so the
+                   asks with email_verified_at fail and the tick went with them:
+                   a sales login with the tick was told it had no dealer. */
+                "id,name,role,dealer_role,dealer_id,measure_tech",
                 "id,name,role,dealer_role,dealer_id,email_verified_at",
                 "id,name,role,dealer_role,dealer_id", "id,name,role,dealer_id"];
 async function whoami(){
@@ -3459,6 +3463,17 @@ function outOfStep(r){
   return out.length ? out.join(" and the ") : "";
 }
 
+/* 2.48, Andrew 21 Dec (CLE Clark, opening 14 ordered 1.75 Thick, Proliner
+   1.375): the slab thickness in the Proliner .xml has to match the thickness
+   ordered, or the order cannot be submitted. Empty when they agree or when
+   there is nothing to compare (no .xml thickness, or no number in the order). */
+function thickOff(r){
+  const ord = r && r.productType ? parseFloat(r.productType) : NaN;
+  if(!r || !isFinite(ord) || r.xmlThick == null || !isFinite(Number(r.xmlThick))) return "";
+  return Math.round(ord * 1000) === Math.round(Number(r.xmlThick) * 1000) ? ""
+    : "ordered " + ord + '" thick where the Proliner slab is ' + Number(r.xmlThick) + '" thick';
+}
+
 /* WHAT THE PROLINER GIVES US
  *
  * The coordinates in the file are cutting dimensions for the door, not the
@@ -3796,10 +3811,9 @@ function checks(r){
                    (r.doorType || "") + '", not ' + qty);
 
   /* thickness: what was ordered against what was measured */
-  const ordThick = r.productType ? parseFloat(r.productType) : null;
-  const thickMismatch = ordThick != null && isFinite(ordThick) && r.xmlThick != null &&
-    Math.round(ordThick * 1000) !== Math.round(r.xmlThick * 1000);
-  if(thickMismatch) red("Thickness ordered " + ordThick + '" but measured ' + r.xmlThick + '"');
+  const thickMismatch = !!thickOff(r);
+  if(thickMismatch) red("Thickness ordered " + parseFloat(r.productType) + '" but the Proliner slab is ' +
+                        r.xmlThick + '". The order cannot be submitted until they match');
 
   /* THE ORDER AGAINST THE TWO DOOR SIZES THE MACHINE GIVES
    *
@@ -7003,6 +7017,7 @@ async function openInvoicing(palletId, btn){
       state.inv.reason[o.id] = isRedo(o) ? (REDO_LABEL[o.redo_reason] || "Remake") : "";
       state.inv.lines[o.id] = buildInvoiceLines(o, back);
     });
+    state.inv.qbo = await qboDirect();
     state.view = "invoice";
     render();
   }catch(err){
@@ -7187,8 +7202,9 @@ function renderInvoice(){
     "</div>" +
     '<div class="row" style="gap:8px;margin-left:auto">' +
     '<button class="btn" data-invstep="1">Back</button>' +
+    (v.qboTry && !v.qbo ? '<button class="btn" data-invtry="1"' + (blocked ? " disabled" : "") + ">Try In The Test Company</button>" : "") +
     '<button class="btn primary" data-invmake="1"' + (blocked ? " disabled" : "") +
-    ">Make the QuickBooks files</button></div></div></div>";
+    ">" + (v.qbo ? "Create In QuickBooks" : "Make the QuickBooks files") + "</button></div></div></div>";
   $("app").innerHTML = h;
 }
 function invCField(label, k, val, type){
@@ -7246,6 +7262,67 @@ function saveCsv(text, name){
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
 
+/* ---- 2.46, Andrew 20 Dec 2026: straight into QuickBooks -----------------
+   When the tools are connected to the REAL QuickBooks (tools.gidc.ca/
+   quickbooks, qbocallback function), the pallet's last step creates the
+   invoices in QuickBooks instead of downloading files: one invoice per
+   order, on the dealer's project for that job ("Dealer:Lastname 123") when
+   the office has made it. Every problem (dealer not a QuickBooks customer,
+   wrong currency, item or tax code missing, number taken) is named before
+   anything is made. While only the TEST company is connected, the files
+   stay as they were. Andrew: the manual file buttons go once this is live. */
+async function qboFn(body){
+  const r = await sb("/functions/v1/qbocallback", {method: "POST", headers: headers(true), body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ("QuickBooks connection refused (" + r.status + ")"));
+  return j;
+}
+async function qboDirect(){
+  try{
+    const st = await qboFn({action: "status"});
+    const test = (() => { try{ return localStorage.getItem("gidc:qbo-test") === "1"; }catch(_){ return false; } })();
+    /* while only the TEST company is connected, the pallet keeps its files
+       and gets Try In The Test Company beside them (Andrew 21 Dec) */
+    if(state.inv) state.inv.qboTry = !!(st.connected && st.keys && st.env === "sandbox");
+    return st.connected && st.keys && (st.env === "production" || test) ? {env: st.env, company: st.connected.company} : null;
+  }catch(_){ return null; }
+}
+/* TEST company only: the picked orders go into the test company as T
+   numbered invoices, exactly as Create In QuickBooks will make them, and
+   nothing is recorded on the pallet or the orders. */
+async function tryInQbo(btn){
+  const v = state.inv, s = v.settings, picked = invPicked();
+  if(!picked.length) return;
+  if(!String(s.qbo_customer || "").trim()) return toast("Type the customer exactly as QuickBooks has it");
+  if(!invoiceNoAt(v.firstNo, 0)) return toast("The first invoice number has to end in digits, like 1043");
+  const recs = picked.map(invoiceRecord).filter(x => x.charge === "charge");
+  if(!recs.length) return toast("Nothing to charge on the picked orders");
+  if(btn){ btn.disabled = true; btn.textContent = "Making them in the test company…"; }
+  let out;
+  try{ out = await qboFn({action: "test_dealer_records", invoices: recs}); }
+  catch(err){ if(btn){ btn.disabled = false; btn.textContent = "Try In The Test Company"; } return toast(err.message); }
+  if(btn){ btn.disabled = false; btn.textContent = "Try In The Test Company"; }
+  const res = out.results || [];
+  const old = document.getElementById("qbo-try"); if(old) old.remove();
+  const box = document.createElement("div");
+  box.id = "qbo-try";
+  box.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:9999;background:#fff;border:2px solid #C80000;border-radius:12px;padding:14px 16px;max-width:420px;box-shadow:0 6px 24px rgba(0,0,0,.2);font-size:14px";
+  box.innerHTML = "<b>Made In The Test Company</b> (nothing recorded here)<br>" + res.map((x, i) => {
+    const o = picked.find(y => y.id === x.order_id);
+    return esc((o && o.order_ref) || "") + ": " + (x.ok ? esc(x.doc) + ", " + esc(x.total) + " " + esc(x.currency || "") +
+      ' <button class="btn" data-qbotry="' + i + '" style="padding:2px 10px">View</button>' : '<span style="color:#C80000">' + esc(x.problem) + "</span>");
+  }).join("<br>") + '<div style="margin-top:8px;text-align:right"><button class="btn" data-qbotryclose="1">Close</button></div>';
+  document.body.appendChild(box);
+  box.addEventListener("click", e => {
+    const b = e.target.closest("button"); if(!b) return;
+    if(b.dataset.qbotryclose) return box.remove();
+    const x = res[+b.dataset.qbotry]; if(!x || !x.pdf_b64) return;
+    const bin = atob(x.pdf_b64), u = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    window.open(URL.createObjectURL(new Blob([u], {type: "application/pdf"})), "_blank");
+  });
+}
+
 /* the rows as they go into the file and into dealer_invoices.lines */
 function invoiceRecord(o, i){
   const v = state.inv, s = v.settings;
@@ -7284,6 +7361,22 @@ async function makeInvoices(btn){
   const clash = nos.find(n => taken.has(n));
   if(clash) return toast("Invoice " + clash + " has been used already. Start from " + nextInvoiceNo() + ".");
   const recs = picked.map(invoiceRecord);
+  if(v.qbo){
+    if(btn){ btn.disabled = true; btn.textContent = "Checking QuickBooks…"; }
+    let chk;
+    try{ chk = await qboFn({action: "dealer_check", invoices: recs.filter(x => x.charge === "charge")}); }
+    catch(err){ if(btn){ btn.disabled = false; btn.textContent = "Create In QuickBooks"; } return toast(err.message); }
+    if(btn){ btn.disabled = false; btn.textContent = "Create In QuickBooks"; }
+    const bad = (chk.results || []).filter(x => !x.ok);
+    if(bad.length){
+      await sure({title: "QuickBooks would refuse " + bad.length + (bad.length === 1 ? " invoice" : " invoices"),
+        what: bad.map(x => { const o = picked.find(y => y.id === x.order_id); return (o ? (o.order_ref || "") + ": " : "") + x.problem; }).join("  ·  "),
+        detail: "Nothing was made. Fix these in QuickBooks or on this screen, then press Create In QuickBooks again.",
+        final: "", go: "OK"});
+      return;
+    }
+    v.qboCheck = chk.results || [];
+  }
   const total = cents(recs.reduce((a, x) => a + x.total, 0));
   const free = recs.filter(x => x.charge === "no_charge").length;
   const ok = await sure({
@@ -7291,12 +7384,16 @@ async function makeInvoices(btn){
     what: s.qbo_customer + ", " + money(total) + " " + (s.currency || "") + ", numbers " +
           nos[0] + (nos.length > 1 ? " to " + nos[nos.length - 1] : "") +
           (free ? ". " + free + " of them no charge." : "."),
-    detail: "They are recorded against each order so none can be billed twice, " +
+    detail: v.qbo
+      ? "Each one is created in QuickBooks (" + (v.qbo.company || v.qbo.env) + ") and recorded against its order, so none can be billed twice. " +
+        "No charge orders are recorded here only. An invoice whose job is not a project in QuickBooks yet goes on the dealer and moves onto the project once the office makes it." +
+        (v.customs.make ? " The customs papers are made for the whole pallet and kept on it." : "")
+      : "They are recorded against each order so none can be billed twice, " +
             "and one file per order downloads" + (recs.length > 1 ? " in a zip" : "") +
             ". Import them in QuickBooks under Settings, Import data, Invoices." +
             (v.customs.make ? " The customs papers are made for the whole pallet and kept on it." : ""),
     final: "A recorded invoice can be voided from this screen, not deleted.",
-    go: "Make them"
+    go: v.qbo ? "Create them" : "Make them"
   });
   if(!ok) return;
   if(btn){ btn.disabled = true; btn.textContent = "Making…"; }
@@ -7329,7 +7426,15 @@ async function makeInvoices(btn){
         body: JSON.stringify(uniq)});
     }catch(_){}
     made.sort((a, b) => nos.indexOf(a.invoice_no) - nos.indexOf(b.invoice_no));
-    saveInvoiceFiles(made, v.pallet.name);
+    let qboMsg = "";
+    if(v.qbo){
+      try{
+        const sent = await qboFn({action: "dealer_send", ids: made.filter(x => x.charge === "charge").map(x => x.id)});
+        const okN = (sent.results || []).filter(x => x.ok).length, badR = (sent.results || []).filter(x => !x.ok);
+        qboMsg = " " + okN + (okN === 1 ? " is" : " are") + " in QuickBooks." +
+          (badR.length ? " " + badR.length + " did not go in: " + badR.map(x => x.problem).join(" ") : "");
+      }catch(err){ qboMsg = " QuickBooks did not take them: " + err.message + " They are recorded here; press Create In QuickBooks on the pallet to try again."; }
+    }else saveInvoiceFiles(made, v.pallet.name);
     state.invoices = await loadInvoices();
     /* the papers come after the invoices, from what was recorded, and a
        failure here does not undo the invoices: the pallet offers them again */
@@ -7341,11 +7446,12 @@ async function makeInvoices(btn){
     state.inv = null;
     state.view = "pallets";
     render();
-    toast(made.length + (made.length === 1 ? " invoice made. The file is" : " invoices made. The zip of files is") +
+    toast(v.qbo ? made.length + (made.length === 1 ? " invoice recorded." : " invoices recorded.") + qboMsg + customsMsg
+      : made.length + (made.length === 1 ? " invoice made. The file is" : " invoices made. The zip of files is") +
           " in your downloads." + customsMsg);
   }catch(err){
     toast(err.message);
-    if(btn){ btn.disabled = false; btn.textContent = "Make the QuickBooks files"; }
+    if(btn){ btn.disabled = false; btn.textContent = v.qbo ? "Create In QuickBooks" : "Make the QuickBooks files"; }
   }
 }
 
@@ -7491,7 +7597,7 @@ window.addEventListener("scroll", e => { if(e.target !== qboPop) qboPlace(); }, 
 document.addEventListener("click", e => {
   if(sureGo || !e.target.closest || e.target.closest("#sure")) return;
   const t = e.target.closest("[data-cusprint],[data-cusdl],[data-cusredo],[data-invopen],[data-invagain],[data-invpick]," +
-    "[data-invstep],[data-invmake],[data-invrm],[data-invadd],[data-invvoid],[data-invcus]");
+    "[data-invstep],[data-invmake],[data-invtry],[data-invrm],[data-invadd],[data-invvoid],[data-invcus]");
   if(!t) return;
   /* this listener is added before the page's main one, which closes any
      open question on a click outside it. Without this, a question asked
@@ -7521,6 +7627,7 @@ document.addEventListener("click", e => {
     v.step = Number(d.invstep); render(); return window.scrollTo(0, 0);
   }
   if(d.invmake !== undefined) return makeInvoices(t);
+  if(d.invtry !== undefined) return tryInQbo(t);
   if(d.invrm !== undefined){
     const [oid, j] = d.invrm.split("|"); v.lines[oid].splice(Number(j), 1); return render();
   }
@@ -8747,6 +8854,20 @@ function renderOrder(){
       : '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
         "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
         "button to add it. Until then the order cannot be submitted.</div>");
+  /* 2.48: the thickness ordered against the slab thickness in the Proliner */
+  const offThick = rows.filter(r => thickOff(r));
+  if(offThick.length){
+    h += '<div class="note err"><b>' + offThick.length + " line" +
+      (offThick.length === 1 ? " is" : "s are") +
+      " ordered in a different thickness from the slab in the Proliner.</b> " +
+      "Either change the thickness on the order, or change the slab in the Proliner " +
+      "and upload the .xml (and its .prld) again. Until they match the order cannot be submitted." +
+      '<div class="offlist">' + offThick.slice(0, 6).map(r =>
+        "<span>" + esc("Opening " + (r.opening || "?") + (r.location ? " (" + r.location + ")" : "")) +
+        ": " + esc(thickOff(r)) + "</span>").join("") +
+      (offThick.length > 6 ? "<span>and " + (offThick.length - 6) + " more</span>" : "") +
+      "</div></div>";
+  }
   if(offStep.length){
     h += '<div class="note warn"><b>' + offStep.length + " line" +
       (offStep.length === 1 ? " does" : "s do") +
@@ -9100,7 +9221,7 @@ function renderOrder(){
     const tabs = [["all", "All lines", rows.length],
                   ["flags", "Needs a look", needsEye + advisory],
                   /* the slab the measurer keyed in against what is on order */
-                  ["slab", "Proliner mismatch", rows.filter(r => outOfStep(r)).length],
+                  ["slab", "Proliner mismatch", rows.filter(r => outOfStep(r) || thickOff(r)).length],
                   ["swing", "Swing doors", rows.filter(r => /swing|pivot/i.test(r.doorType||"")).length]];
     h += '<div class="tabs">' + tabs.map(t =>
       '<button class="tab' + (state.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '">' +
@@ -9186,7 +9307,7 @@ function renderOrder(){
     rows.forEach((r, i) => {
       const c = chk[i];
       if(state.tab === "flags" && !c.any) return;
-      if(state.tab === "slab"  && !outOfStep(r)) return;
+      if(state.tab === "slab"  && !outOfStep(r) && !thickOff(r)) return;
       if(state.tab === "swing" && !/swing|pivot/i.test(r.doorType || "")) return;
       shown++;
       const prob = sizeProblem(r);
@@ -12188,6 +12309,13 @@ async function saveOrder(status){
       return toast(off.length + (off.length === 1 ? " line does" : " lines do") +
         " not match the slab in the Proliner. Change the blank door size in the " +
         "Proliner to match and upload the file again before submitting.");
+    /* 2.48, Andrew 21 Dec: a hard stop, not a warning to click past */
+    const thin = (o.form.rows || []).filter(r => thickOff(r));
+    if(thin.length)
+      return toast(thin.length + (thin.length === 1 ? " line is" : " lines are") +
+        " ordered in a different thickness from the slab in the Proliner (opening" +
+        (thin.length === 1 ? " " : "s ") + thin.map(r => r.opening || "?").join(", ") +
+        "). Make them match before submitting.");
     if(prldGap(o))
       return toast((prldStale(o)
         ? "A revised Proliner .xml was uploaded, so the revised .prld file is needed too. "

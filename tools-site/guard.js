@@ -52,7 +52,8 @@
       }
       /* Signed in, works here, but this one is not theirs. Their session
          stays: they are not in the wrong building, just the wrong room. */
-      if(GIDCAuth.isStaff && (GIDCAuth.isStaff(me) || GIDCAuth.isInstaller(me))){
+      if(GIDCAuth.worksHere ? GIDCAuth.worksHere(me)
+                            : GIDCAuth.isStaff && (GIDCAuth.isStaff(me) || GIDCAuth.isInstaller(me))){
         hold.innerHTML = '<div><b style="color:#17171A;font-size:17px">Not one of yours</b>' +
           '<p>' + GIDCAuth.NOT_YOURS + '</p>' +
           '<p><a href="/">Back to your tools</a></p></div>';

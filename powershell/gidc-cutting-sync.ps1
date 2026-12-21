@@ -223,6 +223,7 @@ function Read-Snapshot {
 
   $out = New-Object System.Collections.ArrayList
   $files = @{}
+  $soonFrom = (Get-Date).Date.AddDays(-7).ToString("yyyy-MM-dd"); $soonTo = (Get-Date).Date.AddDays(14).ToString("yyyy-MM-dd")
   foreach ($oid in ($cut.Keys | Sort-Object)) {
     $o = $orders[$oid]; if (-not $o) { continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
@@ -230,10 +231,21 @@ function Read-Snapshot {
     # Looking through the job folders is the slow part of a read (about a
     # minute and a half for 78 orders on the first dry run, 18 Dec), so each
     # order's folder and drawings are looked up again only every
-    # $FolderMinutes minutes. A new drawing shows up within that time.
+    # $FolderMinutes minutes.
     $ck = "$oid|$last|$first|$($o['SalesDate'])"
     $c = $script:folderCache[$ck]
-    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) {
+      $folder = $c.folder; $pdfs = $c.pdfs
+      # Andrew 21 Dec: the screen must have the newest PDFs. Finding the job
+      # folder is the slow part; once it is known, the PDFs in it are listed
+      # again on every read for orders cut from a week ago to two weeks ahead,
+      # so a replaced drawing goes up on the next read, not in ten minutes.
+      if ($folder -and $cut[$oid] -ge $soonFrom -and $cut[$oid] -le $soonTo) {
+        $tf = Get-Date
+        $pdfs = Find-Drawings $folder; $c.pdfs = $pdfs
+        $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+      }
+    }
     else {
       $tf = Get-Date
       try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }

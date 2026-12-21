@@ -32,6 +32,8 @@ window.GIDC_DOOR_PHOTOS = {
 "Bonneville": "bonneville-raised.jpg",
 "Kingston": "kingston-raised.jpg",
 "Rosario": "rosario-raised.jpg",
+/* Andrew 20 Dec: Rosario is right; Rasario (the old typo in Access) still finds the photo. */
+"Rasario": "rosario-raised.jpg",
 "Lopez": "lopez-raised.jpg",
 "MontLake": "montlake-modern.jpg",
 "Mercer": "mercer-beveled.jpg",

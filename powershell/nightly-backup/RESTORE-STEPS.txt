@@ -1,0 +1,121 @@
+GIDC NIGHTLY BACKUP: HOW TO PUT THINGS BACK
+
+Everything is on SVR-GDDC in C:\GIDC\backups, one folder per night,
+named by date (for example 2026-12-10). The last 30 nights are kept.
+Datto copies the server offsite, so older copies can also come back from
+Datto.
+
+Only administrators can open C:\GIDC\backups, because it holds every
+customer record and every login. Open it from an administrator account.
+
+
+WHAT IS IN EACH NIGHT'S FOLDER
+
+  BACKUP-REPORT.txt       What was saved that night and whether it checked out.
+  1-supabase-database     gidc-database.backup is the whole database: every
+                          table, every row, the logins, the rules.
+                          schema.sql is the table layout as plain text.
+                          row-counts.txt shows each table's rows, live and in
+                          the backup, side by side.
+  2-supabase-files        file-list.txt lists every Storage file that night.
+                          The files themselves are in
+                          C:\GIDC\backups\storage-files\<bucket name>.
+                          Any file that was changed or deleted in Supabase that
+                          day is kept here, in changed-files-old-copies or
+                          deleted-files.
+  3-supabase-functions    The code of every edge function, one folder each.
+  4-supabase-settings     Sign in and email settings, API settings, the names
+                          of the secrets (never their values).
+  5-cloudflare            live-site-files: every file each site was serving
+                          that night, one folder per site address.
+                          cloudflare-settings: Pages projects, DNS records,
+                          Access rules, Workers.
+  6-resend                Resend domains with their DNS records, templates,
+                          audiences, webhooks, key names.
+
+The secret VALUES (keys and passwords) are not in the backup on purpose.
+Keep them in a password manager.
+
+
+CHECK THAT A BACKUP IS GOOD (changes nothing)
+
+  1. In C:\GIDC\backup double click 3-RESTORE-FROM-BACKUP.bat, click Yes.
+  2. Choose 1, then pick the night.
+  3. It reads the database file back, counts every row against what was
+     recorded that night, and checks every Storage file is there.
+     "This backup checks out." means it is whole.
+
+
+A FILE WAS DELETED OR OVERWRITTEN IN SUPABASE STORAGE
+(a contract, a design PDF, a safety document)
+
+  1. Look in C:\GIDC\backups\storage-files\<bucket>\ for today's copy, or
+     in the night folder's 2-supabase-files\deleted-files or
+     changed-files-old-copies for the older one.
+  2. In Supabase, Storage, open the same bucket and folder and upload it.
+
+
+SOME RECORDS WERE DELETED OR SPOILED IN THE DATABASE
+(an order, a customer, a price list)
+
+  Ask Claude in the GIDC project and say which night's folder to use.
+  Claude pulls just that table out of gidc-database.backup and gives you
+  a SQL file that puts back only the missing or spoiled rows, without
+  touching anything entered since.
+
+  Supabase can also put the WHOLE database back to a night (Database,
+  Backups in Supabase), but everything entered since that night is lost,
+  so that is the last resort.
+
+
+THE WHOLE SUPABASE PROJECT IS LOST OR LOCKED
+
+  1. In Supabase make a new project in the same region (Canada). Note its
+     database password.
+  2. On the server double click 3-RESTORE-FROM-BACKUP.bat. Choose 2, pick
+     the night, type the new project's ID and database password. This
+     puts in the tables, logins, rules and data. Some lines may say items
+     did not go in: those are things a new project already has.
+  3. Run 3-RESTORE-FROM-BACKUP.bat again, choose 3. This uploads every
+     Storage file into the new project.
+  4. Run it once more, choose 1, to compare row counts.
+  5. Edge functions: for each folder in 3-supabase-functions make the
+     function with the same name in the new project and paste its code.
+     Set the secrets listed in 4-supabase-settings\secret-names.txt, with
+     the values from your password manager.
+  6. Copy the sign in settings (Authentication, URL configuration, email
+     templates, SMTP) from 4-supabase-settings\sign-in-and-email-settings.json.
+  7. Ask Claude to point the sites and the server scripts at the new
+     project (its address and publishable key change).
+
+
+A CLOUDFLARE SITE IS BROKEN OR GONE
+
+  1. Open the night's 5-cloudflare\live-site-files\<site address> folder.
+  2. Select everything inside it, right click, Send to, Compressed (zipped)
+     folder.
+  3. In Cloudflare, Workers and Pages, open the site's project, Create
+     deployment, drag that zip on, Save and Deploy.
+  The newest zips you were given are also in
+  C:\GIDC\backup\cloudflare-latest-known.
+
+  DNS records lost: Cloudflare, the domain, DNS, Records, Import and
+  Export, Import, and choose
+  5-cloudflare\cloudflare-settings\domain <name>\dns-records-bind-file.txt.
+
+
+RESEND LOST
+
+  The DNS records Resend needs for each sending domain are in
+  6-resend\domain <name> with DNS records.json, and the email templates in
+  6-resend\templates. Add the domain again in Resend, make a new API key,
+  and put it in Supabase as RESEND_API_KEY.
+
+
+IF THE NIGHTLY BACKUP STOPS
+
+  The report is C:\GIDC\backups\LAST-BACKUP-RESULT.txt, and the log is
+  C:\GIDC\logs\nightly-backup.log. A warning email goes to the address
+  given in setup. If a key or the GDadmin password changed, run
+  1-SET-UP-NIGHTLY-BACKUP.bat again: it keeps what still works and asks
+  only for what you want to replace.

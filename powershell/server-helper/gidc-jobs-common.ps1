@@ -97,7 +97,7 @@ function Write-GidcStatusText {
     try { $s = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json } catch { $lines += '  status file busy'; continue }
     if (-not $s.jobs) { $lines += '  no jobs moved here yet' }
     foreach ($j in @($s.jobs)) {
-      $flag = if ($j.result -eq 'ok' -or $j.result -eq 'running') { '  ' } else { '!!' }
+      $flag = if ($j.result -in @('ok', 'running', 'not moved here yet')) { '  ' } else { '!!' }
       $lines += ("{0}{1,-28} last start {2,-19}  result {3}" -f $flag, $j.name, $j.lastStart, $j.result)
     }
     $lines += ''

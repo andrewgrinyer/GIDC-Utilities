@@ -31,6 +31,8 @@
 --  WHAT IS HERE
 --    can_use_finishing()  who may: admin, user, manufacturing (an allowlist,
 --                         the same people as the Cutting screen).
+--    can_see_finishing()  who may read it: those plus the sanding role.
+--    can_finish_step()    sanding marks sand and final_sand only (20 Dec).
 --    finish_marks         every mark: step sand, prime, final_sand, paint, qc_pass,
 --                         qc_repaint, qc_hold, one row per door (panel).
 --                         An order move shares one batch id, so Undo takes
@@ -63,9 +65,41 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','manufacturing'));
+                        and p.role in ('admin','user','manufacturing','painting'));
+    $b$ $f$, act);
+
+  -- Andrew, 20 Dec 2026: a Sanding team role that has only the Initial Sand
+  -- and Final Sand tabs (and the sanding supplies). Two helpers, both lists
+  -- of who may, so the sanding login never reaches Prime, Paint or QC:
+  --   can_see_finishing()     reads the screen: the finishing people + sanding.
+  --   can_finish_step(step)   marks a step: the finishing people for every
+  --                           step, sanding for sand and final_sand only.
+  execute format($f$
+    create or replace function public.can_see_finishing()
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select exists (select 1 from public.profiles p
+                      where p.id = auth.uid() %s
+                        and p.role in ('admin','user','manufacturing','sanding','painting'));
+    $b$ $f$, act);
+  execute format($f$
+    create or replace function public.can_finish_step(p_step text)
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select public.can_use_finishing()
+          or (p_step in ('sand','final_sand')
+              and exists (select 1 from public.profiles p
+                           where p.id = auth.uid() %s and p.role = 'sanding'));
     $b$ $f$, act);
 end $$;
+comment on function public.can_see_finishing is
+  'Who may read the Finishing screen: admin, user, manufacturing, and sanding (Andrew 20 Dec: '
+  'the Initial Sand and Final Sand tabs only). An allowlist.';
+comment on function public.can_finish_step is
+  'Who may mark a finishing step: can_use_finishing() for every step; the sanding role for '
+  'sand and final_sand only (Andrew 20 Dec). An allowlist.';
+revoke all on function public.can_see_finishing() from public, anon;
+grant execute on function public.can_see_finishing() to authenticated;
+revoke all on function public.can_finish_step(text) from public, anon;
+grant execute on function public.can_finish_step(text) to authenticated;
 comment on function public.can_use_finishing is
   'Who may use the Finishing screen (sanding, prime and paint, QC): admin, user (office) '
   'and manufacturing. An allowlist, so dealers, installers and any role added later are shut out.';
@@ -115,8 +149,8 @@ alter table public.finish_marks enable row level security;
 alter table public.finish_state enable row level security;
 drop policy if exists finish_marks_read on public.finish_marks;
 drop policy if exists finish_state_read on public.finish_state;
-create policy finish_marks_read on public.finish_marks for select to authenticated using (public.can_use_finishing());
-create policy finish_state_read on public.finish_state for select to authenticated using (public.can_use_finishing());
+create policy finish_marks_read on public.finish_marks for select to authenticated using (public.can_see_finishing());
+create policy finish_state_read on public.finish_state for select to authenticated using (public.can_see_finishing());
 revoke insert, update, delete on public.finish_marks, public.finish_state from anon, authenticated;
 grant select on public.finish_marks, public.finish_state to authenticated;
 
@@ -126,9 +160,9 @@ grant select on public.finish_marks, public.finish_state to authenticated;
 drop policy if exists cut_orders_read_finishing on public.cut_orders;
 drop policy if exists cut_scans_read_finishing  on public.cut_scans;
 drop policy if exists cut_state_read_finishing  on public.cut_state;
-create policy cut_orders_read_finishing on public.cut_orders for select to authenticated using (public.can_use_finishing());
-create policy cut_scans_read_finishing  on public.cut_scans  for select to authenticated using (public.can_use_finishing());
-create policy cut_state_read_finishing  on public.cut_state  for select to authenticated using (public.can_use_finishing());
+create policy cut_orders_read_finishing on public.cut_orders for select to authenticated using (public.can_see_finishing());
+create policy cut_scans_read_finishing  on public.cut_scans  for select to authenticated using (public.can_see_finishing());
+create policy cut_state_read_finishing  on public.cut_state  for select to authenticated using (public.can_see_finishing());
 
 -- ---------- 3. where a door is ------------------------------------------
 -- The page has the same rules (stageOf in tools-site/finishing/index.html).
@@ -180,7 +214,7 @@ declare
   f_order int; f_no text; f_line jsonb; f_panel jsonb; how text := 'scan';
   s int; label text; who text; word text;
 begin
-  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if not public.can_finish_step(p_step) then raise exception 'Not allowed'; end if;
   if p_step not in ('sand','final_sand','qc_pass','qc_repaint','qc_hold') then
     return jsonb_build_object('ok', false, 'message', 'Unknown step ' || coalesce(p_step, ''));
   end if;
@@ -295,9 +329,11 @@ create or replace function public.finish_undo(p_mark bigint)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m finish_marks; k int;
 begin
-  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if not public.can_see_finishing() then raise exception 'Not allowed'; end if;
   select * into m from finish_marks where id = p_mark;
   if not found then return jsonb_build_object('ok', false, 'message', 'No such mark'); end if;
+  -- the sanding role takes back sanding marks only
+  if not public.can_finish_step(m.step) then raise exception 'Not allowed'; end if;
   if m.state = 'undone' then return jsonb_build_object('ok', true, 'message', 'Already taken back'); end if;
   if exists (select 1 from finish_marks x
               where x.state <> 'undone' and x.made_at > m.made_at
