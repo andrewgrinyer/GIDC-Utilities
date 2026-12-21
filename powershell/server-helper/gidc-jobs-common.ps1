@@ -34,8 +34,18 @@ function Set-GidcSwitched([string[]] $names) {
   ConvertTo-Json -InputObject $o -Depth 4 | Set-Content -LiteralPath $p -Encoding UTF8
 }
 
+# A job's log. If an old copy of the job still holds it open (20 Dec: two
+# change syncs hung in a way even taskkill could not end, and every new start
+# failed on the locked log for hours), the job writes to <job>-b.log instead.
 function Get-GidcLogPath($job) {
-  Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-') + '.log')
+  $base = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-'))
+  foreach ($p in @($base + '.log', $base + '-b.log')) { if (Test-GidcFileFree $p) { return $p } }
+  return $base + '.log'
+}
+
+function Test-GidcFileFree([string] $path) {
+  if (-not (Test-Path -LiteralPath $path)) { return $true }
+  try { $f = [System.IO.File]::Open($path, 'Append', 'Write', 'Read'); $f.Close(); return $true } catch { return $false }
 }
 
 # The file a job needs (its script). A missing script is reported, not run:
@@ -67,6 +77,26 @@ function Start-GidcJob($job) {
 function Stop-GidcTree([int] $procId) {
   if ($IsLinux) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue; return }
   & taskkill.exe /T /F /PID $procId 2>&1 | Out-Null
+}
+
+# Stops processes running this job's script that are older than its time
+# limit. Matches the script path plus the job's own switches after it, so
+# "measurement sync changes" (-Changes) never stops the hourly full sync.
+# Returns "HH:mm pid" for each one stopped.
+function Stop-GidcLeftovers($job, [double] $olderThanMinutes) {
+  if ($IsLinux) { return }
+  $m = [regex]::Match([string]$job.arguments, '-File\s+"?([^"]+?\.ps1)"?(.*)$')
+  if (-not $m.Success) { return }
+  $script = $m.Groups[1].Value; $rest = $m.Groups[2].Value.Trim()
+  $cut = (Get-Date).AddMinutes(-$olderThanMinutes)
+  foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue)) {
+    $cl = [string]$p.CommandLine
+    $i = $cl.IndexOf($script, [StringComparison]::OrdinalIgnoreCase)
+    if ($i -lt 0 -or $p.CreationDate -gt $cut) { continue }
+    if ($rest -and $cl.Substring($i + $script.Length).IndexOf($rest, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+    Stop-GidcTree ([int]$p.ProcessId)
+    "{0:HH:mm} {1}" -f $p.CreationDate, $p.ProcessId
+  }
 }
 
 function Read-GidcState([string] $which) {

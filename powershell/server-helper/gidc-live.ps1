@@ -108,6 +108,15 @@ try {
         $st.result = $problem; $st.nextRun = Stamp ($now.AddMinutes(5)); $changed = $true
         continue
       }
+      # Log still held open by a copy of this job left from an earlier run
+      # (20 Dec: two change syncs hung after "Nothing changed" and held their
+      # logs for hours, so every start failed). Stop copies older than the
+      # job's time limit. If one will not stop, the job logs to <job>-b.log.
+      $mainLog = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-') + '.log')
+      if (-not (Test-GidcFileFree $mainLog)) {
+        $gone = @(Stop-GidcLeftovers $job $timeout)
+        if ($gone.Count) { Write-Host ("{0}: stopped copies left running (started, pid): {1}" -f $name, ($gone -join ', ')); Start-Sleep -Seconds 2 }
+      }
       try {
         $p = Start-GidcJob $job
         $procs[$name] = $p

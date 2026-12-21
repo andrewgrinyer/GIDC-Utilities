@@ -9,16 +9,17 @@
 #      only connect errors ("A session for this runner already exists",
 #      "Runner connect error", lost connection) for 15 minutes or more.
 #    * (21 Dec 2026) the runner has been silent, no job and nothing written
-#      in C:\GIDC\runner\_diag, for $IdleMinutes (20) minutes. On 20 Dec it
+#      in C:\GIDC\runner\_diag, for $IdleMinutes (60) minutes. On 20 Dec it
 #      sat 46 minutes with one healthy looking listener, no errors, and did
-#      not pick up queued jobs; a quiet restart costs a few seconds.
+#      not pick up queued jobs; a quiet restart costs a few seconds. A healthy
+#      idle runner can also write nothing for half an hour, so 60, not less.
 #    * a job (Runner.Worker) has run longer than 130 minutes (the Server
 #      Action stops its own jobs at 120), so a hung job cannot block it.
 #  It never restarts while a normal job is running, at most once every 15
 #  minutes, and writes what it did to its job log.
 #  Read only otherwise: it changes nothing else.
 # =====================================================================
-param([int] $StuckMinutes = 15, [int] $IdleMinutes = 20, [int] $HungJobMinutes = 130, [switch] $WhatIf)
+param([int] $StuckMinutes = 15, [int] $IdleMinutes = 60, [int] $HungJobMinutes = 130, [switch] $WhatIf)
 $ErrorActionPreference = 'Stop'
 $runner = 'C:\GIDC\runner'
 $task = 'GIDC GitHub runner'
@@ -76,6 +77,9 @@ if ($since -and ((Get-Date) - $since).TotalMinutes -ge $IdleMinutes) {
 if ($firstBadAfter -and $lastBad -and ($nowUtc - $lastBad).TotalMinutes -lt 5 -and ($nowUtc - $firstBadAfter).TotalMinutes -ge $StuckMinutes) {
   Restart-Runner ("only connect errors since {0:HH:mm} UTC ({1})" -f $firstBadAfter, $log.Name)
 } else {
-  Say ("Runner fine (last good {0}, last error {1})." -f $(if ($lastGood) { $lastGood.ToString('HH:mm') + ' UTC' } else { 'not in log tail' }), $(if ($lastBad) { $lastBad.ToString('HH:mm') + ' UTC' } else { 'none' }))
+  # GitHub connections the listener holds, logged to learn what a silent runner looks like
+  $conns = 'unknown'
+  try { $lp = @(Get-Process Runner.Listener -ErrorAction Stop)[0]; $conns = @(Get-NetTCPConnection -OwningProcess $lp.Id -State Established -ErrorAction Stop | Where-Object { $_.RemotePort -eq 443 }).Count } catch { }
+  Say ("Runner fine (last good {0}, last error {1}, {2} GitHub connections)." -f $(if ($lastGood) { $lastGood.ToString('HH:mm') + ' UTC' } else { 'not in log tail' }), $(if ($lastBad) { $lastBad.ToString('HH:mm') + ' UTC' } else { 'none' }), $conns)
 }
 exit 0
