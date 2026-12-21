@@ -15,7 +15,7 @@ need_retail(n) as (values ('Closet'),('Credit Card Fee'),('Discount'),('GMD Door
 dealer_items as (select distinct l->>'item' as n from dealer_invoices d, jsonb_array_elements(d.lines) l
                  where d.created_at > now() - interval '120 days' and d.voided_at is null and coalesce(l->>'item','') <> ''),
 door_names as (select distinct l->>'name' as n from jobs j, jsonb_array_elements(j.data->'qboInvoice'->'lines') l
-               where l->>'kind' = 'door' and j.updated_at > now() - interval '60 days')
+               where l->>'kind' = 'door' and j.updated > now() - interval '60 days')
 select json_build_object(
   'connection', (select json_agg(json_build_object('env', env, 'company', company_name, 'realm', realm_id, 'at', connected_at)) from qbo_connection),
   'scan', (select json_build_object('at', scanned_at, 'env', env, 'company', result->'company'->>'name', 'country', result->'company'->>'country',
