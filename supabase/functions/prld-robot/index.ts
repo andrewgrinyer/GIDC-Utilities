@@ -48,6 +48,10 @@ const BUCKET = "order-files";
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_TRIES = 3;                 // failures on one PRLD before the robot stops trying it
 const STAGE2_STATUSES = ["doors_ordered"];
+// Andrew 21 Dec 2026: the door PDFs are made as soon as the order is in
+// Access (Accept the Order, or linked to its Access job), not only once the
+// portal says Doors Ordered.
+const IN_ACCESS_STATUSES = ["under_review", "doors_ordered", "in_production", "on_hold"];
 const OPEN_STATUSES = ["draft", "under_review", "doors_ordered", "in_production", "on_hold"];
 
 function sameSecret(a: string, b: string): boolean {
@@ -187,6 +191,14 @@ Deno.serve(async (req) => {
         if (!rr.ok) return json({ error: `Run sql/prld-robot.sql first (${rr.status})` }, 500);
         runs = await rr.json();
       }
+      // catch ups already done from the Cutting screen count as stage 2 done
+      // (same PDFs), when they finished after the PRLD came in
+      const accIds = orders.map((o) => Number(o.access_order_id)).filter((n) => n > 0);
+      let doneReqs: { access_order_id: number; done_at: string }[] = [];
+      if (accIds.length) {
+        const dr = await rest(`prld_robot_requests?ok=is.true&access_order_id=in.(${accIds.join(",")})&select=access_order_id,done_at`);
+        if (dr.ok) doneReqs = await dr.json();
+      }
       const jobs = [];
       for (const o of orders) {
         const prld = (o.files ?? []).filter((f) => f.kind === "prld")
@@ -194,7 +206,10 @@ Deno.serve(async (req) => {
         if (!prld || String(prld.at ?? "") < from) continue;
         const stages: number[] = [];
         if (o.fromJob) stages.push(1);
-        if (STAGE2_STATUSES.includes(o.status)) stages.push(2);
+        const inAccess = Number(o.access_order_id) > 0 && IN_ACCESS_STATUSES.includes(o.status);
+        const byButton = doneReqs.some((d) => Number(d.access_order_id) === Number(o.access_order_id) &&
+          String(d.done_at ?? "") >= String(prld.at ?? ""));
+        if ((STAGE2_STATUSES.includes(o.status) || inAccess) && !byButton) stages.push(2);
         for (const stage of stages) {
           const mine = runs.filter((x) => x.order_id === o.id && x.stage === stage && x.prld_path === prld.path);
           if (mine.some((x) => x.ok)) continue;
