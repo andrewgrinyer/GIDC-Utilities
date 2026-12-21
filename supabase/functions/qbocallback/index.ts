@@ -316,23 +316,16 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   else if (rec.currency && cust.CurrencyRef?.value && cust.CurrencyRef.value !== rec.currency)
     problems.push(`"${rec.customer}" is a ${cust.CurrencyRef.value} customer in QuickBooks, but this invoice is in ${rec.currency}.`);
   const po = String(rec.lines?.[0]?.po ?? "").trim();
-  let project = cust ? await findProject(c, cust.Id, po) : null;
+  const project = cust ? await findProject(c, cust.Id, po) : null;
   // Test company only: stands in for the project the office would make, so
   // the sample shows "Dealer:Job" at the top like a real invoice.
   if (cust && opts.makeMissing && opts.address && ENV === "sandbox") {
     cust = (await qboPost(c, "customer", { Id: cust.Id, SyncToken: cust.SyncToken, sparse: true,
       CompanyName: rec.customer, BillAddr: opts.address, ShipAddr: opts.address })).Customer;
   }
-  const titled = po.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
-  if (cust && !project && po && opts.makeMissing) project = (await qboPost(c, "customer", {
-    DisplayName: titled.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
-    CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
-  })).Customer;
-  // Test company only: an earlier sample made the job as "JUNker 5661";
-  // put the name right so the sample reads like the real books.
-  if (project && opts.makeMissing && ENV === "sandbox" && po && project.DisplayName !== titled.slice(0, 100))
-    project = (await qboPost(c, "customer", { Id: project.Id, SyncToken: project.SyncToken, sparse: true,
-      DisplayName: titled.slice(0, 100) })).Customer;
+  // Andrew 20 Dec: never make a customer or sub customer for a dealer's job,
+  // not even in the TEST company; the invoice goes on the office's project
+  // when it is there, else on the dealer
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
@@ -483,6 +476,9 @@ const RETAIL_FIXED: Record<string, string> = {
   "Customer SPLY Hardware": "Hardware:Customer Supplied", "Customer Supplied": "Hardware:Customer Supplied",
   "Discount": "Discount", "Closet": "Closet", "Credit Card Fee": "Credit Card Fee",
   "Save The Tax Promotion": "Save The Tax Promotion",
+  // the contract's Hardware box, by its row names
+  "Mag": "Hardware:Mag Catch", "Bifold Knob": "Hardware:Bifold Knob", "Barn Door Trk": "GMD Doors:Barn Door Tracking",
+  "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",
 };
 const RETAIL_DOOR: Record<string, string> = {
   "2 Panel True Shaker": "GMD Doors:2 Panel Shaker", "1 Lite Laminated": "GMD Doors:1 Lite Privacy",
@@ -490,10 +486,14 @@ const RETAIL_DOOR: Record<string, string> = {
 };
 type Look = Awaited<ReturnType<typeof lookups>>;
 const leafOf = (x: any) => norm(String(x.FullyQualifiedName ?? x.Name).split(":").pop());
+// Andrew 20 Dec: retail never takes a wholesale item (Discount is the plain Discount, not GMD-Wholesale:Discount)
+const wholesale = (x: any) => /^gmd-wholesale(:|$)/i.test(String(x.FullyQualifiedName ?? ""));
 function byLeaf(L: Look, leaf: string, under = "") {
   const n = norm(leaf);
-  return L.items.find((x) => x.Active !== false && leafOf(x) === n && (!under || norm(x.FullyQualifiedName).startsWith(norm(under) + ":"))) ?? null;
+  return L.items.find((x) => x.Active !== false && !wholesale(x) && leafOf(x) === n && (!under || norm(x.FullyQualifiedName).startsWith(norm(under) + ":"))) ?? null;
 }
+const exactItem = (L: Look, name: string) =>
+  L.items.find((x) => x.Active !== false && norm(x.FullyQualifiedName) === norm(name)) ?? null;
 // the QuickBooks name a contract line wants (the item may not be there yet)
 function retailItemName(L: Look, l: any): string {
   const nm = String(l.name ?? "").trim();
@@ -503,7 +503,7 @@ function retailItemName(L: Look, l: any): string {
       return `GDL Door Line:${t}`;
     }
     if (RETAIL_DOOR[nm]) return RETAIL_DOOR[nm];
-    if (findItem(L, `GMD Doors:${nm}`)) return `GMD Doors:${nm}`;
+    if (exactItem(L, `GMD Doors:${nm}`)) return `GMD Doors:${nm}`;
     return byLeaf(L, nm)?.FullyQualifiedName ?? `GMD Doors:${nm}`;
   }
   if (l.kind === "lever") {
@@ -513,7 +513,7 @@ function retailItemName(L: Look, l: any): string {
     return hit?.FullyQualifiedName ?? (model ? `Hardware:${model} Lever` : "Hardware:Miscellaneous Hardware");
   }
   if (RETAIL_FIXED[nm]) return RETAIL_FIXED[nm];
-  if (findItem(L, nm)) return nm;
+  if (exactItem(L, nm)) return nm;
   return byLeaf(L, nm)?.FullyQualifiedName ?? nm;
 }
 const STREET_END = /\s+(street|st|road|rd|avenue|ave|drive|dr|crescent|cres|court|crt|ct|boulevard|blvd|way|lane|ln|place|pl|circle|cir|trail|trl|terrace|terr|gate|parkway|pkwy|square|sq|grove|heights|hts|line|path|row|close|common|mews|green|hill)\.?$/i;
@@ -559,11 +559,8 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   }
   // the project the office makes by hand; the TEST company gets a stand in
   const projectName = retailProjectName(street, soldOn);
-  let project = cust && projectName ? await findProject(c, cust.Id, projectName) : null;
-  if (cust && !project && projectName && opts.makeMissing && ENV === "sandbox") project = (await qboPost(c, "customer", {
-    DisplayName: projectName.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id }, CurrencyRef: { value: "CAD" },
-    BillAddr: { Line1: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" },
-  })).Customer;
+  // the office's project, when it is there (no stand in sub customers: Andrew 20 Dec)
+  const project = cust && projectName ? await findProject(c, cust.Id, projectName) : null;
   // tax: HST on everything sold; a status card job (5%) needs its own code
   const hst = inv.statusCard ? L.taxCodes.find((x) => /5\s*%|gst/i.test(x.Name) && !/zero|exempt/i.test(x.Name)) : findTax(L, "H");
   if (!hst) problems.push(inv.statusCard ? "No 5% tax code for a Status Card job in QuickBooks." : 'The tax code "HST ON" is not in QuickBooks.');
@@ -571,6 +568,10 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   const lines: any[] = [];
   const want = [...(inv.lines ?? [])];
   const sumLines = money2(want.reduce((a: number, l: any) => a + (Number(l.amount) || 0), 0));
+  // every line of the contract must be on the invoice: the lines add up to the contract's price
+  const wantSum = money2(inv.saveTax ? inv.beforePromo : inv.sub);
+  if (Math.abs(sumLines - wantSum) > 0.02)
+    problems.push(`The invoice lines come to ${fmt$(sumLines)} but the contract comes to ${fmt$(wantSum)} before tax. Something on the contract has no line.`);
   if (inv.saveTax) {
     const promo = money2(Number(inv.sub) - sumLines);
     if (promo < 0) want.push({ kind: "promo", name: "Save The Tax Promotion", desc: "Save The Tax Promotion (We Pay The HST)", qty: 1, rate: promo, amount: promo });
@@ -578,7 +579,7 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   if (Number(inv.fee) > 0) want.push({ kind: "fee", name: "Credit Card Fee", desc: "Credit Card Fee", qty: 1, rate: inv.fee, amount: inv.fee, untaxed: true });
   for (const l of want) {
     const iname = retailItemName(L, l);
-    let item = findItem(L, iname);
+    let item = exactItem(L, iname);
     if (!item && opts.makeMissing) {
       const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
       item = (await qboPost(c, "item", { Name: iname.slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
@@ -673,6 +674,36 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
   return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
 }
 
+// ---- TEST company only: can this app make a real QuickBooks Project? -------
+const GQL = ENV === "production" ? "https://qb.api.intuit.com/graphql" : "https://qb-sandbox.api.intuit.com/graphql";
+async function testProject(userId: string) {
+  if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
+  const c = await accessToken();
+  const run: Record<string, unknown> = { env: ENV, kind: "project", ran_by: userId };
+  try {
+    const cust = await findCustomer(c, "Dave Weir") ?? (await q1(c, "select * from Customer where Job = false maxresults 1")).Customer?.[0];
+    if (!cust) throw new Error("No customer in the test company to put a project under.");
+    const name = `2026-4259 Sagebrush Test ${new Date().toISOString().slice(11, 16).replace(":", "")}`;
+    const due = new Date(Date.now() + 56 * 864e5).toISOString();
+    const query = `mutation { projectManagementCreateProject(input: { name: ${JSON.stringify(name)}, customer: { id: ${JSON.stringify(String(cust.Id))} }, account: { id: ${JSON.stringify(String(c.realm_id))} }, dueDate: ${JSON.stringify(due)}, status: OPEN }) { id name status customer { id } } }`;
+    run.sent = { endpoint: GQL, query, customer: cust.DisplayName };
+    const res = await call("QuickBooks GraphQL", GQL, { method: "POST",
+      headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ query }) });
+    const text = await res.text();
+    let out: any; try { out = JSON.parse(text); } catch (_) { out = { raw: text.slice(0, 2000) }; }
+    run.result = { http: res.status, intuit_tid: res.headers.get("intuit_tid"), body: out };
+    if (out?.data?.projectManagementCreateProject?.id) {
+      const pr = (await q1(c, `select * from Customer where Id = '${out.data.projectManagementCreateProject.id}'`)).Customer?.[0] ?? null;
+      run.result = { ...(run.result as Record<string, unknown>), as_customer: pr ? { id: pr.Id, name: pr.FullyQualifiedName, job: pr.Job, isProject: pr.IsProject } : null };
+    } else if (!res.ok || out?.errors) run.error = `Intuit said ${res.status}: ${JSON.stringify(out?.errors ?? out).slice(0, 800)}`;
+  } catch (e) {
+    run.error = String((e as Error).message ?? e);
+  }
+  await dbWrite("POST", "qbo_test_runs", run);
+  return run;
+}
+
 // ---- the page that answers the browser after the sign in --------------------
 function back(to: string, status: string, why = "") {
   const u = new URL(RETURN_OK.test(to) ? to : DEFAULT_RETURN);
@@ -741,6 +772,8 @@ Deno.serve(async (req) => {
       const u = new URL(AUTH_URL);
       u.searchParams.set("client_id", CLIENT_ID);
       u.searchParams.set("response_type", "code");
+      // invoicing only. Andrew 20 Dec tested the Projects scope: Intuit said
+      // "invalid scope" (the app's partner tier does not include Projects)
       u.searchParams.set("scope", "com.intuit.quickbooks.accounting");
       u.searchParams.set("redirect_uri", REDIRECT);
       u.searchParams.set("state", state);
@@ -750,6 +783,7 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
+    if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
     if (body.action === "test_retail") return json({ ok: true, run: await testRetail(userId, body.job_id, body.invoice) });
     return json({ error: "Unknown action." }, 400);
   } catch (e) {

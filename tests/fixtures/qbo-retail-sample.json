@@ -1,7 +1,7 @@
 {
  "job_id": "axa77969f846",
  "invoice": {
-  "at": 1797801519467,
+  "at": 1797804084461,
   "opt": "A",
   "rev": 0,
   "docType": "Sales Contract - Cash Save the Tax",
@@ -36,7 +36,7 @@
     "amount": 1749
    },
    {
-    "kind": "svc",
+    "kind": "hw",
     "name": "Hinge",
     "desc": "Hinge",
     "qty": 11,

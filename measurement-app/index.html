@@ -5505,14 +5505,17 @@ function qboInvoice(job){
   }
   if(num(cv('E51'))) lines.push({kind:'svc', name:'Paint', desc:'Standard Paint', qty:num(cv('C51')), rate:r2(num(cv('D51')))});
   if(num(cv('E52'))) lines.push({kind:'svc', name:'Paint-Glass', desc:'Paint-Glass/Mirror', qty:num(cv('C52')), rate:r2(num(cv('D52')))});
-  [[46, 'Passage'], [47, 'Privacy'], [48, 'Dummy']].forEach(([r, type]) => {
-    const tot = num(cv('P' + r)), qn = num(cv('O' + r));
-    if(tot && qn){ const style = handleStyle[type] || handleStyle.Passage || handleStyle.Privacy || handleStyle.Dummy || '';
-      lines.push({kind:'lever', name:style, desc:(style ? style + ' ' : '') + '(' + type + ')', qty:qn, rate:r2(tot / qn)}); }
-  });
-  [[49, 'Finger Pull', 'Finger Pull'], [52, 'Mag Catch', 'Mag Catch Upgrade'], [53, 'Hinge', 'Hinge']].forEach(([r, nm, desc]) => {
-    const tot = num(cv('P' + r)), qn = num(cv('O' + r));
-    if(tot && qn) lines.push({kind:'svc', name:nm, desc, qty:qn, rate:r2(tot / qn)}); });
+  /* the whole Hardware box, rows 46 to 57 (Andrew 20 Dec: barn track, barn
+     handles, pocket and pivot/premium bifold hardware were missed before) */
+  for(let r = 46; r <= 57; r++){
+    const label = txt(cv('M' + r)), tot = num(cv('P' + r)), qn = num(cv('O' + r));
+    if(!tot) continue;
+    const q = qn || 1, type = label.replace(/\s*@.*$/, '').trim();
+    if(/^(passage|privacy|dummy|keyed)$/i.test(type)){
+      const style = handleStyle[type] || handleStyle.Passage || handleStyle.Privacy || handleStyle.Dummy || '';
+      lines.push({kind:'lever', name:style, desc:(style ? style + ' ' : '') + '(' + type + ')', qty:q, rate:tot / q});
+    } else lines.push({kind:'hw', name:type, desc:type, qty:q, rate:tot / q});
+  }
   for(let r = 46; r <= 57; r++){
     const nm = txt(cv('F' + r)), tot = num(cv('L' + r));
     if(!tot) continue;
@@ -10896,6 +10899,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.23 · 20 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.25 · 20 Dec 2026</div>
 </body>
 </html>
