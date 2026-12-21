@@ -60,24 +60,24 @@
   /* the label, 3.5 x 1.1 inch */
   var CSS =
     '.stk{width:3.5in;height:1.1in;position:relative;overflow:hidden;font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#000;background:#fff;box-sizing:border-box;line-height:1.15}' +
-    '.stk .t{position:absolute;left:.08in;top:.03in;max-width:1.9in}.stk .nm{font-size:11.5pt;font-weight:700;white-space:nowrap;overflow:hidden}' +
-    '.stk .t div{white-space:nowrap;overflow:hidden}' +
-    '.stk .r{position:absolute;right:.1in;top:.05in;width:1.05in}.stk .r div{display:flex;justify-content:space-between}' +
-    '.stk .m{position:absolute;left:1.3in;right:.08in;top:.43in;display:flex;justify-content:space-between;gap:.08in;white-space:nowrap;overflow:hidden}' +
+    '.stk .t{position:absolute;left:.2in;top:.05in;max-width:1.5in}.stk .nm{font-size:11pt;font-weight:700;white-space:nowrap;overflow:hidden}' +
+    '.stk .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.stk .r{position:absolute;right:.2in;top:.06in;width:1.4in;display:flex;justify-content:space-between;white-space:nowrap}' +
+    '.stk .m{position:absolute;left:1.45in;right:.2in;top:.21in;line-height:1.1;display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;overflow:hidden}' +
+    '.stk .m .col{font-size:11pt;font-weight:700}' +
     '.stk .part{font-weight:700;font-size:9pt}' +
-    '.stk .b{position:absolute;left:.12in;top:.58in;width:2.05in;height:.33in}.stk .b .bc{display:block;width:100%;height:100%}' +
-    '.stk .big{position:absolute;right:.1in;top:.55in;font-size:20pt;font-weight:700;white-space:nowrap}' +
-    '.stk.trim .big{font-size:16pt;top:.6in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
-    '.stk .f{position:absolute;left:.08in;right:.1in;bottom:.01in;display:flex;justify-content:space-between;white-space:nowrap}';
+    '.stk .b{position:absolute;left:.2in;top:.55in;width:1.9in;height:.27in}.stk .b .bc{display:block;width:100%;height:100%}' +
+    '.stk .big{position:absolute;right:.2in;top:.6in;font-size:16pt;font-weight:700;white-space:nowrap}' +
+    '.stk.trim .big{font-size:14pt;top:.62in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
+    '.stk .f{position:absolute;left:.2in;right:.2in;bottom:.11in;display:flex;justify-content:space-between;white-space:nowrap}';
 
   // s = {kind:'door'|'trim', part, code, client, order, openings, location,
   //      type, style, core, colour, big, doorOf, panelOf, size, opening}
   function sticker(s) {
-    var right = '<div class="r"><div><span>Order:</span><span>' + esc(s.order) + '</span></div>' +
-      '<div><span>Openings</span><span>' + esc(s.openings) + '</span></div></div>';
+    var right = '<div class="r"><span>Order: ' + esc(s.order) + '</span><span>Openings ' + esc(s.openings) + '</span></div>';
     var mid = s.kind === 'door'
-      ? '<div class="m"><span>' + esc(s.style) + ' ' + esc(s.core) + '</span><span>' + esc(s.colour) + '</span></div>'
-      : '<div class="m"><span class="part">' + esc(TRIM[s.part] || 'Trim') + '</span><span>' + esc(s.colour) + '</span></div>';
+      ? '<div class="m"><span>' + esc(s.style) + ' ' + esc(s.core) + '</span><span class="col">' + esc(s.colour) + '</span></div>'
+      : '<div class="m"><span class="part">' + esc(TRIM[s.part] || 'Trim') + '</span><span class="col">' + esc(s.colour) + '</span></div>';
     var foot = s.kind === 'door'
       ? '<div class="f"><span>Door: ' + esc(s.doorOf) + '</span><span>Panel: ' + esc(s.panelOf) + '</span><span>' + esc(s.size) + '</span></div>'
       : '<div class="f"><span>Opening ' + esc(s.opening) + '</span><span>' + esc(s.size) + '</span></div>';
