@@ -56,6 +56,7 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
     if (u.pathname.endsWith('/cut_sticker_prints')) return J(prints);
     return J([]);
   });
+  await pg.addInitScript(() => { window.__fs = 0; Element.prototype.requestFullscreen = function () { window.__fs++; return Promise.resolve(); }; });
   await pg.addInitScript(() => localStorage.setItem('gidc:cutting', JSON.stringify({ open: { L: 4955, R: null } })));
   await pg.goto('https://tools.test/cutting/');
   await pg.locator('#paneL [data-stk]').waitFor({ timeout: 15000 });
@@ -70,6 +71,14 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   check(done.includes('Door 6 Valance') && !done.includes('Door 6 Bump Stop Left'), 'an old letterless scan fills the valance only');
   check(await pg.locator('#paneL tr span.stk').count() === 1, 'a printed sticker shows STK');
   if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, '2-cutting-screen.png') });
+  for (const w of [1280, 1920, 2560]) {
+    await pg.setViewportSize({ width: w, height: Math.round(w * 9 / 16) }); await pg.waitForTimeout(300);
+    const bw = await pg.locator('#drawL .borebtn').evaluate(e => e.getBoundingClientRect().width).catch(() => 0);
+    check(bw > 0 && bw <= 112, 'Remove Handle Bore stays small at ' + w + ' wide: ' + Math.round(bw) + ' px');
+    if (SHOTS) await pg.locator('#drawL .info').screenshot({ path: path.join(SHOTS, 'info-' + w + '.png') });
+  }
+  await pg.setViewportSize({ width: 1600, height: 1000 });
+  check(await pg.evaluate(() => window.__fs) > 0, 'a tap asks the browser for full screen');
 
   await pg.click('#paneL [data-stk]');
   const st = await pg.evaluate(() => window.__docs.pop());
