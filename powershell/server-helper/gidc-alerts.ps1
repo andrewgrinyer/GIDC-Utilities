@@ -94,6 +94,8 @@ foreach ($which in @('live', 'nightly')) {
     }
     $failed = -not ($ok -contains $result)
     $key = if ($s -and $result -ne 'running') { [string]$s.lastStart } else { '' }
+    # up for half an hour = healthy again: an always running job never 'finishes'
+    if ($job.schedule.always -and $result -eq 'running' -and $start -and $now -gt $start.AddMinutes(30)) { (Item ("GIDC $which, " + $job.name)).fails = 0 }
     Check ("GIDC $which, " + $job.name) $key $failed $result $stale
   }
 }
@@ -130,6 +132,9 @@ foreach ($t in @(Get-ScheduledTask -TaskName 'GIDC *' -ErrorAction SilentlyConti
   if (-not $isRunning -and $last -and $now -gt $last.AddMinutes(2 * $gapMin + 15)) { $stale = "has not run since $(Fmt $last)" }
   $failed = -not ($code -eq 0 -or $code -eq $running -or $code -eq $neverRan -or $code -eq $queued)
   $key = if ($last -and -not $isRunning) { $last.ToString('s') } else { '' }
+  # A task that has been up for half an hour is healthy: the PRLD robot runs all
+  # the time, so waiting for a run to finish kept it 'not working' for good.
+  if ($isRunning -and $last -and $now -gt $last.AddMinutes(30)) { (Item ("Task " + $name)).fails = 0 }
   Check ("Task " + $name) $key $failed ("code $code") $stale
 }
 

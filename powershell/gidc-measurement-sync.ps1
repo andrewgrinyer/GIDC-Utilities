@@ -89,7 +89,23 @@ function Log-Line($text) {
     Add-Content -LiteralPath (Join-Path $LogDir "measurement-sync.log") -Value ("{0}  {1}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm"), $text)
   } catch { }
 }
-function Stop-Badly($msg) { Say $msg "Red"; if (-not $WhatIfPreference) { Log-Line ("FAILED  " + $msg) }; exit 1 }
+# Ends the program at once with this exit code, skipping the Access engine's
+# own shut down. On 20 Dec 2026 both every minute syncs finished their work and
+# then hung for good while closing, holding their logs, so no new run started.
+# Only called after the work is done and Access is closed.
+function Leave([int] $code) {
+  # typed into an open PowerShell window: end the script, never the window
+  if ([Environment]::CommandLine -notmatch "-File") { exit $code }
+  try {
+    [Console]::Out.Flush(); [Console]::Error.Flush()
+    $me = [System.Diagnostics.Process]::GetCurrentProcess()
+    $native = [System.Diagnostics.Process].Assembly.GetType("Microsoft.Win32.NativeMethods")
+    $end = $native.GetMethod("TerminateProcess", [System.Reflection.BindingFlags]"Static,Public,NonPublic")
+    [void]$end.Invoke($null, @($me.SafeHandle, $code))
+  } catch { }
+  exit $code
+}
+function Stop-Badly($msg) { Say $msg "Red"; if (-not $WhatIfPreference) { Log-Line ("FAILED  " + $msg) }; Leave 1 }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
 
 $mode = if ($WhatIfPreference) { "TRY" } elseif ($Preview) { "PREVIEW" } else { "SEND" }
@@ -289,6 +305,9 @@ while (-not $rs.EOF) {
   $rs.MoveNext()
 }
 $rs.Close(); $cn.Close()
+# let go of Access now rather than at exit, where it can hang (see Leave)
+foreach ($o in @($rs, $cn)) { try { [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) } catch { } }
+$rs = $null; $cn = $null
 
 # ---- CHANGES ONLY: send what is new or different since the last run ----
 if ($Changes) {
@@ -334,8 +353,8 @@ if ($Changes) {
   if ($removing -gt $MaxGone) {
     Stop-Badly ("{0} customers would leave the list at once, more than {1}. Access probably answered with part of it. Nothing was sent." -f $removing, $MaxGone)
   }
-  if ($WhatIfPreference) { Say "CHANGES TRY finished. Nothing was sent." "Green"; exit 0 }
-  if (-not $send.Count -and -not $gone.Count) { Say "Nothing changed, nothing sent." "Green"; exit 0 }
+  if ($WhatIfPreference) { Say "CHANGES TRY finished. Nothing was sent." "Green"; Leave 0 }
+  if (-not $send.Count -and -not $gone.Count) { Say "Nothing changed, nothing sent." "Green"; Leave 0 }
   if (-not $Key) { Stop-Badly "No key. Set GIDC_KPI_KEY on this machine, or pass -Key." }
 
   $body = @{ changes = $true; all = [bool]$whole; customers = $send; gone = $gone } | ConvertTo-Json -Depth 5 -Compress
@@ -372,7 +391,7 @@ if ($Changes) {
   Say $line "Green"
   if ($res.dropped) { Say ("  {0} row(s) dropped as not making sense: {1}" -f @($res.dropped).Count, (@($res.dropped) -join "; ")) "Yellow" }
   Log-Line $line
-  exit 0
+  Leave 0
 }
 
 # ---- what was found, as counts only ---------------------------------
@@ -420,7 +439,7 @@ foreach ($pair in @(@("Estimate status (def_EstimateStatus)", $estStatus, "estim
 if ($WhatIfPreference) {
   Say ""
   Say "TRY finished. Nothing was sent." "Green"
-  exit 0
+  Leave 0
 }
 
 # ---- send it --------------------------------------------------------
@@ -444,7 +463,7 @@ try {
   Say ("The measurement app would not take it: " + $_.Exception.Message) "Red"
   if ($detail) { Say ""; Say "What the far end said:" "Yellow"; Say $detail }
   Log-Line ("FAILED  the measurement app would not take it: " + $_.Exception.Message + $(if ($detail) { "  " + $detail } else { "" }))
-  exit 1
+  Leave 1
 }
 
 Say ""
@@ -476,4 +495,4 @@ if (-not $Preview) {
     Add-Content -LiteralPath (Join-Path $LogDir "measurement-sync.log") -Value $line
   } catch { }
 }
-exit 0
+Leave 0

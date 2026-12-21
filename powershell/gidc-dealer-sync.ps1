@@ -92,7 +92,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 function Say($msg, $colour = "Gray") { Write-Host $msg -ForegroundColor $colour }
-function Stop-Badly($msg) { Say $msg "Red"; exit 1 }
+# Ends the program at once with this exit code, skipping the Access engine's
+# own shut down. On 20 Dec 2026 both every minute syncs finished their work and
+# then hung for good while closing, holding their logs, so no new run started.
+# Only called after the work is done and Access is closed.
+function Leave([int] $code) {
+  # typed into an open PowerShell window: end the script, never the window
+  if ([Environment]::CommandLine -notmatch "-File") { exit $code }
+  try {
+    [Console]::Out.Flush(); [Console]::Error.Flush()
+    $me = [System.Diagnostics.Process]::GetCurrentProcess()
+    $native = [System.Diagnostics.Process].Assembly.GetType("Microsoft.Win32.NativeMethods")
+    $end = $native.GetMethod("TerminateProcess", [System.Reflection.BindingFlags]"Static,Public,NonPublic")
+    [void]$end.Invoke($null, @($me.SafeHandle, $code))
+  } catch { }
+  exit $code
+}
+function Stop-Badly($msg) { Say $msg "Red"; Leave 1 }
 
 # ---- Access ---------------------------------------------------------
 if (-not (Test-Path -LiteralPath $Database)) { Stop-Badly "Cannot see the database at $Database" }
@@ -209,6 +225,9 @@ while (-not $rs.EOF) {
   $rs.MoveNext()
 }
 $rs.Close(); $cn.Close()
+# let go of Access now rather than at exit, where it can hang (see Leave)
+foreach ($o in @($rs, $cn)) { try { [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) } catch { } }
+$rs = $null; $cn = $null
 
 Say ("Read {0} dealer order(s) out of Access" -f $rows.Count) "Green"
 $withDate = ($rows | Where-Object { $_.packed_on }).Count
@@ -236,12 +255,12 @@ if ($WhatIfPreference) {
   $rows | Sort-Object order_id |
     Format-Table order_id, order_no, tag, last_name, street_number, order_status_id, packed_on -AutoSize |
     Out-String -Width 160 | Write-Host
-  exit 0
+  Leave 0
 }
 
 # ---- send it --------------------------------------------------------
 if (-not $Key) { Stop-Badly "No key. Set GIDC_KPI_KEY on this machine, or pass -Key. Use -WhatIf to see the rows without one." }
-if (-not $rows.Count) { Say "Nothing to send"; exit 0 }
+if (-not $rows.Count) { Say "Nothing to send"; Leave 0 }
 
 # ---- -OnlyIfChanged: the same list as last time is not sent again ----
 $print = $null
@@ -262,7 +281,7 @@ if ($OnlyIfChanged) {
     }
   }
   $fresh = $lastAt -and ((Get-Date) - $lastAt).TotalMinutes -lt $SendAnywayMinutes
-  if ($print -eq $lastPrint -and $fresh) { Say "Nothing changed since the last send, nothing sent." "Green"; exit 0 }
+  if ($print -eq $lastPrint -and $fresh) { Say "Nothing changed since the last send, nothing sent." "Green"; Leave 0 }
   Say $(if ($print -ne $lastPrint) { "Something changed, sending." } else { "Nothing changed, but an hour has passed, sending." })
 }
 
@@ -287,7 +306,7 @@ try {
   if (-not $detail -and $_.ErrorDetails) { $detail = $_.ErrorDetails.Message }
   Say ("The portal would not take it: " + $_.Exception.Message) "Red"
   if ($detail) { Say "" ; Say "What the far end said:" "Yellow" ; Say $detail }
-  exit 1
+  Leave 1
 }
 
 Say ("Sent {0} order(s). {1} matched, {2} moved." -f $rows.Count, $res.matched, $res.changed) "Green"
@@ -315,3 +334,5 @@ try {
           $rows.Count, $res.matched, $res.changed, $(if ($OnlyIfChanged) { "  (every minute run)" } else { "" })
   Add-Content -LiteralPath (Join-Path $LogDir "dealer-sync.log") -Value $line
 } catch { }
+
+Leave 0

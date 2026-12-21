@@ -40,7 +40,10 @@ function Set-GidcSwitched([string[]] $names) {
 function Get-GidcLogPath($job) {
   $base = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-'))
   foreach ($p in @(($base + '.log'), ($base + '-b.log'))) { if (Test-GidcFileFree $p) { return $p } }
-  return $base + '.log'
+  # Both held (20 Dec 11:05 PM): a log just for this run, tidied after 7 days,
+  # so stuck copies can never stop the next run from starting.
+  try { Get-ChildItem -Path ($base + '-run-*.log') -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue } catch { }
+  return $base + '-run-' + (Get-Date).ToString('yyyyMMdd-HHmmss') + '.log'
 }
 
 function Test-GidcFileFree([string] $path) {
