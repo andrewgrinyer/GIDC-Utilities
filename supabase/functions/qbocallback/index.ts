@@ -482,11 +482,12 @@ const RETAIL_FIXED: Record<string, string> = {
   "Save The Tax Promotion": "Save The Tax Promotion",
   // the contract's Hardware box, by its row names
   "Mag": "Hardware:Mag Catch", "Bifold Knob": "Hardware:Bifold Knob", "Barn Door Trk": "GMD Doors:Barn Door Tracking",
-  "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",
+  "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",   // confirmed by Andrew 21 Dec
 };
 const RETAIL_DOOR: Record<string, string> = {
   "2 Panel True Shaker": "GMD Doors:2 Panel Shaker", "1 Lite Laminated": "GMD Doors:1 Lite Privacy",
   "2 Panel Roman Smooth": "GMD Doors:2 Panel Roman",
+  "Flush": "GMD Doors:Flat Slab",                       // Andrew 21 Dec
 };
 type Look = Awaited<ReturnType<typeof lookups>>;
 const leafOf = (x: any) => norm(String(x.FullyQualifiedName ?? x.Name).split(":").pop());
