@@ -413,7 +413,11 @@ async function dealerCheck(recs: any[]) {
   for (const rec of recs ?? []) {
     try {
       const { customer, project, projectName } = await dealerInvoiceBody(c, rec, L);
-      const dup = rec.invoice_no ? (await q1(c, `select Id from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [] : [];
+      // retail (CAD) and dealer (USD) invoices keep separate number series in
+      // the real books, so only a dealer invoice in the same currency is a clash
+      const cur = String(rec.currency || "USD").toUpperCase();
+      const dup = rec.invoice_no ? ((await q1(c, `select * from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [])
+        .filter((x: any) => String(x.CurrencyRef?.value ?? "").toUpperCase() === cur) : [];
       out.push({ order_id: rec.order_id, ok: !dup.length, customer: customer?.DisplayName,
         project: project?.DisplayName ?? null, expected_project: projectName,
         problem: dup.length ? `Invoice ${rec.invoice_no} is already in QuickBooks.` : null });
@@ -716,6 +720,15 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
 // ---- GIDC retail for real: one invoice per sold job (Andrew 20 and 21 Dec) ---
 // The invoice of the signed contract (job.data.qboInvoice, or sent by the
 // Quotation Utility's catch up) goes in once; qbo_retail_invoices remembers it.
+// Andrew 21 Dec: retail keeps its own number series, the next after the
+// highest CAD invoice; dealers keep the numbers from the pallet (USD).
+async function nextRetailNumber(c: Conn) {
+  const recent = (await q1(c, "select * from Invoice orderby MetaData.CreateTime desc maxresults 200")).Invoice ?? [];
+  const nos = recent.filter((x: any) => x.CurrencyRef?.value === "CAD" && /^\d+$/.test(String(x.DocNumber ?? "")))
+    .map((x: any) => Number(x.DocNumber));
+  if (!nos.length) throw new Error("No numbered CAD invoice found to follow; the next retail number is unknown.");
+  return String(Math.max(...nos) + 1);
+}
 async function retailSend(userId: string, jobId: string, given?: any) {
   if (!jobId) throw new Error("Which job?");
   const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=*`))[0];
@@ -733,6 +746,7 @@ async function retailSend(userId: string, jobId: string, given?: any) {
   try {
     const L = await lookups(c);
     let docNumber: string | undefined;
+    if (ENV === "production") docNumber = await nextRetailNumber(c);
     if (ENV === "sandbox") {            // test numbers never take one the real books will want
       const base = `T${job.access_order_no ?? job.id.slice(0, 8)}`;
       const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
