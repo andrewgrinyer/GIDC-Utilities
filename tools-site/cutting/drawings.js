@@ -20,7 +20,7 @@
   function frac(v, unit) {
     unit = unit === undefined ? '"' : unit;
     var neg = v < 0; v = Math.abs(v);
-    var s = Math.round(v * 16), whole = Math.floor(s / 16), n = s % 16, d = 16;
+    var s = Math.round(v * 32), whole = Math.floor(s / 32), n = s % 32, d = 32;   // 32nds (21 Dec: 1/32" bifold trims printed as 1/16")
     while (n && n % 2 === 0) { n /= 2; d /= 2; }
     var out = (whole ? String(whole) : '') + (n ? (whole ? ' ' : '') + n + '/' + d : '');
     return (neg ? '-' : '') + (out || '0') + unit;
