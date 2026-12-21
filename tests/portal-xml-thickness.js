@@ -17,7 +17,7 @@ const UUID = '7a1c2a10-3b4d-4e5f-8a9b-0c1d2e3f4a5c';
 const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
 form.rows[1].opening = '14'; form.rows[1].productType = '1.75 Thick'; form.rows[1].xmlThick = 1.375;
 const ORDER = {id:UUID, dealer_id:'D2', order_ref:'Clark', customer_name:'CLE', status:'draft',
-  customer_addr:'', customer_city:'', door_count:3, panel_count:3, created_at:'2026-12-21T20:00:00Z',
+  customer_addr:'123 Main St', customer_city:'Elyria', door_count:3, panel_count:3, created_at:'2026-12-21T20:00:00Z',
   created_by_name:'Dealer', files:[], form};
 const ME = {id:'d1', name:'Dealer', role:null, dealer_role:'dealer', dealer_id:'D2', active:true, email_verified_at:'2026-10-01'};
 let fails = 0, patches = [];
