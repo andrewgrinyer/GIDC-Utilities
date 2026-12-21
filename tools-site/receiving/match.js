@@ -57,9 +57,10 @@
       var t = norm(o.last_name).split(' '), code = '', last;
       if (t.length >= 2 && codes[t[0]]) { code = t[0]; last = t.slice(1).join(' '); } else last = t.join(' ');
       var L = letters(last), s = 0;
-      if (!want || !L) return;
+      if (!want || want.length < 3 || !L) return;   // "A" off a stray mark named every A order (21 Dec)
       if (L === want) s += 6;
-      else if (L.indexOf(want) === 0 || want.indexOf(L) === 0) s += 4;
+      else if ((L.indexOf(want) === 0 || want.indexOf(L) === 0) && Math.min(L.length, want.length) >= 3) s += 4;
+      else if (L.length >= 5 && lev(L, want, L.length >= 8 ? 2 : 1) <= (L.length >= 8 ? 2 : 1)) s += 4;   // a letter misread: KENOALL for KENDALL
       else if (want.length >= 5 && L.length >= 5 && (L.indexOf(want.slice(0, 5)) !== -1 || want.indexOf(L.slice(0, 5)) !== -1)) s += 2;
       else return;
       if (p.code && code === p.code) s += 2; else if (p.code !== code) s -= 2;
@@ -257,11 +258,15 @@
     // the P.O.: the line after "P.O. No.", else whichever line best names an open order
     var best = null;
     raw.forEach(function (l, i) {
-      var t = l.trim(); if (!t || t.length > 60 || /door\s+\d/i.test(t)) return;
-      var f = findOrders(t, orders || []), top = f.list[0];
-      var after = i > 0 && /P\s*\.?\s*O\s*\.?\s*N/i.test(raw[i - 1] || '') ? 2 : 0;
-      var sc = (top ? top.score : 0) + after;
-      if (top && (!best || sc > best.sc)) best = { sc: sc, po: t };
+      // the whole line, and each column of it (Job Tag and P.O. No. sit side by side, 21 Dec)
+      var parts = [l.trim()].concat(l.trim().split(/\s{3,}/).length > 1 ? l.trim().split(/\s{3,}/) : []);
+      parts.forEach(function (t) {
+        t = t.trim(); if (!t || t.length > 60 || /door\s+\d/i.test(t)) return;
+        var f = findOrders(t, orders || []), top = f.list[0];
+        var after = i > 0 && /P\s*\.?\s*O\s*\.?\s*N/i.test(raw[i - 1] || '') ? 2 : 0;
+        var sc = (top ? top.score : 0) + after;
+        if (top && (!best || sc > best.sc)) best = { sc: sc, po: t };
+      });
     });
     if (best && best.sc >= 4) out.po = best.po.replace(/\s{2,}/g, ' ');
     if (!out.po) raw.forEach(function (l, i) { if (!out.po && i > 0 && /P\s*\.?\s*O\s*\.?\s*No/i.test(raw[i - 1]) && l.trim()) out.po = l.trim().replace(/\s{2,}/g, ' '); });
@@ -311,7 +316,12 @@
   function findInText(text, orders) {
     var U = String(text || '').toUpperCase();
     var toks = U.split(/[^A-Z0-9]+/).filter(Boolean), wordSet = {}, numSet = {};
-    toks.forEach(function (t) { if (/^\d+[A-Z]?$/.test(t)) numSet[t] = true; else if (/^[A-Z]{3,}$/.test(t)) wordSet[t] = true; });
+    toks.forEach(function (t) {
+      if (/^\d+[A-Z]?$/.test(t)) numSet[t] = true;
+      else if (/\d/.test(t) && /^[0-9OILSZB]+$/.test(t)) numSet[t.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8')] = true;   // "L5" read for 15
+      else if (/^[A-Z]{3,}$/.test(t)) wordSet[t] = true;
+      var m = /^([A-Z]{3,})(\d+)$/.exec(t); if (m) { wordSet[m[1]] = true; numSet[m[2]] = true; }   // "KENDALL15" run together
+    });
     var words = Object.keys(wordSet), codes = dealerCodes(orders), out = [];
     (orders || []).forEach(function (o) {
       var t = norm(o.last_name).split(' '), code = '';

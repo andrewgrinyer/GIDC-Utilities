@@ -116,5 +116,14 @@ eq('inch marks: line read', st.lines.map(l => [l.ordered, l.invoiced, R.parseDes
 const ft = R.findInText(ST.replace('CDC Sheehy 1630', 'CDC Sheahy\n1630'), sOrders);
 eq('whole text: misread name still finds the order', [ft[0].order.order_no, !!ft[0].auto], ['4943', true]);
 eq('whole text: a near name with the wrong number is not picked', !!(R.findInText('P.O. No. CDC Jakobs 1111', sOrders)[0] || {}).auto, false);
+// Andrew 21 Dec: P.O. "Kendall 15" = John Kendall, 15 Maitland Pl (a Grinyer order, no dealer code)
+const kOrders = sOrders.concat([{ access_order_id: 4719, order_no: '4717', last_name: 'Kendall', first_name: 'John', address1: '15 Maitland Pl', lines: [] },
+                                { access_order_id: 11, order_no: '11', last_name: 'Kennedy', first_name: 'Ann', address1: '15 Oak St', lines: [] }]);
+const KT = (po) => ST.replace('CDC Sheehy 1630', po);
+eq('kendall: plain P.O. line', R.findOrders(R.parseText(KT('KENDALL 15'), kOrders).po, kOrders).list[0].order.order_no, '4717');
+eq('kendall: Job Tag beside the P.O. on one line', R.findOrders(R.parseText(KT('Front Door Pallet                                   KENDALL 15'), kOrders).po, kOrders).list[0].order.order_no, '4717');
+eq('kendall: misread name, whole text finds it', (R.findInText(KT('KENOALL 15'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
+eq('kendall: 15 read as L5', (R.findInText(KT('Kendall L5'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
+eq('kendall: run together', (R.findInText(KT('KENDALL15'), kOrders).find(x => x.auto) || {}).order?.order_no, '4717');
 console.log(bad ? `${bad} FAILED` : 'all passed');
 process.exit(bad ? 1 : 0);
