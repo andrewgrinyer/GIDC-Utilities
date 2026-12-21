@@ -632,6 +632,11 @@ td.price small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
 .thanks-tick{width:74px;height:74px;border-radius:50%;background:var(--ok-soft);color:var(--ok);
   display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
 .thanks-tick svg{width:40px;height:40px}
+.thanks-tick.fail{background:var(--red-soft);color:var(--red)}
+.thanks-tick.wait{background:var(--info-soft);color:var(--info)}
+.thanks-tick .spin{width:34px;height:34px;border-radius:50%;border:4px solid currentColor;
+  border-right-color:transparent;animation:thanksSpin .9s linear infinite}
+@keyframes thanksSpin{to{transform:rotate(360deg)}}
 .thanks-tick path{stroke-dasharray:40;stroke-dashoffset:40;animation:thanksTick .5s .2s ease-out forwards}
 @keyframes thanksTick{to{stroke-dashoffset:0}}
 .thanks-card h2{margin:0 0 8px;font-size:26px;letter-spacing:-.01em}
@@ -1565,40 +1570,64 @@ function toast(msg){
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
-/* THANK YOU FOR YOUR ORDER (2.50, Andrew 21 Dec)
- * Shown over the order list straight after a submit. The list is already
- * loaded behind it, so Back To My Orders (or Escape, or a click outside, or
- * twelve seconds) simply lifts it and the dealer is on the main order screen.
- * The notice about the email stays on the list underneath as before. */
-let thanksT;
-function showThanks(o, emailed){
+/* DONE SCREENS (2.50, Andrew 21 Dec)
+ * Thank You For Your Order, straight after a dealer submits, and Order
+ * Written To Access, once an admin's Accept the Order has been written by the
+ * server. Both sit over the page and then return to the main order screen:
+ * the button, Escape, a click outside, or twelve seconds. A "wait" screen has
+ * no way out (it turns into the answer), and a "fail" screen stays on the
+ * order so it can be looked at. */
+let thanksT, thanksBack = "list";
+const TICK_SVG = '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">' +
+  '<path d="M10 21l7 7 14-15" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CROSS_SVG = '<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">' +
+  '<path d="M12 12l16 16M28 12L12 28" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
+function doneScreen(x){
   const el = $("thanks"); if(!el) return;
-  const ref = [o.customer_name, o.order_ref].filter(Boolean).join(" ");
-  const doors = +o.door_count || (o.form && o.form.rows ? o.form.rows.length : 0);
+  const kind = x.kind || "ok";
+  thanksBack = kind === "wait" ? "" : (x.back || "list");
+  const icon = kind === "wait" ? '<div class="thanks-tick wait"><span class="spin"></span></div>'
+    : kind === "fail" ? '<div class="thanks-tick fail">' + CROSS_SVG + "</div>"
+    : '<div class="thanks-tick">' + TICK_SVG + "</div>";
   el.innerHTML =
-    '<div class="thanks-card">' +
-      '<img class="gidc" src="' + GIDC_LOGO + '" alt="Grinyer Interior Doors and Closets">' +
-      '<div class="thanks-tick"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true">' +
-        '<path d="M10 21l7 7 14-15" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-      '<h2 id="thanksHead">Thank You For Your Order</h2>' +
-      '<p>Your Order Has Been Submitted To Grinyer.</p>' +
-      (ref ? '<div class="ref">' + esc(ref) + (doors ? " · " + doors + (doors === 1 ? " Door" : " Doors") : "") + '</div>' : "") +
-      '<p style="margin-top:10px">Our Team Will Review It And Confirm Your Ship Date.</p>' +
-      (emailed ? "" : '<div class="warnline">The confirmation email did not go, but Grinyer can see your order in the portal.</div>') +
-      '<div><button class="btn primary" data-thanks-close>Back To My Orders</button></div>' +
-      '<div class="auto">Returning To Your Orders Shortly</div>' +
-    '</div>';
+    '<div class="thanks-card' + (kind === "fail" ? " fail" : "") + '">' +
+      '<img class="gidc" src="' + GIDC_LOGO + '" alt="Grinyer Interior Doors and Closets">' + icon +
+      '<h2 id="thanksHead">' + esc(x.head) + "</h2>" +
+      (x.sub ? "<p>" + esc(x.sub) + "</p>" : "") +
+      (x.ref ? '<div class="ref">' + esc(x.ref) + "</div>" : "") +
+      (x.note ? '<p style="margin-top:10px">' + esc(x.note) + "</p>" : "") +
+      (x.warn ? '<div class="warnline">' + esc(x.warn) + "</div>" : "") +
+      (kind === "wait" ? "" : '<div><button class="btn primary" data-thanks-close>' + esc(x.btn || "Back To My Orders") + "</button></div>") +
+      (kind === "wait" || thanksBack !== "list" ? "" : '<div class="auto">Returning To Your Orders Shortly</div>') +
+    "</div>";
   const tt = $("toast"); if(tt) tt.classList.remove("show");
   el.style.display = "flex";
   requestAnimationFrame(() => el.classList.add("show"));
   const b = el.querySelector("[data-thanks-close]"); if(b) b.focus();
-  clearTimeout(thanksT); thanksT = setTimeout(hideThanks, 12000);
-}
-function hideThanks(){
-  const el = $("thanks"); if(!el || el.style.display === "none") return;
   clearTimeout(thanksT);
+  if(thanksBack === "list") thanksT = setTimeout(hideThanks, 12000);
+}
+function showThanks(o, emailed){
+  const doors = +o.door_count || (o.form && o.form.rows ? o.form.rows.length : 0);
+  const ref = [o.customer_name, o.order_ref].filter(Boolean).join(" ");
+  doneScreen({head: "Thank You For Your Order",
+    sub: "Your Order Has Been Submitted To Grinyer.",
+    ref: ref ? ref + (doors ? " · " + doors + (doors === 1 ? " Door" : " Doors") : "") : "",
+    note: "Our Team Will Review It And Confirm Your Ship Date.",
+    warn: emailed ? "" : "The confirmation email did not go, but Grinyer can see your order in the portal."});
+}
+async function hideThanks(){
+  const el = $("thanks"); if(!el || el.style.display === "none" || !thanksBack) return;
+  clearTimeout(thanksT);
+  const back = thanksBack;
   el.classList.remove("show"); el.style.display = "none"; el.innerHTML = "";
-  window.scrollTo(0, 0);
+  /* back to the main order screen, unless it is already there */
+  if(back === "list" && state.view !== "list"){
+    state.order = null; state.view = "list";
+    try{ state.orders = await loadOrders(); }catch(err){}
+    render();
+  }
+  if(back === "list") window.scrollTo(0, 0);
 }
 document.addEventListener("click", e => {
   if(e.target.closest("[data-thanks-close]") || e.target.id === "thanks") hideThanks();
@@ -11162,8 +11191,8 @@ document.addEventListener("click", async e => {
         body: JSON.stringify({p_order: o.id, p_plan: Object.assign({}, p, {preview: false})})});
       const j = await r.json().catch(() => null);
       if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
-      awShow(""); toast("Sent. The server rewrites the doors in Access in a few seconds.");
-      await awLoad(o); render(); awPoll(o.id);
+      awShow(""); awWriting(o, true);
+      await awLoad(o); render(); awPoll(o.id, j => awWritten(o, j, true));
     }catch(err){ b.disabled = false; b.textContent = "Yes, Rewrite These Doors"; toast(err.message || "Not sent"); }
     return;
   }
@@ -11210,8 +11239,8 @@ document.addEventListener("click", async e => {
         body: JSON.stringify({p_order: o.id, p_plan: p})});
       const j = await r.json().catch(() => null);
       if(!r.ok) throw new Error((j && (j.message || j.hint)) || "The portal answered " + r.status);
-      awShow(""); toast("Accepted. The server writes it into Access in a few seconds.");
-      await awLoad(o); render(); awPoll(o.id);
+      awShow(""); awWriting(o, false);
+      await awLoad(o); render(); awPoll(o.id, j => awWritten(o, j, false));
     }catch(err){ b.disabled = false; b.textContent = "Yes, I Have Fully Reviewed It"; toast(err.message || "Not sent"); }
     return;
   }
@@ -11255,12 +11284,39 @@ document.addEventListener("click", async e => {
     text: bad.length ? "Not sent: " + bad.join("; ") : "Each one shows its result on the order in a few seconds."};
   await loadAwTestOnly(); render();
 });
+/* 2.50 (Andrew 21 Dec): Accept the Order shows a screen while the server
+   writes it, then Order Written To Access and back to the main order screen */
+const awOrderName = o => [o.customer_name, o.order_ref].filter(Boolean).join(" ");
+function awWriting(o, changes){
+  doneScreen({kind: "wait", head: changes ? "Writing The Changes Into Access" : "Writing The Order Into Access",
+    sub: "The Server Is Writing It Now. This Takes A Few Seconds.", ref: awOrderName(o)});
+}
+function awWritten(o, j, changes){
+  if(j && j.status === "written"){
+    const test = awIsTest(j), no = (j.result || {}).order_no;
+    return doneScreen({head: (changes ? "Changes Written To " : "Order Written To ") + (test ? "TEST Access" : "Access"),
+      sub: changes ? "The Door Lines Have Been Rewritten And Are In Ready To Order."
+                   : "The Order Is In Access And Its Doors Are In Ready To Order.",
+      ref: awOrderName(o) + (no ? " · Access Job " + no : ""),
+      warn: test ? "This went into the TEST copy only, not live Access." : ""});
+  }
+  if(!j || ["queued", "taken"].indexOf(j.status) !== -1)
+    return doneScreen({kind: "fail", back: "stay", btn: "Back To The Order",
+      head: "Still Waiting On The Server", ref: awOrderName(o),
+      sub: "The server has not answered yet. It writes the order when it does; the result shows on the order."});
+  doneScreen({kind: "fail", back: "stay", btn: "Back To The Order",
+    head: "Not Written To Access", ref: awOrderName(o),
+    sub: (AW_WORDS[j.status] || j.status) + (j.message ? ": " + j.message : "")});
+}
 /* while a write is waiting, look again every 4 seconds, for 2 minutes */
-function awPoll(id){
+function awPoll(id, onDone){
   let n = 0;
   const t = setInterval(async () => {
     n++;
-    if(!state.order || state.order.id !== id || n > 30){ clearInterval(t); return; }
+    if(!state.order || state.order.id !== id || n > 30){
+      clearInterval(t);
+      if(onDone && n > 30 && state.order && state.order.id === id) onDone((state.aw || {}).job);
+      return; }
     await awLoad(state.order);
     const j = (state.aw || {}).job;
     if(!j || ["queued", "taken"].indexOf(j.status) === -1){
@@ -11272,6 +11328,9 @@ function awPoll(id){
         if(j.result.order_no) state.order.access_order_no = j.result.order_no;
         await loadAccessLink(state.order);
       }
+      render();
+      if(onDone) onDone(j);
+      return;
     }
     render();
   }, 4000);
