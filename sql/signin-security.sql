@@ -13,7 +13,9 @@
 --        office    3 days idle, 30 days at most   (user, sales)
 --        shop      signed out every night at 3:00 (manufacturing, sanding, painting)
 --        other    14 days idle, 30 days at most   (installers, dealers)
---     A login in signin_exempt (the production board TV) is never signed out.
+--     A Production TV login, or one in signin_exempt, is never signed out.
+--  3. A Production TV login may only read what the board shows (tv-role.sql).
+--     Every other request is refused here, whatever the other rules say.
 --     Checked every 15 minutes by pg_cron. A page already open can go on
 --     for up to an hour, until its pass runs out.
 --  Undo: alter role authenticator reset pgrst.db_pre_request;
@@ -70,7 +72,7 @@ begin
     'admin', coalesce(r = 'admin' and live, false),
     'has_code', exists (select 1 from auth.mfa_factors f where f.user_id = u and f.status = 'verified'),
     -- shop logins are used on shared iPads, so Face ID is never offered to them
-    'face_ok', coalesce(live, false) and coalesce(r, '') not in ('manufacturing', 'sanding', 'painting'));
+    'face_ok', coalesce(live, false) and coalesce(r, '') not in ('manufacturing', 'sanding', 'painting', 'tv'));
 end $$;
 revoke all on function public.gidc_signin_state() from public, anon;
 grant execute on function public.gidc_signin_state() to authenticated;
@@ -83,6 +85,12 @@ begin
   if current_setting('request.path', true) in ('/rpc/gidc_signin_state', 'rpc/gidc_signin_state') then return; end if;
   if public.gidc_signin_owes() is not null then
     raise sqlstate 'PT401' using message = 'Your sign in code is needed', hint = 'Sign in again and give the code.';
+  end if;
+  if exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'tv')
+     and not (coalesce(current_setting('request.method', true), '') in ('GET', 'HEAD')
+              and ltrim(coalesce(current_setting('request.path', true), ''), '/') in
+                  ('profiles', 'production_board_state', 'production_board_lines', 'production_board_installs', 'cut_miscuts')) then
+    raise sqlstate 'PT403' using message = 'The TV login only opens the production board';
   end if;
 end $$;
 revoke all on function public.gidc_request_check() from public;
@@ -112,7 +120,8 @@ returns table (session_id uuid, grp text) language sql stable security definer s
            case when p.role = 'admin' then 'admin' when p.role in ('user', 'sales') then 'office'
                 when p.role in ('manufacturing', 'sanding', 'painting') then 'shop' else 'other' end as grp
       from auth.sessions x left join public.profiles p on p.id = x.user_id
-     where not exists (select 1 from public.signin_exempt e where e.user_id = x.user_id)),
+     where p.role is distinct from 'tv'
+       and not exists (select 1 from public.signin_exempt e where e.user_id = x.user_id)),
   night as (select case when (p_now at time zone 'America/Toronto')::time >= '03:00'
                         then date_trunc('day', p_now at time zone 'America/Toronto')
                         else date_trunc('day', p_now at time zone 'America/Toronto') - interval '1 day' end + interval '3 hours' as at)

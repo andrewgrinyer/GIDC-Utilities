@@ -404,7 +404,7 @@ window.GIDCSignin = (function(){
   function isPainting(me){ return roleOf(me) === 'painting'; }
   /* Signs in to this site at all: the staff, and the roles that see only a
      few tiles of their own. */
-  function worksHere(me){ return isStaff(me) || isInstaller(me) || isSanding(me) || isPainting(me); }
+  function worksHere(me){ return isStaff(me) || isInstaller(me) || isSanding(me) || isPainting(me) || roleOf(me) === 'tv'; }
 
   /* Who may open a given tool. A tool says which roles it is for, as a list
      or as one of the words below, and anything that says nothing is staff
@@ -413,6 +413,7 @@ window.GIDCSignin = (function(){
   var GROUPS = {
     staff:     STAFF,
     team:      STAFF.concat(['installer']),   // everyone who works here
+    board:     STAFF.concat(['installer', 'tv']),   // the production board, and all a TV login gets
     admin:     ['admin'],
     shop:      ['admin', 'manufacturing', 'painting'],   // Order Supplies and Paint
     sales:     ['admin', 'sales'],

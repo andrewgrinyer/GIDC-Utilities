@@ -284,7 +284,7 @@ const APPS = [
     desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
     url:  './board/',
     icon: 'chart',
-    who:  'team'
+    who:  'board'
   },
   {
     /* Tools 3.26, Andrew 18 Dec: the cutting screen. The day's cut
@@ -634,6 +634,7 @@ function tileHtml(a, pins){
 var $ = function(id){ return document.getElementById(id); };
 var ME = null;
 function showSignedIn(me){
+  if(me.role === 'tv'){ location.replace('./board/'); return; }   // the TV has one page
   ME = me;
   drawGrid(me);
   $('signin').style.display = 'none';
@@ -686,13 +687,15 @@ function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting'};
+  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting', tv:'Production TV'};
 /* Tools 3.48, Andrew 20 Dec: Sanding sees the Initial Sand and Final Sand
    tabs of Finishing and the Sanding Supplies list, nothing else
    (sql/sanding-role.sql). */
 /* Tools 3.50, Andrew 20 Dec: Painting sees Finishing, all of Order
    Supplies, Door Inventory and the Company Dashboard (sql/painting-role.sql). */
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'admin'];
+/* Tools 3.56, Andrew 21 Dec: Production TV opens the production board and
+   nothing else, and is never signed out (sql/tv-role.sql). */
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'tv', 'admin'];
 /* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
    (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
    the row (profiles.measure_tech) on top of their team access, not a team

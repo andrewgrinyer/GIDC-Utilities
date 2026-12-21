@@ -18,7 +18,7 @@ const server = http.createServer((q, r) => { let raw = ''; q.on('data', c => raw
   const send = (c, o) => { r.writeHead(c, {'Content-Type': 'application/json'}); r.end(JSON.stringify(o)); };
   const tok = (() => { try{ return JSON.parse(Buffer.from(q.headers.authorization.split('.')[1], 'base64url')); }catch(e){ return null; } })();
   if(!p.startsWith('/auth/') && !p.startsWith('/rest/') && !p.startsWith('/functions/')){
-    let f = path.join(ROOT, p.endsWith('/') ? p + 'index.html' : p); if(p === '/gate.js' || p === '/countsheet.js') f = path.join(ROOT, 'tools-site', p);
+    let f = path.join(ROOT, p.endsWith('/') ? p + 'index.html' : p); if(/^\/(gate|guard|countsheet)\.js$/.test(p)) f = path.join(ROOT, 'tools-site', p);
     if(!fs.existsSync(f) || fs.statSync(f).isDirectory()){ r.writeHead(404); return r.end(); }
     let b = fs.readFileSync(f); if(/\.(html|js)$/.test(f)) b = b.toString().replaceAll('https://baakegbtuygtldksmant.supabase.co', origin);
     r.writeHead(200, {'Content-Type': TYPES[path.extname(f)] || 'text/plain'}); return r.end(b); }
@@ -117,5 +117,18 @@ const SITES = {tools: ['tools-site/', '#si-u', '#si-p', '#si-go', '#grid.show'],
     }catch(e){ check(s + ' ran to the end', false, e.message.slice(0, 500)); }
     await browser.close();
   }
+  console.log('== production TV'); browser = await launch();
+  try{
+    const FIRE = 'Mozilla/5.0 (Linux; Android 9; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Silk/120.4.1 like Chrome/120.0.6099.230 Safari/537.36';
+    reset('tv'); let p = await open('tools', FIRE, 1920, 1080); check('no Face ID on the TV', !(await p.$('.gidc-face'))); await p.fill('#si-u', 'tv'); await p.fill('#si-p', PW); await p.click('#si-go');
+    await p.waitForURL('**/tools-site/board/'); await p.waitForTimeout(700); check('signing in goes straight to the board', !(await p.$('#gidc-hold')) && !(await p.$('#gidc-si')));
+    check('the board asks for its own data', db.calls.some(c => /production_board_state/.test(c)), db.calls.slice(-6));
+    await p.goto(origin + '/tools-site/dashboard/'); await p.waitForTimeout(500); check('another tool turns it away', /Not one of yours/.test(await p.textContent('body')));
+    await p.goto(origin + '/tools-site/'); await p.waitForURL('**/tools-site/board/'); check('the tools page sends it back to the board', true); await p.context().close();
+    for(const role of ['installer', 'sales']){ reset(role); p = await open('tools', PC, 1280, 800); await typed(p, 'tools'); await p.waitForSelector('#grid.show'); check(role + ' still has the board tile', /Production Board/.test(await p.textContent('#grid'))); await p.context().close(); }
+    reset('admin'); p = await open('tools', IPAD, 1024, 900); await typed(p, 'tools'); await p.waitForSelector('#gidc-si #no'); await p.click('#gidc-si #no'); await p.click('#si-people'); await p.waitForTimeout(600);
+    check('People offers Production TV', /Production TV/.test(await p.innerHTML('#people'))); await p.context().close();
+  }catch(e){ check('production TV ran to the end', false, e.message.slice(0, 400)); }
+  await browser.close();
   server.close(); console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);
 })();

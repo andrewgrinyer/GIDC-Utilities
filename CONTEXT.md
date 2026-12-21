@@ -540,7 +540,8 @@ Andrew, 20 Dec: when the homeowner cannot confirm the paint colour at the measur
 ### Sign in: Face ID, the administrator code, sign out times (Andrew 21 Dec 2026, built, NOT LIVE yet)
 - shared/gidc-signin.js is the one copy; scripts/port-signin.js puts it into the four sites and account.html. Never edit the copies.
 - Andrew: Face ID on personal iPhones only (old shared iPads keep passwords), and since 21 Dec administrators on their own computer (Windows Hello, Touch ID), so a lost phone does not lock them out. A passkey for gidc.ca, so one set up opens every site. Administrators get a six digit code as well as the password; Face ID counts instead of it.
-- sql/signin-security.sql: the database refuses a login that owes its code before every request (gidc_request_check, pgrst.db_pre_request); sign out times are rows in signin_limits, applied by pg_cron; signin_exempt holds the TV login. gidc_reset_signin(user) helps a lost phone.
+- sql/signin-security.sql: the database refuses a login that owes its code before every request (gidc_request_check, pgrst.db_pre_request); sign out times are rows in signin_limits, applied by pg_cron; signin_exempt is for any other login that must stay in. gidc_reset_signin(user) helps a lost phone.
 - A sign in that ran out is asked for again on top of the page, so nothing typed is lost.
-- Going live: the TV login into signin_exempt, the SQL, passkeys on in Supabase (relying party gidc.ca, the four https origins), the four sites, then a real iPhone. require_admin_code only once every administrator has a code.
+- Production TV (Andrew 21 Dec: "make a sign in for the tv. And that's all it gets"): role tv, sql/tv-role.sql. The board only, never signed out; gidc_request_check refuses it everything but the board's own reads. Made on People with No Email.
+- Going live: sql/tv-role.sql, sql/signin-security.sql, create-dealer-user, then passkeys on in Supabase (relying party gidc.ca, the four https origins), the four sites, then a real iPhone. require_admin_code only once every administrator has a code.
 - Tests: sql/tests/signin-security.sh, tests/signin.js, tests/signin-account.js.
