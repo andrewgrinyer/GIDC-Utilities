@@ -32,7 +32,7 @@ const scans = [{ id: 1, kind: 'trim', how: 'scan', access_order_id: 4955, door_o
 let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  ') + m); if (!ok) failed++; };
 
 (async () => {
-  const calls = [];
+  const calls = [], prints = [{ access_order_id: 4955, code: '15371', printed_at: new Date().toISOString() }];
   const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1600, height: 1000 } });
   pg.on('pageerror', e => { console.log('page error: ' + e.message); failed++; });
   await pg.route('**/*', async r => {
@@ -45,12 +45,12 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
     }
     if (u.pathname.includes('/rpc/')) { const fn = u.pathname.split('/').pop(); calls.push([fn, JSON.parse(r.request().postData() || '{}')]);
       if (fn === 'cut_scan') return J({ ok: true, message: 'marked cut', order_id: 4955, line: 8598, part: 'R' });
-      if (fn === 'cut_stickers_printed') return J({ ok: true, printed: 1 });
+      if (fn === 'cut_stickers_printed') { const a = JSON.parse(r.request().postData()); a.p_codes.forEach(c => prints.push({ access_order_id: a.p_order, code: c, printed_at: new Date().toISOString() })); return J({ ok: true, printed: 1 }); }
       return J(null); }
     if (u.pathname.endsWith('/cut_state')) return J([{ revision: 1, last_seen: new Date().toISOString() }]);
     if (u.pathname.endsWith('/cut_orders')) return J([order, big]);
     if (u.pathname.endsWith('/cut_scans')) { check(u.search.includes('part'), 'scans are read with their piece'); return J(scans); }
-    if (u.pathname.endsWith('/cut_sticker_prints')) return J([{ access_order_id: 4955, code: '15371', printed_at: new Date().toISOString() }]);
+    if (u.pathname.endsWith('/cut_sticker_prints')) return J(prints);
     return J([]);
   });
   await pg.addInitScript(() => localStorage.setItem('gidc:cutting', JSON.stringify({ open: { L: 4955, R: null } })));
@@ -75,6 +75,13 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   const pr = calls.filter(c => c[0] === 'cut_stickers_printed').pop();
   check(pr && pr[1].p_codes.join(',') === '15360,15361,15371,15372,8598V,8598L,8598R,8598F', 'the print is recorded with every code: ' + (pr && pr[1].p_codes.join(',')));
 
+  check(!(await pg.locator('#paneL [data-bs]').getAttribute('class')).includes('done'), 'Build Sheet is green before it is printed');
+  await pg.waitForFunction(() => document.querySelector('#paneL [data-stk]').classList.contains('done'), null, { timeout: 8000 }).catch(() => {});
+  check((await pg.locator('#paneL [data-stk]').getAttribute('class')).includes('done'), 'Print Stickers goes grey once printed');
+  let asked = '';
+  pg.once('dialog', d => { asked = d.message(); d.dismiss(); });
+  await pg.click('#paneL [data-stk]'); await pg.waitForTimeout(300);
+  check(/already been printed/.test(asked) && !(await pg.evaluate(() => window.__docs.length)), 'a second press asks first, and Cancel prints nothing');
   // one sticker: select bump stop right, Print This Sticker
   await pg.click('#paneL tr[data-key="t8598R"] td.it');
   await pg.click('#drawL [data-stk1]');
@@ -95,6 +102,9 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
 
   await pg.click('#paneL [data-bs]');
   const bs = await pg.evaluate(() => window.__docs.pop());
+  await pg.waitForFunction(() => document.querySelector('#paneL [data-bs]').classList.contains('done'), null, { timeout: 8000 }).catch(() => {});
+  check((await pg.locator('#paneL [data-bs]').getAttribute('class')).includes('done'), 'Build Sheet goes grey once printed');
+  if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, '7-grey-buttons.png') });
   check(bs && bs.body.includes('Opening 6') && bs.body.includes('Opening 2'), 'build sheet has both openings');
   check(!/Roller Sets<\/th><td>0|Floor Guides|Frame Colour|Barn Door Track|Add Pine/.test(bs.body), 'fields that do not apply are left off');
   check(bs.body.includes('Cut on Router') && bs.body.includes('Mag Catch') && bs.body.includes('Add Floor Strip'), 'ticked fields show');

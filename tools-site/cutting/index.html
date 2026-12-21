@@ -62,7 +62,7 @@ body.fs .sched{display:none}
 .side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
 .ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
 .ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
-.ph .x.stkbtn{background:#166534;border-color:#166534;color:#fff;font-weight:800;white-space:nowrap}
+.ph .x.stkbtn{background:#166534;border-color:#166534;color:#fff;font-weight:800;white-space:nowrap}.ph .x.stkbtn.done{background:#e5e7eb;border-color:#d1d5db;color:#6b7280}
 .warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
 .warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
 .list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:130px}
@@ -388,8 +388,8 @@ function renderPane(side){
           '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
           (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
-          '<button class="x stkbtn" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
-          '<button class="x stkbtn" data-bs="' + side + '" title="Print the build sheet for this order">Build Sheet</button>' +
+          '<button class="x stkbtn' + (stickersDone(o) ? ' done' : '') + '" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
+          '<button class="x stkbtn' + (sheetDone(o) ? ' done' : '') + '" data-bs="' + side + '" title="Print the build sheet for this order">Build Sheet</button>' +
           '<button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
@@ -753,6 +753,16 @@ function fullScreen(on){
   } catch (e) {}
   setTimeout(function(){ state.dsig = { L: null, R: null }; renderPane('L'); renderPane('R'); box.focus(); }, 250);
 }
+/* Andrew 21 Dec: Cutting fills the screen with no Chrome tabs, address bar or
+   bookmarks. Browsers only allow full screen after a tap or key press, so the
+   first tap, click or scan on the page takes it (and again after Esc, a print
+   or a reload). Only the browser bars go: the cut schedule stays unless the
+   Full Screen button is pressed too. */
+function autoFull(){
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); } catch (e) {}
+}
+document.addEventListener('pointerdown', autoFull, true);
+document.addEventListener('keydown', function(e){ if (e.key !== 'Escape' && e.key !== 'F11') autoFull(); }, true);
 document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
 function tick(side, key){
   var o = orderById(state.open[side]); if (!o) return;
@@ -802,10 +812,26 @@ function stickersOf(o){
   });
   return out;
 }
+/* Andrew 21 Dec: once printed, Print Stickers and Build Sheet go light grey
+   (for every Cutting screen: the prints are kept in Supabase) and a second
+   press asks first. */
+function whenPrinted(o, codes){
+  var last = null;
+  for (var i = 0; i < codes.length; i++) { var t = (state.printed || {})[o.access_order_id + '|' + codes[i]]; if (!t) return null; if (!last || t > last) last = t; }
+  return last;
+}
+function stickersDone(o){ var c = stickersOf(o).map(function(s){ return s.code; }); return c.length ? whenPrinted(o, c) : null; }
+function sheetDone(o){ return whenPrinted(o, ['BUILD']); }
+function printedAgain(what, at){
+  var d = new Date(at), t = isNaN(d) ? '' : ' on ' + nice(iso(d)).replace(/ \d{4}$/, '') + ' at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  modal = true; var ok = confirm('The ' + what + ' for this order have already been printed' + t + '.\n\nPrint them again?'); modal = false; box.focus();
+  return ok;
+}
 function printStickers(side, key){
   var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
   var all = stickersOf(o), list = key ? all.filter(function(s){ return s.key === key; }) : all;
   if (!list.length) { toast('bad', 'No stickers to print on this order.'); return; }
+  if (!key && stickersDone(o) && !printedAgain('stickers', stickersDone(o))) return;
   GIDC_STICKERS.print(list);
   rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: list.map(function(s){ return s.code; }) })
     .then(function(){ toast('ok', list.length === 1 ? 'Sticker ' + list[0].code + ' sent to the printer' : list.length + ' stickers sent to the printer'); load(); })
@@ -871,7 +897,9 @@ var BS_CSS = '@page{size:8.5in 11in;margin:.35in}body{font-family:Arial,Helvetic
   '.dr{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:2px;padding-top:2px;border-top:1px solid #ccc}.dr i{font-style:normal;color:#555;font-size:7.5pt}';
 function printBuildSheet(side){
   var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
+  if (sheetDone(o) && !printedAgain('build sheets', sheetDone(o))) return;
   GIDC_STICKERS.printDoc('Build Sheet ' + o.order_no, BS_CSS, buildSheetHtml(o));
+  rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: ['BUILD'] }).then(function(){ load(); }).catch(function(){});
 }
 
 /* ---------- Make Missing Drawings (Andrew 19 Dec, admins only) --------------------
