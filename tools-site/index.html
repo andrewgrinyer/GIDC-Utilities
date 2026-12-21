@@ -257,7 +257,8 @@ const APPS = [
     desc: 'Raise a go back from site: who was there, what went wrong, what is needed to finish.',
     url:  './goback/',
     icon: 'back',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Company Dashboard',
@@ -270,21 +271,24 @@ const APPS = [
        database, and the dashboard says so plainly to anybody not on that
        list. One list in one place beats a tile and a page and a policy
        all trying to agree with each other.
-       Tools 3.50: the painting role too (kpi_may_read() has painting). */
-    who:  ['admin', 'user', 'sales', 'manufacturing', 'painting']
+       Tools 3.50: the painting role too (kpi_may_read() has painting).
+       Tools 3.57, Andrew 21 Dec: manufacturing sees the Production group
+       only, so not this. */
+    who:  ['admin', 'user', 'sales', 'painting']
   },
   /* Daily Production retired 20 Dec 2026 (Andrew): the four numbers now
      count themselves from the shop screens (sql/door-history.sql). */
   {
     /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
        paper Cut, Prime, Paint and Packaging schedules, with installs by
-       truck. Everybody who works here: can_see_production_board(). */
+       truck. Everybody who works here: can_see_production_board().
+       Tools 3.57: 'team' no longer holds manufacturing, so it is named. */
     name: 'Production Board',
     group: 'Production',
     desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
     url:  './board/',
     icon: 'chart',
-    who:  'team'
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     /* Tools 3.26, Andrew 18 Dec: the cutting screen. The day's cut
@@ -356,7 +360,8 @@ const APPS = [
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
     url:  './gobacks/',
     icon: 'list',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Door Inventory',
@@ -1230,6 +1235,6 @@ GIDCAuth.whoami().then(function(me){
   showSignIn();
 });
 </script>
-<div class="gidc-build">Tools 3.56 · 21 Dec 2026</div>
+<div class="gidc-build">Tools 3.58 · 21 Dec 2026</div>
 </body>
 </html>
