@@ -60,7 +60,7 @@
   /* the label, 3.5 x 1.1 inch */
   var CSS =
     '.stk{width:3.5in;height:1.1in;position:relative;overflow:hidden;font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#000;background:#fff;box-sizing:border-box;line-height:1.15}' +
-    '.stk .t{position:absolute;left:.2in;top:.05in;max-width:1.5in}.stk .nm{font-size:11pt;font-weight:700;white-space:nowrap;overflow:hidden}' +
+    '.stk .t{position:absolute;left:.2in;top:.05in;max-width:1.55in}.stk .nm{font-size:11pt;font-weight:700;white-space:nowrap;overflow:hidden}.stk .nm.long{font-size:8.5pt}.stk .nm.longer{font-size:7pt}' +
     '.stk .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.stk .r{position:absolute;right:.2in;top:.06in;width:1.4in;display:flex;justify-content:space-between;white-space:nowrap}' +
     '.stk .m{position:absolute;left:1.45in;right:.2in;top:.21in;line-height:1.1;display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;overflow:hidden}' +
@@ -82,7 +82,7 @@
       ? '<div class="f"><span>Door: ' + esc(s.doorOf) + '</span><span>Panel: ' + esc(s.panelOf) + '</span><span>' + esc(s.size) + '</span></div>'
       : '<div class="f"><span>Opening ' + esc(s.opening) + '</span><span>' + esc(s.size) + '</span></div>';
     return '<div class="stk ' + esc(s.kind) + '">' +
-      '<div class="t"><div class="nm">' + esc(s.client) + '</div><div>' + esc(s.location) + '</div><div>' + esc(s.type) + '</div></div>' +
+      '<div class="t"><div class="nm' + (String(s.client || '').length > 19 ? ' longer' : String(s.client || '').length > 15 ? ' long' : '') + '">' + esc(s.client) + '</div><div>' + esc(s.location) + '</div><div>' + esc(s.type) + '</div></div>' +
       right + mid + '<div class="b">' + barcodeSvg(s.code) + '</div>' +
       '<div class="big">' + esc(s.big) + (s.rtr ? '<small>RTR</small>' : '') + '</div>' + foot + '</div>';
   }

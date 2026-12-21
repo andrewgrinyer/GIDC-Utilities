@@ -328,7 +328,7 @@ function Read-Snapshot {
     [void]$out.Add([ordered]@{
       order_id = $oid; order_no = Str $o["OrderNo"]
       client = if ($last -and $first) { "$last, $first" } elseif ($last) { $last } else { $first }
-      info = [ordered]@{ sold = $(Day $o["SalesDate"]); phone = $(if ($contact[$oid]) { Str $contact[$oid]["PhoneNumbers"] } else { "" })
+      info = [ordered]@{ sold = $(Day $o["SalesDate"]); street = $(if ($contact[$oid]) { Str $contact[$oid]["Address1"] } else { "" }); phone = $(if ($contact[$oid]) { Str $contact[$oid]["PhoneNumbers"] } else { "" })
       address = $(if ($contact[$oid]) { (@((Str $contact[$oid]["Address1"]), (Str $contact[$oid]["City"]), (Str $contact[$oid]["Province"])) | Where-Object { $_ }) -join ", " } else { "" }) }
       cut_date = $cut[$oid]; order_status = $(if (Blank $o["OrderStatusID"]) { "" } else { $ostat[[int]$o["OrderStatusID"]] })
       folder_found = [bool]$folder

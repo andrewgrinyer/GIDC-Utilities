@@ -350,7 +350,7 @@ function render(){
   var words = String(state.q || '').toLowerCase().split(/\s+/).filter(Boolean), list;
   if (words.length) {
     list = state.orders.filter(function(o){
-      var hay = [o.order_no, o.client, o.order_status].concat((o.lines || []).map(function(l){ return l.location; })).join(' ').toLowerCase();
+      var hay = [o.order_no, o.client, showName(o), o.order_status].concat((o.lines || []).map(function(l){ return l.location; })).join(' ').toLowerCase();
       return words.every(function(w){ return hay.indexOf(w) >= 0; });
     }).sort(function(a, b){ return String(b.cut_date).localeCompare(String(a.cut_date)); });
     document.getElementById('schedhead').textContent = 'Search · ' + list.length + ' found';
@@ -360,7 +360,7 @@ function render(){
     var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
     var side = state.open.L === o.access_order_id ? 'L' : state.open.R === o.access_order_id ? 'R' : '';
     var doors = 0; (o.lines || []).forEach(function(l){ doors += (l.panels || []).length; });
-    h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(o.client) + '</div>' +
+    h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(showName(o)) + '</div>' +
          (words.length ? '<div class="m"><b>Cut ' + esc(nice(o.cut_date)) + '</b></div>' : '') +
          '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
          robotNote(o) + '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
@@ -373,6 +373,23 @@ function render(){
   renderPane('L'); renderPane('R');
 }
 function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour && !l.gdl) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
+/* Names (Andrew 21 Dec). Access keeps "Last, First"; dealer jobs keep the
+   dealer code in the last name ("CDC Hull") and the house number in the
+   first name ("1534"). Stickers: LAST NAME + house number. Screen: Last,
+   First, number (dealer jobs: "CDC Hull, 1534", the number once). The house
+   number of a retail job is the street number at the start of the address:
+   "15 Maitland Pl" = 15, "12A King" = 12A, unit-street "5-120 King" = 120,
+   no number at the start = none. */
+function nameParts(o){
+  var c = String(o.client || ''), i = c.indexOf(','), last = (i < 0 ? c : c.slice(0, i)).trim(), first = i < 0 ? '' : c.slice(i + 1).trim();
+  var info = o.info || {}, street = String(info.street || String(info.address || '').split(',')[0] || '').trim();
+  var dealer = /^\d+[A-Za-z]?$/.test(first), no = '';
+  if (dealer) no = first;
+  else { var m = street.match(/^(\d+[A-Za-z]?)(?:\s*-\s*(\d+[A-Za-z]?))?\b/); if (m) no = (m[2] || m[1]).toUpperCase(); }
+  return { last: last, first: dealer ? '' : first, no: no };
+}
+function stickerName(o){ var n = nameParts(o); return [n.last, n.no].filter(Boolean).join(' ').toUpperCase(); }
+function showName(o){ var n = nameParts(o); return [n.last, n.first, n.no].filter(Boolean).join(', '); }
 function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.orders[i].access_order_id === id) return state.orders[i]; return null; }
 
 function renderPane(side){
@@ -386,7 +403,7 @@ function renderPane(side){
   var sel = shown.filter(function(it){ return it.key === state.sel[side]; })[0];
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
   var h = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
-          '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
+          '<div><div class="t">' + esc(o.order_no) + ' ' + esc(showName(o)) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
           (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
           '<button class="x stkbtn' + (stickersDone(o) ? ' done' : '') + '" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
@@ -431,7 +448,7 @@ function banner(l, o){
   return bits.join('  ·  ');
 }
 function sheetOpts(o, l){
-  return { project: o.client, job: o.order_no, cutDate: nice(o.cut_date), doorName: l.opening + ' (' + (l.type || '') + ')',
+  return { project: showName(o), job: o.order_no, cutDate: nice(o.cut_date), doorName: l.opening + ' (' + (l.type || '') + ')',
            location: l.location || '', banner: banner(l, o) };
 }
 function ourSheet(o, l){
@@ -792,7 +809,7 @@ function stickerCode(it){ return it.kind === 'door' ? String(it.panel.id) : Stri
 function stickersOf(o){
   var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
   var doors = 0; lines.forEach(function(l){ doors += (l.panels || []).length; });
-  var openings = lines.length, out = [], seq = 0, name = String(o.client || '').replace(/,\s*/, ' ').toUpperCase();
+  var openings = lines.length, out = [], seq = 0, name = stickerName(o);
   lines.forEach(function(l){
     var ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
     var sz = sizeOf(l), core = coreKind(l.core) === 'hollow' ? 'HC' : coreKind(l.core) === 'solid' ? 'SC' : (l.core || '');
@@ -848,7 +865,7 @@ function bsRows(pairs){
     .map(function(p){ return '<div class="f"><span>' + esc(p[0]) + '</span><b>' + (p[1] === true ? '&#10003; Yes' : esc(p[1])) + '</b></div>'; }).join('');
 }
 function buildSheetHtml(o){
-  var info = o.info || {}, name = String(o.client || '').replace(/,\s*/, ' ');
+  var info = o.info || {}, name = showName(o);
   var logo = new URL('grinyer-logo.png', location.href).href;
   var h = '<div class="hd"><img src="' + logo + '" alt="Grinyer"><div class="hm"><div class="cn">' + esc(name) + '</div><div>Order No: <b>' + esc(o.order_no) + '</b>' +
           (info.sold ? ' &nbsp; Order Date: <b>' + esc(info.sold) + '</b>' : '') + ' &nbsp; Cut Date: <b>' + esc(nice(o.cut_date)) + '</b></div></div>' +
@@ -994,7 +1011,7 @@ function misDraw(){
   var el = document.getElementById('mis');
   if (!el) { el = document.createElement('div'); el.id = 'mis'; document.body.appendChild(el); }
   var note = (document.getElementById('misnote') || {}).value || '';
-  el.innerHTML = '<div class="mcard"><h2>Mis-Cut: ' + esc(MIS.it.label) + '</h2><div class="s">' + esc(MIS.o.order_no + ' ' + MIS.o.client) +
+  el.innerHTML = '<div class="mcard"><h2>Mis-Cut: ' + esc(MIS.it.label) + '</h2><div class="s">' + esc(MIS.o.order_no + ' ' + showName(MIS.o)) +
     '. Ashley and Andrew are emailed to order a replacement, and the install shows the order is short this door.</div>' +
     '<div class="rs">' + MIS_REASONS.map(function(r){ return '<button data-mreason="' + esc(r) + '"' + (MIS.reason === r ? ' class="on"' : '') + '>' + esc(r) + '</button>'; }).join('') + '</div>' +
     '<input id="misnote" maxlength="500" placeholder="Note (optional): what went wrong" value="' + esc(note) + '">' +
@@ -1051,7 +1068,7 @@ function boreDraw(){
   var el = document.getElementById('bore');
   if (!el) { el = document.createElement('div'); el.id = 'bore'; document.body.appendChild(el); }
   var why = (document.getElementById('borewhy') || {}).value || '';
-  el.innerHTML = '<div class="mcard"><h2>Remove Handle Bore: ' + esc(BORE.it.label) + '</h2><div class="s">' + esc(BORE.o.order_no + ' ' + BORE.o.client) +
+  el.innerHTML = '<div class="mcard"><h2>Remove Handle Bore: ' + esc(BORE.it.label) + '</h2><div class="s">' + esc(BORE.o.order_no + ' ' + showName(BORE.o)) +
     '. Andrew, Ashley and Brendan are emailed for an updated cut file. The drawing here does not change.</div>' +
     '<textarea id="borewhy" maxlength="500" placeholder="Reason (required): why the handle bore must come off">' + esc(why) + '</textarea>' +
     '<div class="mb"><button id="boreclose">Cancel</button><button id="boresend" class="go"' + (BORE.busy ? ' disabled' : '') + '>' + (BORE.busy ? 'Sending…' : 'Send Request') + '</button></div></div>';

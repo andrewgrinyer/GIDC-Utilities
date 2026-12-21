@@ -27,6 +27,9 @@ big.lines = Array.from({ length: 7 }, (_, i) => Object.assign(JSON.parse(JSON.st
   note: i === 2 ? 'Customer signed off on over width.' : '', router: true, bore: true, mag_catch: true, restile: true,
   sheet: { product: 'Interior Doors', DoorRollerSetNumber: '2', DoorFloorGuideNumber: '1', DoorFingerPullNumber: '2', DoorHingeQuantity: '3', handle: 'Collins', handle_finish: 'Black', frame: 'Pecan', trim_style: 'Colonial' },
   panels: [{ id: 20000 + i * 3, number: i * 3 + 1, position: 'A', style: 'Mercer' }, { id: 20001 + i * 3, number: i * 3 + 2, position: 'B', style: 'Mercer' }, { id: 20002 + i * 3, number: i * 3 + 3, position: 'C', style: 'Mercer' }] }));
+// retail names: Last, First, house number from the address (Andrew 21 Dec)
+const retail = [['Kendall, John', '15 Maitland Pl', 'Kendall, John, 15'], ['Smith, Ann', '5-120 King St W', 'Smith, Ann, 120'], ['Lee, Bo', '12A Elm St', 'Lee, Bo, 12A'], ['Roe, Al', 'RR 2', 'Roe, Al']]
+  .map((r, i) => ({ access_order_id: 5000 + i, order_no: String(6000 + i), client: r[0], cut_date: day, folder_found: true, info: { street: r[1] }, lines: [], want: r[2] }));
 // one old letterless trim scan already on line 8598: it fills the valance
 const scans = [{ id: 1, kind: 'trim', how: 'scan', access_order_id: 4955, door_order_id: 8598, panel_id: null, state: 'nothing', part: null, scanned_at: new Date().toISOString() }];
 let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  ') + m); if (!ok) failed++; };
@@ -48,7 +51,7 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
       if (fn === 'cut_stickers_printed') { const a = JSON.parse(r.request().postData()); a.p_codes.forEach(c => prints.push({ access_order_id: a.p_order, code: c, printed_at: new Date().toISOString() })); return J({ ok: true, printed: 1 }); }
       return J(null); }
     if (u.pathname.endsWith('/cut_state')) return J([{ revision: 1, last_seen: new Date().toISOString() }]);
-    if (u.pathname.endsWith('/cut_orders')) return J([order, big]);
+    if (u.pathname.endsWith('/cut_orders')) return J([order, big].concat(retail));
     if (u.pathname.endsWith('/cut_scans')) { check(u.search.includes('part'), 'scans are read with their piece'); return J(scans); }
     if (u.pathname.endsWith('/cut_sticker_prints')) return J(prints);
     return J([]);
@@ -57,6 +60,9 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   await pg.goto('https://tools.test/cutting/');
   await pg.locator('#paneL [data-stk]').waitFor({ timeout: 15000 });
   await pg.evaluate(() => { window.__docs = []; GIDC_STICKERS.printDoc = function (t, css, body) { window.__docs.push({ t: t, css: css, body: body }); }; });
+  const names = await pg.$$eval('#orders .o .n', els => els.map(e => e.textContent));
+  retail.forEach(r => check(names.includes(r.order_no + ' ' + r.want), 'screen name ' + r.want));
+  check(names.includes('4953 HULL, 1534'), 'dealer job shows the number once: 4953 HULL, 1534');
   await pg.click('#paneL [data-all]').catch(() => {});
   const items = await pg.$$eval('#paneL td.it b', els => els.map(e => e.textContent));
   check(['Door 6 Valance', 'Door 6 Bump Stop Left', 'Door 6 Bump Stop Right', 'Door 6 Floor Strip'].every(x => items.includes(x)), 'each trim piece is its own item: ' + items.filter(x => /Valance|Bump|Floor/.test(x)).join(', '));
