@@ -6,7 +6,7 @@
 <title>QuickBooks Connection · GIDC</title>
 <!--
   GIDC QuickBooks Connection (Tools 3.52, 3.53 sample dealer invoice, Andrew 20 Dec 2026)
-  Tools 3.65: Disconnect QuickBooks button (Intuit questionnaire).
+  Tools 3.66: Disconnect QuickBooks button (Intuit questionnaire).
   Tools 3.62 (Andrew 21 Dec, "build this out in full"): Automatic GIDC
   Invoices switch with its first sold date, Projects To Make (each invoice
   waiting for the office's project, with the exact name to copy), and the
@@ -108,7 +108,7 @@ function connect(){
     .then(function(j){ location.href = j.url; })
     .catch(function(e){ S.busy = false; drawStatus(); note('err', e.message); });
 }
-/* Tools 3.65: Disconnect revokes the connection at Intuit and removes it here.
+/* Tools 3.66: Disconnect revokes the connection at Intuit and removes it here.
    Nothing reaches QuickBooks again until Connect QuickBooks is pressed. */
 function doDisconnect(){
   if (!confirm('Disconnect QuickBooks? No invoices are made or moved until it is connected again.')) return;
