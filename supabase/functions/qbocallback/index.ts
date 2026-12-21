@@ -507,7 +507,7 @@ const RETAIL_FIXED: Record<string, string> = {
   "Finger Pull": "Hardware:Finger Pull", "Mag Catch": "Hardware:Mag Catch", "Hinge": "Hardware:Hinge",
   "Customer SPLY Hardware": "Hardware:Customer Supplied", "Customer Supplied": "Hardware:Customer Supplied",
   "Discount": "Discount", "Closet": "Closet", "Credit Card Fee": "Credit Card Fee",
-  "Save The Tax Promotion": "Save The Tax Promotion",
+  "Save The Tax Promotion": "Discount",          // Andrew 21 Dec: under the normal retail Discount item, its own description stays
   // the contract's Hardware box, by its row names
   "Mag": "Hardware:Mag Catch", "Bifold Knob": "Hardware:Bifold Knob", "Barn Door Trk": "GMD Doors:Barn Door Tracking",
   "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",   // confirmed by Andrew 21 Dec
