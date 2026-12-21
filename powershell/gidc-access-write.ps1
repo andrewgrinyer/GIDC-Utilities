@@ -698,7 +698,7 @@ function Write-Plan($plan, [int] $jobId, [string] $who) {
           DoorHingeQuantity = $(if ($dealer -or (Blank $l.hingeQty)) { $null } else { [int]$l.hingeQty }); DoorHingeSize = $(if ($dealer) { $null } else { N $l.hingeSize }); DoorHingeRadius = $(if ($dealer) { $null } else { N $l.hingeRadius })
           DoorMagCatch = (-not $dealer) -and (B $l.magCatch); DoorAstragal = B $l.astragal; DoorFlushBolt = (-not $dealer) -and (B $l.flushBolt)
           DoorPanelCutWidth = N $l.cutW; DoorPanelCutHeight = N $l.cutH
-          DoorAddPine = (($prodId -eq 1 -and [int]$l.typeId -eq 4) -or (B $l.addPine))   # Andrew 19 Dec: on by default for an interior bypass
+          DoorAddPine = (-not $dealer) -and (($prodId -eq 1 -and [int]$l.typeId -eq 4) -or (B $l.addPine))   # Andrew 19 Dec: on by default for an interior bypass; 21 Dec: never on dealer orders
           DoorAddFloorStrip = B $l.floorStrip
           # bypass hardware counts (Andrew 19 Dec); left to Access's default when the plan has none
           DoorTrackNumber = $(if ($dealer -or (Blank $l.tracks)) { $null } else { [int]$l.tracks })

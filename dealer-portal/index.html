@@ -1096,7 +1096,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.50 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.51 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -10742,7 +10742,8 @@ function awLine(r, i, order, house){
      does; on a GDL door (never the Glissade line) it is a Final Measure option
      that takes 3/4" off the door height */
   const glissade = /gl[ai]ss?ade/i.test(styleName);
-  const pine = prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // always, no option (Andrew 19 Dec)
+  /* Andrew 21 Dec: dealer orders never get Add Pine (sizes stay as they are) */
+  const pine = house && prodId === 1 && AW_BYPASS.indexOf(t) !== -1 ? true     // Grinyer bypass: always (Andrew 19 Dec)
              : !!(house && gdlLine && !glissade && (f.addPine === "yes" || f.addPine === true));
   const pineOff = pine && gdlLine ? AW_PINE : 0;
   /* bypass hardware counts: Interior Doors only (no GDL line in Access has them, 20 Dec) */
