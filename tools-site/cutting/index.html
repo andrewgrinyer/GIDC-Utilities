@@ -27,6 +27,7 @@
 <script src="/guard.js"></script>
 <script src="drawings.js"></script>
 <script src="door-photos.js"></script>
+<script src="stickers.js"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -61,6 +62,7 @@ body.fs .sched{display:none}
 .side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
 .ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
 .ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
+.ph .x.stkbtn{background:#166534;border-color:#166534;color:#fff;font-weight:800;white-space:nowrap}
 .warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
 .warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
 .list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:130px}
@@ -99,6 +101,8 @@ tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#
 .borebar{background:#C2410C;color:#fff;font-weight:800;text-align:center;font-size:17px;padding:6px 8px;border-radius:6px}
 .borebox{background:#FFF1E6;border:2px solid #C2410C;color:#7C2D12;border-radius:8px;padding:8px 10px;font-weight:600}.borebox b{font-size:16px;color:#C2410C}.borebox .s{font-size:12.5px;opacity:.9}
 .borebox .mb{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.borebox button{background:#C2410C;color:#fff;border:0;border-radius:6px;padding:5px 10px;font-weight:800;cursor:pointer}.borebox button.lt{background:#fff;color:#C2410C;border:1px solid #C2410C}
+tr .stk{background:#166534;color:#fff;border-radius:5px;padding:0 5px;font-size:11px;font-weight:800;margin-left:4px}tr .stk.no{background:#fef3c7;color:#92400e}
+.stkbtn{background:#166534;color:#fff;border:0;border-radius:7px;padding:6px 12px;font-weight:800;cursor:pointer;font-size:14px}
 tr .bore{background:#C2410C;color:#fff;border-radius:5px;padding:0 5px;font-size:11px;font-weight:800;margin-left:4px}
 #bore{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
 #bore .mcard{background:#fff;border-radius:14px;padding:22px 24px;width:min(560px,92vw);display:flex;flex-direction:column;gap:12px}
@@ -180,22 +184,40 @@ function itemsOf(o){
       out.push({ key: 'p' + p.id, kind: 'door', order: o, line: l, panel: p, area: area, seq: i,
                  label: 'Door ' + l.opening + (ps.length > 1 || !inList(SWING, l.type_id) ? ' ' + who : ''), size: sz.txt });
     });
-    var need = (l.valance > 0 ? 1 : 0) + (l.bump_stops ? 2 : 0);
-    if (need) {
-      var bits = []; if (l.valance > 0) bits.push('Valance ' + F(l.valance)); if (l.bump_stops) bits.push('Bump Stops ' + F(l.bump_l || 0) + ', ' + F(l.bump_r || 0));
-      out.push({ key: 't' + l.id, kind: 'trim', order: o, line: l, need: need, area: -1, len: l.valance || l.bump_l || 0,
-                 label: (l.gdl ? 'GDL ' : '') + 'Door ' + l.opening + (l.valance > 0 ? ' Valance' : '') + (l.bump_stops ? (l.valance > 0 ? ' + 2 Bump Stops' : ' 2 Bump Stops') : ''), size: bits.join(' · ') });
-    }
+    /* Andrew 21 Dec: each trim piece is its own item with its own sticker
+       (DoorOrderID + V, L, R or F). */
+    trimParts(l).forEach(function(part, i){
+      var len = trimLen(l, part);
+      out.push({ key: 't' + l.id + part, kind: 'trim', part: part, order: o, line: l, need: 1, area: -1, len: len || 0, seq: i,
+                 label: (l.gdl ? 'GDL ' : '') + 'Door ' + l.opening + ' ' + PART_NAME[part], size: len ? F(len) + ' long' : 'length not set' });
+    });
   });
   // largest first, the doors of one line together, trim last (longest first)
   out.sort(function(a, b){
     if ((a.kind === 'trim') !== (b.kind === 'trim')) return a.kind === 'trim' ? 1 : -1;
-    if (a.kind === 'trim') return b.len - a.len;
+    if (a.kind === 'trim') return b.len - a.len || a.line.id - b.line.id || a.seq - b.seq;
     if (b.area !== a.area) return b.area - a.area;
     if (a.line.id !== b.line.id) return Number(a.line.opening) - Number(b.line.opening) || a.line.id - b.line.id;
     return a.seq - b.seq;
   });
   return out;
+}
+var PART_NAME = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+/* the pieces a line has; the same list and order as cut_trim_parts in sql/cut-stickers.sql */
+function trimParts(l){
+  var a = []; if (l.valance > 0) a.push('V'); if (l.bump_stops) { a.push('L'); a.push('R'); }
+  if (l.floor_strip && !l.gdl) a.push('F'); return a;
+}
+/* floor strip = the valance length (Andrew 20 Dec) */
+function trimLen(l, part){ return part === 'V' || part === 'F' ? (l.valance || (part === 'F' ? l.open_w : 0)) : part === 'L' ? l.bump_l : part === 'R' ? l.bump_r : 0; }
+/* which piece each live trim scan of a line stands for: lettered scans are
+   their piece; old stickers with no letter fill the pieces still open, in order */
+function trimScans(l){
+  var parts = trimParts(l), by = {}, loose = [];
+  liveScans().filter(function(x){ return x.kind === 'trim' && x.door_order_id === l.id; }).sort(function(a, b){ return a.id - b.id; })
+    .forEach(function(x){ if (x.part && parts.indexOf(x.part) >= 0 && !by[x.part]) by[x.part] = x; else loose.push(x); });
+  parts.forEach(function(p){ if (!by[p] && loose.length) by[p] = loose.shift(); });
+  return by;
 }
 function liveScans(){ return state.scans.filter(function(s){ return s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error'; }); }
 /* Andrew 18 Dec: orders already cut showed 0 cut. A line Access already has
@@ -209,8 +231,8 @@ function doneOf(it){
   /* Andrew 18 Dec: a mis-cut door leaves this order (it is remade as a Part 2) */
   if (it.kind === 'door' && state.mis && state.mis[it.panel.id]) return { n: 0, of: 0, scans: [], miscut: state.mis[it.panel.id] };
   if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
-  var t = live.filter(function(x){ return x.kind === 'trim' && x.door_order_id === it.line.id; });
-  return { n: Math.min(t.length, it.need), of: it.need, scans: t };
+  var t = trimScans(it.line)[it.part];
+  return { n: t ? 1 : 0, of: 1, scans: t ? [t] : [] };
 }
 function progress(o){ var n = 0, of = 0; itemsOf(o).forEach(function(it){ var d = doneOf(it); n += d.n; of += d.of; }); return { n: n, of: of }; }
 
@@ -240,10 +262,11 @@ function filePath(o, l){ var a = o.access_order_id + '/' + l.opening + '.pdf', b
 function load(){
   return Promise.all([
     api('/rest/v1/cut_orders?select=*&order=cut_date,order_no').then(function(r){ return r.ok ? r.json() : []; }),
-    api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at,part&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
     api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; }),
     api('/rest/v1/cut_miscuts?select=*&state=eq.open').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }),
-    api('/rest/v1/cut_bore_removals?select=*&state=eq.sent').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; })
+    api('/rest/v1/cut_bore_removals?select=*&state=eq.sent').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }),
+    api('/rest/v1/cut_sticker_prints?select=access_order_id,code,printed_at&order=printed_at&printed_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; })
   ]).then(function(res){
     /* Andrew 18 Dec: the screen flickered. The server pulls Access every
        minute and that always bumps the revision; nothing is redrawn unless
@@ -255,6 +278,7 @@ function load(){
     state.mis = {}; (res[3] || []).forEach(function(m){ state.mis[m.panel_id] = m; });
     state.bore = {}; (Array.isArray(res[4]) ? res[4] : []).forEach(function(b){ state.bore[b.panel_id] = b; });
     res[2].forEach(function(f){ state.files[f.path] = f.sha; });
+    state.printed = {}; (Array.isArray(res[5]) ? res[5] : []).forEach(function(x){ state.printed[x.access_order_id + '|' + x.code] = x.printed_at; });
     if (!state.day) state.day = pickDay(iso(new Date()), 0);
     render();
     loadMid(); loadBuildDown(); loadMiniValance();
@@ -364,6 +388,8 @@ function renderPane(side){
           '<div><div class="t">' + esc(o.order_no) + ' ' + esc(o.client) + '</div><div class="s">' + esc(colours(o)) + ' · Cut ' + esc(nice(o.cut_date)) + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div></div>' +
           '<div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
           (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
+          '<button class="x stkbtn" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
+          '<button class="x stkbtn" data-bs="' + side + '" title="Print the build sheet for this order">Build Sheet</button>' +
           '<button class="x" data-close="' + side + '">Close</button></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
@@ -376,7 +402,8 @@ function renderPane(side){
          '<td class="ck"><span class="cbx' + (d.miscut ? ' x' : full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (d.miscut ? '&#10007;' : full ? '&#10003;' : '') + '</span></td>' +
          '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
          '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
-         '<td>' + (d.miscut ? '' : d.n + '/' + d.of) + (acc ? ' <span class="acc">' + acc + '</span>' : '') + (boreOf(it) ? '<span class="bore" title="Handle bore removal request sent">BORE</span>' : '') + '</td></tr>';
+         '<td>' + (d.miscut ? '' : d.n + '/' + d.of) + (acc ? ' <span class="acc">' + acc + '</span>' : '') + (boreOf(it) ? '<span class="bore" title="Handle bore removal request sent">BORE</span>' : '') +
+         (state.printed && state.printed[o.access_order_id + '|' + stickerCode(it)] ? '<span class="stk" title="Sticker printed">STK</span>' : '') + '</td></tr>';
   });
   h += '</table></div>';
   /* only the parts that changed are redrawn, so the drawing never blinks */
@@ -431,7 +458,7 @@ function ourSheet(o, l){
 function renderDrawing(side, o, it){
   var box = document.getElementById('draw' + side), l = it.line;
   var sig = [it.key, o.order_no, o.client, o.cut_date, JSON.stringify(l), JSON.stringify(state.page[side] || null),
-             it.kind === 'trim' ? JSON.stringify(doneOf(it).n) : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
+             it.kind === 'trim' ? JSON.stringify(doneOf(it).n) + trimParts(l).map(function(p){ return trimScans(l)[p] ? p : ''; }).join('') : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
              (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : '',
              it.kind === 'door' && state.mis && state.mis[it.panel.id] ? 'x' + state.mis[it.panel.id].id : '',
              boreOf(it) ? 'b' + boreOf(it).id + (boreOf(it).emailed_at ? 'e' : '') : ''].join('#');
@@ -441,13 +468,16 @@ function renderDrawing(side, o, it){
     [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
       .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
   if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
+  info += '<div><button class="stkbtn" data-stk1="' + side + '" data-key="' + it.key + '">Print This Sticker</button></div>';
   info += misBox(side, it) + boreBox(side, it);
   if (it.kind === 'trim') {
     var d = doneOf(it);
+    var len = trimLen(l, it.part);
     box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
-      (l.valance > 0 ? '<div style="font-size:22px">Valance <b>' + F(l.valance) + '</b></div>' : '') +
-      (l.bump_stops ? '<div style="font-size:22px">Bump Stops <b>' + F(l.bump_l || 0) + '</b> left, <b>' + F(l.bump_r || 0) + '</b> right</div>' : '') +
-      '<div>' + d.n + ' of ' + d.of + ' scanned. ' + (l.valance > 0 ? 'The valance and both bump stops share' : 'Both bump stops share') + ' one sticker: scan it once for each piece.</div>' +
+      '<div style="font-size:22px">' + esc(PART_NAME[it.part]) + ' <b>' + (len ? F(len) : 'length not set') + '</b></div>' +
+      '<div>' + (d.n ? 'Cut.' : 'Not cut yet.') + ' Its sticker is ' + l.id + it.part + '. Opening ' + esc(l.opening) + ' trim: ' +
+        trimParts(l).map(function(p){ return PART_NAME[p] + (trimScans(l)[p] || cutInAccess(l) ? ' cut' : ' to cut'); }).join(', ') + '.</div>' +
+      '<div><button class="stkbtn" data-stk1="' + side + '" data-key="' + it.key + '">Print This Sticker</button></div>' +
       (l.note ? '<div class="dnote">Door note: ' + esc(l.note) + '</div>' : '') + '</div>';
     return;
   }
@@ -646,8 +676,8 @@ function beep(ok){
     var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
     o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
 }
-function send(code, order, line, panel){
-  return rpc('cut_scan', { p_code: code, p_order: order || null, p_line: line || null, p_panel: panel || null }).then(function(r){
+function send(code, order, line, panel, part){
+  return rpc('cut_scan', { p_code: code, p_order: order || null, p_line: line || null, p_panel: panel || null, p_part: part || null }).then(function(r){
     beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
     if (r.order_id) {
       // bring the order up if it is not open: on the side it belongs to, or the free one
@@ -656,7 +686,7 @@ function send(code, order, line, panel){
         var side = !state.open.R ? 'R' : !state.open.L ? 'L' : null;
         if (side) { state.open[side] = r.order_id; remember(); }
       }
-      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line : state.sel[s]; });
+      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line + (r.part || '') : state.sel[s]; });
     }
     return load();
   }).catch(function(e){ beep(false); toast('bad', e.message); });
@@ -684,8 +714,11 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,[data-bore],[data-bgot],[data-bcancel],#boresend,#boreclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('[data-bs],[data-stk],[data-stk1],#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,[data-bore],[data-bgot],[data-bcancel],#boresend,#boreclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
   if (!t) return;
+  if (t.dataset.bs) { e.stopPropagation(); return printBuildSheet(t.dataset.bs); }
+  if (t.dataset.stk) { e.stopPropagation(); return printStickers(t.dataset.stk, null); }
+  if (t.dataset.stk1) { e.stopPropagation(); return printStickers(t.dataset.stk1, t.dataset.key); }
   if (t.id === 'mkdraw') return robotAsk(robotTargets());
   if (t.id === 'remake') return robotAsk(robotRemakeTargets());
   if (t.dataset.robot) { var ro = orderById(Number(t.dataset.robot)); return robotAsk(ro ? [ro] : []); }
@@ -739,7 +772,107 @@ function tick(side, key){
   }
   var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
   modal = false;
-  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null);
+  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null, it.kind === 'trim' ? it.part : null);
+}
+
+/* ---------- production stickers (Andrew 21 Dec, Tools 3.67) ----------------------
+   Same layout as the stickers Access printed, on the Brother QL-810Wc, 1.1 x
+   3.5 inch. Door = DoorOrderPanelID; trim = DoorOrderID + V, L, R or F
+   (stickers.js, sql/cut-stickers.sql). */
+function stickerCode(it){ return it.kind === 'door' ? String(it.panel.id) : String(it.line.id) + it.part; }
+function stickersOf(o){
+  var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
+  var doors = 0; lines.forEach(function(l){ doors += (l.panels || []).length; });
+  var openings = lines.length, out = [], seq = 0, name = String(o.client || '').replace(/,\s*/, ' ').toUpperCase();
+  lines.forEach(function(l){
+    var ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+    var sz = sizeOf(l), core = coreKind(l.core) === 'hollow' ? 'HC' : coreKind(l.core) === 'solid' ? 'SC' : (l.core || '');
+    var base = { client: name, order: o.order_no, openings: openings, location: l.location, type: l.type, colour: l.colour, opening: l.opening };
+    ps.forEach(function(p, i){
+      seq++;
+      /* doubles are marked A (active) or P (passive), like the Access stickers; RTR = cut on router */
+      var mark = inList(DOUBLE, l.type_id) ? (p.active ? 'A' : 'P') : (p.position || '');
+      out.push(Object.assign({}, base, { key: 'p' + p.id, kind: 'door', code: String(p.id), style: p.style || styleOf(l), core: core,
+        big: l.opening + ' ' + mark, rtr: !!l.router, doorOf: seq + ' of ' + doors, panelOf: (i + 1) + ' of ' + ps.length,
+        size: GIDC_STICKERS.num(sz.w) + ' w x ' + GIDC_STICKERS.num(sz.h) + ' h' }));
+    });
+    trimParts(l).forEach(function(part){
+      var len = trimLen(l, part);
+      out.push(Object.assign({}, base, { key: 't' + l.id + part, kind: 'trim', part: part, code: String(l.id) + part,
+        big: l.opening + ' ' + GIDC_STICKERS.BIG[part], size: len ? GIDC_STICKERS.num(len) + ' long' : '' }));
+    });
+  });
+  return out;
+}
+function printStickers(side, key){
+  var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
+  var all = stickersOf(o), list = key ? all.filter(function(s){ return s.key === key; }) : all;
+  if (!list.length) { toast('bad', 'No stickers to print on this order.'); return; }
+  GIDC_STICKERS.print(list);
+  rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: list.map(function(s){ return s.code; }) })
+    .then(function(){ toast('ok', list.length === 1 ? 'Sticker ' + list[0].code + ' sent to the printer' : list.length + ' stickers sent to the printer'); load(); })
+    .catch(function(e){ toast('info', 'Printed, but not recorded: ' + e.message); });
+}
+
+/* ---------- build sheet (Andrew 21 Dec) -------------------------------------------
+   The Access build sheet, cleaned up: every field that does not apply to the
+   line (blank, zero or unticked) is left off. Room for shop notes under each
+   opening. Letter paper. */
+function bsRows(pairs){
+  return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0'; })
+    .map(function(p){ return '<tr><th>' + esc(p[0]) + '</th><td>' + (p[1] === true ? '&#10003; Yes' : esc(p[1])) + '</td></tr>'; }).join('');
+}
+function buildSheetHtml(o){
+  var info = o.info || {}, name = String(o.client || '').replace(/,\s*/, ' ');
+  var h = '<div class="hd"><div><div class="cn">' + esc(name) + '</div><div>Order No: <b>' + esc(o.order_no) + '</b>' +
+          (info.sold ? ' &nbsp; Order Date: <b>' + esc(info.sold) + '</b>' : '') + ' &nbsp; Cut Date: <b>' + esc(nice(o.cut_date)) + '</b></div></div>' +
+          '<div class="ad">' + (info.phone ? '<div>' + esc(info.phone) + '</div>' : '') + (info.address ? '<div>' + esc(info.address) + '</div>' : '') + '</div></div>';
+  var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
+  lines.forEach(function(l){
+    var x = l.sheet || {}, sz = sizeOf(l), ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+    var core = coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core;
+    var parts = trimParts(l);
+    var left = bsRows([
+      ['Door Product Type', x.product], ['Door Type', l.type], ['Location', l.location],
+      ['Opening Size', l.open_w > 0 ? F(l.open_w) + ' w x ' + F(l.open_h || 0) + ' h' : ''],
+      ['Panel Size', sz.w > 0 ? F(sz.w) + ' w x ' + F(sz.h || 0) + ' h' + (/each$/.test(sz.txt) ? ' each' : '') : ''],
+      ['Core / Thickness', [core, thick(l.thick)].filter(Boolean).join(' ')],
+      ['Door Overlap', l.overlap], ['Paint Colour', l.colour], ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
+      ['Valance', l.valance > 0 ? F(l.valance) : ''], ['Bump Stops', l.bump_stops ? 'Left ' + F(l.bump_l || 0) + ', Right ' + F(l.bump_r || 0) : ''],
+      ['Track', [x.DoorTrackNumber > 0 ? x.DoorTrackNumber + ' x' : '', x.DoorTrackLength > 0 ? F(Number(x.DoorTrackLength)) : ''].filter(Boolean).join(' ')]
+    ]);
+    var right = bsRows([
+      ['Floor Guides', x.DoorFloorGuideNumber], ['Finger Pulls', x.DoorFingerPullNumber], ['Roller Sets', x.DoorRollerSetNumber],
+      ['Hinge Qty', x.DoorHingeQuantity], ['Hinge Size', x.DoorHingeSize], ['Hinge Radius', x.DoorHingeRadius],
+      ['Handle Type', l.handle_type], ['Handle', x.handle], ['Handle Style', x.handle_style], ['Handle Finish', x.handle_finish], ['Trim Style', x.trim_style],
+      ['Cut on Router', l.router], ['Router and Stop', l.router_stop], ['Bore Handle Hole', l.bore], ['Mag Catch', l.mag_catch],
+      ['Astragal', l.astragal], ['Flush Bolt', l.flush_bolt], ['Jamb / Thickness', l.jamb ? (l.jamb_thick && l.jamb_thick !== '0' ? l.jamb_thick : true) : ''],
+      ['Add Pine', x.DoorAddPine], ['Add Floor Strip', l.floor_strip], ['Barn Door Track', x.DoorBarnTrack], ['Re-Rail', l.rerail], ['Re-Stile', l.restile]
+    ]);
+    var doors = ps.length ? '<table class="dr"><tr><th>Door</th><th>Style and Model</th><th>Pin / Active</th><th>Sticker</th></tr>' + ps.map(function(p){
+        var sm = [p.style, p.model && p.model !== p.style ? p.model : ''].filter(Boolean).join(' · ');
+        return '<tr><td>' + esc((p.number != null ? p.number + ' ' : '') + (p.position || '')) + '</td><td>' + esc(sm) + '</td><td>' +
+               esc([p.active ? 'Active' : '', p.pin ? 'Pin' : ''].filter(Boolean).join(', ')) + '</td><td>' + p.id + '</td></tr>'; }).join('') + '</table>' : '';
+    var trim = parts.length ? '<div class="tr">Trim stickers: ' + parts.map(function(pt){ return PART_NAME[pt] + ' ' + l.id + pt; }).join(' · ') + '</div>' : '';
+    h += '<div class="op"><div class="oh"><b>Opening ' + esc(l.opening) + '</b>' + (l.qty ? '<span>Qty ' + esc(l.qty) + '</span>' : '') +
+         (l.gdl ? '<span>GDL: bump stops only</span>' : '') + '</div>' +
+         (l.note ? '<div class="nt">Note: ' + esc(l.note) + '</div>' : '') +
+         '<div class="cols"><table class="kv">' + left + '</table><table class="kv">' + right + '</table></div>' + doors + trim +
+         '<div class="sn">Shop Notes</div></div>';
+  });
+  return h;
+}
+var BS_CSS = '@page{size:letter;margin:.45in}body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#000;margin:0}' +
+  '.hd{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px}.hd .cn{font-size:16pt;font-weight:700}.ad{text-align:right;font-weight:700}' +
+  '.op{border:1px solid #000;border-radius:4px;padding:6px 8px;margin-bottom:10px;break-inside:avoid;page-break-inside:avoid}' +
+  '.oh{display:flex;gap:18px;align-items:baseline;background:#000;color:#fff;margin:-6px -8px 6px;padding:4px 8px}.oh b{font-size:12pt}' +
+  '.nt{font-weight:700;background:#eee;padding:3px 6px;margin-bottom:4px}' +
+  '.cols{display:flex;gap:14px}.kv{flex:1;border-collapse:collapse;align-self:flex-start}.kv th{text-align:left;font-weight:400;color:#333;width:42%;padding:1px 4px 1px 0;vertical-align:top}.kv td{font-weight:700;padding:1px 0}' +
+  '.dr{width:100%;border-collapse:collapse;margin-top:6px}.dr th{background:#ddd;text-align:left;padding:2px 5px;font-size:9pt}.dr td{border-bottom:1px solid #ccc;padding:2px 5px}' +
+  '.tr{margin-top:4px;font-size:9pt}.sn{margin-top:6px;border-top:1px dashed #888;height:.55in;font-size:8pt;color:#666;padding-top:2px}';
+function printBuildSheet(side){
+  var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
+  GIDC_STICKERS.printDoc('Build Sheet ' + o.order_no, BS_CSS, buildSheetHtml(o));
 }
 
 /* ---------- Make Missing Drawings (Andrew 19 Dec, admins only) --------------------

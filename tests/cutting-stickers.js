@@ -1,0 +1,107 @@
+// Cutting screen: production stickers, trim pieces and the build sheet
+// (Andrew 21 Dec 2026). The real page in Chromium, every Supabase answer
+// made up here. Never touches Supabase.
+//   node tests/cutting-stickers.js            checks
+//   SHOTS=dir node tests/cutting-stickers.js  also saves pictures
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', 'tools-site');
+const PAGE = process.argv[2] || path.join(ROOT, 'cutting', 'index.html');
+const SHOTS = process.env.SHOTS;
+const day = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+const order = { access_order_id: 4955, order_no: '4953', client: 'HULL, 1534', cut_date: day, order_status: 'In Production', folder_found: true,
+  info: { sold: '2026-12-02', phone: '905 555 0142', address: '1534 Main St., Guelph, ON' },
+  lines: [
+    { id: 8598, opening: '6', location: 'Bed 2 Clst', type_id: 4, type: 'ByPass', qty: 2, core: 'HC', thick: '1 3/8"', colour: 'Extra White',
+      open_w: 48, open_h: 87.5, order_w: 24, order_h: 86.625, cut_w: 24, cut_h: 86.625, valance: 48.5, bump_stops: true, bump_l: 85.875, bump_r: 85.875, floor_strip: true,
+      handle_type_id: 6, handle_type: 'Finger Pull Round', status: 'Received', sheet: { product: 'Interior Doors', DoorRollerSetNumber: '1', DoorFloorGuideNumber: '0', DoorTrackLength: '48', DoorTrackNumber: '1' },
+      panels: [{ id: 15371, number: 8, position: 'A', style: 'Mercer' }, { id: 15372, number: 9, position: 'B', style: 'Mercer' }] },
+    { id: 8590, opening: '2', location: 'bd', type_id: 7, type: 'Double Swing Dummy', qty: 2, core: 'HC', thick: '1 3/8"', colour: 'Extra White',
+      open_w: 60, open_h: 80, order_w: 30, order_h: 80, router: true, mag_catch: true, status: 'Received', note: '',
+      sheet: { product: 'Interior Doors', DoorRollerSetNumber: '0', handle: '', DoorAddPine: false },
+      panels: [{ id: 15360, number: 1, position: 'A', active: true, style: 'Flat Slab', model: 'Lynden' }, { id: 15361, number: 2, position: 'B', style: 'Flat Slab', model: 'Lynden' }] }
+  ] };
+// one old letterless trim scan already on line 8598: it fills the valance
+const scans = [{ id: 1, kind: 'trim', how: 'scan', access_order_id: 4955, door_order_id: 8598, panel_id: null, state: 'nothing', part: null, scanned_at: new Date().toISOString() }];
+let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  ') + m); if (!ok) failed++; };
+
+(async () => {
+  const calls = [];
+  const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+  pg.on('pageerror', e => { console.log('page error: ' + e.message); failed++; });
+  await pg.route('**/*', async r => {
+    const u = new URL(r.request().url()), J = x => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.hostname === 'tools.test') {
+      if (u.pathname === '/gate.js') return r.fulfill({ contentType: 'text/javascript', body:
+        "window.GIDCAuth={load:function(){},signOut:function(){},needed:function(){return false},gate:function(o){},whoami:function(){return Promise.resolve({role:'manufacturing'})},api:function(p,o){return fetch('https://sb.test'+p,o||{})},user:function(){return {id:'x'}},role:function(){return 'manufacturing'},headers:function(){return {}},ready:function(f){f&&f();return Promise.resolve()}};" });
+      const f = u.pathname === '/cutting/' ? PAGE : path.join(ROOT, u.pathname);
+      return fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
+    }
+    if (u.pathname.includes('/rpc/')) { const fn = u.pathname.split('/').pop(); calls.push([fn, JSON.parse(r.request().postData() || '{}')]);
+      if (fn === 'cut_scan') return J({ ok: true, message: 'marked cut', order_id: 4955, line: 8598, part: 'R' });
+      if (fn === 'cut_stickers_printed') return J({ ok: true, printed: 1 });
+      return J(null); }
+    if (u.pathname.endsWith('/cut_state')) return J([{ revision: 1, last_seen: new Date().toISOString() }]);
+    if (u.pathname.endsWith('/cut_orders')) return J([order]);
+    if (u.pathname.endsWith('/cut_scans')) { check(u.search.includes('part'), 'scans are read with their piece'); return J(scans); }
+    if (u.pathname.endsWith('/cut_sticker_prints')) return J([{ access_order_id: 4955, code: '15371', printed_at: new Date().toISOString() }]);
+    return J([]);
+  });
+  await pg.addInitScript(() => localStorage.setItem('gidc:cutting', JSON.stringify({ open: { L: 4955, R: null } })));
+  await pg.goto('https://tools.test/cutting/');
+  await pg.locator('#paneL [data-stk]').waitFor({ timeout: 15000 });
+  await pg.evaluate(() => { window.__docs = []; GIDC_STICKERS.printDoc = function (t, css, body) { window.__docs.push({ t: t, css: css, body: body }); }; });
+  await pg.click('#paneL [data-all]').catch(() => {});
+  const items = await pg.$$eval('#paneL td.it b', els => els.map(e => e.textContent));
+  check(['Door 6 Valance', 'Door 6 Bump Stop Left', 'Door 6 Bump Stop Right', 'Door 6 Floor Strip'].every(x => items.includes(x)), 'each trim piece is its own item: ' + items.filter(x => /Valance|Bump|Floor/.test(x)).join(', '));
+  const done = await pg.$$eval('#paneL tr.done td.it b', els => els.map(e => e.textContent));
+  check(done.includes('Door 6 Valance') && !done.includes('Door 6 Bump Stop Left'), 'an old letterless scan fills the valance only');
+  check(await pg.locator('#paneL tr span.stk').count() === 1, 'a printed sticker shows STK');
+  if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, '2-cutting-screen.png') });
+
+  await pg.click('#paneL [data-stk]');
+  const st = await pg.evaluate(() => window.__docs.pop());
+  const codes = [...st.body.matchAll(/<div class="stk (door|trim)">/g)].length;
+  check(codes === 8, 'Print Stickers makes 8 labels (4 doors, 4 trim): ' + codes);
+  check(/size:3\.5in 1\.1in/.test(st.css), 'labels are 3.5 x 1.1 inch');
+  check(st.body.includes('>2 A<small>RTR</small>') && st.body.includes('>2 P<small>RTR</small>'), 'double swing marked A and P, RTR when cut on router');
+  check(st.body.includes('>6 B<') && st.body.includes('Door: 2 of 4') && st.body.includes('HULL 1534'), 'bypass door 6 B, door count, name and house number');
+  const pr = calls.filter(c => c[0] === 'cut_stickers_printed').pop();
+  check(pr && pr[1].p_codes.join(',') === '15360,15361,15371,15372,8598V,8598L,8598R,8598F', 'the print is recorded with every code: ' + (pr && pr[1].p_codes.join(',')));
+
+  // one sticker: select bump stop right, Print This Sticker
+  await pg.click('#paneL tr[data-key="t8598R"] td.it');
+  await pg.click('#drawL [data-stk1]');
+  const one = await pg.evaluate(() => window.__docs.pop());
+  check(one && [...one.body.matchAll(/class="stk /g)].length === 1 && one.body.includes('Bump Stop Right'), 'Print This Sticker prints only that piece');
+
+  // a hand tick of a trim piece names the piece
+  pg.once('dialog', d => d.accept());
+  await pg.click('#paneL tr[data-key="t8598R"] [data-tick]');
+  await pg.waitForTimeout(400);
+  const tk = calls.filter(c => c[0] === 'cut_scan').pop();
+  check(tk && tk[1].p_part === 'R' && tk[1].p_line === 8598, 'a hand tick sends the piece');
+
+  // a scanned trim sticker with a letter goes up as typed
+  await pg.keyboard.type('8598L'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+  const sc = calls.filter(c => c[0] === 'cut_scan').pop();
+  check(sc && sc[1].p_code === '8598L', 'scanner letters reach the scan: ' + (sc && sc[1].p_code));
+
+  await pg.click('#paneL [data-bs]');
+  const bs = await pg.evaluate(() => window.__docs.pop());
+  check(bs && bs.body.includes('Opening 6') && bs.body.includes('Opening 2'), 'build sheet has both openings');
+  check(!/Roller Sets<\/th><td>0|Floor Guides|Frame Colour|Barn Door Track|Add Pine/.test(bs.body), 'fields that do not apply are left off');
+  check(bs.body.includes('Cut on Router') && bs.body.includes('Mag Catch') && bs.body.includes('Add Floor Strip'), 'ticked fields show');
+  if (SHOTS) {
+    const p2 = await b.newPage({ viewport: { width: 900, height: 600 }, deviceScaleFactor: 2 });
+    await p2.setContent('<html><head><style>body{background:#888;padding:20px;margin:0}' + st.css.replace(/@page\{[^}]*\}/, '') + '.stk{margin:0 0 14px;box-shadow:0 1px 4px #0006}</style></head><body>' + st.body + '</body></html>');
+    await p2.screenshot({ path: path.join(SHOTS, '3-stickers-printed.png'), fullPage: true });
+    const els = await p2.$$('.stk');
+    for (let i = 0; i < els.length; i++) await els[i].screenshot({ path: path.join(SHOTS, 'label-' + i + '.png') });
+    const p3 = await b.newPage({ viewport: { width: 816, height: 1056 }, deviceScaleFactor: 2 });
+    await p3.setContent('<html><head><style>' + bs.css + 'body{padding:.45in;background:#fff}</style></head><body>' + bs.body + '</body></html>');
+    await p3.screenshot({ path: path.join(SHOTS, '4-build-sheet.png'), fullPage: true });
+    await p3.pdf({ path: path.join(SHOTS, '4-build-sheet.pdf'), format: 'Letter' });
+  }
+  await b.close(); process.exit(failed ? 1 : 0);
+})();

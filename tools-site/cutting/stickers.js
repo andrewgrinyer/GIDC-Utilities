@@ -1,17 +1,17 @@
 /*
-  GIDC production stickers (Cutting, Andrew 21 Dec 2026)
+  GIDC production stickers (Cutting, Tools 3.67, Andrew 21 Dec 2026)
 
-  Draws the door and trim stickers the Access front end prints today, from
-  the cut schedule data, with a Code 128 barcode.
+  Prints the job's production stickers from the Cutting screen, on the shop's
+  Brother QL-810Wc, 1.1 x 3.5 inch labels (Andrew). One sticker per page.
 
-  Door sticker barcode   = Access DoorOrderPanelID (unchanged, old stickers
-                           keep scanning on Cutting, Finishing and Packing).
-  Trim sticker barcode   = Access DoorOrderID plus a letter that Access has
-                           no field for, so the scan is kept in Supabase:
-                             L = bump stop left, R = bump stop right,
-                             V = valance, F = floor strip.
-                           A bare DoorOrderID (old stickers) still counts as
-                           any one trim piece, as today.
+  Door sticker barcode = Access DoorOrderPanelID (unchanged, so stickers
+                         already printed keep scanning on Cutting, Finishing
+                         and Packing).
+  Trim sticker barcode = Access DoorOrderID plus a letter Access has no field
+                         for (kept in Supabase, sql/cut-stickers.sql):
+                           L bump stop left, R bump stop right,
+                           V valance, F floor strip.
+  Barcodes are Code 128.
 */
 (function () {
   // Code 128 bar patterns, 0..106 (106 = stop, with its extra bar)
@@ -27,7 +27,7 @@
     '214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 ' +
     '114131 311141 411131 211412 211214 211232 2331112').split(' ');
 
-  // Code 128 B (any printable ASCII). Returns the run widths, bar first.
+  // Code 128 B (printable ASCII). Returns run widths, bar first.
   function code128(text) {
     var codes = [104], sum = 104;
     for (var i = 0; i < text.length; i++) {
@@ -39,8 +39,8 @@
     return codes.map(function (c) { return P[c]; }).join('').split('').map(Number);
   }
 
-  // SVG barcode. w/h in any CSS unit-free user space; quiet zone included.
-  function barcodeSvg(text, w, h) {
+  // SVG barcode with a 10 module quiet zone each side; stretches to its box.
+  function barcodeSvg(text) {
     var runs = code128(String(text));
     var mods = runs.reduce(function (a, b) { return a + b; }, 0) + 20;
     var x = 10, bars = '';
@@ -48,32 +48,62 @@
       if (i % 2 === 0) bars += '<rect x="' + x + '" y="0" width="' + runs[i] + '" height="1"/>';
       x += runs[i];
     }
-    return '<svg class="bc" viewBox="0 0 ' + mods + ' 1" preserveAspectRatio="none" width="' + w + '" height="' + h +
-      '" shape-rendering="crispEdges">' + bars + '</svg>';
+    return '<svg class="bc" viewBox="0 0 ' + mods + ' 1" preserveAspectRatio="none" shape-rendering="crispEdges">' + bars + '</svg>';
   }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
-  function num(v) { if (v == null || v === '') return ''; var n = Math.round(Number(v) * 1000) / 1000; return String(n); }
+  function num(v) { if (v == null || v === '' || isNaN(Number(v))) return ''; return String(Math.round(Number(v) * 1000) / 1000); }
 
-  var TRIM = { L: 'Bump Stop Left', R: 'Bump Stop Right', V: 'Valance', F: 'Floor Strip' };
+  var TRIM = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+  var BIG = { V: 'VAL', L: 'BS L', R: 'BS R', F: 'FS' };
 
-  // One sticker. s = {kind:'door'|'trim', part, code, client, jobNo, order,
-  // openings, location, type, style, core, colour, big, doorOf, panelOf, size}
+  /* the label, 3.5 x 1.1 inch */
+  var CSS =
+    '.stk{width:3.5in;height:1.1in;position:relative;overflow:hidden;font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#000;background:#fff;box-sizing:border-box;line-height:1.15}' +
+    '.stk .t{position:absolute;left:.08in;top:.03in;max-width:1.9in}.stk .nm{font-size:11.5pt;font-weight:700;white-space:nowrap;overflow:hidden}' +
+    '.stk .t div{white-space:nowrap;overflow:hidden}' +
+    '.stk .r{position:absolute;right:.1in;top:.05in;width:1.05in}.stk .r div{display:flex;justify-content:space-between}' +
+    '.stk .m{position:absolute;left:1.3in;right:.08in;top:.43in;display:flex;justify-content:space-between;gap:.08in;white-space:nowrap;overflow:hidden}' +
+    '.stk .part{font-weight:700;font-size:9pt}' +
+    '.stk .b{position:absolute;left:.12in;top:.58in;width:2.05in;height:.33in}.stk .b .bc{display:block;width:100%;height:100%}' +
+    '.stk .big{position:absolute;right:.1in;top:.55in;font-size:20pt;font-weight:700;white-space:nowrap}' +
+    '.stk.trim .big{font-size:16pt;top:.6in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
+    '.stk .f{position:absolute;left:.08in;right:.1in;bottom:.01in;display:flex;justify-content:space-between;white-space:nowrap}';
+
+  // s = {kind:'door'|'trim', part, code, client, order, openings, location,
+  //      type, style, core, colour, big, doorOf, panelOf, size, opening}
   function sticker(s) {
-    var right = '<div class="r"><div><span>Order:</span><b>' + esc(s.order) + '</b></div>' +
-      '<div><span>Openings</span><b>' + esc(s.openings) + '</b></div></div>';
+    var right = '<div class="r"><div><span>Order:</span><span>' + esc(s.order) + '</span></div>' +
+      '<div><span>Openings</span><span>' + esc(s.openings) + '</span></div></div>';
     var mid = s.kind === 'door'
       ? '<div class="m"><span>' + esc(s.style) + ' ' + esc(s.core) + '</span><span>' + esc(s.colour) + '</span></div>'
-      : '<div class="m"><span class="part">' + esc(TRIM[s.part] || 'Valance and Bump Stops') + '</span><span>' + esc(s.colour) + '</span></div>';
+      : '<div class="m"><span class="part">' + esc(TRIM[s.part] || 'Trim') + '</span><span>' + esc(s.colour) + '</span></div>';
     var foot = s.kind === 'door'
       ? '<div class="f"><span>Door: ' + esc(s.doorOf) + '</span><span>Panel: ' + esc(s.panelOf) + '</span><span>' + esc(s.size) + '</span></div>'
       : '<div class="f"><span>Opening ' + esc(s.opening) + '</span><span>' + esc(s.size) + '</span></div>';
     return '<div class="stk ' + esc(s.kind) + '">' +
-      '<div class="t"><div class="nm">' + esc(s.client) + ' ' + esc(s.jobNo) + '</div><div>' + esc(s.location) + '</div><div>' + esc(s.type) + '</div></div>' +
-      right + mid +
-      '<div class="b">' + barcodeSvg(s.code, '100%', '100%') + '<div class="code">' + esc(s.code) + '</div></div>' +
-      '<div class="big">' + esc(s.big) + '</div>' + foot + '</div>';
+      '<div class="t"><div class="nm">' + esc(s.client) + '</div><div>' + esc(s.location) + '</div><div>' + esc(s.type) + '</div></div>' +
+      right + mid + '<div class="b">' + barcodeSvg(s.code) + '</div>' +
+      '<div class="big">' + esc(s.big) + (s.rtr ? '<small>RTR</small>' : '') + '</div>' + foot + '</div>';
   }
 
-  window.GIDC_STICKERS = { code128: code128, barcodeSvg: barcodeSvg, sticker: sticker, TRIM: TRIM, num: num };
+  // Print a whole document through a hidden frame.
+  function printDoc(title, css, body) {
+    var old = document.getElementById('stkprint'); if (old) old.remove();
+    var f = document.createElement('iframe');
+    f.id = 'stkprint'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    var doc = f.contentWindow.document;
+    doc.open();
+    doc.write('<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>');
+    doc.close();
+    setTimeout(function () { f.contentWindow.focus(); f.contentWindow.print(); }, 300);
+  }
+  // One sticker per label.
+  function print(list) {
+    window.GIDC_STICKERS.printDoc('Stickers', '@page{size:3.5in 1.1in;margin:0}html,body{margin:0;padding:0}' + CSS +
+      '.stk{page-break-after:always;break-after:page}.stk:last-child{page-break-after:auto;break-after:auto}', list.map(sticker).join(''));
+  }
+
+  window.GIDC_STICKERS = { code128: code128, barcodeSvg: barcodeSvg, sticker: sticker, print: print, printDoc: printDoc, esc: esc, CSS: CSS, TRIM: TRIM, BIG: BIG, num: num };
 })();
