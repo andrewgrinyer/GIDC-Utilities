@@ -151,13 +151,30 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
 .foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit;background:#e5e7eb;color:#374151}
 .foot button:disabled{opacity:.5}
 .foot .hint{color:#555;font-size:14px}
-.warnbox{background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;font-size:14px;color:#92400e;font-weight:600}
+.warnbox{background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;font-size:14px;color:#92400e;font-weight:600;cursor:pointer}
+.warnbox .wtog{text-decoration:underline;font-weight:800;margin-left:6px;white-space:nowrap}
+.warnbox.shut{padding:4px 12px;font-size:13px}
+.fsb{flex:0 0 auto;height:44px;border:0;border-radius:10px;background:#2b323d;color:#fff;font-weight:800;font-size:15px;padding:0 14px;cursor:pointer;font-family:inherit}
+/* Full Screen (Andrew 21 Dec): a much bigger view of the doors to pack */
+body.fs #gidc-bar,body.fs .side,body.fs .back{display:none !important}
+body.fs table{font-size:21px}
+body.fs th{font-size:16px;padding:10px}
+body.fs td{padding:12px 10px}
+body.fs tr.band td{font-size:17px;padding:7px 10px}
+body.fs .tk{min-width:44px;height:44px;line-height:40px;font-size:22px;border-radius:9px}
+body.fs .st{font-size:17px;padding:4px 10px}
+body.fs .next .pk{font-size:72px}
+body.fs .next .who{font-size:32px}
+body.fs .next .det{font-size:21px}
+body.fs .ph .t{font-size:24px}
+@media (pointer: coarse) and (max-width: 700px){ .fsb{display:none} }
 </style>
 </head>
 <body>
 <div class="top">
   <div class="logo"><img src="/cutting/grinyer-logo.png" alt="Grinyer">Packing</div>
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
+  <button id="fs" class="fsb" data-fs="1" title="Full screen: hides the pallet list and the browser bars, and makes the door list bigger">Full Screen</button>
 </div>
 <div class="main">
   <div class="side" id="side"></div>
@@ -169,6 +186,22 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
 var SEQ = window.GidcPackSeq;
 var DOUBLE = [2, 7, 8];
 var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false };
+state.warnShut = {};
+try { state.warnShut = JSON.parse(localStorage.getItem('gidc:packing-warn') || '{}') || {}; } catch (e) {}
+/* Andrew 21 Dec: Full Screen, like the Cutting screen. Hides the pallet list
+   and the tools bar, asks the browser for full screen, and makes the door
+   list and the next door much bigger. Esc or the button brings it back. */
+function fullScreen(on){
+  document.body.classList.toggle('fs', on);
+  var b = document.getElementById('fs'); if (b) b.textContent = on ? 'Exit Full Screen' : 'Full Screen';
+  try {
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+  } catch (e) {}
+  state.scrollTo = true; render();
+}
+document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
+
 try { state.open = localStorage.getItem('gidc:packing') || null; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:packing', state.open || ''); } catch (e) {} }
 
@@ -338,7 +371,13 @@ function render(){
   var notes = [];
   if (b.noAccess.length) notes.push('No Access stickers found for ' + b.noAccess.join(', ') + ' (not linked to an Access order, or not on the cut schedule). Tap their boxes to tick them by hand.');
   b.warn.forEach(function(w){ notes.push(w); });
-  if (notes.length) x += '<div class="warnbox">' + notes.map(esc).join('<br>') + '</div>';
+  /* Andrew 21 Dec: the warning can be collapsed to one line (kept per pallet) */
+  if (notes.length) {
+    var shut = !!state.warnShut[b.p.id];
+    x += '<div class="warnbox' + (shut ? ' shut' : '') + '" data-warn="' + esc(b.p.id) + '">' +
+      (shut ? '\u26a0 ' + plural(notes.length, 'warning') + ' <span class="wtog">Show</span>'
+            : notes.map(esc).join('<br>') + ' <span class="wtog">Hide</span>') + '</div>';
+  }
 
   if (b.phase === 'wait') {
     x += '<div class="next wait"><div><div class="big">Waiting</div><div class="pk">\u23f8</div></div>' +
@@ -567,11 +606,14 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 function go(p){ state.busy = true; var done = function(){ state.busy = false; }; return p.catch(oops).then(done, done); }
 document.addEventListener('input', function(e){ if (e.target && e.target.id === 'wt') state.wtDraft = e.target.value; });
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-wtsave],[data-wtedit],[data-wtcancel]');
+  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel]');
   if (!t) return;
   if (t.dataset.wtedit) { state.wtEdit = state.open; state.wtDraft = null; render(); var wi = document.getElementById('wt'); if (wi) wi.focus(); return; }
   if (t.dataset.wtcancel) { state.wtEdit = null; state.wtDraft = null; return render(); }
   if (t.dataset.wtsave) { if (state.busy) return; return go(saveWeight()); }
+  if (t.dataset.fs) return fullScreen(!document.body.classList.contains('fs'));
+  if (t.dataset.warn) { var k = t.dataset.warn; if (state.warnShut[k]) delete state.warnShut[k]; else state.warnShut[k] = 1;
+    try { localStorage.setItem('gidc:packing-warn', JSON.stringify(state.warnShut)); } catch (e2) {} return render(); }
   if (t.dataset.back) { state.open = null; remember(); return render(); }
   if (t.dataset.open) { state.open = t.dataset.open; state.just = null; state.wtDraft = null; state.wtEdit = null; state.scrollTo = true; remember(); return render(); }
   if (state.busy) return;
