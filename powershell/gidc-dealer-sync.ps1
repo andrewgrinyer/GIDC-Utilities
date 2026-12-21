@@ -78,7 +78,9 @@ param(
   # It asks Access for names beginning PIT, and that catches Pittaway
   # and the rest as well, so every row is now checked against this list
   # properly before it is sent. See "the tag has to be one of ours".
-  [string[]] $Tags = @("SFD", "CIN", "CDC", "PIT"),
+  # CLE added 21 Dec 2026: a new dealer whose orders (Clark, Ralph, Rickles,
+  # Elzoria, standy) sat Under Review because the sync never read them.
+  [string[]] $Tags = @("SFD", "CIN", "CDC", "PIT", "CLE"),
   # THE PRODUCTION DATE THE SHIP DATE IS COUNTED FROM
   #
   # "Packaging Date", id 33, which is what def_ProductTypeDetails calls
