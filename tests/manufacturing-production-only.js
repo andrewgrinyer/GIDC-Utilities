@@ -10,14 +10,14 @@ const ROOT = path.join(__dirname, '..', 'tools-site');
 const SUPA = 'baakegbtuygtldksmant.supabase.co';
 const SHOT = process.argv[2] || null;
 
-const PRODUCTION = ['Production Board', 'Cutting', 'Finishing', 'Packing', 'Receiving',
+const PRODUCTION = ['Go Back Required', 'Go Backs', 'Production Board', 'Cutting', 'Finishing', 'Packing', 'Receiving',
   'Ordered Items', 'Door Inventory', 'Order Supplies'];
 const PAGES = ['board', 'cutting', 'finishing', 'packing-screen', 'receiving', 'ordered',
   'inventory', 'supplies', 'paint', 'supplies/order', 'production',
   'dashboard', 'goback', 'gobacks', 'schedule', 'prld', 'manual', 'invoice', 'wholesale',
   'estimate', 'exportdocs', 'packing', 'proliner', 'salesdeck', 'salesmap', 'webleads', 'value', 'quickbooks'];
 const MFG_OPEN = ['board', 'cutting', 'finishing', 'packing-screen', 'receiving', 'ordered',
-  'inventory', 'supplies', 'paint', 'supplies/order', 'production'];
+  'inventory', 'supplies', 'paint', 'supplies/order', 'production', 'goback', 'gobacks'];
 
 (async () => {
   const fails = [];
@@ -68,7 +68,7 @@ const MFG_OPEN = ['board', 'cutting', 'finishing', 'packing-screen', 'receiving'
   const m = await tiles('manufacturing');
   console.log('manufacturing tiles: ' + m.join(', '));
   ok(PRODUCTION.every(n => m.includes(n)), 'manufacturing sees every Production tile');
-  for (const n of ['Company Dashboard', 'Go Back Required', 'Go Backs', 'Schedule Viewer', 'GIDC Quotation Utility',
+  for (const n of ['Company Dashboard', 'Schedule Viewer', 'GIDC Quotation Utility',
     'Quotation Utility User Manual', 'GIDC Dealer Portal', 'Contract to QuickBooks', 'Wholesale Order to QuickBooks', 'Final Measure'])
     ok(!m.includes(n), 'manufacturing does not see ' + n);
 

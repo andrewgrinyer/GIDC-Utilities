@@ -257,7 +257,8 @@ const APPS = [
     desc: 'Raise a go back from site: who was there, what went wrong, what is needed to finish.',
     url:  './goback/',
     icon: 'back',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Company Dashboard',
@@ -359,7 +360,8 @@ const APPS = [
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
     url:  './gobacks/',
     icon: 'list',
-    who:  'team'
+    /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
   },
   {
     name: 'Door Inventory',
