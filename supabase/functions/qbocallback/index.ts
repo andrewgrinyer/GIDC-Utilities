@@ -534,7 +534,9 @@ const addDays = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").ge
 
 async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string } = {}) {
   const problems: string[] = [];
-  const first = String(acc?.first_name ?? "").trim(), last = String(acc?.last_name ?? "").trim();
+  // "karla" typed in Access reads "Karla"; a name already in capitals is left as typed
+  const cap = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").replace(/(^|[\s'-])([a-z])/g, (_m, a, b) => a + b.toUpperCase());
+  const first = cap(acc?.first_name), last = cap(acc?.last_name);
   const name = [first, last].filter(Boolean).join(" ") || String(job.data?.customer ?? "").trim();
   const email = String(acc?.email ?? job.data?.email ?? "").trim(), phone = String(acc?.phone ?? job.data?.phone ?? "").trim();
   const street = String(acc?.address ?? job.data?.address ?? "").trim(), city = String(acc?.city ?? job.data?.city ?? "").trim();
@@ -671,11 +673,58 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
       contract: { sub: inv.sub, tax: inv.tax, grand: inv.grand, deposit: inv.deposit },
       matches_contract: Math.abs(Number(made.TotalAmt) - Number(inv.grand)) < 0.02, deposit_notes: [...depositNotes] };
     run.pdf_b64 = await qboPdf(c, made.Id);
+    // kept like a real one, so the hand over to the project can be tried
+    await dbWrite("POST", "qbo_retail_invoices?on_conflict=env,job_id", {
+      env: ENV, job_id: job.id, order_no: job.access_order_no, qbo_id: made.Id, doc: made.DocNumber,
+      customer_ref: project ? (onInv?.ParentRef?.value ?? null) : made.CustomerRef?.value, customer_name: made.CustomerRef?.name,
+      project_name: projectName || null, project_ref: project?.Id ?? null, moved_at: project ? new Date().toISOString() : null,
+      total: made.TotalAmt, invoice: inv, sent_by: /^0{8}-/.test(userId) ? null : userId, error: null,
+    }, "resolution=merge-duplicates,return=minimal");
   } catch (e) {
     run.error = String((e as Error).message ?? e);
   }
   await dbWrite("POST", "qbo_test_runs", run);
   return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
+}
+
+// ---- the hand over to projects (Andrew 21 Dec) -------------------------------
+// The office makes the project by hand in QuickBooks (dealer: "Junker 5661"
+// under the dealer; retail: "2026-4259 Sagebrush" under the customer). Each run
+// looks for it and moves the invoice onto it: the invoice's customer becomes the
+// project. Nothing else on the invoice changes.
+async function moveToProjects() {
+  const c = await accessToken();
+  const jobs = await queryAll(c, "Customer", "Job = true");
+  const findUnder = (parent: string, name: string) =>
+    jobs.find((x: any) => x.ParentRef?.value === String(parent) && norm(x.DisplayName) === norm(name)) ?? null;
+  const since = new Date(Date.now() - 180 * 864e5).toISOString();
+  const moved: unknown[] = [], waiting: unknown[] = [], failed: unknown[] = [];
+  const move = async (qboId: string, project: any) => {
+    const inv = (await qbo(c, `invoice/${qboId}`)).Invoice;
+    if (inv.CustomerRef?.value === project.Id) return inv;
+    return (await qboPost(c, "invoice", { Id: inv.Id, SyncToken: inv.SyncToken, sparse: true, CustomerRef: { value: project.Id } })).Invoice;
+  };
+  const retail = await dbGet(`qbo_retail_invoices?env=eq.${ENV}&moved_at=is.null&qbo_id=not.is.null&project_name=not.is.null&created_at=gte.${since}&select=*`);
+  for (const r of retail) {
+    const pr = findUnder(r.customer_ref, r.project_name);
+    if (!pr) { waiting.push({ kind: "retail", doc: r.doc, customer: r.customer_name, project: r.project_name }); continue; }
+    try {
+      await move(r.qbo_id, pr);
+      await dbWrite("PATCH", `qbo_retail_invoices?id=eq.${r.id}`, { project_ref: pr.Id, moved_at: new Date().toISOString(), error: null });
+      moved.push({ kind: "retail", doc: r.doc, project: pr.FullyQualifiedName });
+    } catch (e) { failed.push({ kind: "retail", doc: r.doc, why: String((e as Error).message ?? e).slice(0, 300) }); }
+  }
+  const dealer = await dbGet(`dealer_invoices?qbo_env=eq.${ENV}&qbo_id=not.is.null&qbo_project=not.is.null&qbo_moved_at=is.null&voided_at=is.null&qbo_sent_at=gte.${since}&select=id,qbo_id,qbo_doc,qbo_customer_ref,qbo_project,customer`);
+  for (const d of dealer) {
+    const pr = findUnder(d.qbo_customer_ref, d.qbo_project) ?? findUnder(d.qbo_customer_ref, jobTitle(d.qbo_project));
+    if (!pr) { waiting.push({ kind: "dealer", doc: d.qbo_doc, customer: d.customer, project: jobTitle(d.qbo_project) }); continue; }
+    try {
+      await move(d.qbo_id, pr);
+      await dbWrite("PATCH", `dealer_invoices?id=eq.${d.id}`, { qbo_project_ref: pr.Id, qbo_moved_at: new Date().toISOString() });
+      moved.push({ kind: "dealer", doc: d.qbo_doc, project: pr.FullyQualifiedName });
+    } catch (e) { failed.push({ kind: "dealer", doc: d.qbo_doc, why: String((e as Error).message ?? e).slice(0, 300) }); }
+  }
+  return { env: ENV, moved, waiting, failed };
 }
 
 // ---- TEST company only: can this app make a real QuickBooks Project? -------
@@ -787,6 +836,7 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
+    if (body.action === "move_projects") return json({ ok: true, ...(await moveToProjects()) });
     if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
     if (body.action === "test_retail") return json({ ok: true, run: await testRetail(userId, body.job_id, body.invoice) });
     return json({ error: "Unknown action." }, 400);

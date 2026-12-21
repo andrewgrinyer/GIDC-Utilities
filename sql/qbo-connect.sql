@@ -104,3 +104,41 @@ grant select on public.qbo_test_runs to authenticated;
 drop policy if exists qbo_test_runs_admin_read on public.qbo_test_runs;
 create policy qbo_test_runs_admin_read on public.qbo_test_runs
   for select to authenticated using (public.is_admin());
+
+-- Step three (Andrew 21 Dec 2026): retail invoices, one per sold job, and the
+-- hand over to projects. No projects are made by the tool (Intuit does not
+-- allow it at this app's tier): the office makes the project by hand and the
+-- tool moves the invoice onto it when it sees it (project_ref, moved_at).
+create table if not exists public.qbo_retail_invoices (
+  id            bigint generated always as identity primary key,
+  env           text not null check (env in ('sandbox','production')),
+  job_id        text not null,
+  order_no      text,
+  qbo_id        text,
+  doc           text,
+  customer_ref  text,
+  customer_name text,
+  project_name  text,
+  project_ref   text,
+  moved_at      timestamptz,
+  total         numeric,
+  invoice       jsonb,
+  sent_by       uuid,
+  created_at    timestamptz not null default now(),
+  error         text,
+  unique (env, job_id)
+);
+alter table public.qbo_retail_invoices enable row level security;
+revoke all on public.qbo_retail_invoices from anon, authenticated;
+grant select on public.qbo_retail_invoices to authenticated;
+drop policy if exists qbo_retail_invoices_admin_read on public.qbo_retail_invoices;
+create policy qbo_retail_invoices_admin_read on public.qbo_retail_invoices
+  for select to authenticated using (public.is_admin());
+
+do $$
+begin
+  if to_regclass('public.dealer_invoices') is not null then
+    alter table public.dealer_invoices add column if not exists qbo_project_ref text;
+    alter table public.dealer_invoices add column if not exists qbo_moved_at timestamptz;
+  end if;
+end $$;

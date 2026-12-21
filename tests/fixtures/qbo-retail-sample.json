@@ -1,86 +1,70 @@
 {
- "job_id": "axa77969f846",
+ "job_id": "ax7fa8809367",
  "invoice": {
-  "at": 1797804084461,
-  "opt": "A",
-  "rev": 0,
-  "docType": "Sales Contract - Cash Save the Tax",
+  "at": 1797871878319,
+  "opt": "B",
+  "rev": 1,
+  "docType": "Sales Contract - Cash BOGO",
   "taxRate": 0.13,
   "statusCard": false,
-  "saveTax": true,
+  "saveTax": false,
   "lines": [
    {
     "kind": "door",
-    "name": "Whitman",
-    "product": "1.375 Hollow",
-    "doorType": "Double Swing AST",
-    "desc": "Whitman",
-    "qty": 11,
-    "rate": 133.264,
-    "amount": 1465.9
+    "name": "Flat Slab",
+    "product": "1.375 Solid",
+    "doorType": "Double Pivot",
+    "desc": "Flat Slab",
+    "qty": 3,
+    "rate": 125.24,
+    "amount": 375.72
    },
    {
     "kind": "svc",
     "name": "Installation",
     "desc": "Installation",
-    "qty": 11,
+    "qty": 3,
     "rate": 249,
-    "amount": 2739
+    "amount": 747
    },
    {
     "kind": "svc",
     "name": "Paint",
     "desc": "Standard Paint",
-    "qty": 11,
+    "qty": 3,
     "rate": 159,
-    "amount": 1749
+    "amount": 477
    },
    {
     "kind": "hw",
-    "name": "Hinge",
-    "desc": "Hinge",
-    "qty": 11,
-    "rate": 20,
-    "amount": 220
+    "name": "Mag",
+    "desc": "Mag",
+    "qty": 3,
+    "rate": 40,
+    "amount": 120
    },
    {
-    "kind": "mr",
-    "name": "Astragal & Flush Bolt",
-    "desc": "Astragal & Flush Bolt",
-    "qty": 1,
-    "rate": 185,
-    "amount": 185
-   },
-   {
-    "kind": "mr",
-    "name": "Re-Stile",
-    "desc": "Re-Stile",
-    "qty": 1,
-    "rate": 75,
-    "amount": 75
-   },
-   {
-    "kind": "mr",
-    "name": "Customer SPLY Hardware",
-    "desc": "Customer SPLY Hardware",
-    "qty": 11,
-    "rate": 25,
-    "amount": 275
+    "kind": "hw",
+    "name": "Pivot/Prm Bifold",
+    "desc": "Pivot/Prm Bifold",
+    "qty": 3,
+    "rate": 150,
+    "amount": 450
    },
    {
     "kind": "discount",
     "name": "Discount",
     "desc": "Discount",
     "qty": 1,
-    "rate": -408.9,
-    "amount": -408.9
+    "rate": -169.72,
+    "amount": -169.72
    }
   ],
-  "beforePromo": 6300,
-  "sub": 5575.22,
-  "tax": 724.78,
+  "beforePromo": null,
+  "sub": 2000,
+  "tax": 260,
   "fee": 0,
-  "grand": 6300,
-  "deposit": 3150
+  "grand": 2260,
+  "deposit": 1130
  }
 }
