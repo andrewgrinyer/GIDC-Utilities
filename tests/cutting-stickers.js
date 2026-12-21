@@ -77,6 +77,14 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
     check(bw > 0 && bw <= 102, 'Remove Handle Bore stays small at ' + w + ' wide: ' + Math.round(bw) + ' px');
     const clip = await pg.locator('#drawL .actrow button').evaluateAll(bs => bs.some(b => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > b.closest('.info').getBoundingClientRect().right + 1));
     check(!clip, 'no button text clipped at ' + w);
+    for (const iw of [null, 180]) {
+      if (iw) await pg.locator('#drawL .info').evaluate((e, v) => { e.style.flex = '0 0 ' + v + 'px'; e.style.maxWidth = v + 'px'; }, iw);
+      const r = await pg.locator('#drawL .actrow button').evaluateAll(bs => { const a = bs.map(b => b.getBoundingClientRect()); const box = bs[0].closest('.info').getBoundingClientRect();
+        return { side: a.length === 2 && Math.abs(a[0].top - a[1].top) < 2 && a[1].left >= a[0].right, clip: bs.some(b => b.scrollWidth > b.clientWidth + 1) || a.some(x => x.right > box.right + 1) }; });
+      if (SHOTS && iw && w === 1920) await pg.locator('#drawL .actrow').screenshot({ path: path.join(SHOTS, 'row-180.png') });
+      check(r.side && !r.clip, 'buttons side by side, nothing clipped at ' + w + (iw ? ' in a ' + iw + ' px column' : ''));
+      if (iw) await pg.locator('#drawL .info').evaluate(e => { e.style.flex = ''; e.style.maxWidth = ''; });
+    }
     if (SHOTS) await pg.locator('#drawL .info').screenshot({ path: path.join(SHOTS, 'info-' + w + '.png') });
   }
   await pg.setViewportSize({ width: 1600, height: 1000 });
