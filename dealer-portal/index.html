@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.46 · 20 Dec 2026";
+const BUILD  = "Dealer portal 2.46 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -7187,6 +7187,7 @@ function renderInvoice(){
     "</div>" +
     '<div class="row" style="gap:8px;margin-left:auto">' +
     '<button class="btn" data-invstep="1">Back</button>' +
+    (v.qboTry && !v.qbo ? '<button class="btn" data-invtry="1"' + (blocked ? " disabled" : "") + ">Try In The Test Company</button>" : "") +
     '<button class="btn primary" data-invmake="1"' + (blocked ? " disabled" : "") +
     ">" + (v.qbo ? "Create In QuickBooks" : "Make the QuickBooks files") + "</button></div></div></div>";
   $("app").innerHTML = h;
@@ -7265,8 +7266,46 @@ async function qboDirect(){
   try{
     const st = await qboFn({action: "status"});
     const test = (() => { try{ return localStorage.getItem("gidc:qbo-test") === "1"; }catch(_){ return false; } })();
+    /* while only the TEST company is connected, the pallet keeps its files
+       and gets Try In The Test Company beside them (Andrew 21 Dec) */
+    if(state.inv) state.inv.qboTry = !!(st.connected && st.keys && st.env === "sandbox");
     return st.connected && st.keys && (st.env === "production" || test) ? {env: st.env, company: st.connected.company} : null;
   }catch(_){ return null; }
+}
+/* TEST company only: the picked orders go into the test company as T
+   numbered invoices, exactly as Create In QuickBooks will make them, and
+   nothing is recorded on the pallet or the orders. */
+async function tryInQbo(btn){
+  const v = state.inv, s = v.settings, picked = invPicked();
+  if(!picked.length) return;
+  if(!String(s.qbo_customer || "").trim()) return toast("Type the customer exactly as QuickBooks has it");
+  if(!invoiceNoAt(v.firstNo, 0)) return toast("The first invoice number has to end in digits, like 1043");
+  const recs = picked.map(invoiceRecord).filter(x => x.charge === "charge");
+  if(!recs.length) return toast("Nothing to charge on the picked orders");
+  if(btn){ btn.disabled = true; btn.textContent = "Making them in the test company…"; }
+  let out;
+  try{ out = await qboFn({action: "test_dealer_records", invoices: recs}); }
+  catch(err){ if(btn){ btn.disabled = false; btn.textContent = "Try In The Test Company"; } return toast(err.message); }
+  if(btn){ btn.disabled = false; btn.textContent = "Try In The Test Company"; }
+  const res = out.results || [];
+  const old = document.getElementById("qbo-try"); if(old) old.remove();
+  const box = document.createElement("div");
+  box.id = "qbo-try";
+  box.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:9999;background:#fff;border:2px solid #C80000;border-radius:12px;padding:14px 16px;max-width:420px;box-shadow:0 6px 24px rgba(0,0,0,.2);font-size:14px";
+  box.innerHTML = "<b>Made In The Test Company</b> (nothing recorded here)<br>" + res.map((x, i) => {
+    const o = picked.find(y => y.id === x.order_id);
+    return esc((o && o.order_ref) || "") + ": " + (x.ok ? esc(x.doc) + ", " + esc(x.total) + " " + esc(x.currency || "") +
+      ' <button class="btn" data-qbotry="' + i + '" style="padding:2px 10px">View</button>' : '<span style="color:#C80000">' + esc(x.problem) + "</span>");
+  }).join("<br>") + '<div style="margin-top:8px;text-align:right"><button class="btn" data-qbotryclose="1">Close</button></div>';
+  document.body.appendChild(box);
+  box.addEventListener("click", e => {
+    const b = e.target.closest("button"); if(!b) return;
+    if(b.dataset.qbotryclose) return box.remove();
+    const x = res[+b.dataset.qbotry]; if(!x || !x.pdf_b64) return;
+    const bin = atob(x.pdf_b64), u = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    window.open(URL.createObjectURL(new Blob([u], {type: "application/pdf"})), "_blank");
+  });
 }
 
 /* the rows as they go into the file and into dealer_invoices.lines */
@@ -7543,7 +7582,7 @@ window.addEventListener("scroll", e => { if(e.target !== qboPop) qboPlace(); }, 
 document.addEventListener("click", e => {
   if(sureGo || !e.target.closest || e.target.closest("#sure")) return;
   const t = e.target.closest("[data-cusprint],[data-cusdl],[data-cusredo],[data-invopen],[data-invagain],[data-invpick]," +
-    "[data-invstep],[data-invmake],[data-invrm],[data-invadd],[data-invvoid],[data-invcus]");
+    "[data-invstep],[data-invmake],[data-invtry],[data-invrm],[data-invadd],[data-invvoid],[data-invcus]");
   if(!t) return;
   /* this listener is added before the page's main one, which closes any
      open question on a click outside it. Without this, a question asked
@@ -7573,6 +7612,7 @@ document.addEventListener("click", e => {
     v.step = Number(d.invstep); render(); return window.scrollTo(0, 0);
   }
   if(d.invmake !== undefined) return makeInvoices(t);
+  if(d.invtry !== undefined) return tryInQbo(t);
   if(d.invrm !== undefined){
     const [oid, j] = d.invrm.split("|"); v.lines[oid].splice(Number(j), 1); return render();
   }

@@ -6,6 +6,10 @@
 <title>QuickBooks Connection · GIDC</title>
 <!--
   GIDC QuickBooks Connection (Tools 3.52, 3.53 sample dealer invoice, Andrew 20 Dec 2026)
+  Tools 3.62 (Andrew 21 Dec, "build this out in full"): Automatic GIDC
+  Invoices switch with its first sold date, Projects To Make (each invoice
+  waiting for the office's project, with the exact name to copy), and the
+  invoices the tool made, each one viewable as QuickBooks prints it.
 
   Step one of invoices straight into QuickBooks Online. Connect QuickBooks
   signs in to Intuit once; the qbocallback edge function keeps the
@@ -38,22 +42,29 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #eee;vertical-alig
 th{color:#6E6E76;font-weight:600}
 .r{text-align:right}
 details{margin-top:8px}summary{cursor:pointer;font-weight:600}
+.copy{border:1px solid #ccc;background:#fff;border-radius:7px;padding:3px 9px;font-size:12px;cursor:pointer;margin-left:6px}
+.link{background:none;border:0;color:#C80000;font-weight:600;cursor:pointer;padding:0;font-size:13px}
+.warn{color:#9a5b00}.small{font-size:13px;color:#6E6E76}
+input[type=date]{font:inherit;padding:8px 10px;border:1px solid #ccc;border-radius:8px}
 .tag{display:inline-block;background:#eef;border-radius:6px;padding:1px 7px;font-size:12px;margin-left:6px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>QuickBooks Connection</h1>
-  <p class="sub">Connects The Tools To QuickBooks Online So Invoices Can Go Straight In. This Page Only Reads From QuickBooks.</p>
+  <p class="sub">Connects The Tools To QuickBooks Online So Invoices Go Straight In. Invoices Are Only Ever Made Or Moved; Payments Are Never Touched.</p>
   <div id="note"></div>
   <div class="card" id="status"><h2>Connection</h2><div>Checking…</div></div>
+  <div class="card" id="auto" hidden></div>
+  <div class="card" id="projects" hidden></div>
+  <div class="card" id="made" hidden></div>
   <div class="card" id="scan" hidden></div>
 </div>
 <script>
 (function(){
 'use strict';
 var FN = '/functions/v1/qbocallback';
-var S = { st: null, scan: null, busy: false };
+var S = { st: null, scan: null, busy: false, ov: null };
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function fn(body){
   return GIDCAuth.api(FN, { method: 'POST', body: JSON.stringify(body) })
@@ -153,13 +164,104 @@ function drawScan(){
   el.innerHTML = h;
 }
 
+
+/* ---- Tools 3.62: the switch, Projects To Make, Invoices Made ---------- */
+function day(d){ if (!d) return ''; var p = String(d).slice(0, 10).split('-'); return +p[2] + ' ' + MO[+p[1] - 1] + ' ' + p[0]; }
+function loadOverview(){
+  return fn({ action: 'overview' }).then(function(j){ S.ov = j; drawAuto(); drawProjects(); drawMade(); })
+    .catch(function(e){ note('err', 'Could not read the invoices: ' + e.message); });
+}
+function drawAuto(){
+  var el = document.getElementById('auto'), o = S.ov; if (!o) return;
+  var st = o.settings || {}, on = !!st.retail_auto;
+  el.hidden = false;
+  el.innerHTML = '<h2>Automatic GIDC Invoices</h2>' +
+    '<div class="row"><span class="k">Status</span>' + (on ? '<span class="ok">On</span> for jobs sold on or after <b>' + esc(day(st.retail_from)) + '</b>' : '<span class="bad">Off</span>') + '</div>' +
+    '<p class="small">When Access marks a job Sold, its invoice is made from the signed contract within a minute or two. Jobs sold before the date are left alone (use QuickBooks Catch Up in the Quotation Utility for those).</p>' +
+    '<div class="row"><span class="k">Invoice Jobs Sold From</span><input type="date" id="afrom" value="' + esc(st.retail_from || new Date().toISOString().slice(0, 10)) + '">' +
+    '<button class="b' + (on ? ' alt' : '') + '" id="aset">' + (on ? 'Turn Off' : 'Turn On') + '</button>' +
+    (on ? '<button class="b alt" id="adate">Change The Date</button>' : '') + '</div>';
+  document.getElementById('aset').onclick = function(){ setAuto(!on); };
+  var d = document.getElementById('adate'); if (d) d.onclick = function(){ setAuto(true); };
+}
+function setAuto(on){
+  var from = document.getElementById('afrom').value;
+  var envName = S.ov.env === 'production' ? 'your real QuickBooks' : 'the test company';
+  if (on && !confirm('Make invoices in ' + envName + ' by themselves for every job sold on or after ' + day(from) + '?')) return;
+  fn({ action: 'set_auto', on: on, from: from })
+    .then(function(){ note('good', on ? 'Automatic invoices are on.' : 'Automatic invoices are off.'); return loadOverview(); })
+    .catch(function(e){ note('err', e.message); });
+}
+function drawProjects(){
+  var el = document.getElementById('projects'), o = S.ov; if (!o) return;
+  var w = o.waiting || [];
+  el.hidden = false;
+  var h = '<h2>Projects To Make (' + w.length + ')</h2>' +
+    '<p class="small">QuickBooks does not let this tool make projects. Make each one below under its customer, with the name exactly as shown; within a minute or two the invoice moves onto it by itself.</p>';
+  h += w.length ? table(['Type', 'Customer', 'Project Name To Make', 'Invoice', 'Waiting Since'], w.map(function(x, i){
+      return [esc(x.kind), esc(x.customer), '<b>' + esc(x.project) + '</b><button class="copy" data-copy="' + i + '">Copy</button>', esc(x.doc), esc(day(x.since))]; }))
+    : '<div class="ok">None waiting. Every invoice is on its project.</div>';
+  h += '<div class="row" style="margin-top:12px"><button class="b alt" id="pcheck">Check For New Projects Now</button></div>';
+  el.innerHTML = h;
+  el.querySelectorAll('[data-copy]').forEach(function(b){ b.onclick = function(){
+    var t = w[+b.getAttribute('data-copy')].project;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ b.textContent = 'Copied'; }, function(){ prompt('Copy this name', t); });
+  }; });
+  document.getElementById('pcheck').onclick = function(){
+    this.disabled = true; this.textContent = 'Checking…';
+    fn({ action: 'move_projects' }).then(function(j){
+      var m = (j.moved || []).length, f = (j.failed || []).length;
+      note(f ? 'err' : 'good', m ? m + (m === 1 ? ' invoice moved onto its project.' : ' invoices moved onto their projects.') + (f ? ' ' + f + ' could not move: ' + j.failed.map(function(x){ return x.doc + ' ' + x.why; }).join('; ') : '')
+        : (f ? 'Could not move: ' + j.failed.map(function(x){ return x.doc + ' ' + x.why; }).join('; ') : 'No new projects found yet.'));
+      return loadOverview();
+    }).catch(function(e){ note('err', e.message); loadOverview(); });
+  };
+}
+function drawMade(){
+  var el = document.getElementById('made'), o = S.ov; if (!o) return;
+  el.hidden = false;
+  var r = o.retail || [], d = o.dealer || [];
+  var h = '<h2>Invoices Made</h2>';
+  var flag = r.filter(function(x){ return x.adjust_note && /by hand|not put/i.test(x.adjust_note); });
+  if (flag.length) h += '<div class="msg err">' + flag.map(function(x){ return esc(x.doc + ' ' + (x.customer_name || '') + ': ' + x.adjust_note); }).join('<br>') + '</div>';
+  h += '<details open><summary>GIDC (' + r.length + ')</summary>' + (r.length ? table(['Invoice', 'Customer', 'Total', 'Due', 'Project', 'Made', ''], r.map(function(x){
+      var bad = !x.qbo_id;
+      return [bad ? '<span class="bad">Not Made</span>' : esc(x.doc),
+        esc(x.customer_name || ('Access job ' + (x.order_no || ''))) + (bad && x.error ? '<div class="bad small">' + esc(x.error) + '</div>' : (x.error ? '<div class="warn small">' + esc(x.error) + '</div>' : '')) +
+          (x.adjust_note ? '<div class="small">' + esc(x.adjust_note) + '</div>' : ''),
+        '<span class="r">' + money(x.total) + '</span>', esc(day(x.due_on)),
+        x.moved_at ? '<span class="ok">On ' + esc(x.project_name) + '</span>' : (x.qbo_id && x.project_name ? '<span class="warn">Waiting</span>' : ''),
+        esc(day(x.created_at)),
+        x.qbo_id ? '<button class="link" data-pdf="retail:' + esc(x.id) + '">View</button>' : ''];
+    })) : '<div class="small">None yet.</div>') + '</details>';
+  h += '<details' + (d.length ? ' open' : '') + '><summary>Dealers (' + d.length + ')</summary>' + (d.length ? table(['Invoice', 'Dealer', 'Job', 'Total', 'Project', ''], d.map(function(x){
+      return [x.qbo_id ? esc(x.qbo_doc || x.invoice_no) : '<span class="bad">Not Made</span>',
+        esc(x.customer) + (!x.qbo_id && x.qbo_error ? '<div class="bad small">' + esc(x.qbo_error) + '</div>' : ''),
+        esc(x.qbo_project || ''), '<span class="r">' + esc(x.total) + ' ' + esc(x.currency || '') + '</span>',
+        x.qbo_moved_at ? '<span class="ok">Moved</span>' : (x.qbo_project && x.qbo_id ? '<span class="warn">Waiting</span>' : ''),
+        x.qbo_id ? '<button class="link" data-pdf="dealer:' + esc(x.id) + '">View</button>' : ''];
+    })) : '<div class="small">None yet. Dealer invoices are made with Create In QuickBooks on the pallet in the dealer portal.</div>') + '</details>';
+  el.innerHTML = h;
+  el.querySelectorAll('[data-pdf]').forEach(function(b){ b.onclick = function(){
+    var p = b.getAttribute('data-pdf').split(':'), win = window.open('', '_blank');
+    b.textContent = 'Opening…';
+    fn({ action: 'pdf', kind: p[0], id: p[1] }).then(function(j){
+      var bin = atob(j.pdf_b64), u = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      var url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' }));
+      if (win) win.location = url; else location.href = url;
+      b.textContent = 'View';
+    }).catch(function(e){ if (win) win.close(); b.textContent = 'View'; note('err', e.message); });
+  }; });
+}
+
 function start(){
   var q = new URLSearchParams(location.search);
   if (q.get('qbo') === 'connected') note('good', 'QuickBooks is connected. Press Scan The Company next.');
   else if (q.get('qbo') === 'failed') note('err', 'QuickBooks did not connect: ' + (q.get('why') || 'no reason given') + '.');
   if (q.has('qbo')) history.replaceState(null, '', location.pathname);
   fn({ action: 'status' })
-    .then(function(j){ S.st = j; drawStatus(); })
+    .then(function(j){ S.st = j; drawStatus(); if (j.connected) loadOverview(); })
     .catch(function(e){ note('err', e.message); document.getElementById('status').innerHTML = '<h2>Connection</h2><div class="bad">Could not reach the QuickBooks connection. It may not be installed yet.</div>'; });
   GIDCAuth.api('/rest/v1/qbo_scan?select=result,scanned_at&order=scanned_at.desc&limit=1')
     .then(function(r){ return r.ok ? r.json() : []; })

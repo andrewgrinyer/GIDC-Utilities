@@ -162,3 +162,13 @@ insert into public.qbo_settings (env, retail_auto, retail_from) values ('sandbox
   on conflict (env) do nothing;
 insert into public.qbo_settings (env, retail_auto, retail_from) values ('production', false, null)
   on conflict (env) do nothing;
+
+-- Step four (Andrew 21 Dec 2026, "build this out in full"): a change order
+-- that moves the price puts the invoice to the new contract (adjust_*; paid
+-- invoices are only noted for the office), and the due date follows the
+-- install day once one is booked in Access (due_on, install_on).
+alter table public.qbo_retail_invoices add column if not exists due_on      date;
+alter table public.qbo_retail_invoices add column if not exists install_on  date;
+alter table public.qbo_retail_invoices add column if not exists adjust_fp   text;
+alter table public.qbo_retail_invoices add column if not exists adjust_note text;
+alter table public.qbo_retail_invoices add column if not exists adjusted_at timestamptz;
