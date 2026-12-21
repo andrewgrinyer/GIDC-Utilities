@@ -473,6 +473,17 @@ const APPS = [
     who:  'team'
   },
   {
+    /* Tools 3.65, Andrew 21 Dec: "a management tab tile ... a list of the
+       barcode scans and order updates filterable by person". Administrators
+       only: can_see_activity_log() in sql/activity-log.sql says the same. */
+    name: 'Scan and Order Log',
+    group: 'Management',
+    desc: 'Every barcode scan on Cutting, Finishing and Packing, every Access status update and every order update, by person, day by day.',
+    url:  './log/',
+    icon: 'list',
+    who:  'admin'
+  },
+  {
     name: 'Inventory Value',
     group: 'Accounting',
     desc: 'Everything on the shelf with a value: doors, paint and every supplies list, on hand times the price of one, with totals.',
@@ -545,7 +556,8 @@ function esc(s){
    dashboard sits on its own at the top. */
 /* Andrew, 10 December: Sales, Project Management, Production,
    Installation, Accounting (Shop became Production). */
-const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting'];
+/* Tools 3.65, Andrew 21 Dec: a Management section for the Scan and Order Log. */
+const GROUPS = ['', 'Sales', 'Project Management', 'Production', 'Installation', 'Accounting', 'Management'];
 /* Tools 3.46, Andrew 20 Dec: "an option to pin apps to the top of the
    tools page, and below those a list of frequently used". Each tile has a
    pin button. Pinned tools sit first, in a Pinned group, in the order they
