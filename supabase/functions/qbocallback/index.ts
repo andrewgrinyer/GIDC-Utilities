@@ -18,10 +18,17 @@
 //     { "action": "start", "return_to": "https://tools.gidc.ca/quickbooks/" }
 //                              answers { url } to send the browser to Intuit
 //     { "action": "scan" }     reads the company and keeps the result in qbo_scan
+//     { "action": "dealer_check", "invoices": [ <dealer_invoices rows, unsaved> ] }
+//                              names every problem, makes nothing
+//     { "action": "dealer_send", "ids": [ <dealer_invoices ids> ] }
+//                              creates them in QuickBooks, writes qbo_* back
 //     { "action": "test_dealer" }   TEST COMPANY ONLY: copies the newest dealer
 //                              invoice into the test company (making the dealer
 //                              and items there if missing) and keeps the
 //                              printed PDF in qbo_test_runs, for a sample
+//     { "action": "test_retail", "job_id": "..." }   TEST COMPANY ONLY: the signed
+//                              contract's invoice (job.data.qboInvoice, from the
+//                              Quotation Utility) as a sample T<Access job no>
 //
 // Secrets: QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENV (sandbox or production).
 // Needs sql/qbo-connect.sql. Deploy named exactly qbocallback with Verify JWT
@@ -78,6 +85,17 @@ async function dbWrite(method: string, path: string, body: unknown, prefer = "re
 // ---- who is calling ---------------------------------------------------------
 async function adminId(req: Request): Promise<string | null> {
   const auth = req.headers.get("authorization") ?? "";
+  if (SB_SERVICE && auth === `Bearer ${SB_SERVICE}`) return "00000000-0000-0000-0000-000000000000";
+  // a service key in either form (the install Action's samples): only a
+  // service key may read qbo_connection at all
+  const tok = auth.replace(/^Bearer\s+/, "");
+  if (tok.startsWith("sb_secret_") || tok.split(".").length === 3) {
+    const t = await call("service check", `${SB_URL}/rest/v1/qbo_connection?select=env&limit=1`, { headers: { apikey: tok, Authorization: `Bearer ${tok}` } });
+    if (t.ok && !tok.startsWith("sb_publishable_")) {
+      const u = await call("auth user", `${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
+      if (!u.ok) return "00000000-0000-0000-0000-000000000000";
+    }
+  }
   if (!/^Bearer\s+\S+/.test(auth)) return null;
   const u = await call("auth user", `${SB_URL}/auth/v1/user`, { headers: { apikey: SB_ANON, Authorization: auth } });
   if (!u.ok) return null;
@@ -285,7 +303,7 @@ async function findProject(c: Conn, parentId: string, projectName: string) {
 
 // One dealer_invoices row into a QuickBooks invoice body. Throws a plain
 // sentence naming everything missing, so the preview can say it.
-async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean } = {}) {
+async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof lookups>>, opts: { makeMissing?: boolean; address?: any } = {}) {
   const problems: string[] = [];
   let cust = await findCustomer(c, rec.customer);
   if (!cust && opts.makeMissing && rec.currency && rec.currency !== "CAD") {
@@ -298,7 +316,23 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   else if (rec.currency && cust.CurrencyRef?.value && cust.CurrencyRef.value !== rec.currency)
     problems.push(`"${rec.customer}" is a ${cust.CurrencyRef.value} customer in QuickBooks, but this invoice is in ${rec.currency}.`);
   const po = String(rec.lines?.[0]?.po ?? "").trim();
-  const project = cust ? await findProject(c, cust.Id, po) : null;
+  let project = cust ? await findProject(c, cust.Id, po) : null;
+  // Test company only: stands in for the project the office would make, so
+  // the sample shows "Dealer:Job" at the top like a real invoice.
+  if (cust && opts.makeMissing && opts.address && ENV === "sandbox") {
+    cust = (await qboPost(c, "customer", { Id: cust.Id, SyncToken: cust.SyncToken, sparse: true,
+      CompanyName: rec.customer, BillAddr: opts.address, ShipAddr: opts.address })).Customer;
+  }
+  const titled = po.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+  if (cust && !project && po && opts.makeMissing) project = (await qboPost(c, "customer", {
+    DisplayName: titled.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id },
+    CurrencyRef: { value: cust.CurrencyRef?.value ?? rec.currency ?? "USD" },
+  })).Customer;
+  // Test company only: an earlier sample made the job as "JUNker 5661";
+  // put the name right so the sample reads like the real books.
+  if (project && opts.makeMissing && ENV === "sandbox" && po && project.DisplayName !== titled.slice(0, 100))
+    project = (await qboPost(c, "customer", { Id: project.Id, SyncToken: project.SyncToken, sparse: true,
+      DisplayName: titled.slice(0, 100) })).Customer;
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
@@ -322,6 +356,17 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   }
   const term = L.terms.find((t) => norm(t.Name) === norm(rec.lines?.[0]?.terms)) ?? null;
   if (problems.length) throw new Error(problems.join(" "));
+  // Bill to and Ship to are the DEALER's (Andrew 20 Dec: "Dealer:Job" on top,
+  // the dealer's name and address below). Copied onto this invoice only; the
+  // dealer's customer record in QuickBooks is never changed.
+  const named = (a: any) => {
+    if (!a) return undefined;
+    const nm = cust.CompanyName || cust.DisplayName;
+    const x = { ...a }; delete x.Id;
+    if (norm(x.Line1) === norm(nm)) return x;
+    return { Line1: nm, Line2: x.Line1, Line3: x.Line2, City: x.City, CountrySubDivisionCode: x.CountrySubDivisionCode,
+      PostalCode: x.PostalCode, Country: x.Country };
+  };
   const body: any = {
     DocNumber: String(rec.invoice_no ?? "").slice(0, 21) || undefined,
     TxnDate: rec.invoice_date ?? undefined,
@@ -331,8 +376,55 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
     PrivateNote: `GIDC dealer portal. PO ${po}${rec.pallet_name ? `, pallet ${rec.pallet_name}` : ""}.`.slice(0, 4000),
     Line: lines,
     ...(term ? { SalesTermRef: { value: term.Id } } : {}),
+    ...(cust.BillAddr ? { BillAddr: named(cust.BillAddr) } : {}),
+    ...(cust.ShipAddr || cust.BillAddr ? { ShipAddr: named(cust.ShipAddr || cust.BillAddr) } : {}),
   };
   return { body, customer: cust, project, projectName: po };
+}
+
+// The pallet's Create In QuickBooks (portal). check: nothing is made, every
+// problem is named. send: each recorded dealer_invoices row not yet in
+// QuickBooks is created, and what QuickBooks made is written back on the row.
+async function dealerCheck(recs: any[]) {
+  const c = await accessToken();
+  const L = await lookups(c);
+  const out = [];
+  for (const rec of recs ?? []) {
+    try {
+      const { customer, project, projectName } = await dealerInvoiceBody(c, rec, L);
+      const dup = rec.invoice_no ? (await q1(c, `select Id from Invoice where DocNumber = '${esc(rec.invoice_no)}'`)).Invoice ?? [] : [];
+      out.push({ order_id: rec.order_id, ok: !dup.length, customer: customer?.DisplayName,
+        project: project?.DisplayName ?? null, expected_project: projectName,
+        problem: dup.length ? `Invoice ${rec.invoice_no} is already in QuickBooks.` : null });
+    } catch (e) {
+      out.push({ order_id: rec.order_id, ok: false, problem: String((e as Error).message ?? e) });
+    }
+  }
+  return { env: ENV, results: out };
+}
+async function dealerSend(ids: string[]) {
+  const c = await accessToken();
+  const L = await lookups(c);
+  const list = (ids ?? []).map((x) => String(x)).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  if (!list.length) return { env: ENV, results: [] };
+  const rows = await dbGet(`dealer_invoices?id=in.(${list.join(",")})&voided_at=is.null&select=*`);
+  const out = [];
+  for (const rec of rows) {
+    if (rec.qbo_id && rec.qbo_env === ENV) { out.push({ id: rec.id, ok: true, qbo_doc: rec.qbo_doc, already: true }); continue; }
+    try {
+      const { body, project, projectName } = await dealerInvoiceBody(c, rec, L);
+      const inv = (await qboPost(c, "invoice", body)).Invoice;
+      const upd = { qbo_id: inv.Id, qbo_env: ENV, qbo_doc: inv.DocNumber, qbo_customer_ref: inv.CustomerRef?.value,
+        qbo_project: project ? null : projectName, qbo_sent_at: new Date().toISOString(), qbo_error: null };
+      await dbWrite("PATCH", `dealer_invoices?id=eq.${rec.id}`, upd);
+      out.push({ id: rec.id, ok: true, qbo_doc: inv.DocNumber, total: inv.TotalAmt, on_project: Boolean(project) });
+    } catch (e) {
+      const m = String((e as Error).message ?? e);
+      await dbWrite("PATCH", `dealer_invoices?id=eq.${rec.id}`, { qbo_error: m.slice(0, 1000) });
+      out.push({ id: rec.id, ok: false, problem: m });
+    }
+  }
+  return { env: ENV, results: out };
 }
 
 async function testDealer(userId: string, invoiceId?: string) {
@@ -347,13 +439,233 @@ async function testDealer(userId: string, invoiceId?: string) {
     source: { id: rec.id, invoice_no: rec.invoice_no, customer: rec.customer, currency: rec.currency, lines: rec.lines } };
   try {
     const L = await lookups(c);
-    // a sample number, so it never takes one the real books will want
-    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: `T${rec.invoice_no}` }, L, { makeMissing: true });
+    // a sample number, so it never takes one the real books will want;
+    // pressed again, the next sample is T1257.2, T1257.3 and so on
+    const base = `T${rec.invoice_no}`;
+    const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
+    const sampleNo = prior.length ? `${base}.${prior.length + 1}` : base;
+    const st = rec.dealer_id ? (await dbGet(`invoice_settings?dealer_id=eq.${rec.dealer_id}&select=ship_to`))[0] : null;
+    const parts = String(st?.ship_to ?? "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const at = parts.findIndex((x, i) => i > 0 && /^(.*?),?\s+([A-Z]{2})\s+(\d{5}(-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/.test(x));
+    const m = at > 0 ? parts[at].match(/^(.*?),?\s+([A-Z]{2})\s+(\S+(?: \S+)?)$/) : null;
+    const address = m ? { Line1: parts.slice(1, at).join(", "), City: m[1], CountrySubDivisionCode: m[2], PostalCode: m[3] } : undefined;
+    const { body, project, projectName } = await dealerInvoiceBody(c, { ...rec, invoice_no: sampleNo }, L, { makeMissing: true, address });
     run.sent = body;
     const inv = (await qboPost(c, "invoice", body)).Invoice;
     run.result = { id: inv.Id, doc: inv.DocNumber, total: inv.TotalAmt, currency: inv.CurrencyRef?.value,
       customer: inv.CustomerRef?.name, project: project?.DisplayName ?? null, expected_project: projectName };
+    // The name QuickBooks prints at the top of the invoice ("Dealer:Job")
+    try {
+      const onInv = (await q1(c, `select * from Customer where Id = '${inv.CustomerRef?.value}'`)).Customer?.[0];
+      run.result = { ...(run.result as Record<string, unknown>), heading: onInv?.FullyQualifiedName ?? null, customer_is_job: !!onInv?.Job };
+    } catch (_) { /* heading is a nice to have */ }
     run.pdf_b64 = await qboPdf(c, inv.Id);
+  } catch (e) {
+    run.error = String((e as Error).message ?? e);
+  }
+  await dbWrite("POST", "qbo_test_runs", run);
+  return { ...run, pdf_b64: run.pdf_b64 ? "(kept)" : null };
+}
+
+// ---- GIDC retail: the signed contract into an invoice ----------------------
+// The Quotation Utility reads the invoice off the signed contract (job.data.qboInvoice:
+// lines with the sheet's own names, the totals, the deposit). Here the names
+// are matched to QuickBooks items the way the Contract to QuickBooks tool does.
+const RETAIL_FIXED: Record<string, string> = {
+  "Installation": "GMD Doors:Installation", "Paint": "GMD Doors:Paint", "Paint-Glass": "GMD Doors:Paint-Glass",
+  "Door Disposal": "GMD Doors:Door Disposal", "Disposal": "GMD Doors:Door Disposal",
+  "By Pass Door Track": "GMD Doors:By Pass Door Track", "Track/Rollers/Valance": "GMD Doors:By Pass Door Track",
+  "Router & Stop": "GMD Doors:Router & Stop", "Router & Door Stop": "GMD Doors:Router & Stop",
+  "Re-Rail": "GMD Doors:Rerail", "Re-Stile": "GMD Doors:Re Stile", "Astragal & Flush Bolt": "GMD Doors:Astragal",
+  "4 5/8 FJ Jamb": "GMD Doors:Jamb/Trim", "6 5/8 FJ Jamb": "GMD Doors:Jamb/Trim",
+  "Service Fee": "Service Fee", "Pocket Door EX": "GMD Doors:Pocket Door",
+  "Finger Pull": "Hardware:Finger Pull", "Mag Catch": "Hardware:Mag Catch", "Hinge": "Hardware:Hinge",
+  "Customer SPLY Hardware": "Hardware:Customer Supplied", "Customer Supplied": "Hardware:Customer Supplied",
+  "Discount": "Discount", "Closet": "Closet", "Credit Card Fee": "Credit Card Fee",
+  "Save The Tax Promotion": "Save The Tax Promotion",
+};
+const RETAIL_DOOR: Record<string, string> = {
+  "2 Panel True Shaker": "GMD Doors:2 Panel Shaker", "1 Lite Laminated": "GMD Doors:1 Lite Privacy",
+  "2 Panel Roman Smooth": "GMD Doors:2 Panel Roman",
+};
+type Look = Awaited<ReturnType<typeof lookups>>;
+const leafOf = (x: any) => norm(String(x.FullyQualifiedName ?? x.Name).split(":").pop());
+function byLeaf(L: Look, leaf: string, under = "") {
+  const n = norm(leaf);
+  return L.items.find((x) => x.Active !== false && leafOf(x) === n && (!under || norm(x.FullyQualifiedName).startsWith(norm(under) + ":"))) ?? null;
+}
+// the QuickBooks name a contract line wants (the item may not be there yet)
+function retailItemName(L: Look, l: any): string {
+  const nm = String(l.name ?? "").trim();
+  if (l.kind === "door") {
+    if (/^gdl/i.test(l.product ?? "") || /glissade/i.test(nm)) {
+      const t = /bi.?fold/i.test(l.doorType ?? "") ? "Bi-fold" : /mirror/i.test(nm) ? "Mirror By-Pass Set" : "Privacy ByPass Set";
+      return `GDL Door Line:${t}`;
+    }
+    if (RETAIL_DOOR[nm]) return RETAIL_DOOR[nm];
+    if (findItem(L, `GMD Doors:${nm}`)) return `GMD Doors:${nm}`;
+    return byLeaf(L, nm)?.FullyQualifiedName ?? `GMD Doors:${nm}`;
+  }
+  if (l.kind === "lever") {
+    const model = nm.replace(/^[A-Za-z]\s*-\s*/, "").trim().split(/\s+/)[0] ?? "";
+    const hit = model ? L.items.find((x) => x.Active !== false && norm(x.FullyQualifiedName).startsWith("hardware:") &&
+      leafOf(x).split(" ")[0] === norm(model)) : null;
+    return hit?.FullyQualifiedName ?? (model ? `Hardware:${model} Lever` : "Hardware:Miscellaneous Hardware");
+  }
+  if (RETAIL_FIXED[nm]) return RETAIL_FIXED[nm];
+  if (findItem(L, nm)) return nm;
+  return byLeaf(L, nm)?.FullyQualifiedName ?? nm;
+}
+const STREET_END = /\s+(street|st|road|rd|avenue|ave|drive|dr|crescent|cres|court|crt|ct|boulevard|blvd|way|lane|ln|place|pl|circle|cir|trail|trl|terrace|terr|gate|parkway|pkwy|square|sq|grove|heights|hts|line|path|row|close|common|mews|green|hill)\.?$/i;
+// "4259 Sagebrush Trail" sold in 2026 = "2026-4259 Sagebrush" (Andrew: year, then the address)
+function retailProjectName(address: string, soldOn: string) {
+  const a = String(address ?? "").split(",")[0].replace(/\s+(unit|suite|apt)\b.*$/i, "").trim();
+  const m = a.match(/^(\d+[A-Za-z]?)\s+(.+)$/);
+  const year = String(soldOn ?? "").slice(0, 4) || String(new Date().getFullYear());
+  if (!m) return "";
+  return `${year}-${m[1]} ${m[2].replace(STREET_END, "").trim()}`;
+}
+const fmt$ = (n: number) => "$" + money2(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const addDays = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10);
+
+async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string } = {}) {
+  const problems: string[] = [];
+  const first = String(acc?.first_name ?? "").trim(), last = String(acc?.last_name ?? "").trim();
+  const name = [first, last].filter(Boolean).join(" ") || String(job.data?.customer ?? "").trim();
+  const email = String(acc?.email ?? job.data?.email ?? "").trim(), phone = String(acc?.phone ?? job.data?.phone ?? "").trim();
+  const street = String(acc?.address ?? job.data?.address ?? "").trim(), city = String(acc?.city ?? job.data?.city ?? "").trim();
+  const addr = { Line1: name, Line2: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" };
+  const soldOn = String(acc?.sold_on ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  if (!name) problems.push("The job has no customer name.");
+  // the customer: same email, else same name at the same street; else a new one
+  let cust: any = null;
+  if (email) try { cust = (await q1(c, `select * from Customer where PrimaryEmailAddr = '${esc(email)}'`)).Customer?.find((x: any) => !x.Job) ?? null; } catch (_) { /* email query not offered */ }
+  let display = name;
+  if (!cust && name) {
+    const same = await findCustomer(c, name);
+    if (same && norm(same.BillAddr?.Line1 ?? "").includes(norm(street.split(" ")[0])) ) cust = same;
+    else if (same) display = `${name} ${street.split(" ")[0]}`.trim();     // a different person with the same name
+  }
+  let created = false;
+  if (!cust && name) {
+    cust = (await qboPost(c, "customer", {
+      DisplayName: display.slice(0, 100), GivenName: first.slice(0, 100) || undefined, FamilyName: last.slice(0, 100) || undefined,
+      PrimaryEmailAddr: email ? { Address: email } : undefined, PrimaryPhone: phone ? { FreeFormNumber: phone } : undefined,
+      BillAddr: { Line1: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" },
+      ShipAddr: { Line1: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" },
+      CurrencyRef: { value: "CAD" },
+    })).Customer;
+    created = true;
+  }
+  // the project the office makes by hand; the TEST company gets a stand in
+  const projectName = retailProjectName(street, soldOn);
+  let project = cust && projectName ? await findProject(c, cust.Id, projectName) : null;
+  if (cust && !project && projectName && opts.makeMissing && ENV === "sandbox") project = (await qboPost(c, "customer", {
+    DisplayName: projectName.slice(0, 100), Job: true, BillWithParent: true, ParentRef: { value: cust.Id }, CurrencyRef: { value: "CAD" },
+    BillAddr: { Line1: street, City: city, CountrySubDivisionCode: "ON", Country: "Canada" },
+  })).Customer;
+  // tax: HST on everything sold; a status card job (5%) needs its own code
+  const hst = inv.statusCard ? L.taxCodes.find((x) => /5\s*%|gst/i.test(x.Name) && !/zero|exempt/i.test(x.Name)) : findTax(L, "H");
+  if (!hst) problems.push(inv.statusCard ? "No 5% tax code for a Status Card job in QuickBooks." : 'The tax code "HST ON" is not in QuickBooks.');
+  const exempt = findTax(L, "E");
+  const lines: any[] = [];
+  const want = [...(inv.lines ?? [])];
+  const sumLines = money2(want.reduce((a: number, l: any) => a + (Number(l.amount) || 0), 0));
+  if (inv.saveTax) {
+    const promo = money2(Number(inv.sub) - sumLines);
+    if (promo < 0) want.push({ kind: "promo", name: "Save The Tax Promotion", desc: "Save The Tax Promotion (We Pay The HST)", qty: 1, rate: promo, amount: promo });
+  }
+  if (Number(inv.fee) > 0) want.push({ kind: "fee", name: "Credit Card Fee", desc: "Credit Card Fee", qty: 1, rate: inv.fee, amount: inv.fee, untaxed: true });
+  for (const l of want) {
+    const iname = retailItemName(L, l);
+    let item = findItem(L, iname);
+    if (!item && opts.makeMissing) {
+      const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
+      item = (await qboPost(c, "item", { Name: iname.slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
+      L.items.push(item);
+    }
+    if (!item) { problems.push(`The item "${iname}" is not in QuickBooks (for "${l.desc}").`); continue; }
+    const tax = l.untaxed ? exempt : hst;
+    lines.push({
+      DetailType: "SalesItemLineDetail", Amount: money2(l.amount), Description: String(l.desc ?? "").slice(0, 4000),
+      SalesItemLineDetail: { ItemRef: { value: item.Id }, Qty: Number(l.qty) || 1, UnitPrice: Number(l.rate) || 0,
+        TaxCodeRef: tax ? { value: tax.Id } : undefined, ServiceDate: undefined },
+    });
+  }
+  if (!lines.length) problems.push("The contract has no priced lines.");
+  let memo = "";
+  if (inv.saveTax && inv.beforePromo) {
+    const before = money2(inv.beforePromo), t = Number(inv.taxRate) || 0.13, regTax = money2(before * t);
+    memo = ["Save The Tax Promotion", `Regular Price Before Tax: ${fmt$(before)}`, `Regular HST (${Math.round(t * 100)}%): ${fmt$(regTax)}`,
+      `Regular Total: ${fmt$(before + regTax)}`, `Your Price With Save The Tax: ${fmt$(inv.grand)} Including HST`,
+      `You Save: ${fmt$(money2(before + regTax + Number(inv.fee || 0) - inv.grand))}`].join("\n");
+  }
+  if (problems.length) throw new Error(problems.join(" "));
+  const body: any = {
+    CustomerRef: { value: (project ?? cust).Id }, CurrencyRef: { value: "CAD" }, GlobalTaxCalculation: "TaxExcluded",
+    TxnDate: soldOn, DueDate: addDays(soldOn, 56),                    // Andrew: 8 weeks from the sale, then the install date
+    Line: lines, BillAddr: addr, ShipAddr: addr,
+    PrivateNote: `GIDC Quotation Utility job ${job.id}, Access job ${job.access_order_no ?? ""}, Option ${inv.opt ?? "A"}.`.slice(0, 4000),
+    CustomerMemo: memo ? { value: memo.slice(0, 1000) } : undefined,
+    BillEmail: email ? { Address: email } : undefined,
+  };
+  if (opts.docNumber) body.DocNumber = opts.docNumber;
+  if (Number(inv.deposit) > 0) body.Deposit = money2(inv.deposit);
+  return { body, cust, project, projectName, created };
+}
+
+// TEST company only: the deposit box is off there, and it needs an account
+const depositNotes: string[] = [];
+async function sandboxDeposit(c: Conn) {
+  try {
+    const pr = (await q1(c, "select * from Preferences")).Preferences?.[0];
+    depositNotes.push(`deposit box was ${pr?.SalesFormsPrefs?.AllowDeposit ? "on" : "off"}`);
+    if (pr && !pr.SalesFormsPrefs?.AllowDeposit) {
+      await qboPost(c, "preferences", { SyncToken: pr.SyncToken, sparse: true, SalesFormsPrefs: { AllowDeposit: true } });
+      depositNotes.push("turned the deposit box on");
+    }
+  } catch (e) { depositNotes.push("could not turn the deposit box on: " + String((e as Error).message ?? e).slice(0, 300)); }
+  const accts = (await q1(c, "select * from Account where AccountType in ('Bank', 'Other Current Asset')")).Account ?? [];
+  return accts.find((a: any) => /undeposited/i.test(a.Name)) ?? accts.find((a: any) => a.AccountType === "Bank") ?? null;
+}
+
+async function testRetail(userId: string, jobId?: string, given?: any) {
+  if (ENV !== "sandbox") throw new Error("Samples are only made in the test company.");
+  const c = await accessToken();
+  depositNotes.length = 0;
+  const rows = await dbGet(jobId
+    ? `jobs?id=eq.${encodeURIComponent(jobId)}&select=id,data,access_estimate_id,access_order_no`
+    : "jobs?data->qboInvoice=not.is.null&select=id,data,access_estimate_id,access_order_no&order=updated.desc&limit=1");
+  const job = rows[0];
+  if (!job) throw new Error("No job to copy. Press QuickBooks Invoice on a sold job in the Quotation Utility.");
+  const inv = given ?? job.data?.qboInvoice;
+  if (!inv || !Array.isArray(inv.lines)) throw new Error("This job's invoice is not worked out yet. Press QuickBooks Invoice on the job in the Quotation Utility.");
+  const acc = job.access_estimate_id ? (await dbGet(`access_customers?estimate_id=eq.${job.access_estimate_id}&select=*`))[0] : null;
+  const run: Record<string, unknown> = { env: ENV, kind: "retail", ran_by: userId,
+    source: { job_id: job.id, order_no: job.access_order_no, sold_on: acc?.sold_on ?? null, invoice: inv } };
+  try {
+    const L = await lookups(c);
+    const base = `T${job.access_order_no ?? job.id.slice(0, 8)}`;
+    const prior = (await q1(c, `select Id from Invoice where DocNumber like '${esc(base)}%'`)).Invoice ?? [];
+    const docNumber = prior.length ? `${base}.${prior.length + 1}` : base;
+    const { body, project, projectName, created } = await retailInvoiceBody(c, job, acc, inv, L, { makeMissing: true, docNumber });
+    if (body.Deposit) { const a = await sandboxDeposit(c); if (a) body.DepositToAccountRef = { value: a.Id }; else delete body.Deposit; }
+    run.sent = body;
+    let made: any;
+    try { made = (await qboPost(c, "invoice", body)).Invoice; }
+    catch (e) {
+      if (!body.Deposit) throw e;
+      depositNotes.push("invoice refused with the deposit: " + String((e as Error).message ?? e).slice(0, 500));   // the sample still shows, without it
+      delete body.Deposit; delete body.DepositToAccountRef;
+      made = (await qboPost(c, "invoice", body)).Invoice;
+    }
+    const onInv = (await q1(c, `select * from Customer where Id = '${made.CustomerRef?.value}'`)).Customer?.[0];
+    run.result = { id: made.Id, doc: made.DocNumber, total: made.TotalAmt, tax: made.TxnTaxDetail?.TotalTax ?? null,
+      deposit: made.Deposit ?? null, balance: made.Balance, due: made.DueDate, heading: onInv?.FullyQualifiedName ?? null,
+      new_customer: created, project: project?.DisplayName ?? null, expected_project: projectName,
+      contract: { sub: inv.sub, tax: inv.tax, grand: inv.grand, deposit: inv.deposit },
+      matches_contract: Math.abs(Number(made.TotalAmt) - Number(inv.grand)) < 0.02, deposit_notes: [...depositNotes] };
+    run.pdf_b64 = await qboPdf(c, made.Id);
   } catch (e) {
     run.error = String((e as Error).message ?? e);
   }
@@ -435,7 +747,10 @@ Deno.serve(async (req) => {
       return json({ url: u.toString() });
     }
     if (body.action === "scan") return json({ ok: true, scan: await scan(userId) });
+    if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
+    if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
+    if (body.action === "test_retail") return json({ ok: true, run: await testRetail(userId, body.job_id, body.invoice) });
     return json({ error: "Unknown action." }, 400);
   } catch (e) {
     console.log("error", String((e as Error).message ?? e));

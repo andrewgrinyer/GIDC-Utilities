@@ -4565,6 +4565,9 @@ const accLinked = j => !!(j && j.accEst);
 const accSold = a => !!(a && a.accEst && (a.accNo || (a.accSort != null && +a.accSort >= 1000)));
 const toPortalBtn = (job, a) => SB && isAdmin() && accSold(a)
   ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '';
+// 2.99.23, Andrew 20 Dec: the signed contract into QuickBooks as an invoice (the TEST company until the real books are connected)
+const toQboBtn = (job, a) => SB && isAdmin() && accSold(a) && job.signed && job.signed.at
+  ? '<button class="btn btn-ghost btn-sm" data-toqbo="' + job.id + '">QuickBooks Invoice</button>' : '';
 const needsLink = j => SB && j && !j.accEst && j.accLink !== 'none';
 const accLabel = j => j.accEst ? (j.accStatus || 'In Access') : j.accLink === 'none' ? 'Not in Access' : 'Not linked';
 const accKey = j => j.accEst ? 's:' + (j.accStatus || '') : j.accLink === 'none' ? '_none' : '_unlinked';
@@ -4671,6 +4674,18 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
    rules that fill the contract workbook (sheetInputs), kept on the job each
    time a signed job is saved. It stays as it was signed: a save while the
    signature no longer matches leaves the last signed lines alone. */
+/* 2.99.22, Andrew 20 Dec: Access holds a GDL line's Quantity of Doors the
+   way it holds any bypass or bifold. ByPass: the panels in the set (2, 3, 4).
+   BiFold: the leaves, each a pair of panels (1 up to 36", 2 above), which is
+   how all 31 GDL bifold lines in Access read (20 Dec). The rep's count is
+   panels, except a bifold count set by hand, which is already 1 or 2 leaves
+   (2.99.15). */
+function gdlAccessQty(op, o){
+  const n = Math.max(1, parseInt(op.qty, 10) || 1);
+  if(o.v.doorType !== 'GDL BiFold') return n;
+  if(op.qtyOverride && n <= 2) return n;
+  return Math.max(1, Math.round(n / 2));
+}
 function portalLines(job){
   const keep = state.job; state.job = job;
   try{
@@ -4686,7 +4701,8 @@ function portalLines(job){
       const h = exportHeight(ls.height), w = openWide ? parseFloat(op.openW) : ls.width;
       out.push({
         opening: String(op.number), location: String(op.location || ''),
-        qty: isGdl(o) ? 1 : Number(op.qty || 1),
+        // 2.99.22, Andrew 20 Dec: a GDL set goes to the portal (and Access) as its doors, not 1 (the workbook keeps 1, priced per set)
+        qty: isGdl(o) ? gdlAccessQty(op, o) : Number(op.qty || 1),
         productType: f('productType'), doorType: f('doorType'),
         doorStyle: isMix(op, o) ? MIX_STYLE : f('doorStyle'),
         width: w === '' || w == null ? '' : (isNaN(w) ? String(w) : Number(w)),
@@ -5225,6 +5241,55 @@ const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST
    Save, Credit Card Fee, Final Price. Rows that are not on the sheet have
    names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
 const scLab = t => scOn(taxJob()) ? t + ' 5% (Status Card)' : t;
+/* 2.99.23, Andrew 20 Dec: the QuickBooks invoice of the signed contract, read
+   off the Pricing Sheet the same way the Contract to QuickBooks tool reads the
+   workbook (door lines by style, services, paint, handles, materials, closets).
+   Names are the sheet's own; the QuickBooks connection matches them to items.
+   Needs the calculator loaded and the job put in it (calcJob). */
+function qboInvoice(job){
+  const num = v => typeof v === 'number' && isFinite(v) ? v : 0, txt = v => typeof v === 'string' ? v.trim() : '';
+  const lines = [], doors = {}, handleStyle = {};
+  for(let r = 1; r <= 140; r++){
+    const a = cv('A' + r), st = txt(cv('F' + r)), q = cv('C' + r), pr = cv('S' + r);
+    if(typeof a === 'number' && st && typeof q === 'number' && q > 0 && typeof pr === 'number'){
+      const d = doors[st] = doors[st] || {qty:0, amt:0, product:txt(cv('D' + r)), type:txt(cv('E' + r))};
+      d.qty += q; d.amt += q * pr;
+      const ht = txt(cv('N' + r)), hs = txt(cv('O' + r));
+      if(ht && hs && !handleStyle[ht]) handleStyle[ht] = hs;
+    }
+  }
+  Object.keys(doors).forEach(st => { const d = doors[st];
+    lines.push({kind:'door', name:st, product:d.product, doorType:d.type, desc:st, qty:d.qty, rate:d.amt / d.qty}); });
+  for(let r = 46; r <= 48; r++){
+    const label = txt(cv('A' + r)), tot = num(cv('E' + r)), q = cv('C' + r), rate = cv('D' + r);
+    if(label && tot){ const clean = typeof q === 'number' && q > 0 && Math.abs(q - Math.round(q)) < 1e-9 && typeof rate === 'number';
+      lines.push(clean ? {kind:'svc', name:label, desc:label, qty:q, rate:r2(rate)} : {kind:'svc', name:label, desc:label, qty:1, rate:r2(tot)}); }
+  }
+  if(num(cv('E51'))) lines.push({kind:'svc', name:'Paint', desc:'Standard Paint', qty:num(cv('C51')), rate:r2(num(cv('D51')))});
+  if(num(cv('E52'))) lines.push({kind:'svc', name:'Paint-Glass', desc:'Paint-Glass/Mirror', qty:num(cv('C52')), rate:r2(num(cv('D52')))});
+  [[46, 'Passage'], [47, 'Privacy'], [48, 'Dummy']].forEach(([r, type]) => {
+    const tot = num(cv('P' + r)), qn = num(cv('O' + r));
+    if(tot && qn){ const style = handleStyle[type] || handleStyle.Passage || handleStyle.Privacy || handleStyle.Dummy || '';
+      lines.push({kind:'lever', name:style, desc:(style ? style + ' ' : '') + '(' + type + ')', qty:qn, rate:r2(tot / qn)}); }
+  });
+  [[49, 'Finger Pull', 'Finger Pull'], [52, 'Mag Catch', 'Mag Catch Upgrade'], [53, 'Hinge', 'Hinge']].forEach(([r, nm, desc]) => {
+    const tot = num(cv('P' + r)), qn = num(cv('O' + r));
+    if(tot && qn) lines.push({kind:'svc', name:nm, desc, qty:qn, rate:r2(tot / qn)}); });
+  for(let r = 46; r <= 57; r++){
+    const nm = txt(cv('F' + r)), tot = num(cv('L' + r));
+    if(!tot) continue;
+    if(tot < 0) lines.push({kind:'discount', name:'Discount', desc:nm || 'Discount', qty:1, rate:r2(tot)});
+    else { const q = num(cv('K' + r)) || 1; lines.push({kind:'mr', name:nm, desc:nm, qty:q, rate:r2(num(cv('J' + r)) || tot / q)}); }
+  }
+  if(num(cv('U46'))) lines.push({kind:'svc', name:'Closet', desc:'Closet, As Per Design.', qty:1, rate:r2(num(cv('U46')))});
+  // every line keeps its exact amount; the rate may run past the cent (11 doors at 133.2636)
+  lines.forEach(l => { l.amount = r2(l.qty * l.rate); l.rate = Math.round(l.rate * 1e5) / 1e5; });
+  const stt = isSaveTax(job.docType);
+  return {at:Date.now(), opt:(job.signed && job.signed.opt) || 'A', rev:(job.signed && job.signed.rev) || 0,
+    docType:job.docType || '', taxRate:taxRate(job), statusCard:scOn(job), saveTax:stt,
+    lines, beforePromo:stt ? sttSub() : null, sub:r2(num(cv('U51'))), tax:r2(num(cv('U52'))), fee:r2(num(cv('U53'))),
+    grand:r2(num(cv('U54'))), deposit:r2(num(cv('U56')))};
+}
 const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
   d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttSave()], fp:['Final Price', () => cv('U54')],
   sc:['Sales Tax', () => cv('U52')]};
@@ -8137,6 +8202,30 @@ async function sendToPortal(id){
       ? 'The dealer portal link is not set up yet. Run sold-jobs-to-portal.sql in Supabase.' : (e.message || 'Not sent'));
   }
 }
+/* 2.99.23: the invoice is read off the signed contract here, on the job, and
+   kept on the job (job.qboInvoice); the QuickBooks connection makes it. While
+   only the TEST company is connected it makes a sample there, numbered T and
+   the Access job number, to check before the real books. */
+async function sendToQbo(id){
+  if(!isAdmin()) return toast('Only an administrator can make a QuickBooks invoice');
+  const job = state.job && state.job.id === id ? state.job : null;
+  if(!job) return toast('Open the job first');
+  if(!job.signed || !job.signed.at) return toast('This job has no signed contract');
+  if(!signedOk(job)) return toast('Open Option ' + (job.signed.opt || 'A') + ', the signed one, first.');
+  if(!await sure({title:'Make the QuickBooks invoice?', what:'The signed contract for ' + (job.customer || 'this job') + ' goes into QuickBooks as an invoice.',
+    why:'While only the QuickBooks TEST company is connected, it goes there as a sample (numbered T and the Access job number). Your real books are not touched.',
+    final:'Open it on the QuickBooks Connection page in Tools afterwards.', go:'Make It', goClass:'btn-primary'})) return;
+  try{
+    await getCalc(); calcJob(job);
+    job.qboInvoice = qboInvoice(job);
+    await saveJob(job);
+    const r = await sb('/functions/v1/qbocallback', {method:'POST', headers:sbHeaders(true),
+      body:JSON.stringify({action:'test_retail', job_id:job.id})});
+    const out = await r.json().catch(() => ({}));
+    if(!r.ok || out.error || (out.run && out.run.error)) throw new Error(out.error || (out.run && out.run.error) || 'QuickBooks said no');
+    toast('Sample ' + ((out.run && out.run.result && out.run.result.doc) || '') + ' made in the QuickBooks TEST company. Open it on the QuickBooks Connection page in Tools.');
+  }catch(e){ toast(e.message || 'Not made'); }
+}
 async function accClick(d){
   if(!canLinkAccess()) return toast('Only office staff or an administrator can link jobs to Access');
   if(d.accshow !== undefined){ state.jf.status = '_unlinked'; state.jfOpen = true; return render(); }
@@ -8338,6 +8427,7 @@ function renderJob(){
          '<span>' + esc([docAddress(job), job.condo ? 'Condo' : '', job.phone, job.email, SB ? accText(accRow(job)) : '']
            .filter(Boolean).join('  \u00b7  ')) + '</span></div>' +
          toPortalBtn(job, accRow(job)) +                    // 2.99.1: on the folded line too
+         toQboBtn(job, accRow(job)) +
          '<button class="btn btn-ghost btn-sm" data-custopen="1">Edit customer</button></div>';
   } else {
   h += '<div class="card jobcard"><div class="card-body" style="border-top:0;padding-top:8px">';
@@ -8354,7 +8444,7 @@ function renderJob(){
          (canLinkAccess() && needsLink(a) && a.accFlag ? '<small>' + esc(a.accFlag) + '</small>' : '') +
          /* 2.99: a sold job goes to the dealer portal by itself within the hour;
             an administrator can send one now, or one sold before 2.99 */
-         toPortalBtn(job, a) +
+         toPortalBtn(job, a) + toQboBtn(job, a) +
          '</div></div>';
   }
   JOBFIELDS.forEach(f => {
@@ -8655,7 +8745,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['toportal','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','toqbo','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8715,6 +8805,7 @@ document.addEventListener('click', async e => {
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
+  if(d.toqbo){ e.stopImmediatePropagation(); return sendToQbo(d.toqbo); }            // 2.99.23
   if(d.review !== undefined){
     // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
     const op = job && qtyMissing(job);
@@ -10559,6 +10650,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.21 · 19 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.23 · 20 Dec 2026</div>
 </body>
 </html>

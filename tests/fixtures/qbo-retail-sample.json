@@ -1,0 +1,86 @@
+{
+ "job_id": "axa77969f846",
+ "invoice": {
+  "at": 1797801519467,
+  "opt": "A",
+  "rev": 0,
+  "docType": "Sales Contract - Cash Save the Tax",
+  "taxRate": 0.13,
+  "statusCard": false,
+  "saveTax": true,
+  "lines": [
+   {
+    "kind": "door",
+    "name": "Whitman",
+    "product": "1.375 Hollow",
+    "doorType": "Double Swing AST",
+    "desc": "Whitman",
+    "qty": 11,
+    "rate": 133.264,
+    "amount": 1465.9
+   },
+   {
+    "kind": "svc",
+    "name": "Installation",
+    "desc": "Installation",
+    "qty": 11,
+    "rate": 249,
+    "amount": 2739
+   },
+   {
+    "kind": "svc",
+    "name": "Paint",
+    "desc": "Standard Paint",
+    "qty": 11,
+    "rate": 159,
+    "amount": 1749
+   },
+   {
+    "kind": "svc",
+    "name": "Hinge",
+    "desc": "Hinge",
+    "qty": 11,
+    "rate": 20,
+    "amount": 220
+   },
+   {
+    "kind": "mr",
+    "name": "Astragal & Flush Bolt",
+    "desc": "Astragal & Flush Bolt",
+    "qty": 1,
+    "rate": 185,
+    "amount": 185
+   },
+   {
+    "kind": "mr",
+    "name": "Re-Stile",
+    "desc": "Re-Stile",
+    "qty": 1,
+    "rate": 75,
+    "amount": 75
+   },
+   {
+    "kind": "mr",
+    "name": "Customer SPLY Hardware",
+    "desc": "Customer SPLY Hardware",
+    "qty": 11,
+    "rate": 25,
+    "amount": 275
+   },
+   {
+    "kind": "discount",
+    "name": "Discount",
+    "desc": "Discount",
+    "qty": 1,
+    "rate": -408.9,
+    "amount": -408.9
+   }
+  ],
+  "beforePromo": 6300,
+  "sub": 5575.22,
+  "tax": 724.78,
+  "fee": 0,
+  "grand": 6300,
+  "deposit": 3150
+ }
+}

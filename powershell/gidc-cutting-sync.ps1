@@ -24,6 +24,9 @@
 #      Every change is logged (C:\GIDC\cutting\access-writes.csv) with the
 #      old value, so it can be put back.
 #
+#  20 Dec 2026: it also writes the door paint colour signed for at the
+#  paint sign off (Final Measure, on site or by email), see Write-Paint.
+#
 #  WHAT IT WRITES, AND ONLY THIS
 #    DoorOrders.DoorProductionStatusID of one door line becomes Cut, when
 #    every door (panel) on that line has been scanned, and only if the line
@@ -63,6 +66,7 @@ param(
   [string] $TestDatabase = "",       # write (and read) this COPY of Access instead
   [string] $ScanFile = "",
   [string] $StatusFile = "",         # test: write the Finishing/Packing targets in this file, report nothing
+  [string] $PaintFile = "",          # test: write the paint colours in this file, report nothing
   [int] $TestPauseSeconds = 0,       # test only: wait inside the transaction (to kill the program there)           # test: write the scans in this file, report nothing to Supabase
   [int] $FolderMinutes = 10,
   [switch] $Once,
@@ -219,6 +223,7 @@ function Read-Snapshot {
 
   $out = New-Object System.Collections.ArrayList
   $files = @{}
+  $soonFrom = (Get-Date).Date.AddDays(-7).ToString("yyyy-MM-dd"); $soonTo = (Get-Date).Date.AddDays(14).ToString("yyyy-MM-dd")
   foreach ($oid in ($cut.Keys | Sort-Object)) {
     $o = $orders[$oid]; if (-not $o) { continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
@@ -226,10 +231,21 @@ function Read-Snapshot {
     # Looking through the job folders is the slow part of a read (about a
     # minute and a half for 78 orders on the first dry run, 18 Dec), so each
     # order's folder and drawings are looked up again only every
-    # $FolderMinutes minutes. A new drawing shows up within that time.
+    # $FolderMinutes minutes.
     $ck = "$oid|$last|$first|$($o['SalesDate'])"
     $c = $script:folderCache[$ck]
-    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) {
+      $folder = $c.folder; $pdfs = $c.pdfs
+      # Andrew 21 Dec: the screen must have the newest PDFs. Finding the job
+      # folder is the slow part; once it is known, the PDFs in it are listed
+      # again on every read for orders cut from a week ago to two weeks ahead,
+      # so a replaced drawing goes up on the next read, not in ten minutes.
+      if ($folder -and $cut[$oid] -ge $soonFrom -and $cut[$oid] -le $soonTo) {
+        $tf = Get-Date
+        $pdfs = Find-Drawings $folder; $c.pdfs = $pdfs
+        $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+      }
+    }
     else {
       $tf = Get-Date
       try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
@@ -517,6 +533,116 @@ function Write-Statuses($lines) {
   return $send.Count
 }
 
+# ---- 20 Dec: door paint colours from the paint sign off --------------------
+# Andrew, 20 Dec 2026: the paint colour signed for, at the house or by email
+# (sql/paint-signoff.sql), goes into Access by itself. Written the way the
+# door statuses are: downloaded to a file here first, then Access opened by
+# its LOCAL path and written in one transaction, with the hourly backup
+# copy and the change log. Only DoorOrders.DoorPaintColourID,
+# DoorPaintColourName (and DoorPaintColourCode where Access has it) of the
+# order's interior door lines, matched by door number, are written. A door
+# number Access cannot hold (12A) or a job not in Access yet is reported and
+# left: the colour then travels with the order when it is entered.
+$PaintCodes = @{ "extrawhite" = "SW 7006"; "purewhite" = "SW 7005"; "alabaster" = "SW 7008"; "pearlywhite" = "SW 7009"; "chantillylace" = "OC-65" }
+$PaintAlias = @{ "pearlywhite" = "pearly"; "chantillylace" = "chantilly" }
+function LooseP($v) { return ((Str $v).ToLowerInvariant() -replace '[^a-z0-9]', '') }
+function Write-Paint($writes) {
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
+  $file = Join-Path $in ("paint-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((ConvertTo-Json -InputObject @($writes) -Depth 8))
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The paint file did not read back whole: $file" }
+  $writes = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })
+  if ($NoWrite) { Say "Paint colours waiting ($($writes.Count) orders), not written: -NoWrite" "Yellow"; return 0 }
+  if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
+
+  $results = New-Object System.Collections.ArrayList
+  $logRows = @()
+  $cn = Open-Db $WriteDatabase -Write
+  try {
+    # the colour list: by name, interior doors (product type 1) where the list says
+    $colours = Rows $cn "select * from def_DoorColours"
+    $byName = @{}; $custom = 0
+    foreach ($c in $colours) {
+      $pt = if ($c.ContainsKey("DoorProductTypeID") -and -not (Blank $c["DoorProductTypeID"])) { [int]$c["DoorProductTypeID"] } else { 1 }
+      if ($pt -ne 1) { continue }
+      $k = LooseP $c["DoorColourName"]; if ($k -and -not $byName.ContainsKey($k)) { $byName[$k] = $c }
+      if ($k -eq "customcolour" -or $k -eq "customcolor") { $custom = [int]$c["DoorColourID"] }
+    }
+    $hasCode = $null
+    foreach ($w in $writes) {
+      $res = @{ id = [long]$w.id; state = "done"; note = ""; lines = @() }
+      $no = Str $w.order_no
+      if ($no -notmatch '^\d+$') { $res.state = "error"; $res.note = "Access job number '$no' is not a number"; [void]$results.Add($res); continue }
+      $ord = Rows $cn "select OrderID from Orders where OrderNo = $no"
+      if (-not $ord.Count) { $res.note = "Job $no is not in Access yet: the colour goes in with the order"; [void]$results.Add($res); continue }
+      $oid = [int]$ord[0]["OrderID"]
+      $have = Rows $cn "select * from DoorOrders where OrderID = $oid"
+      if ($null -eq $hasCode) { $hasCode = ($have.Count -and $have[0].ContainsKey("DoorPaintColourCode")) }
+      $todo = @()
+      $lines = @()
+      foreach ($l in @($w.lines)) {
+        $op = Str $l.opening
+        $want = Str $l.colour
+        if ($op -notmatch '^\d+$') { $lines += @{ opening = $op; state = "skipped"; note = "Access door numbers are whole numbers" }; continue }
+        $hits = @($have | Where-Object { -not (Blank $_["DoorOpeningNumber"]) -and [int]$_["DoorOpeningNumber"] -eq [int]$op -and
+                                          ((Blank $_["DoorProductTypeID"]) -or [int]$_["DoorProductTypeID"] -eq 1) })
+        if (-not $hits.Count) { $lines += @{ opening = $op; state = "skipped"; note = "no interior door $op on job $no" }; continue }
+        $k = LooseP $want
+        if ($k -eq "stdwhite") { $id = 0; $name = $null; $code = $null }   # Andrew 19 Dec: STD White = not chosen, blank
+        else {
+          $hit = $byName[$k]; if (-not $hit -and $PaintAlias.ContainsKey($k)) { $hit = $byName[$PaintAlias[$k]] }
+          if ($hit) { $id = [int]$hit["DoorColourID"]; $name = Str $hit["DoorColourName"]; $code = $null }
+          else { $id = $custom; $name = $want; $code = $(if ($PaintCodes.ContainsKey($k)) { $PaintCodes[$k] } else { $null }) }
+        }
+        foreach ($h in $hits) {
+          $same = ([int](Num $h["DoorPaintColourID"]) -eq $id) -and ((Str $h["DoorPaintColourName"]) -eq (Str $name))
+          if ($same) { $lines += @{ opening = $op; line = [int]$h["DoorOrderID"]; state = "nothing"; note = "already $want" }; continue }
+          $todo += @{ line = [int]$h["DoorOrderID"]; opening = $op; id = $id; name = $name; code = $code; was = (Str $h["DoorPaintColourName"]); want = $want }
+        }
+      }
+      if ($todo.Count) {
+        Backup-Today
+        $cn.BeginTrans() | Out-Null
+        try {
+          foreach ($t in $todo) {
+            $nm = if ($null -eq $t.name) { "Null" } else { "'" + ($t.name -replace "'", "''") + "'" }
+            $cd = if ($null -eq $t.code) { "Null" } else { "'" + ($t.code -replace "'", "''") + "'" }
+            $set = "DoorPaintColourID = $([int]$t.id), DoorPaintColourName = $nm" + $(if ($hasCode) { ", DoorPaintColourCode = $cd" } else { "" })
+            [void]$cn.Execute("update DoorOrders set $set where DoorOrderID = $($t.line) and OrderID = $oid")
+            $chk = Rows $cn "select DoorPaintColourID as I, DoorPaintColourName as N from DoorOrders where DoorOrderID = $($t.line)"
+            if (-not $chk.Count -or [int](Num $chk[0]["I"]) -ne [int]$t.id -or (Str $chk[0]["N"]) -ne (Str $t.name)) { throw "Read back failed on door line $($t.line)" }
+          }
+          $cn.CommitTrans() | Out-Null
+        } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; $res.state = "error"; $res.note = "Nothing written on job ${no}: $($_.Exception.Message)"; $todo = @() }
+        foreach ($t in $todo) {
+          $lines += @{ opening = $t.opening; line = $t.line; state = "written"; note = "$($t.was) to $($t.want)" }
+          $logRows += ('{0},paint,{1},"{2}","{3}",job {4}' -f (Get-Date).ToString("s"), $t.line, ($t.was -replace '"', "'"), ($t.want -replace '"', "'"), $no)
+        }
+      }
+      $res.lines = $lines
+      if (-not $res.note) {
+        $wr = @($lines | Where-Object { $_.state -eq "written" })
+        $res.note = $(if ($wr.Count) { "Access job ${no}: " + (($wr | ForEach-Object { "door $($_.opening) $($_.note)" }) -join "; ") } else { "Access job $no already shows these colours" })
+        $sk = @($lines | Where-Object { $_.state -eq "skipped" }); if ($sk.Count) { $res.note += "; not written: " + (($sk | ForEach-Object { "door $($_.opening) ($($_.note))" }) -join "; ") }
+      }
+      [void]$results.Add($res)
+    }
+  } finally { $cn.Close() }
+  if ($logRows.Count) {
+    $csv = Join-Path $WorkDir "access-writes.csv"
+    if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
+    Add-Content -LiteralPath $csv -Value $logRows
+  }
+  if ($PaintFile) { foreach ($r in $results) { Say ("  write {0}: {1}, {2}" -f $r.id, $r.state, $r.note) "Green" } }
+  else { [void](Api @{ action = "paint_report"; results = @($results) }) }
+  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
+  return $results.Count
+}
+
 # ---- the loop ----------------------------------------------------------------------------
 function Run {
   if (-not $Key -and -not $dry) { throw "No GIDC_KPI_KEY on this machine." }
@@ -559,6 +685,10 @@ function Run {
           $sp = Api @{ action = "status_pending" }
           $todoLines = @($sp.lines | Where-Object { $_ })
           if ($todoLines.Count) { $n = Write-Statuses $todoLines; if ($n) { Log "door statuses dealt with: $n" } }
+          # 20 Dec: paint colours from the paint sign off
+          $pp = Api @{ action = "paint_pending" }
+          $pw = @($pp.writes | Where-Object { $_ })
+          if ($pw.Count) { $n = Write-Paint $pw; if ($n) { Log "paint colours dealt with: $n" } }
         }
         if (((Get-Date) - $lastBeat).TotalMinutes -ge 3) { [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date }
       }
@@ -572,7 +702,12 @@ function Run {
   }
 }
 
-if ($StatusFile) {
+if ($PaintFile) {
+  if (-not $TestDatabase) { throw "-PaintFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Paint @(Get-Content -LiteralPath $PaintFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n orders dealt with on the copy" "Cyan"
+} elseif ($StatusFile) {
   if (-not $TestDatabase) { throw "-StatusFile only with -TestDatabase (a copy of Access)" }
   if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
   $n = Write-Statuses @(Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
