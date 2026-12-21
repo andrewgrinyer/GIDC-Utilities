@@ -1064,7 +1064,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.47 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.48 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -3462,6 +3462,17 @@ function outOfStep(r){
   return out.length ? out.join(" and the ") : "";
 }
 
+/* 2.48, Andrew 21 Dec (CLE Clark, opening 14 ordered 1.75 Thick, Proliner
+   1.375): the slab thickness in the Proliner .xml has to match the thickness
+   ordered, or the order cannot be submitted. Empty when they agree or when
+   there is nothing to compare (no .xml thickness, or no number in the order). */
+function thickOff(r){
+  const ord = r && r.productType ? parseFloat(r.productType) : NaN;
+  if(!r || !isFinite(ord) || r.xmlThick == null || !isFinite(Number(r.xmlThick))) return "";
+  return Math.round(ord * 1000) === Math.round(Number(r.xmlThick) * 1000) ? ""
+    : "ordered " + ord + '" thick where the Proliner slab is ' + Number(r.xmlThick) + '" thick';
+}
+
 /* WHAT THE PROLINER GIVES US
  *
  * The coordinates in the file are cutting dimensions for the door, not the
@@ -3799,10 +3810,9 @@ function checks(r){
                    (r.doorType || "") + '", not ' + qty);
 
   /* thickness: what was ordered against what was measured */
-  const ordThick = r.productType ? parseFloat(r.productType) : null;
-  const thickMismatch = ordThick != null && isFinite(ordThick) && r.xmlThick != null &&
-    Math.round(ordThick * 1000) !== Math.round(r.xmlThick * 1000);
-  if(thickMismatch) red("Thickness ordered " + ordThick + '" but measured ' + r.xmlThick + '"');
+  const thickMismatch = !!thickOff(r);
+  if(thickMismatch) red("Thickness ordered " + parseFloat(r.productType) + '" but the Proliner slab is ' +
+                        r.xmlThick + '". The order cannot be submitted until they match');
 
   /* THE ORDER AGAINST THE TWO DOOR SIZES THE MACHINE GIVES
    *
@@ -8843,6 +8853,20 @@ function renderOrder(){
       : '<div class="note warn"><b>The Proliner PRLD file is missing.</b> This order ' +
         "has a Proliner .xml, so its .prld file has to go with it. Use the PRLD file " +
         "button to add it. Until then the order cannot be submitted.</div>");
+  /* 2.48: the thickness ordered against the slab thickness in the Proliner */
+  const offThick = rows.filter(r => thickOff(r));
+  if(offThick.length){
+    h += '<div class="note err"><b>' + offThick.length + " line" +
+      (offThick.length === 1 ? " is" : "s are") +
+      " ordered in a different thickness from the slab in the Proliner.</b> " +
+      "Either change the thickness on the order, or change the slab in the Proliner " +
+      "and upload the .xml (and its .prld) again. Until they match the order cannot be submitted." +
+      '<div class="offlist">' + offThick.slice(0, 6).map(r =>
+        "<span>" + esc("Opening " + (r.opening || "?") + (r.location ? " (" + r.location + ")" : "")) +
+        ": " + esc(thickOff(r)) + "</span>").join("") +
+      (offThick.length > 6 ? "<span>and " + (offThick.length - 6) + " more</span>" : "") +
+      "</div></div>";
+  }
   if(offStep.length){
     h += '<div class="note warn"><b>' + offStep.length + " line" +
       (offStep.length === 1 ? " does" : "s do") +
@@ -9196,7 +9220,7 @@ function renderOrder(){
     const tabs = [["all", "All lines", rows.length],
                   ["flags", "Needs a look", needsEye + advisory],
                   /* the slab the measurer keyed in against what is on order */
-                  ["slab", "Proliner mismatch", rows.filter(r => outOfStep(r)).length],
+                  ["slab", "Proliner mismatch", rows.filter(r => outOfStep(r) || thickOff(r)).length],
                   ["swing", "Swing doors", rows.filter(r => /swing|pivot/i.test(r.doorType||"")).length]];
     h += '<div class="tabs">' + tabs.map(t =>
       '<button class="tab' + (state.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '">' +
@@ -9282,7 +9306,7 @@ function renderOrder(){
     rows.forEach((r, i) => {
       const c = chk[i];
       if(state.tab === "flags" && !c.any) return;
-      if(state.tab === "slab"  && !outOfStep(r)) return;
+      if(state.tab === "slab"  && !outOfStep(r) && !thickOff(r)) return;
       if(state.tab === "swing" && !/swing|pivot/i.test(r.doorType || "")) return;
       shown++;
       const prob = sizeProblem(r);
@@ -12251,6 +12275,13 @@ async function saveOrder(status){
       return toast(off.length + (off.length === 1 ? " line does" : " lines do") +
         " not match the slab in the Proliner. Change the blank door size in the " +
         "Proliner to match and upload the file again before submitting.");
+    /* 2.48, Andrew 21 Dec: a hard stop, not a warning to click past */
+    const thin = (o.form.rows || []).filter(r => thickOff(r));
+    if(thin.length)
+      return toast(thin.length + (thin.length === 1 ? " line is" : " lines are") +
+        " ordered in a different thickness from the slab in the Proliner (opening" +
+        (thin.length === 1 ? " " : "s ") + thin.map(r => r.opening || "?").join(", ") +
+        "). Make them match before submitting.");
     if(prldGap(o))
       return toast((prldStale(o)
         ? "A revised Proliner .xml was uploaded, so the revised .prld file is needed too. "
