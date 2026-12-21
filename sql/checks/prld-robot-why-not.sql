@@ -8,7 +8,8 @@ select o.order_ref, o.customer_name, o.status, o.access_order_no, o.access_order
        (select jsonb_agg(jsonb_build_object('stage', r.stage, 'ok', r.ok))
           from public.prld_robot_runs r where r.order_id = o.id) as runs
   from public.dealer_orders o
- where o.updated_at > now() - interval '5 days'
-    or o.access_order_no in ('5310','5311')
- order by o.updated_at desc
- limit 40;
+ where o.order_ref ilike any (array['%clark%','%rickles%']) or o.customer_name ilike any (array['%clark%','%rickles%'])
+    or o.access_order_no::text in ('5308','5309','5310','5311','5312','5313','5314')
+    or o.status in ('doors_ordered','under_review')
+ order by o.access_order_no desc nulls first
+ limit 60;
