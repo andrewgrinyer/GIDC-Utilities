@@ -53,16 +53,20 @@ try {
   $acc.OpenCurrentDatabase($out, $true)
   if ($hasAutoExec) { $acc.DoCmd.Rename("AutoExec_gidcoff", 4, "AutoExec") }   # 4 = acMacro
   "IsCompiled before: $($acc.IsCompiled)"
-  $proj = $acc.VBE.ActiveVBProject
-  function Dump($proj) { $h = [ordered]@{}; foreach ($c in @($proj.VBComponents)) { $m = $c.CodeModule; $n = $m.CountOfLines; $h[$c.Name] = $(if ($n -gt 0) { $m.Lines(1, $n) } else { "" }) }; $h }
+  $proj = G (G $acc "VBE") "ActiveVBProject"
+  # VBIDE objects need late bound calls from PowerShell
+  function G($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
+  function M($o, $n, $a = @()) { [System.__ComObject].InvokeMember($n, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
+  function Comps($proj) { $cs = G $proj "VBComponents"; $n = [int](G $cs "Count"); for ($i = 1; $i -le $n; $i++) { M $cs "Item" @($i) } }
+  function Dump($proj) { $h = [ordered]@{}; foreach ($c in @(Comps $proj)) { $m = G $c "CodeModule"; $n = [int](G $m "CountOfLines"); $h[[string](G $c "Name")] = $(if ($n -gt 0) { [string](G $m "Lines" @(1, $n)) } else { "" }) }; $h }
   $b = Dump $proj
   "Modules: $($b.Count)"
   $hits = @()
-  foreach ($c in @($proj.VBComponents)) {
-    $m = $c.CodeModule
-    for ($i = 1; $i -le $m.CountOfLines; $i++) {
-      $l = $m.Lines($i, 1)
-      if ($l -match [regex]::Escape($Old)) { $hits += [pscustomobject]@{ Comp = $c.Name; Line = $i; Text = $l; Mod = $m } }
+  foreach ($c in @(Comps $proj)) {
+    $m = G $c "CodeModule"; $cn = [string](G $c "Name"); $cnt = [int](G $m "CountOfLines")
+    for ($i = 1; $i -le $cnt; $i++) {
+      $l = [string](G $m "Lines" @($i, 1))
+      if ($l -match [regex]::Escape($Old)) { $hits += [pscustomobject]@{ Comp = $cn; Line = $i; Text = $l; Mod = $m } }
     }
   }
   $hits | ForEach-Object { "Found  [$($_.Comp)] line $($_.Line): $($_.Text.Trim())" }
@@ -70,7 +74,7 @@ try {
   if ($live.Count -ne 1) { throw "Expected exactly one active sMailToAddress line with $Old, found $($live.Count). Nothing saved." }
   $h = $live[0]
   $newText = $h.Text.Replace($Old, $New)
-  $h.Mod.ReplaceLine($h.Line, $newText)
+  M $h.Mod "ReplaceLine" @($h.Line, $newText) | Out-Null
   "Changed [$($h.Comp)] line $($h.Line) to: $($newText.Trim())"
   $acc.RunCommand(126)   # acCmdCompileAndSaveAllModules
   "IsCompiled after: $($acc.IsCompiled)"
