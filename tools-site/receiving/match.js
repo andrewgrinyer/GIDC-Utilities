@@ -103,6 +103,8 @@
       out.style = u.slice(0, g.index).replace(/^\s*\d{6,}\w*\s+/, '').replace(/\s+/g, ' ').trim();
       return out;
     }
+    // Andrew 21 Dec (slip 35710, Lincoln Park): sizes in inches carry inch marks, 22" x 80"
+    u = u.replace(/(\d)\s*(?:["\u201c\u201d\u2033]|['\u2018\u2019`]{2})+(?=\s|X|$)/g, '$1 ');
     var m = /(\d+(?:[-\s]\d+\/\d+)?|\d*\.\d+)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)\s*X\s*(\d{1,2}\/\d{1,2}|\d+(?:\.\d+)?(?:[-\s]\d+\/\d+)?)/.exec(u);
     var rest = u;
     if (m) {
@@ -265,6 +267,8 @@
     if (!out.po) raw.forEach(function (l, i) { if (!out.po && i > 0 && /P\s*\.?\s*O\s*\.?\s*No/i.test(raw[i - 1]) && l.trim()) out.po = l.trim().replace(/\s{2,}/g, ' '); });
     raw.forEach(function (l) {
       var t = l.replace(/^[^0-9A-Za-z]+/, '');
+      // a mark in the margin read as letters before the quantity: "NW o2      Door 1-3/8 ..."
+      t = t.replace(/^[^0-9]{1,6}(\d{1,3}\s{2,}(?=door\b))/i, '$1');
       var r = /^(\d{1,3})\s+(.*?\S)\s{2,}(\d{1,3})\s*$/.exec(t) || /^(\d{1,3})\s+(.*?[A-Za-z#].*?\S)\s+(\d{1,3})\s*$/.exec(t);
       if (r && parseDesc(r[2]).door) { out.lines.push({ ordered: +r[1], invoiced: +r[3], description: r[2].replace(/\s{2,}/g, ' ') }); return; }
       r = /^(\d{1,3})\s+(.*\S)\s*$/.exec(t);
