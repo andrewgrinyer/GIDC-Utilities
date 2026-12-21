@@ -502,9 +502,15 @@ function astragalBar(l, value){
 
 /* the Prodim PDF: fetched with the signed in session, drawn with pdf.js; the
    Astragal value read from its text; the page for this door (Active/Passive) */
+/* Andrew 21 Dec: always the newest PDF. A drawing used to be kept by its name
+   for as long as the page stayed open, so a replaced one never showed. It is
+   now kept by its name AND its fingerprint (cut_files.sha), and asked for past
+   every browser and network copy. */
 function getPdf(path){
-  if (state.pdf[path]) return state.pdf[path];
-  state.pdf[path] = api('/storage/v1/object/authenticated/cut-drawings/' + path.split('/').map(encodeURIComponent).join('/'))
+  var sha = state.files[path] || '', had = state.pdf[path];
+  if (had && had.sha === sha) return had.got;
+  var mine = state.pdf[path] = { sha: sha, got: null };
+  mine.got = api('/storage/v1/object/authenticated/cut-drawings/' + path.split('/').map(encodeURIComponent).join('/') + '?v=' + encodeURIComponent(sha), { cache: 'no-store' })
     .then(function(r){ if (!r.ok) throw new Error('Could not open the drawing'); return r.arrayBuffer(); })
     .then(function(buf){ return pdfjsLib.getDocument({ data: buf }).promise; })
     .then(function(doc){
@@ -517,11 +523,13 @@ function getPdf(path){
           return { doc: doc, texts: texts, astragal: ast };
         });
     });
-  state.pdf[path].catch(function(){ delete state.pdf[path]; });
-  return state.pdf[path];
+  mine.got.catch(function(){ if (state.pdf[path] === mine) delete state.pdf[path]; });
+  return mine.got;
 }
 function showPdf(side, path, l, it){
+  var sig = state.dsig[side];   // a slow older drawing never lands on top of a newer one
   getPdf(path).then(function(p){
+    if (state.dsig[side] !== sig) return;
     var want = it.panel && inList(DOUBLE, l.type_id) ? (it.panel.active ? /\(\s*Active\s*\)/i : /\(\s*Passive\s*\)/i) : null;
     var pick = state.page[side] && state.page[side].key === it.key ? state.page[side].n : null;
     if (!pick && want) p.texts.forEach(function(t){ if (!pick && want.test(t.text)) pick = t.n; });
@@ -541,10 +549,11 @@ function showPdf(side, path, l, it){
       var v2 = page.getViewport({ scale: scale }), c = document.createElement('canvas');
       c.width = v2.width; c.height = v2.height;
       return page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function(){
+        if (state.dsig[side] !== sig) return;
         var out = cropProject(c, v2, (p.texts[pick - 1] || {}).items || []);
         holder.innerHTML = ''; holder.style.aspectRatio = out.width + ' / ' + out.height; holder.appendChild(out); });
     });
-  }).catch(function(e){ var holder = document.getElementById('sheet' + side); if (holder) holder.innerHTML = '<div class="blank">' + esc(e.message) + '</div>'; });
+  }).catch(function(e){ if (state.dsig[side] !== sig) return; var holder = document.getElementById('sheet' + side); if (holder) holder.innerHTML = '<div class="blank">' + esc(e.message) + '</div>'; });
 }
 
 /* Andrew 18 Dec: cut out the project details between "Prj. Name" and

@@ -29,6 +29,13 @@
 --                         when, and what the server wrote.
 --    recv_panels          one row per door received (a door is received once).
 --    recv_backorders      doors matched to a slip but back ordered.
+--    recv_damaged         doors that arrived damaged (Andrew 20 Dec: Damaged
+--                         button per door; the door line goes to QC Failed in
+--                         Access, an email goes to Ashley and Andrew, photos
+--                         go to CompanyCam). The replacement is received later
+--                         like any door.
+--    recv_ccam            the CompanyCam project used for an Access order.
+--    recv_photos          every damage photo sent to CompanyCam.
 --    recv_receive()       the Receive button.
 --    recv_undo()          take a slip back while the server has not written it.
 --    recv_load(), recv_pending(), recv_report()   server only.
@@ -108,6 +115,38 @@ create table if not exists public.recv_backorders (
   primary key (slip_id, panel_id)
 );
 
+create table if not exists public.recv_damaged (
+  slip_id         bigint not null references public.recv_slips (id) on delete cascade,
+  panel_id        integer not null,
+  door_order_id   integer not null,
+  access_order_id integer not null,
+  door            text,                         -- "Door 3A"
+  description     text,                         -- the slip line
+  note            text,                         -- what staff typed
+  primary key (slip_id, panel_id)
+);
+alter table public.recv_slips add column if not exists damaged integer not null default 0;
+alter table public.recv_slips add column if not exists emailed_at timestamptz;
+
+create table if not exists public.recv_ccam (
+  access_order_id integer primary key,
+  project_id      text not null,
+  project_url     text,
+  how             text,
+  made_at         timestamptz not null default now()
+);
+create table if not exists public.recv_photos (
+  id              bigserial primary key,
+  access_order_id integer not null,
+  panel_id        integer,
+  door            text,
+  note            text,
+  cc_project      text,
+  cc_photo        text,
+  taken_by        uuid,
+  taken_at        timestamptz not null default now()
+);
+
 -- what the server last wrote on each door line and order (so a second slip
 -- or a re-run never writes twice)
 create table if not exists public.recv_writes (
@@ -125,6 +164,16 @@ alter table public.recv_slips      enable row level security;
 alter table public.recv_panels     enable row level security;
 alter table public.recv_backorders enable row level security;
 alter table public.recv_writes     enable row level security;
+alter table public.recv_damaged    enable row level security;
+alter table public.recv_ccam       enable row level security;
+alter table public.recv_photos     enable row level security;
+revoke all on public.recv_damaged, public.recv_ccam, public.recv_photos from anon, authenticated;
+grant select on public.recv_damaged, public.recv_photos to authenticated;
+do $$ begin execute 'revoke all on sequence public.recv_photos_id_seq from anon, authenticated'; end $$;
+drop policy if exists recv_damaged_read on public.recv_damaged;
+create policy recv_damaged_read on public.recv_damaged for select to authenticated using (public.can_use_receiving());
+drop policy if exists recv_photos_read on public.recv_photos;
+create policy recv_photos_read on public.recv_photos for select to authenticated using (public.can_use_receiving());
 revoke all on public.recv_state, public.recv_orders, public.recv_slips, public.recv_panels,
               public.recv_backorders, public.recv_writes from anon, authenticated;
 grant select on public.recv_state, public.recv_orders, public.recv_slips, public.recv_panels,
@@ -151,15 +200,20 @@ insert into storage.buckets (id, name, public) values ('recv-slips', 'recv-slips
 --  p_slip    { supplier, slip_no, slip_date, po, photo, read, lines }
 --  p_panels  the doors received (DoorOrderPanelIDs)
 --  p_back    the doors back ordered [{ panel, description }]
+--  p_damaged the doors that arrived damaged [{ panel, door, description, note }]
+--            (Andrew 20 Dec: their door line goes to QC Failed in Access)
 -- ---------------------------------------------------------------------
-create or replace function public.recv_receive(p_order integer, p_slip jsonb, p_panels integer[], p_back jsonb default '[]'::jsonb)
+drop function if exists public.recv_receive(integer, jsonb, integer[], jsonb);
+create or replace function public.recv_receive(p_order integer, p_slip jsonb, p_panels integer[], p_back jsonb default '[]'::jsonb,
+                                               p_damaged jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare o recv_orders; sid bigint; who text; n int := 0; already int := 0; nb int := 0; pid int; lid int; b jsonb;
+declare o recv_orders; sid bigint; who text; n int := 0; already int := 0; nb int := 0; nd int := 0; pid int; lid int; b jsonb;
 begin
   if not can_use_receiving() then raise exception 'Receiving is for admin and shop logins only.'; end if;
   select * into o from recv_orders where access_order_id = p_order;
   if not found then raise exception 'Order % is not on the open order list.', p_order; end if;
-  if coalesce(cardinality(p_panels), 0) = 0 and jsonb_array_length(coalesce(p_back, '[]'::jsonb)) = 0 then
+  if coalesce(cardinality(p_panels), 0) = 0 and jsonb_array_length(coalesce(p_back, '[]'::jsonb)) = 0
+     and jsonb_array_length(coalesce(p_damaged, '[]'::jsonb)) = 0 then
     raise exception 'No doors picked.';
   end if;
   select coalesce(nullif(name, ''), email) into who from profiles where id = auth.uid();
@@ -190,12 +244,24 @@ begin
     nb := nb + 1;
   end loop;
 
-  update recv_slips set received = n, backordered = nb,
-         state = case when n = 0 then 'nothing' else 'new' end,
-         note = case when n = 0 then 'Nothing new: every door picked was already received' end
+  for b in select * from jsonb_array_elements(coalesce(p_damaged, '[]'::jsonb)) loop
+    pid := (b->>'panel')::int; lid := null;
+    select (l->>'id')::int into lid
+      from jsonb_array_elements(o.lines) l, jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb)) p
+     where (p->>'id')::int = pid limit 1;
+    if lid is null then raise exception 'Door % is not on order %.', pid, o.order_no; end if;
+    if exists (select 1 from recv_panels where panel_id = pid) then continue; end if;   -- received before: not this slip's door
+    insert into recv_damaged (slip_id, panel_id, door_order_id, access_order_id, door, description, note)
+    values (sid, pid, lid, p_order, left(b->>'door', 40), left(b->>'description', 200), left(b->>'note', 500)) on conflict do nothing;
+    nd := nd + 1;
+  end loop;
+
+  update recv_slips set received = n, backordered = nb, damaged = nd,
+         state = case when n = 0 and nd = 0 then 'nothing' else 'new' end,
+         note = case when n = 0 and nd = 0 then 'Nothing new: every door picked was already received' end
    where id = sid;
   update recv_state set revision = revision + 1, changed_at = now() where id = 1;
-  return jsonb_build_object('slip', sid, 'received', n, 'already', already, 'backordered', nb);
+  return jsonb_build_object('slip', sid, 'received', n, 'already', already, 'backordered', nb, 'damaged', nd);
 end $$;
 
 -- take a slip back, only while the server has not written it into Access
@@ -211,6 +277,7 @@ begin
   end if;
   delete from recv_panels where slip_id = p_slip;
   delete from recv_backorders where slip_id = p_slip;
+  delete from recv_damaged where slip_id = p_slip;
   update recv_slips set state = 'undone', note = 'Taken back', written_at = now() where id = p_slip;
   update recv_state set revision = revision + 1, changed_at = now() where id = 1;
   return jsonb_build_object('message', 'Taken back. Nothing was written into Access.');
@@ -241,6 +308,8 @@ end $$;
 
 -- the slips to write: per slip, the door lines that should now be Received
 -- (every door on the line received, on this slip or before) and the order.
+-- A line with a door marked damaged on this slip goes to QC Failed instead
+-- (Andrew 20 Dec); its replacement, received on a later slip, makes it Received.
 create or replace function public.recv_pending()
 returns jsonb language sql stable security definer set search_path = public as $$
   with s as (select * from recv_slips where state = 'new' order by id limit 20),
@@ -249,18 +318,19 @@ returns jsonb language sql stable security definer set search_path = public as $
            (select count(*) from jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb))) as doors,
            (select count(*) from jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb)) p
              where exists (select 1 from recv_panels r where r.panel_id = (p->>'id')::int and r.slip_id <= s.id)) as got,
-           exists (select 1 from recv_panels r where r.slip_id = s.id and r.door_order_id = (l->>'id')::int) as touched
+           exists (select 1 from recv_panels r where r.slip_id = s.id and r.door_order_id = (l->>'id')::int) as touched,
+           exists (select 1 from recv_damaged d where d.slip_id = s.id and d.door_order_id = (l->>'id')::int) as damaged
       from s join recv_orders o on o.access_order_id = s.access_order_id, jsonb_array_elements(o.lines) l
   )
   select coalesce(jsonb_agg(jsonb_build_object(
            'slip', s.id, 'order_id', s.access_order_id, 'order_no', s.order_no, 'client', s.client,
            'order_target', 'In Production',
-           'lines', (select coalesce(jsonb_agg(jsonb_build_object('line', x.line, 'target', 'Received',
+           'lines', (select coalesce(jsonb_agg(jsonb_build_object('line', x.line, 'target', case when x.damaged then 'QC Failed' else 'Received' end,
                                                                    'last_written', w.status_id) order by x.line), '[]'::jsonb)
                        from lines x left join recv_writes w on w.kind = 'line' and w.id = x.line
-                      where x.slip_id = s.id and x.touched and x.doors > 0 and x.got = x.doors),
+                      where x.slip_id = s.id and (x.damaged or (x.touched and x.doors > 0 and x.got = x.doors))),
            'waiting', (select coalesce(jsonb_agg(x.line order by x.line), '[]'::jsonb)
-                         from lines x where x.slip_id = s.id and x.touched and x.got < x.doors)
+                         from lines x where x.slip_id = s.id and x.touched and not x.damaged and x.got < x.doors)
          ) order by s.id), '[]'::jsonb)
     from s;
 $$;
@@ -298,7 +368,7 @@ begin
     begin execute 'grant execute on function public.' || f || ' to service_role';
     exception when undefined_object then null; end;
   end loop;
-  foreach f in array array['recv_receive(integer, jsonb, integer[], jsonb)', 'recv_undo(bigint)', 'can_use_receiving()'] loop
+  foreach f in array array['recv_receive(integer, jsonb, integer[], jsonb, jsonb)', 'recv_undo(bigint)', 'can_use_receiving()'] loop
     execute 'revoke all on function public.' || f || ' from public, anon';
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;

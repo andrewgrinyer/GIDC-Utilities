@@ -56,3 +56,20 @@ reset role;
 set role authenticated;
 select recv_pending();
 select recv_load(null);
+reset role;
+\echo -- damaged (Andrew 20 Dec): 103 damaged on a new slip -> line 11 QC Failed; a door from nowhere refused
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select recv_receive(5288, '{"slip_no":"32300"}'::jsonb, '{}'::int[], '[]'::jsonb, '[{"panel":999}]'::jsonb);
+select recv_receive(5288, '{"slip_no":"32300"}'::jsonb, '{}'::int[], '[]'::jsonb, '[{"panel":103,"door":"Door 11B","description":"30 x 96","note":"corner crushed"}]'::jsonb);
+select slip_id, panel_id, door_order_id, door, note from recv_damaged;
+select id, state, received, damaged from recv_slips order by id desc limit 1;
+reset role;
+set role service_role;
+select jsonb_pretty(recv_pending());
+reset role;
+\echo -- undo the damaged slip: recv_damaged empty
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select recv_undo((select max(id) from recv_slips));
+select count(*) as damaged_left from recv_damaged;

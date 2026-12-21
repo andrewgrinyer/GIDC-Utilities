@@ -13,6 +13,17 @@
 //        Answers { photo, read: { supplier, slip_no, slip_date, po, job_tag,
 //        lines: [{ ordered, invoiced, description, thickness, width, height }] } }
 //     { "action": "photo", "path": "2026-12-20/....jpg" }   a one hour link
+//     { "action": "damage_photo", "order": 4952, "panel": 9011, "door": "Door 1A",
+//       "note": "...", "slip_no": "518935", "supplier": "Concept SGA", "image": "<base64 jpeg>" }
+//        Andrew 20 Dec: a door that arrived damaged gets photos in CompanyCam.
+//        The project: recv_ccam for the order, else a CompanyCam project at the
+//        Grinyer customer's street with their last name (the one the
+//        Quotation Utility made), or for a dealer order one named like
+//        "CDC Mukhopadhyaya 1110"; else a new one. Secret COMPANYCAM_TOKEN.
+//     { "action": "damage_email", "slip": 12 }
+//        after Receive: one email per slip to Ashley and Andrew (secret
+//        RECV_DAMAGE_TO overrides; RESEND_API_KEY, from RECV_DAMAGE_FROM or
+//        ORDER_EMAIL_FROM) with every damaged door, its note and the CompanyCam link.
 //
 //  2. The server program (powershell/gidc-receiving-sync.ps1), header
 //     x-gidc-key = KPI_IMPORT_KEY like every other sync:
@@ -104,6 +115,154 @@ async function readSlip(key: string, img: Uint8Array) {
   throw new Error(tried.join(" | ") || "the slip reader did not answer");
 }
 
+// ---- damaged doors (Andrew 20 Dec 2026) ---------------------------------------
+const CC = "https://api.companycam.com/v2";
+const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const street = (v: unknown) => norm(String(v ?? "").toLowerCase().split(",")[0]
+  .replace(/\b(street|st)\b\.?/g, "st").replace(/\b(avenue|ave)\b\.?/g, "ave").replace(/\b(road|rd)\b\.?/g, "rd")
+  .replace(/\b(drive|dr)\b\.?/g, "dr").replace(/\b(crescent|cres|cr)\b\.?/g, "cres").replace(/\b(court|crt|ct)\b\.?/g, "ct")
+  .replace(/\b(boulevard|blvd)\b\.?/g, "blvd").replace(/\b(place|pl)\b\.?/g, "pl").replace(/\b(circle|cir)\b\.?/g, "cir"));
+const words = (v: unknown) => String(v ?? "").toLowerCase().split(/[^a-z0-9']+/).map((w) => w.replace(/'/g, "")).filter((w) => w.length >= 2);
+type Order = { access_order_id: number; order_no?: string; last_name?: string; first_name?: string; address1?: string; client?: string };
+const isDealer = (o: Order) => /^[A-Z]{2,4}\s+\S/.test(String(o.last_name ?? "").trim()) && /^\d+[A-Za-z]?$/.test(String(o.first_name ?? "").trim());
+const projectName = (o: Order) => isDealer(o) ? `${clean(o.last_name)} ${clean(o.first_name)}` : [clean(o.first_name), clean(o.last_name)].filter(Boolean).join(" ");
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+async function readOrder(url: string, admin: Record<string, string>, id: number): Promise<Order | null> {
+  const r = await call("the order", `${url}/rest/v1/recv_orders?select=access_order_id,order_no,last_name,first_name,address1,client&access_order_id=eq.${id}`, { headers: admin });
+  return r.ok ? ((await r.json().catch(() => []))[0] ?? null) : null;
+}
+
+async function ccProject(o: Order, url: string, admin: Record<string, string>, head: (who?: string) => Record<string, string>, who?: string) {
+  const got = await call("our link", `${url}/rest/v1/recv_ccam?select=project_id,project_url&access_order_id=eq.${o.access_order_id}`, { headers: admin });
+  const have = got.ok ? (await got.json().catch(() => []))[0] : null;
+  if (have?.project_id) return { id: String(have.project_id), url: String(have.project_url ?? ""), how: "already linked" };
+  const name = projectName(o), dealer = isDealer(o);
+  let found: { id?: string; project_url?: string } | undefined, how = "";
+  const q = dealer ? name : String(o.address1 ?? "").split(",")[0].trim();
+  if (q) {
+    const s = await call("search companycam", `${CC}/projects?per_page=50&query=${encodeURIComponent(q)}`, { headers: head() });
+    const list = s.ok ? await s.json().catch(() => []) : [];
+    found = (Array.isArray(list) ? list : []).find((p: { name?: string; address?: { street_address_1?: string } }) => {
+      if (dealer) return norm(p.name) === norm(name);
+      const mine = street(o.address1), theirs = street(p.address?.street_address_1);
+      const last = words(o.last_name), pn = new Set(words(p.name));
+      return !!mine && mine === theirs && last.length > 0 && last.every((w) => pn.has(w));
+    });
+    if (found?.id) how = "found in CompanyCam";
+  }
+  if (!found?.id) {
+    const project: Record<string, unknown> = { name };
+    if (!dealer && o.address1) project.address = { street_address_1: clean(String(o.address1).split(",")[0], 120), state: "ON", country: "CA" };
+    const send = (w?: string) => call("create project", `${CC}/projects`, { method: "POST", headers: head(w), body: JSON.stringify({ project }) });
+    let c = await send(who);
+    if (!c.ok && c.status >= 400 && c.status < 500 && c.status !== 401) c = await send();
+    if (!c.ok) throw new Error(c.status === 401 ? "CompanyCam did not accept the token" : `CompanyCam would not make the project (${c.status})`);
+    found = await c.json().catch(() => undefined);
+    if (!found?.id) throw new Error("CompanyCam made no project");
+    how = "created";
+  }
+  const pid = String(found.id), purl = String(found.project_url ?? `https://app.companycam.com/projects/${pid}`);
+  await call("save our link", `${url}/rest/v1/recv_ccam?on_conflict=access_order_id`, {
+    method: "POST", headers: { ...admin, Prefer: "resolution=ignore-duplicates" },
+    body: JSON.stringify({ access_order_id: o.access_order_id, project_id: pid, project_url: purl, how }),
+  });
+  return { id: pid, url: purl, how };
+}
+
+async function damagePhoto(b: Record<string, unknown>, user: { id: string; email?: string }, url: string, admin: Record<string, string>, service: string) {
+  const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
+  if (!token) return json({ error: "CompanyCam is not set up yet. Add COMPANYCAM_TOKEN in Supabase.", setup: true }, 400);
+  const o = await readOrder(url, admin, Number(b.order));
+  if (!o) return json({ error: "That order is not on the open order list" }, 404);
+  let img: Uint8Array;
+  try { img = Uint8Array.from(atob(String(b.image ?? "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0)); }
+  catch { return json({ error: "The photo did not arrive" }, 400); }
+  if (img.length < 1000 || img.length > MAX_IMAGE) return json({ error: "The photo is empty or too big" }, 413);
+  if (img[0] !== 0xff || img[1] !== 0xd8) return json({ error: "That is not a JPEG photo" }, 400);
+  const who = EMAIL.test(String(user.email ?? "")) ? String(user.email) : undefined;
+  const head = (w?: string) => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", ...(w ? { "X-CompanyCam-User": w } : {}) });
+  const proj = await ccProject(o, url, admin, head, who);
+
+  const path = `damage/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.jpg`;
+  const up = await call("keep the photo", `${url}/storage/v1/object/${BUCKET}/${path}`, {
+    method: "POST", headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "image/jpeg" }, body: img,
+  }, 60000);
+  if (!up.ok) return json({ error: "The photo could not be stored", retry: true }, 500);
+  const sg = await call("link for companycam", `${url}/storage/v1/object/sign/${BUCKET}/${path}`, { method: "POST", headers: admin, body: JSON.stringify({ expiresIn: 86400 }) });
+  const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
+  if (!signed) return json({ error: "The photo link could not be made", retry: true }, 500);
+  const uri = `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}`;
+  const door = clean(b.door, 40), note = clean(b.note, 300);
+  const slip = [clean(b.supplier, 60), b.slip_no ? `slip ${clean(b.slip_no, 40)}` : ""].filter(Boolean).join(" ");
+  const description = [`Damaged on delivery: ${door || "door"}`, note, slip, o.order_no ? `Job ${o.order_no}` : ""].filter(Boolean).join(", ");
+  const post = (w?: string, d = description) => call("add the photo", `${CC}/projects/${encodeURIComponent(proj.id)}/photos`, {
+    method: "POST", headers: head(w), body: JSON.stringify({ photo: { uri, captured_at: Math.floor(Date.now() / 1000), description: d, tags: ["Damaged", "Receiving"] } }),
+  });
+  let p = await post(who);
+  if (!p.ok && who && p.status >= 400 && p.status < 500 && p.status !== 401 && p.status !== 404) p = await post(undefined, `${description} (taken by ${user.email ?? "shop"})`);
+  if (!p.ok && p.status === 404) {   // the project was deleted in CompanyCam: forget it, the next photo makes a new one
+    await call("forget the link", `${url}/rest/v1/recv_ccam?access_order_id=eq.${o.access_order_id}`, { method: "DELETE", headers: admin });
+  }
+  if (!p.ok) return json({ error: `CompanyCam would not take the photo (${p.status})`, retry: p.status >= 500 || p.status === 404 || p.status === 429 }, 502);
+  const ph = await p.json().catch(() => ({}));
+  await call("note the photo", `${url}/rest/v1/recv_photos`, {
+    method: "POST", headers: admin,
+    body: JSON.stringify({ access_order_id: o.access_order_id, panel_id: Number(b.panel) || null, door, note, cc_project: proj.id, cc_photo: String(ph?.id ?? ""), taken_by: user.id }),
+  });
+  return json({ ok: true, project: proj.id, url: proj.url, how: proj.how, photo: ph?.id ?? null });
+}
+
+async function damageEmail(b: Record<string, unknown>, url: string, admin: Record<string, string>) {
+  const key = Deno.env.get("RESEND_API_KEY") ?? "";
+  if (!key) return json({ error: "No sending account is set up yet. Add RESEND_API_KEY in Supabase." }, 400);
+  const sid = Number(b.slip);
+  if (!Number.isInteger(sid) || sid <= 0) return json({ error: "Which slip?" }, 400);
+  const sr = await call("the slip", `${url}/rest/v1/recv_slips?select=*&id=eq.${sid}`, { headers: admin });
+  const s = sr.ok ? (await sr.json().catch(() => []))[0] : null;
+  if (!s) return json({ error: "That slip is not there" }, 404);
+  if (s.emailed_at) return json({ ok: true, already: true });
+  const dr = await call("damaged doors", `${url}/rest/v1/recv_damaged?select=door,description,note,panel_id&slip_id=eq.${sid}&order=door`, { headers: admin });
+  const dmg = (dr.ok ? await dr.json().catch(() => []) : []) as { door?: string; description?: string; note?: string; panel_id: number }[];
+  if (!dmg.length) return json({ ok: true, nothing: true });
+  const cr = await call("companycam link", `${url}/rest/v1/recv_ccam?select=project_url&access_order_id=eq.${s.access_order_id}`, { headers: admin });
+  const cc = cr.ok ? (await cr.json().catch(() => []))[0]?.project_url ?? "" : "";
+  const pr = await call("photos", `${url}/rest/v1/recv_photos?select=panel_id&access_order_id=eq.${s.access_order_id}`, { headers: admin });
+  const photos = (pr.ok ? await pr.json().catch(() => []) : []) as { panel_id: number }[];
+  const nPh = (pid: number) => photos.filter((p) => p.panel_id === pid).length;
+  const when = new Date(s.received_at).toLocaleString("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" });
+  const head = `${dmg.length} Damaged Door${dmg.length > 1 ? "s" : ""}`;
+  const subject = `Damaged on Delivery: ${dmg.map((d) => d.door).filter(Boolean).join(", ")}, Job ${s.order_no ?? ""} ${s.client ?? ""}`.slice(0, 200);
+  const rows: [string, string][] = [
+    ["Job", `${s.order_no ?? ""} ${s.client ?? ""}`.trim()],
+    ["Supplier", [s.supplier, s.slip_no ? `Packing Slip ${s.slip_no}` : ""].filter(Boolean).join(", ") || "not read"],
+    ["P.O.", s.po ?? ""],
+    ["Received by", `${s.received_by_name ?? ""}, ${when}`],
+  ];
+  const tr = (k: string, v: string) => `<tr><td style="padding:6px 14px 6px 0;color:#6E6E76;font-size:13px;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:6px 0;font-size:15px">${esc(v)}</td></tr>`;
+  const doorRows = dmg.map((d) => `<tr><td style="padding:8px 14px 8px 0;font-weight:700;vertical-align:top;white-space:nowrap">${esc(d.door)}</td><td style="padding:8px 0;font-size:14px">${esc(d.description)}${d.note ? `<br><b>${esc(d.note)}</b>` : ""}<br><span style="color:#6E6E76">${nPh(d.panel_id)} photo${nPh(d.panel_id) === 1 ? "" : "s"}</span></td></tr>`).join("");
+  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:620px;margin:0 auto"><div style="border:3px solid #C80000;border-radius:6px;padding:22px 24px">` +
+    `<h1 style="font-size:21px;margin:0 0 6px;color:#C80000">${esc(head)} on Delivery</h1>` +
+    `<p style="margin:0 0 16px;font-size:15px">Marked damaged on the Receiving screen. The door line goes to QC Failed in Access. Please order a replacement.</p>` +
+    `<table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => tr(k, v)).join("")}</table>` +
+    `<h2 style="font-size:16px;margin:18px 0 4px">Damaged Doors</h2><table style="border-collapse:collapse;width:100%">${doorRows}</table>` +
+    (cc ? `<p style="margin:18px 0 0"><a href="${esc(cc)}" style="background:#17171A;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">See the Photos in CompanyCam</a></p>` : "") +
+    `</div><p style="color:#8E8E99;font-size:12px;margin:14px 2px 0">Sent by the GIDC Receiving screen. Replying changes nothing.</p></div>`;
+  const text = [`${head.toUpperCase()} ON DELIVERY`, "", "Marked damaged on the Receiving screen. The door line goes to QC Failed in Access. Please order a replacement.", "",
+    ...rows.map(([k, v]) => `${(k + ":").padEnd(14)}${v}`), "", ...dmg.map((d) => `${d.door}: ${d.description ?? ""}${d.note ? ` (${d.note})` : ""}, ${nPh(d.panel_id)} photos`),
+    ...(cc ? ["", `Photos: ${cc}`] : [])].join("\n");
+  const from = Deno.env.get("RECV_DAMAGE_FROM") ?? Deno.env.get("ORDER_EMAIL_FROM") ?? "onboarding@resend.dev";
+  const to = (Deno.env.get("RECV_DAMAGE_TO") ?? "ashley@grinyer.ca,andrew@grinyer.ca").split(/[,;\s]+/).filter((e) => EMAIL.test(e));
+  const r = await call("resend", "https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to, subject, html, text }),
+  });
+  if (!r.ok) { console.log("resend said:", (await r.text()).slice(0, 300)); return json({ error: "The email could not be sent", retry: true }, 502); }
+  await call("mark emailed", `${url}/rest/v1/recv_slips?id=eq.${sid}`, { method: "PATCH", headers: admin, body: JSON.stringify({ emailed_at: new Date().toISOString() }) });
+  return json({ ok: true, sent: to.length });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -179,6 +338,9 @@ Deno.serve(async (req) => {
       if (!r.ok || !j.signedURL) return json({ error: "No photo" }, 404);
       return json({ url: `${url}/storage/v1${j.signedURL}` });
     }
+
+    if (action === "damage_photo") return await damagePhoto(b, user, url, admin, service);
+    if (action === "damage_email") return await damageEmail(b, url, admin);
 
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
