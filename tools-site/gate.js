@@ -146,7 +146,12 @@
      admin          everything
      user           Grinyer staff not yet put in a group
      sales          the showroom and the road
-     manufacturing  the shop
+     manufacturing  the shop: the Production tools and nothing else
+                    (Tools 3.57, Andrew 21 Dec: "manufacturing staff should
+                    only have access to the manufacturing group"). They still
+                    count as staff for signing in, but the staff and team
+                    groups below leave them out, so a tool opens to them only
+                    when it names manufacturing (or shop) itself.
      installer      on site, and nothing else: the go back form only
      sanding        the sanders (Tools 3.48, Andrew 20 Dec): the Initial Sand
                     and Final Sand tabs of Finishing and the Sanding Supplies
@@ -168,9 +173,10 @@
      or as one of the words below, and anything that says nothing is staff
      only, so a tool added later is closed until somebody opens it rather
      than open until somebody closes it. */
+  var OFFICE = ['admin', 'user', 'sales'];   // staff, less the shop (3.57)
   var GROUPS = {
-    staff:     STAFF,
-    team:      STAFF.concat(['installer']),   // everyone who works here
+    staff:     OFFICE,
+    team:      OFFICE.concat(['installer']),  // everyone off the shop floor
     admin:     ['admin'],
     shop:      ['admin', 'manufacturing', 'painting'],   // Order Supplies and Paint
     sales:     ['admin', 'sales'],
