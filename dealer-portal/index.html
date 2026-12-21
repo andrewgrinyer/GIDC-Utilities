@@ -4079,7 +4079,9 @@ function checks(r){
    * A line whose measurement is only put aside because the type changed away
    * from a swing is not this. Neither is one that came off a sales contract,
    * which is a door somebody wrote down rather than one added here. */
-  const handAdded = !measured && !r.fromXml && !r.fromSheet && !r.held;
+  /* Andrew 21 Dec (CLE Rickles, a bypass added by hand): the Proliner only
+     measures swing doors, so only a swing can be missing its measurement */
+  const handAdded = !measured && wantsMeasuring && !r.fromXml && !r.fromSheet && !r.held;
   if(handAdded)
     red("No measurement behind this door. It was added to the order by hand, so " +
         (hasProlinerFile()
@@ -10689,7 +10691,9 @@ function awLine(r, i, order, house){
   if(!paint) warn.push("no paint colour");
   else if(!paintId) warn.push("paint \"" + paint + "\" is not on the order form's list: the server looks it up in Access by name");
   if(!styleId && styleName) warn.push("style \"" + styleName + "\" is not on the order form's list: the server looks it up in Access by name");
-  if(swing && !lock) warn.push("no lock type in the Proliner file, so Bore Handle Hole is ticked");
+  if(swing && !lock) warn.push(r.fromXml && (r.lockType === undefined || r.lockType === null)
+    ? "the lock type could not be read from the Proliner .xml, so Bore Handle Hole is ticked"
+    : "the Proliner .xml gives this door no lock type, so Bore Handle Hole is ticked");
   if(strip) warn.push("floor strip: 1/2 inch off the door length and the bump stops");
   if(pineOff) warn.push("Add Pine: 3/4 inch off the door height");
   const line = {
@@ -10842,12 +10846,31 @@ async function awLoad(o){
       state.aw.hasLines = (j || []).some(x => x.status === "refused" && /already has \d+ door lines/.test(x.message || ""));
     }
     else state.aw.missing = true;                 // access-write.sql not run yet
+    await awFillLocks(o);
     const code = awDealerCode(o, null);
     if(code){
       const d = await sb("/rest/v1/access_dealer_details?select=dealer_code,street,city,province,phone,pulled_at&dealer_code=eq." +
         encodeURIComponent(code), {headers: headers()});
       if(d.ok){ const x = await d.json(); state.aw.dd = (x && x[0]) || null; }
     }
+  }catch(err){ }
+}
+/* Andrew 21 Dec (CLE Rickles): orders whose Proliner .xml came in before portal
+   2.33 never had the lock type read off it, so every swing said "no lock type".
+   The kept .xml is read again here and the lock type filled in by door number
+   (on this screen only; the plan carries it into Access) */
+async function awFillLocks(o){
+  try{
+    const rows = (o.form && o.form.rows) || [];
+    const want = rows.filter(r => r.fromXml && (r.lockType === undefined || r.lockType === null));
+    const f = keptFile(o, "proliner");
+    if(!want.length || !f || !f.path) return;
+    const text = await (await fetchKept(f.path)).text();
+    const read = parseProliner(text).rows;
+    want.forEach(r => {
+      const m = read.find(x => String(x.xmlOpen) === String(r.xmlOpen || r.opening));
+      if(m){ r.lockType = m.lockType || ""; r.lockReread = true; }
+    });
   }catch(err){ }
 }
 const AW_WORDS = {queued: "Waiting for the server", taken: "The server is writing it",
