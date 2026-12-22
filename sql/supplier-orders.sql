@@ -637,7 +637,7 @@ begin
           on (d.access_order_id is not null and d.access_order_id::text = a.order_id::text) %s
        order by a.order_no, %s d.created_at
     ) x $q$,
-    case when has_no then 'or (coalesce(d.access_order_no, ) <>  and btrim(d.access_order_no) = a.order_no)' else '' end,
+    case when has_no then 'or btrim(d.access_order_no) = a.order_no' else '' end,   -- a null or blank number never equals an order number
     case when has_split then '(d.split_of is null) desc,' else '' end) into out;
   return out;
 end $$;

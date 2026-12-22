@@ -10,6 +10,8 @@ bash "$D"/supplier-logins.sh > /tmp/gidc-so-base.txt 2>&1 || { echo "FAIL base";
 grep -q FAIL /tmp/gidc-so-base.txt && { echo "FAIL base checks"; grep FAIL /tmp/gidc-so-base.txt; exit 1; }
 $P t -f "$D"/mock-storage.sql >/dev/null 2>&1
 $P t -c "do \$\$ begin create role service_role nologin; exception when duplicate_object then null; end \$\$" >/dev/null
+# the live dealer_orders has these (other SQL files add them); sup_portal_links must work with them
+$P t -c "alter table dealer_orders add column if not exists access_order_no text; alter table dealer_orders add column if not exists split_of uuid" >/dev/null
 for f in supplies.sql paint.sql ordered-items.sql supplier-orders.sql supplier-orders.sql; do
   echo "== $f"; $P t -f "$D"/../$f >/dev/null 2>/tmp/gidc-so-err || { echo FAIL; cat /tmp/gidc-so-err; exit 1; }
 done
