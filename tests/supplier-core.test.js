@@ -47,7 +47,11 @@ const acc = [1, 3].map(o => ({opening: o, style: 'Rosario', type: 'Single Swing'
   .concat([{opening: 7, style: '3 Lite Privacy / 3 Lite DWL', type: 'ByPass', w: 26, h: 80, core: 'SC', qty: 4}]);
 const m = S.compare(acc, c.lines);
 eq('10 of 10 doors found', [m.found, m.ordered], [10, 10]);
-eq('core not stated is flagged, not a failure', [m.level, m.rows[2].notes], ['warn', ['Core Not Stated (We Ordered Solid)']]);
+eq('shaker or glass door with no core stated is not flagged (all solid)', [m.level, m.rows[2].notes], ['ok', []]);
+{ const mo = S.compare([{opening: 1, style: 'Rosario', w: 28, h: 80, core: 'HC', qty: 2}], [{qty: 2, w: 28, h: 80, core: '', desc: 'Door 1-3/8 x 28 x 80 Rosario (Smooth)'}]);
+  eq('molded door with no core stated is still flagged', [mo.level, mo.rows[0].notes], ['warn', ['Core Not Stated (We Ordered Hollow)']]);
+  const sh = S.compare([{opening: 1, style: '1 Panel True Shaker', w: 30, h: 80, core: 'SC', qty: 1}], [{qty: 1, w: 30, h: 80, core: 'HC', desc: 'Door 30 x 80 1-Panel Shaker Hollow Core'}]);
+  eq('shaker said hollow on the confirmation is still Core Differs', sh.rows[0].notes, ['Core Differs']); }
 const m2 = S.compare(acc, c.lines.slice(0, 2));
 eq('a missing line is a problem', [m2.level, m2.rows[2].notes], ['bad', ['Not On The Confirmation']]);
 // the copies on the dealer portal site are the same files

@@ -171,6 +171,14 @@
   /* ---------- checking it against the Access door lines ----------
      access lines: [{opening, type, style, w, h, thick, core, qty}] */
   function words(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length > 2 && !/^(DOOR|LITE|PANEL|THE|AND|WITH)$/.test(w); }); }
+  /* shaker (stile and rail) and glass doors are all solid, so a confirmation that does not
+     state a core is fine for them (Andrew 22 Dec). Molded doors (Rosario, Kingston...) still
+     get "Core Not Stated". A stated core that differs is still flagged. */
+  var SOLID_STYLE = /SHAKER|STILE|\bRAIL|\bLITES?\b|GLASS|MIRROR/i;
+  function allSolid(style, used) {
+    return SOLID_STYLE.test(String(style || '')) || (used.length > 0 && used.every(function (u) { return SOLID_STYLE.test(u.desc || ''); }));
+  }
+
   /* identical doors become one line: same size, core, style (glass is part of the style), thickness.
      How we hang them (swing, bypass, pocket) does not matter to the supplier, so types are listed on the line.
      A line with no size is never merged. Openings keep their numbers. */
@@ -220,7 +228,7 @@
         if (got < g.qty) { notes.push('Only ' + got + ' of ' + g.qty); level = 'bad'; }
         var cores = used.map(function (u) { return u.core; });
         if (g.core && cores.some(function (c) { return c && c !== g.core; })) { notes.push('Core Differs'); level = 'bad'; }
-        else if (g.core && cores.some(function (c) { return !c; })) { notes.push('Core Not Stated (We Ordered ' + (g.core === 'SC' ? 'Solid' : g.core === 'HC' ? 'Hollow' : g.core) + ')'); if (level === 'ok') level = 'warn'; }
+        else if (g.core && cores.some(function (c) { return !c; }) && !allSolid(g.style, used)) { notes.push('Core Not Stated (We Ordered ' + (g.core === 'SC' ? 'Solid' : g.core === 'HC' ? 'Hollow' : g.core) + ')'); if (level === 'ok') level = 'warn'; }
         var sw = words(g.style);
         if (sw.length && !used.some(function (u) { return sw.some(function (w) { return u.desc.toUpperCase().indexOf(w) >= 0; }); })) { notes.push('Style Name Differs'); if (level === 'ok') level = 'warn'; }
       }
