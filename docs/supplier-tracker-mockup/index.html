@@ -36,12 +36,12 @@ tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
 <a class="back" href="#">&lsaquo; Ordered Items</a>
 <h1>Supplier Door Orders · Elmira</h1>
 <p class="sub">Every door P.O. on order with Elmira, the supplier's own Sales Order numbers, their confirmed dates, and our Access Cut Date. Suppliers sign in and see only their own orders.</p>
-<div class="mock"><b>MOCKUP.</b> Real P.O.s from your sheet with real Access dates (read only, 22 Dec). Placeholders until you answer: doors must arrive <b>3 days before the Cut Date</b>; Green = confirmed on or before that; Yellow = TBD, or confirmed after it but still before the Cut Date; Red = confirmed on or after the Cut Date, or past due and not shipped. The confirmation reader and cross check are a sketch until we have your sample confirmation.</div>
+<div class="mock"><b>MOCKUP.</b> Real P.O.s from your sheet with real Access dates (read only, 22 Dec). Placeholders until you answer: doors must arrive <b>3 days before the Cut Date</b>; Green = confirmed on or before that; Yellow = TBD, or confirmed after it but still before the Cut Date; Red = confirmed on or after the Cut Date, or past due and not received. Ready To Ship and In Stock stay green only until the Need By date; after that yellow, and red from the Cut Date, until the doors are received. The confirmation reader and cross check are a sketch until we have your sample confirmation.</div>
 <div class="top">
  <div class="drop"><b>Drop Order Confirmation Here</b><span class="m">PDF or photo. Read on this device, no AI. The P.O. (Customer Tag) and Sales Order # are found automatically and every line is checked against what we ordered.</span><br><span class="btn">Or Choose a File</span></div>
  <div class="sum" id="sum"></div>
 </div>
-<div class="legend">Need By = Access Schedule Cut Date less 3 days (placeholder). Access Arrival = Access "Arrival Date" (the date Move Into Access changes). <span class="diff">Red date</span> = supplier date differs from Access Arrival.</div>
+<div class="legend">Need By = Access Schedule Cut Date less 3 days (placeholder). Access Arrival = Access "Arrival Date" (the date Move Into Access changes). <span class="diff">Red date</span> = supplier date is later than the Access Arrival Date; only those rows get Move Into Access (an earlier date needs no action). Red rows first, then yellow.</div>
 <div class="card"><table id="t"></table></div>
 <div class="two">
  <div class="card det"><h3>DRAKE 39 · two Sales Orders on one P.O. (sketch)</h3><div class="bd">
@@ -51,11 +51,11 @@ tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
   <tr><td>Door 3, 1 Panel Shaker, 24 x 80 1 3/8</td><td>1</td><td>35726</td><td class="no">22 x 80</td><td class="no">Size Differs</td></tr>
   </table><p class="mu" style="margin:8px 0 0">Door lines are made up for the sketch. Each Sales Order is checked against the doors it covers; anything we ordered that is on no confirmation shows as Missing.</p></div></div>
  <div class="card det"><h3>Move Into Access (sketch)</h3><div class="bd">
-  <p style="margin:0 0 6px"><b>CDC PULVIRENTI 550</b> · Access order 5286</p>
+  <p style="margin:0 0 6px"><b>CDC BIGUS 1850</b> · Access order 5288</p>
   <table><tr><th></th><th>Now in Access</th><th>Supplier says</th></tr>
-  <tr><td>Arrival Date</td><td>1/18/2027</td><td class="diff">1/7/2027</td></tr>
-  <tr><td>Schedule Cut Date</td><td>1/19/2027</td><td class="mu">not changed</td></tr></table>
-  <p style="margin:8px 0 0">Button <span class="mv">Move 1/7/2027 Into Access</span> queues the change; the server writes it into Access locally (same writer as Cutting), with backup and read back. Every move is logged with who and when.</p></div></div>
+  <tr><td>Arrival Date</td><td>1/14/2027</td><td class="diff">1/20/2027</td></tr>
+  <tr><td>Schedule Cut Date</td><td>1/18/2027</td><td class="mu">not changed</td></tr></table>
+  <p style="margin:8px 0 0">Button <span class="mv">Move 1/20/2027 Into Access</span> queues the change; the server writes it into Access locally (same writer as Cutting), with backup and read back. Every move is logged with who and when.</p></div></div>
 </div>
 </div>
 <script>
@@ -108,23 +108,26 @@ const isD=s=>/^\d{4}-\d\d-\d\d$/.test(s);
 const fmt=s=>isD(s)?(+s.slice(5,7))+'/'+(+s.slice(8,10))+'/'+s.slice(0,4):s;
 let cnt={g:0,y:0,r:0,b:0};
 let h='<tr><th>Supplier Sales Order #</th><th>Date Ordered</th><th>Our P.O. (Customer Tag)</th><th>Access Order</th><th>Doors</th><th>Supplier Confirmed</th><th>Updated</th><th>Shipping</th><th>Access Arrival</th><th>Access Cut Date</th><th>Need By</th><th>Status</th><th></th></tr>';
-for(const r of R){const[so,ord,tag,conf,req,ship,tick,no,st,arr,cut,doors]=r;
+const ROWS=[];for(const r of R){const[so,ord,tag,conf,req,ship,tick,no,st,arr,cut,doors]=r;
  let c,why,need=cut?add(cut,-3):'';
  if(/Production|Install|Received/.test(st)){c='b';why='Received'}
  else if(!no){c='y';why='No Access Match'}
- else if(ship||conf==='In Stock'){c=(ship||conf==='In Stock'||!need||conf<=need)?'g':'y';why=ship?'Ready To Ship':'In Stock'}
+ else if(ship||conf==='In Stock'){why=ship?'Ready To Ship':'In Stock';
+   if(cut&&cut<=TODAY){c='r';why+=', Not Received, Cut '+(cut===TODAY?'Today':'Passed')}
+   else if(need&&need<TODAY){c='y';why+=', Not Received'} else c='g'}
  else if(!isD(conf)){c=(need&&need<=TODAY)?'r':'y';why='Date TBD'}
  else if(!cut){c='y';why='No Cut Date'}
  else if(conf<=need){c='g';why='On Track'}
  else if(conf<cut){c='y';why='Tight, '+Math.round((new Date(conf)-new Date(need))/864e5)+' Days Late'}
  else{c='r';why='Misses Cut Date'}
- if(c!=='b'&&need&&need<TODAY&&!ship&&conf!=='In Stock'&&!(isD(conf)&&conf<=TODAY)){c='r';why='Past Due'}
+ if(c!=='b'&&need&&need<TODAY&&!ship&&conf!=='In Stock'&&conf!=='In Stock'&&!(isD(conf)&&conf<=TODAY)){c='r';why='Past Due'}
  cnt[c]++;
- const supDate=isD(conf)?conf:'';const differs=supDate&&arr&&supDate!==arr&&c!=='b';
- h+=`<tr class="${c}"><td>${so}</td><td>${fmt(ord)}</td><td class="po">${tag}</td><td>${no||'<span class="no">Not Found</span>'}</td><td class="c">${doors||''}</td>
+ const supDate=isD(conf)?conf:'';const differs=supDate&&arr&&supDate>arr&&c!=='b';
+ ROWS.push({c,html:`<tr class="${c}"><td>${so}</td><td>${fmt(ord)}</td><td class="po">${tag}</td><td>${no||'<span class="no">Not Found</span>'}</td><td class="c">${doors||''}</td>
  <td>${fmt(conf)}</td><td class="mu">${''}</td><td>${ship?'<b>'+ship+'</b>':''}</td>
  <td class="${differs?'diff':''}">${fmt(arr)}</td><td>${cut?fmt(cut):'<span class="no">Missing</span>'}</td><td>${fmt(need)}</td>
- <td><span class="tag ${c}">${why}</span></td><td>${differs?'<span class="mv">Move Into Access</span>':''}</td></tr>`}
+ <td><span class="tag ${c}">${why}</span></td><td>${differs?'<span class="mv">Move Into Access</span>':''}</td></tr>`})}
+const ORD={r:0,y:1,g:2,b:3};ROWS.sort((a,b)=>ORD[a.c]-ORD[b.c]);for(const x of ROWS)h+=x.html;
 document.getElementById('t').innerHTML=h;
 document.getElementById('sum').innerHTML=`<div class="k g"><div class="n">${cnt.g}</div><div class="l">On Track</div></div><div class="k y"><div class="n">${cnt.y}</div><div class="l">Behind Or No Date</div></div><div class="k r"><div class="n">${cnt.r}</div><div class="l">Will Miss Cut Date</div></div><div class="k b"><div class="n">${cnt.b}</div><div class="l">Already Received</div></div>`;
 </script></body></html>
