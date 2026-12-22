@@ -16,3 +16,7 @@ for f in supplies.sql paint.sql ordered-items.sql supplier-orders.sql supplier-o
   echo "== $f"; $P t -f "$D"/../$f >/dev/null 2>/tmp/gidc-so-err || { echo FAIL; cat /tmp/gidc-so-err; exit 1; }
 done
 $P t -f "$D"/supplier-orders-checks.sql
+$P t -f "$D"/supplier-handles-checks.sql
+# a third run of the file keeps every choice and vendor
+$P t -f "$D"/../supplier-orders.sql >/dev/null 2>/tmp/gidc-so-err || { echo FAIL third run; cat /tmp/gidc-so-err; exit 1; }
+$P t -At -c "select case when (select count(*) from sup_access where kind = 'handles' and vendor = 'Elmira') = 2 and (select count(*) from sup_access where kind = 'handles' and vendor is null) = 1 and (select count(*) from sup_choice) = 4 then 'PASS running the file again keeps the handle choices' else 'FAIL choices lost' end"

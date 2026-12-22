@@ -20,7 +20,7 @@
 #   3. Stops a running copy and switches the job on.
 #  Safe to run twice.
 # =====================================================================
-param([switch] $Test, [switch] $Writes, [switch] $Off)
+param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $Gdl)   # -Gdl: also read Concept SGA (GDL) orders (needs the supplier-sync fn that takes kind)
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
 $name = 'supplier sync'
@@ -28,13 +28,17 @@ if ($Off) { & (Join-Path $jobsDir 'gidc-job-switch.ps1') -Name $name -To old; ex
 if ($Test -and $Writes) { throw 'Pick -Test or -Writes, not both' }
 
 if (-not $env:GIDC_REPO) { $env:GIDC_REPO = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
-& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/gidc-supplier-sync.ps1' -To 'C:\GIDC'
-if (-not (Test-Path -LiteralPath 'C:\GIDC\gidc-supplier-sync.ps1')) { throw 'gidc-supplier-sync.ps1 did not arrive in C:\GIDC' }
+# the sync dot sources gidc-supplier-handles.ps1 (handle orders), so both go
+& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell' -To 'C:\GIDC' -Files "gidc-supplier-sync.ps1,gidc-supplier-handles.ps1"
+foreach ($f in 'gidc-supplier-sync.ps1', 'gidc-supplier-handles.ps1') {
+  if (-not (Test-Path -LiteralPath (Join-Path 'C:\GIDC' $f))) { throw "$f did not arrive in C:\GIDC" }
+}
 
 $testDb = 'D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb'
 $mode = if ($Writes) { '' } elseif ($Test) { ' -TestDatabase "' + $testDb + '"' } else { ' -NoWrite' }
 if ($Test -and -not (Test-Path -LiteralPath $testDb)) { throw "No TEST copy at $testDb" }
 $args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-supplier-sync.ps1"' + $mode
+if ($Gdl) { $args2 += ' -Gdl' }
 
 $p = Join-Path $jobsDir 'jobs.json'
 $o = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json
