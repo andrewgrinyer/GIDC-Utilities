@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Supplier Door Orders</title>
+
+<!-- gidc-guard
+     who: admin and manufacturing (can_use_supplier_orders() in
+     sql/supplier-orders.sql); only admins approve or turn down a date
+     (can_approve_supplier_dates(), enforced in the database).
+     Andrew, 22 Dec 2026 (thread "Build supplier door order tracker"):
+     - Doors only, Elmira. GDL gets its own window later.
+     - Date columns: Initial Want Date, Cut Date, Supplier Confirmed Date,
+       Supplier Revised Date. Elmira's date is the day the doors ARRIVE at the
+       shop; they are wanted 1 working day before the cut.
+     - Green on track, yellow behind, red will miss the cut.
+     - Drop the order confirmation: read on this device (pdf.js + receiving
+       match.js, no AI), found by P.O., opened side by side with what we
+       ordered. The date printed on an Elmira confirmation is only the day it
+       was made, never a delivery date, so the arrival date is typed.
+     - Every new supplier date is its own entry and waits in the red box for a
+       Grinyer admin. Nothing goes into Access before that. On approval the
+       admin ticks which of Cut, Prime, Paint and Packaging move with the
+       arrival; the server writes them into Access locally, all or none
+       (powershell/gidc-supplier-sync.ps1). Install is never moved.
+     - Not Sent Yet group (staff only). SHP P.O.s are shop supplies, on their
+       own Supplies tab. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="/cutting/pdfjs-3.11.174.min.js"></script>
+<script src="/receiving/match.js"></script>
+<script src="sup-core.js"></script>
+
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB;--n:#5B2A86;--n-soft:#F2EAFB}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1560px;margin:0 auto;padding:20px 16px 70px}
+.back{display:inline-block;margin:0 0 6px;color:var(--red);font-weight:600;text-decoration:none}
+h1{font-size:26px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 10px;max-width:110ch}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+tr.flag td{background:repeating-linear-gradient(135deg,#fff 0 10px,#FDECEE 10px 20px)}
+tr.flag td:first-child{box-shadow:inset 6px 0 #000}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
+.nd{display:inline-block;background:#B00020;color:#fff;border-radius:5px;padding:2px 8px;font-weight:800;font-size:11.5px;letter-spacing:.03em}
+.src{font-size:11px;color:var(--muted)}.src.a{color:var(--b);font-weight:700}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+button{font:inherit}
+.btn{display:inline-block;border-radius:8px;padding:6px 13px;font-weight:700;font-size:13px;border:1px solid var(--ink);cursor:pointer;background:#fff;color:var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn.rd{color:var(--r);border-color:var(--r)}.btn.go{background:var(--g);border-color:var(--g);color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+.okay{border:2px solid #B00020;border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+.okay .hd{background:#B00020;color:#fff;padding:9px 14px;font-weight:800;font-size:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.okay .hd .cnt{background:#fff;color:#B00020;border-radius:999px;padding:0 9px}
+.okay .hd .who{margin-left:auto;font-weight:500;font-size:13px;opacity:.92}
+.top{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:900px){.top{grid-template-columns:1fr}}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center;cursor:pointer}
+.drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
+.sum{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
+.k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}
+.k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap;align-items:center}
+.tab{border:1px solid var(--rule);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tabs input[type=search]{margin-left:auto;font:inherit;padding:6px 12px;border:1px solid var(--rule);border-radius:9px;min-width:240px}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:0}
+@media(max-width:1000px){.side{grid-template-columns:1fr}}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
+input[type=date],input[type=text],select,textarea{font:inherit;padding:5px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
+input.req{border:1.5px solid var(--r)}
+.ov{position:fixed;inset:0;background:rgba(20,20,26,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.ov .card{width:100%;max-width:1400px;margin:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.ov .x{margin-left:auto;font-size:13px}
+.pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
+.msg{padding:10px 14px;color:var(--muted)}
+.err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
+.note{font-size:12.5px;color:var(--muted)}
+.gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">&lsaquo; All tools</a>
+  <h1>Supplier Door Orders &middot; Elmira</h1>
+  <p class="sub">Doors only. Every Elmira sales order, plus every door order Access has as ordered. Elmira's dates are the day the doors arrive at the shop;
+    they are wanted <span id="needtxt">1 working day</span> before the Cut Date. Green arrives in time, yellow is behind, red misses the cut.
+    New dates from Elmira or staff wait in the red box: only a Grinyer admin can approve them, and nothing goes into Access before that.</p>
+  <div id="state" class="sub">Reading&hellip;</div>
+  <div id="okay"></div>
+  <div class="top">
+    <label class="drop" id="drop"><b>Drop Order Confirmation Here</b>
+      <span class="mu">PDF, or tap to pick one. Read on this device, no AI. Finds the P.O. and Sales Order #, then opens it side by side with what we ordered.</span>
+      <input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <div class="sum" id="sum"></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</div>
+<div id="ov"></div>
+<div class="gidc-build">Tools 3.83 &middot; 22 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var S = window.GidcSup, P = window.GidcRecv;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
+var $ = function(id){ return document.getElementById(id); };
+var D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
+var BUCKET = 'supplier-confirmations';
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmt(s){ if(!s) return ''; if(!S.isISO(String(s).slice(0,10))) return esc(s); s = String(s).slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts), t = S.iso(new Date());
+  var day = S.iso(d) === t ? 'Today' : fmt(S.iso(d));
+  return day + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
+function today(){ return S.iso(new Date()); }
+function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
+function rpc(name, body){
+  return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {})}).then(function(r){
+    return r.text().then(function(t){
+      var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || ('Error ' + r.status));
+      return j;
+    });
+  });
+}
+function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
+function thick(t){ t = +t; return t === 1.375 ? '1 3/8' : t === 1.75 ? '1 3/4' : t ? String(t) : ''; }
+
+/* ---------- building the rows ---------- */
+function build(){
+  SET = S.settingsFor(D.settings, 'Elmira');
+  var accBy = {};
+  D.access.forEach(function(a){ var k = String(a.po || '').toUpperCase(); (accBy[k] = accBy[k] || []).push(a); });
+  Object.keys(accBy).forEach(function(k){ accBy[k].sort(function(x, y){ return (x.received - y.received) || (+y.order_no - +x.order_no); }); });
+  var datesBy = {}, confBy = {}, movesBy = {};
+  D.dates.forEach(function(d){ (datesBy[d.sup_order] = datesBy[d.sup_order] || []).push(d); });
+  D.confirmations.forEach(function(c){ (confBy[c.sup_order] = confBy[c.sup_order] || []).push(c); });
+  D.moves.forEach(function(m){ (movesBy[m.order_no] = movesBy[m.order_no] || []).push(m); });
+  var rows = [], seenPo = {};
+  D.orders.forEach(function(o){
+    var k = String(o.po || '').toUpperCase(), a = (accBy[k] || [])[0] || null;
+    seenPo[k] = true;
+    rows.push(mk(o, a, datesBy[o.id] || [], confBy[o.id] || [], a ? movesBy[a.order_no] || [] : []));
+  });
+  D.access.forEach(function(a){
+    var k = String(a.po || '').toUpperCase();
+    if(seenPo[k] || accBy[k][0] !== a) return;
+    if(!a.sent && a.received) return;
+    rows.push(mk(null, a, [], [], movesBy[a.order_no] || []));
+  });
+  ROWS = rows;
+}
+function mk(o, a, dates, confs, moves){
+  var appr = dates.filter(function(d){ return d.status === 'approved'; });
+  var pend = dates.filter(function(d){ return d.status === 'pending'; });
+  var confirmed = appr[0] || null, revised = appr.length > 1 ? appr[appr.length - 1] : null;
+  if(revised && dval(revised) === dval(confirmed)) revised = null;
+  var promised = revised || confirmed;
+  var po = o ? o.po : a.po;
+  var supply = /^SHP/i.test(po || '');
+  var group = supply ? 'supplies' : !a ? 'check' : (!a.sent && !o) ? 'notsent' : 'doors';
+  var r = {o: o, a: a, po: po, dates: dates, confs: confs, moves: moves, pend: pend, confirmed: confirmed, revised: revised,
+           want: (o && o.initial_want) || (a && a.initial && a.initial.arrival) || (a && a.arrival) || null,
+           wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
+  r.st = S.statusOf({promised: dval(promised) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
+                     today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised}, SET);
+  return r;
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  var waiting = [];
+  ROWS.forEach(function(r){ r.pend.forEach(function(d){ waiting.push({r: r, d: d}); }); });
+  var seen = {};
+  waiting = waiting.filter(function(w){ if(seen[w.d.id]) return false; seen[w.d.id] = true; return true; });
+  drawOkay(waiting);
+  var doors = ROWS.filter(function(r){ return r.group === 'doors'; });
+  var open = doors.filter(function(r){ return !r.received; });
+  var cnt = {g: 0, y: 0, r: 0, b: 0};
+  open.forEach(function(r){ cnt[r.st.c]++; });
+  $('sum').innerHTML = '<div class="k nd2"><div class="n">' + waiting.length + '</div><div class="l">New Dates Need An Admin</div></div>' +
+    '<div class="k r"><div class="n">' + cnt.r + '</div><div class="l">Will Miss Cut Date</div></div>' +
+    '<div class="k y"><div class="n">' + cnt.y + '</div><div class="l">Behind Or No Date</div></div>' +
+    '<div class="k g"><div class="n">' + cnt.g + '</div><div class="l">On Track</div></div>' +
+    '<div class="k b"><div class="n">' + doors.filter(function(r){ return r.received; }).length + '</div><div class="l">Received</div></div>';
+  var n = function(g){ return ROWS.filter(function(r){ return r.group === g && (g !== 'doors' || !r.received); }).length; };
+  var tabs = [['doors', 'Doors (' + open.length + ')'], ['supplies', 'Supplies (' + (D.supplies.length + n('supplies')) + ')'],
+              ['notsent', 'Not Sent Yet (' + n('notsent') + ')'], ['check', 'Check (' + n('check') + ')']];
+  if(ADMIN) tabs.push(['settings', 'Settings']);
+  $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
+    '<label class="mu"><input type="checkbox" id="showrec"' + (SHOW_REC ? ' checked' : '') + '> Show received</label>' +
+    '<input type="search" id="find" placeholder="Find a P.O. or sales order" value="' + esc(FIND) + '">';
+  $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
+  $('showrec').onchange = function(){ SHOW_REC = this.checked; draw(); };
+  $('find').oninput = function(){ FIND = this.value; drawList(); };
+  drawList();
+}
+function hit(r){
+  if(!FIND) return true;
+  var f = FIND.toUpperCase();
+  return String(r.po || '').toUpperCase().indexOf(f) >= 0 || String(r.o && r.o.sales_order || '').indexOf(f) >= 0 || String(r.a && r.a.order_no || '').indexOf(f) >= 0;
+}
+var ORD = {f: 0, r: 1, y: 2, g: 3, b: 4};
+function drawList(){
+  var L = $('list');
+  if(TAB === 'settings') return drawSettings();
+  if(TAB === 'supplies') return drawSupplies();
+  var rows = ROWS.filter(function(r){ return r.group === TAB && (SHOW_REC || !r.received || r.pend.length) && hit(r); });
+  rows.sort(function(x, y){ var a = x.pend.length ? 'f' : x.st.c, b = y.pend.length ? 'f' : y.st.c;
+    return (ORD[a] - ORD[b]) || String(x.cut || '9').localeCompare(String(y.cut || '9')); });
+  var head = TAB === 'notsent' ? '<div class="grp" style="color:var(--n)">Not Sent Yet <span class="mu">In Access, doors not ordered from Elmira yet. Staff only, Elmira never sees this group.</span></div>'
+           : TAB === 'check' ? '<div class="grp">Check <span class="mu">Elmira sales orders with a P.O. no open Access order has. Fix the P.O. in Access, or it is not a door order.</span></div>' : '';
+  if(!rows.length){ L.innerHTML = '<div class="card">' + head + '<div class="msg">Nothing here.</div></div>'; return; }
+  L.innerHTML = '<div class="card">' + head + '<div class="tw"><table><tr><th>Supplier Sales Order #</th><th>Date Ordered</th><th>Our P.O.</th><th>Access Order</th><th>Doors</th>' +
+    '<th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th><th>Source</th></tr>' +
+    rows.map(function(r, i){
+      var o = r.o, a = r.a, p = r.pend[r.pend.length - 1];
+      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c);
+      var conf = r.confs.length ? '<span class="' + (lvl(r) === 'ok' ? 'ok' : lvl(r) === 'bad' ? 'no' : 'wa') + '">' + (lvl(r) === 'ok' ? 'Matches' : lvl(r) === 'bad' ? 'Problems' : 'Check') + '</span>'
+               : (o && o.sales_order ? '<span class="mu">None</span>' : '<span class="no">None</span>');
+      return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '">' +
+        '<td>' + (o && o.sales_order ? esc(o.sales_order) : '<span class="mu">none yet</span>') + '</td>' +
+        '<td>' + (o && o.date_ordered ? fmt(o.date_ordered) : a && a.sales_date ? '<span class="mu">sold ' + fmt(a.sales_date) + '</span>' : '') + '</td>' +
+        '<td class="po">' + esc(r.po) + '</td><td>' + (a ? esc(a.order_no) : '<span class="no">not found</span>') + '</td>' +
+        '<td class="c">' + (a && a.doors || '') + '</td>' +
+        '<td>' + fmt(r.want) + (r.want && r.wantAuto ? ' <span class="src">Access</span>' : '') + '</td>' +
+        '<td><b>' + (r.cut ? fmt(r.cut) : (a ? '<span class="no">Missing</span>' : '')) + '</b></td>' +
+        '<td>' + fmt(dval(r.confirmed)) + '</td>' +
+        '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
+        '<td>' + esc(o && o.shipping || '') + '</td>' +
+        '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') +
+          (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
+        '<td>' + conf + '</td>' +
+        '<td class="src' + (o ? '' : ' a') + '">' + (o ? ({sheet: 'From Sheet', supplier: 'Elmira', staff: 'Staff', access: 'Access'}[o.source] || '') : 'Added From Access') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  L.querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
+}
+function lvl(r){ var c = r.confs[r.confs.length - 1]; return c && c.result && c.result.level || 'warn'; }
+function moveTag(r){
+  var m = r.moves[r.moves.length - 1];
+  if(!m) return '';
+  if(m.status === 'queued') return ' <span class="tag b">Going Into Access</span>';
+  if(m.status === 'failed') return ' <span class="tag r">Access Write Failed</span>';
+  return '';
+}
+
+function drawOkay(waiting){
+  if(!waiting.length){ $('okay').innerHTML = ''; return; }
+  waiting.sort(function(x, y){ return String(x.d.entered_at).localeCompare(String(y.d.entered_at)); });
+  $('okay').innerHTML = '<div class="okay"><div class="hd">NEW DATES &middot; NEEDS UPDATING <span class="cnt">' + waiting.length + '</span>' +
+    '<span class="who">' + (ADMIN ? 'Approve opens the move screen. Nothing goes into Access until you approve.' : 'Only a Grinyer admin can approve or turn down. Nothing goes into Access before that.') + '</span></div>' +
+    '<div class="tw"><table><tr><th>Entered</th><th>Our P.O.</th><th>Sales Order #</th><th class="dt">Initial Arrival</th><th class="dt">Current Date</th><th class="dt">New Supplier Date</th><th>Change</th><th class="dt">Cut Date</th><th>Result</th><th>Note</th><th></th></tr>' +
+    waiting.map(function(w){
+      var r = w.r, d = w.d, cur = dval(r.revised || r.confirmed), nv = dval(d);
+      var ch = S.isISO(cur) && S.isISO(nv) ? S.daysBetween(cur, nv) : null;
+      var arr = S.arrivalOf(nv, SET), st = r.cut && arr ? (arr >= r.cut ? '<span class="no">Misses The Cut</span>' : arr > S.needBy(r.cut, SET) ? '<span class="wa">Behind, Cut Can Stay</span>' : '<span class="ok">In Time For The Cut</span>') : '<span class="mu">' + (r.a ? (nv && !S.isISO(nv) ? esc(nv) : 'No Cut Date') : 'Not In Access') + '</span>';
+      return '<tr><td>' + when(d.entered_at) + '<br><span class="mu">' + esc(d.entered_name || d.entered_as) + '</span></td>' +
+        '<td class="po">' + esc(r.po) + '</td><td>' + esc(r.o && r.o.sales_order || '') + '</td>' +
+        '<td>' + fmt(r.a && r.a.initial && r.a.initial.arrival || '') + '</td><td>' + (fmt(cur) || '<span class="mu">none</span>') + '</td>' +
+        '<td class="no">' + fmt(nv) + '</td><td>' + (ch == null ? '' : ch > 0 ? '<span class="no">+' + ch + ' Days</span>' : ch < 0 ? '<span class="ok">' + (-ch) + ' Days Early</span>' : 'Same') + '</td>' +
+        '<td>' + fmt(r.cut) + '</td><td>' + st + '</td><td style="white-space:normal;max-width:260px">' + esc(d.note || '') + '</td>' +
+        '<td>' + (ADMIN ? '<button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '<span class="mu">Waiting for an admin</span>') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  $('okay').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-ap')); openMove(w.r, w.d); }; });
+  $('okay').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-td')); openTurnDown(w.r, w.d); }; });
+  function find(id){ for(var i = 0; i < waiting.length; i++) if(waiting[i].d.id === id) return waiting[i]; }
+}
+
+/* ---------- Supplies tab: Order Supplies P.O.s for Elmira + SHP sales orders ---------- */
+function drawSupplies(){
+  var shp = ROWS.filter(function(r){ return r.group === 'supplies' && hit(r); });
+  var sup = D.supplies.filter(function(s){ return !FIND || String(s.po).indexOf(FIND.toUpperCase()) >= 0; });
+  var by = {}; shp.forEach(function(r){ (by[String(r.po).toUpperCase()] = by[String(r.po).toUpperCase()] || []).push(r); });
+  var html = '<div class="card"><div class="grp">Supplies <span class="mu">Shop stock ordered from Elmira in Order Supplies (SHP P.O.s), by the needed by date. There is no cut date. Elmira sees this tab.</span></div><div class="tw"><table>' +
+    '<tr><th>Our P.O.</th><th>Supplier Sales Order #</th><th>Requested</th><th class="dt">Needed By</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Items</th></tr>';
+  sup.sort(function(a, b){ return String(a.needed_by || '9').localeCompare(String(b.needed_by || '9')); });
+  var rowsHtml = sup.map(function(s){
+    var rs = by[s.po] || []; delete by[s.po];
+    var r = rs[0], prom = r ? dval(r.revised || r.confirmed) : '';
+    var st = s.status === 'received' ? {c: 'b', why: 'Received'} : supplyStatus(prom, s.needed_by, r && r.o && r.o.shipping);
+    return '<tr class="' + (r ? 'row ' : '') + (r && r.pend.length ? 'flag ' : '') + st.c + '"' + (r ? ' data-i="' + ROWS.indexOf(r) + '"' : '') + '><td class="po">' + esc(s.po) + '</td><td>' + esc(rs.map(function(x){ return x.o && x.o.sales_order; }).filter(Boolean).join(', ')) + '</td>' +
+      '<td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td><td><b>' + fmt(s.needed_by) + '</b></td><td>' + fmt(r ? dval(r.confirmed) : '') + '</td><td>' + fmt(r ? dval(r.revised) : '') + '</td>' +
+      '<td>' + esc(r && r.o && r.o.shipping || '') + '</td><td>' + (r && r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + '<span class="tag ' + st.c + '">' + esc(st.why) + '</span></td>' +
+      '<td style="white-space:normal">' + s.lines.map(function(l){ return esc(l.qty + ' ' + (l.unit || '') + ' ' + (l.supplier_item || l.item)); }).join('<br>') + '</td></tr>';
+  }).join('');
+  Object.keys(by).forEach(function(k){ by[k].forEach(function(r){
+    rowsHtml += '<tr class="row ' + (r.pend.length ? 'flag ' : '') + 'y" data-i="' + ROWS.indexOf(r) + '"><td class="po">' + esc(r.po) + '</td><td>' + esc(r.o && r.o.sales_order || '') + '</td><td>' + fmt(r.o && r.o.date_ordered) + '</td>' +
+      '<td>' + fmt(r.want) + '</td><td>' + fmt(dval(r.confirmed)) + '</td><td>' + fmt(dval(r.revised)) + '</td><td>' + esc(r.o && r.o.shipping || '') + '</td>' +
+      '<td><span class="tag y">Not In Order Supplies</span></td><td class="mu">from the sheet</td></tr>';
+  }); });
+  $('list').innerHTML = html + (rowsHtml || '<tr><td colspan="9" class="msg">No open supply orders for Elmira.</td></tr>') + '</table></div></div>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
+}
+function supplyStatus(prom, need, ship){
+  if(/ready/i.test(ship || '') || prom === 'In Stock') return {c: 'g', why: ship || 'In Stock'};
+  if(!S.isISO(prom)) return {c: 'y', why: prom ? 'Date ' + prom : 'No Date Yet'};
+  if(!need || prom <= need) return {c: 'g', why: 'On Track'};
+  return {c: 'r', why: 'After Needed By'};
+}
+
+/* ---------- Settings (admins) ---------- */
+function drawSettings(){
+  $('list').innerHTML = '<div class="card"><div class="grp">Settings &middot; Elmira</div><div style="padding:12px 14px">' +
+    '<p>Elmira\u2019s date is <select id="dk"><option value="arrival">the day the doors arrive at our shop</option><option value="ship">the day the doors leave Elmira</option></select>' +
+    ' <span id="trw">plus <input type="text" id="tr" size="2" value="' + SET.transit_days + '"> working days on the road</span></p>' +
+    '<p>Doors are wanted <input type="text" id="nd" size="2" value="' + SET.need_days + '"> working day(s) before the Cut Date (Andrew 22 Dec: 1).</p>' +
+    '<button class="btn k" id="saveset">Save</button> <span id="setmsg" class="mu"></span></div></div>';
+  $('dk').value = SET.date_kind;
+  var tog = function(){ $('trw').style.display = $('dk').value === 'ship' ? '' : 'none'; }; tog(); $('dk').onchange = tog;
+  $('saveset').onclick = function(){
+    rpc('sup_save_settings', {p_vendor: 'Elmira', p_date_kind: $('dk').value, p_transit: +$('tr').value || 0, p_need: Math.max(0, +$('nd').value || 0)})
+      .then(function(){ $('setmsg').textContent = 'Saved.'; return reload(); }).catch(function(e){ $('setmsg').textContent = e.message; });
+  };
+}
+
+/* ---------- overlays ---------- */
+function overlay(html){
+  $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
+  $('ovbg').onclick = function(e){ if(e.target === this) close(); };
+  $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; });
+}
+function close(){ $('ov').innerHTML = ''; }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && $('ov').innerHTML) close(); });
+
+function linesTable(a, cmp){
+  if(!a || !a.lines || !a.lines.length) return '<p class="mu">No door lines from Access.</p>';
+  if(cmp){
+    return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>On The Confirmation</th><th>Check</th></tr>' +
+      cmp.rows.map(function(x){ var g = x.group;
+        return '<tr><td>' + esc(g.openings.join(', ')) + '</td><td style="white-space:normal">' + esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')) + '</td>' +
+          '<td>' + g.w + ' x ' + g.h + '</td><td class="c">' + g.qty + '</td>' +
+          '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td>' +
+          '<td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>';
+      }).join('') +
+      cmp.extra.map(function(e){ return '<tr><td colspan="4" class="no">Not on our order</td><td style="white-space:normal">' + esc(e.extra + ' x ' + e.line.desc) + '</td><td class="no">Extra</td></tr>'; }).join('') + '</table>' +
+      '<p style="margin:10px 0 0"><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found' +
+      (cmp.level === 'ok' ? ', sizes and quantities match.' : cmp.level === 'warn' ? ', sizes and quantities match; check the notes.' : '.') + '</b> <span class="mu">Sizes like 2/2 x 6/8 are feet and inches (26 x 80). Prices are not checked.</span></p>';
+  }
+  return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th><th>Access Status</th></tr>' + a.lines.map(function(l){
+    return '<tr><td>' + esc(l.opening) + '</td><td style="white-space:normal">' + esc([l.style, l.type, core(l.core)].filter(Boolean).join(', ')) + '</td><td>' + esc(l.w) + ' x ' + esc(l.h) + '</td><td>' + thick(l.thick) + '</td><td class="c">' + esc(l.qty) + '</td><td class="mu">' + esc(l.status || '') + '</td></tr>';
+  }).join('') + '</table>';
+}
+
+/* click a row: what was ordered, the dates, confirmations and every supplier date */
+function openOrder(r){
+  var a = r.a, o = r.o, i = a && a.initial || {};
+  var dt = function(n, k){ return '<tr><td>' + n + '</td><td>' + fmt(i[k]) + '</td><td>' + (a && a[k] ? '<b>' + fmt(a[k]) + '</b>' : '<span class="mu">none</span>') + '</td></tr>'; };
+  overlay('<div class="grp">' + esc(r.po) + (a ? ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') : ' &middot; <span class="no">no Access order</span>') +
+      (o && o.sales_order ? ' &middot; Elmira ' + esc(o.sales_order) : '') + ' <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span><button class="btn x" data-close>Close</button></div>' +
+    '<div class="side"><div><h4>What We Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) +
+      '<h4 style="margin-top:14px">Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
+      '<tr><td>Want Date</td><td>' + fmt(r.want) + '</td><td class="mu">n/a</td></tr>' +
+      dt('Arrival Date', 'arrival') + dt('Schedule Cut Date', 'cut') + dt('Scheduled Prime Date', 'prime') + dt('Scheduled Paint Date', 'paint') + dt('Packaging Date', 'pack') +
+      '<tr><td>Install Booked</td><td></td><td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
+      '<tr><td>Date Ordered</td><td>' + fmt(o && o.date_ordered) + '</td><td></td></tr></table>' +
+      '<p class="note">Need By (doors here ' + SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's') + ' before the cut): <b>' + fmt(S.needBy(r.cut, SET)) + '</b></p>' + movesHtml(r) +
+    '</div><div><h4>Confirmations</h4>' + (r.confs.length ? '<table>' + r.confs.map(function(c){
+        var lv = c.result && c.result.level;
+        return '<tr><td>' + esc(c.file_name || 'confirmation') + '</td><td>' + when(c.uploaded_at) + '<br><span class="mu">' + esc(c.uploaded_name || c.uploaded_as) + '</span></td>' +
+          '<td class="' + (lv === 'ok' ? 'ok' : lv === 'bad' ? 'no' : 'wa') + '">' + (lv === 'ok' ? 'All Lines Match' : lv === 'bad' ? 'Problems' : 'Check') + '</td>' +
+          '<td>' + (c.path ? '<button class="btn" data-conf="' + c.id + '">Open Side By Side</button>' : '') + '</td></tr>'; }).join('') + '</table>'
+        : '<p class="mu">None yet. Drop the PDF on the box at the top of the page.</p>') +
+      '<h4 style="margin-top:14px">Every Supplier Date (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Note</th><th>Result</th></tr>' +
+        r.dates.map(function(d, k){
+          var res = d.status === 'pending' ? '<span class="nd">NEEDS UPDATING</span>' + (ADMIN ? ' <button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '')
+                  : d.status === 'approved' ? '<span class="ok">Approved</span> <span class="mu">' + esc(d.decided_name || '') + (d.entered_as === 'sheet' ? '' : ' ' + when(d.decided_at)) + '</span>'
+                  : '<span class="no">Turned Down</span> <span class="mu">' + esc(d.decision_note || '') + '</span>';
+          return '<tr><td>' + (k + 1) + '</td><td>' + (d.entered_as === 'sheet' ? 'Order Updates sheet' : when(d.entered_at)) + '</td><td>' + esc(d.entered_as === 'sheet' ? 'Sheet' : d.entered_name || d.entered_as) + '</td>' +
+            '<td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal;max-width:200px">' + esc(d.note || '') + '</td><td style="white-space:normal">' + res + '</td></tr>';
+        }).join('') + '</table>' : '<p class="mu">No supplier dates yet.</p>') +
+      '<h4 style="margin-top:14px">Enter A New Supplier Date</h4>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
+      ' <select id="nd_ship"><option value="">Shipping update</option><option>On Track</option><option>Delayed</option><option>Ready To Ship</option><option>Shipped</option></select>' +
+      ' <input type="text" id="nd_note" placeholder="Note" size="22"> <button class="btn k" id="nd_save">Save</button></div>' +
+      '<p class="note">Saved as its own entry. It waits in the red box for an admin, even when an admin typed it, so the move screen is never skipped.</p><div id="nd_err"></div>' +
+    '</div></div>');
+  $('ov').querySelectorAll('[data-conf]').forEach(function(b){ b.onclick = function(){
+    var c = r.confs.filter(function(x){ return x.id === +b.getAttribute('data-conf'); })[0]; showStored(r, c); }; });
+  $('ov').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ openMove(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-ap'); })[0]); }; });
+  $('ov').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ openTurnDown(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-td'); })[0]); }; });
+  $('ov').querySelectorAll('[data-cancelmove]').forEach(function(b){ b.onclick = function(){
+    b.disabled = true; rpc('sup_move_cancel', {p_id: +b.getAttribute('data-cancelmove')}).then(reload).then(close).catch(function(e){ alertIn(b.parentNode, e.message); }); }; });
+  $('nd_save').onclick = function(){
+    var dv = $('nd_date').value, tv = $('nd_text').value, sh = $('nd_ship').value;
+    if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock, TBD or a shipping update.</div>'; return; }
+    this.disabled = true;
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: o && o.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
+      .then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close(); })
+      .catch(function(e){ $('nd_save').disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+function again(r){ return ROWS.filter(function(x){ return r.o ? x.o && x.o.id === r.o.id : !x.o && x.a && r.a && x.a.order_no === r.a.order_no; })[0] || ROWS.filter(function(x){ return x.po === r.po; })[0]; }
+function alertIn(el, m){ var d = document.createElement('div'); d.className = 'err'; d.textContent = m; el.appendChild(d); }
+function movesHtml(r){
+  if(!r.moves.length) return '';
+  return '<h4 style="margin-top:14px">Dates Sent To Access</h4><table><tr><th>Asked</th><th>By</th><th>Dates</th><th>Result</th></tr>' + r.moves.map(function(m){
+    var ds = Object.keys(m.dates || {}).map(function(k){ return ({arrival: 'Arrival', cut: 'Cut', prime: 'Prime', paint: 'Paint', pack: 'Packaging'}[k] || k) + ' ' + fmt(m.dates[k]); }).join(', ');
+    var res = m.status === 'queued' ? '<span class="tag b">Waiting For The Server</span>' + (ADMIN ? ' <button class="btn" data-cancelmove="' + m.id + '">Cancel</button>' : '')
+            : m.status === 'written' ? '<span class="ok">Written Into Access</span> <span class="mu">' + when(m.done_at) + '</span>'
+            : m.status === 'failed' ? '<span class="no">Failed</span> <span class="mu">' + esc(m.error || '') + '</span>' : '<span class="mu">Cancelled</span>';
+    return '<tr><td>' + when(m.requested_at) + '</td><td>' + esc(m.requested_name || '') + '</td><td style="white-space:normal">' + ds + '</td><td style="white-space:normal">' + res + '</td></tr>';
+  }).join('') + '</table>';
+}
+
+/* ---------- approve: move the schedule with the new arrival ---------- */
+var KEYS = [['cut', 'Schedule Cut Date'], ['prime', 'Scheduled Prime Date'], ['paint', 'Scheduled Paint Date'], ['pack', 'Packaging Date']];
+function openMove(r, d){
+  var a = r.a, nv = dval(d), arr = S.arrivalOf(nv, SET);
+  if(!a || !arr){
+    overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+      '<p><b>' + fmt(nv) + '</b> from ' + esc(d.entered_name || d.entered_as) + '.</p><p class="mu">' + (!a ? 'No Access order has this P.O., so nothing goes into Access.' : 'Not a date, so nothing goes into Access.') + ' Approving saves it as the latest supplier date.</p>' +
+      '<input type="text" id="mv_note" placeholder="Note (optional)" size="40"> <button class="btn k" id="mv_go">Approve</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
+    $('mv_go').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
+    return;
+  }
+  var sug = S.suggestMove(a.initial || {}, a, arr, SET), need = S.needsMove(a, arr, SET), i = a.initial || {};
+  var row = function(k, name){
+    var why = {cut: 'never sooner than ' + SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's') + ' after arrival; keeps the planned spacing', prime: 'planned spacing after the cut', paint: 'planned spacing after prime', pack: 'planned spacing after paint'}[k];
+    return '<tr><td class="c"><input type="checkbox" id="mt_' + k + '"' + (need && a[k] ? ' checked' : '') + (a[k] ? '' : ' disabled') + '></td><td><b>' + name + '</b></td><td>' + fmt(i[k]) + '</td><td>' + (a[k] ? fmt(a[k]) : '<span class="mu">none in Access</span>') + '</td>' +
+      '<td><input type="date" id="mv_' + k + '" value="' + (sug[k] || '') + '"></td><td class="mu" style="white-space:normal">' + why + '</td></tr>';
+  };
+  overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + ' &middot; Access Order ' + esc(a.order_no) + (r.o && r.o.sales_order ? ' &middot; Elmira ' + esc(r.o.sales_order) : '') +
+      ' <span class="mu">from ' + esc(d.entered_name || d.entered_as) + ' ' + when(d.entered_at) + (d.note ? ': ' + esc(d.note) : '') + '</span><button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:10px 14px"><div class="tw"><table><tr><th>Move</th><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New (suggested, change if needed)</th><th>Why</th></tr>' +
+    '<tr><td class="c"><b>Always</b></td><td><b>Arrival Date</b></td><td>' + fmt(i.arrival) + '</td><td>' + fmt(a.arrival) + '</td><td><input type="date" id="mv_arrival" value="' + arr + '" class="req"></td><td class="mu">' + esc(d.entered_name || 'Supplier') + '\u2019s new date' + (S.isISO(a.arrival) ? ', ' + (S.daysBetween(a.arrival, arr) >= 0 ? '+' : '') + S.daysBetween(a.arrival, arr) + ' days' : '') + '</td></tr>' +
+    KEYS.map(function(k){ return row(k[0], k[1]); }).join('') +
+    '<tr><td class="c mu">never</td><td>Install Booked</td><td colspan="3">' + (a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td><td class="mu">Not moved here.</td></tr></table></div>' +
+    '<div id="mv_warn"></div>' +
+    '<p style="margin:10px 0 6px">' + (need ? 'The doors arrive after Need By (' + fmt(S.needBy(a.cut, SET)) + '), so the dates are ticked to move.' : 'The doors still arrive in time for the cut, so nothing else is ticked.') +
+      ' Untick any date to leave it where it is. Weekends are skipped. The Initial column never changes.</p>' +
+    '<input type="text" id="mv_note" placeholder="Note (optional)" size="40"> <button class="btn k" id="mv_go">Approve And Write To Access</button> <button class="btn" id="mv_noaccess">Approve, Leave Access As It Is</button> <button class="btn" data-close>Cancel</button>' +
+    '<p class="note" style="margin:8px 0 0">Arrival and every ticked date go to the server together as one change and are written into Access locally with a backup and read back: all of them or none. Saved with who approved and when.</p><div id="mv_err"></div></div>');
+  var check = function(){
+    var w = [], av = $('mv_arrival').value, cut = $('mt_cut').checked ? $('mv_cut').value : a.cut, pack = $('mt_pack').checked ? $('mv_pack').value : a.pack;
+    if(av && cut && cut < S.addWork(av, SET.need_days)) w.push('The cut (' + fmt(cut) + ') is sooner than ' + SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's') + ' after the doors arrive (' + fmt(av) + ').');
+    if(a.install && pack && pack >= a.install) w.push('Packaging (' + fmt(pack) + ') lands on or after the install (' + fmt(a.install) + '). The install is not moved here.');
+    $('mv_warn').innerHTML = w.map(function(x){ return '<div class="err">' + esc(x) + '</div>'; }).join('');
+  };
+  $('mv_arrival').onchange = function(){
+    var s2 = S.suggestMove(a.initial || {}, a, this.value, SET); KEYS.forEach(function(k){ $('mv_' + k[0]).value = s2[k[0]] || ''; }); check(); };
+  KEYS.forEach(function(k){ $('mt_' + k[0]).onchange = check; $('mv_' + k[0]).onchange = check; });
+  check();
+  $('mv_go').onclick = function(){
+    var ds = {arrival: $('mv_arrival').value};
+    if(!ds.arrival){ $('mv_err').innerHTML = '<div class="err">Enter the arrival date.</div>'; return; }
+    KEYS.forEach(function(k){ if($('mt_' + k[0]).checked){ if(!$('mv_' + k[0]).value){ ds.bad = k[1]; } ds[k[0]] = $('mv_' + k[0]).value; } });
+    if(ds.bad){ $('mv_err').innerHTML = '<div class="err">Enter the ' + esc(ds.bad) + ' or untick it.</div>'; return; }
+    decide(d, true, $('mv_note').value, ds, this);
+  };
+  $('mv_noaccess').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
+}
+function openTurnDown(r, d){
+  overlay('<div class="grp">Turn Down &middot; ' + esc(r.po) + ' &middot; ' + fmt(dval(d)) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+    '<p>Say why. Elmira sees this note beside the date.</p><input type="text" id="td_note" size="60" placeholder="Reason"> <button class="btn rd" id="td_go">Turn Down</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
+  $('td_go').onclick = function(){
+    if(!$('td_note').value.trim()){ $('mv_err').innerHTML = '<div class="err">Say why.</div>'; return; }
+    decide(d, false, $('td_note').value, null, this);
+  };
+}
+function decide(d, ok, note, dates, btn){
+  btn.disabled = true;
+  rpc('sup_decide', {p_date_id: d.id, p_approve: ok, p_note: note || null, p_dates: dates})
+    .then(function(){ close(); return reload(); })
+    .catch(function(e){ btn.disabled = false; $('mv_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+
+/* ---------- dropping a confirmation ---------- */
+function readPdf(buf){
+  return pdfjsLib.getDocument({data: buf}).promise.then(function(doc){
+    var lines = [], p = Promise.resolve();
+    for(var n = 1; n <= doc.numPages; n++) (function(n){
+      p = p.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ lines = lines.concat(S.textLines(tc.items)); });
+    })(n);
+    return p.then(function(){ return {doc: doc, lines: lines}; });
+  });
+}
+function renderPages(doc, el){
+  var p = Promise.resolve();
+  for(var n = 1; n <= Math.min(doc.numPages, 4); n++) (function(n){
+    p = p.then(function(){ return doc.getPage(n); }).then(function(pg){
+      var v = pg.getViewport({scale: 1.6}), c = document.createElement('canvas');
+      c.width = v.width; c.height = v.height; el.appendChild(c);
+      return pg.render({canvasContext: c.getContext('2d'), viewport: v}).promise;
+    });
+  })(n);
+  return p;
+}
+function matchPo(read){
+  var po = String(read.po || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  var bySo = read.sales_order && ROWS.filter(function(r){ return r.o && r.o.sales_order === read.sales_order; })[0];
+  if(bySo) return bySo.po;
+  if(!po) return '';
+  var all = {}; ROWS.forEach(function(r){ all[String(r.po).toUpperCase()] = 1; }); D.access.forEach(function(a){ all[String(a.po).toUpperCase()] = 1; });
+  if(all[po]) return po;
+  // the same last name and house number, any dealer code or spacing
+  var num = (/(\d+)\s*$/.exec(po) || [])[1], words = po.replace(/\d+/g, ' ').split(/\s+/).filter(function(w){ return w.length > 2; });
+  var best = Object.keys(all).filter(function(k){ return num && new RegExp('\\b' + num + '$').test(k) && words.some(function(w){ return k.indexOf(w) >= 0; }); });
+  return best.length === 1 ? best[0] : '';
+}
+function onFile(f){
+  if(!f) return;
+  if(!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)){ window.alert ? null : null; showDropErr('That is not a PDF.'); return; }
+  f.arrayBuffer().then(function(buf){
+    var copy = buf.slice(0);
+    return readPdf(new Uint8Array(buf)).then(function(x){
+      var read = S.parseConfirmation(x.lines, P);
+      read.file_name = f.name;
+      openCompare({read: read, doc: x.doc, file: new Blob([copy], {type: 'application/pdf'}), name: f.name, po: matchPo(read)});
+    });
+  }).catch(function(e){ showDropErr('Could not read that PDF: ' + e.message); });
+}
+function showDropErr(m){ $('state').innerHTML = '<div class="err">' + esc(m) + '</div>'; }
+function rowForPo(po, so){
+  po = String(po || '').toUpperCase();
+  return ROWS.filter(function(r){ return r.o && so && r.o.sales_order === so; })[0] || ROWS.filter(function(r){ return String(r.po).toUpperCase() === po; })[0] || null;
+}
+function openCompare(x){
+  var r = rowForPo(x.po, x.read.sales_order), a = r && r.a;
+  var cmp = a ? S.compare(a.lines, x.read.lines) : null;
+  var hasDate = r && (r.confirmed || r.pend.length);
+  var opts = ROWS.filter(function(q){ return q.a && q.group === 'doors' && !q.received; }).map(function(q){ return q.po; })
+               .filter(function(v, i, s){ return s.indexOf(v) === i; }).sort();
+  overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (a ? ' &middot; Access Order ' + esc(a.order_no) : '') +
+      (x.read.sales_order ? ' &middot; Elmira Sales Order ' + esc(x.read.sales_order) : '') +
+      ' <span class="mu">' + (x.stored ? 'saved ' + when(x.stored.uploaded_at) : 'just dropped, not saved yet') + '</span><button class="btn x" data-close>Close</button></div>' +
+    (x.stored ? '' : '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + opts.map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      ' <b>Sales Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
+      ' <b' + (hasDate ? '' : ' class="no"') + '>Arrival Date At Our Shop' + (hasDate ? '' : ' (required)') + '</b> <input type="date" id="cf_date"' + (hasDate ? '' : ' class="req"') + '>' +
+      ' <button class="btn k" id="cf_save">Save Confirmation</button>' +
+      '<span class="note">The new date waits in the red box for an admin. The PDF is kept with the order.</span><div id="cf_err" style="width:100%"></div></div>') +
+    '<div class="side"><div><h4>What We Ordered (Access) Against The Confirmation</h4>' +
+      (a ? linesTable(a, cmp) : '<p class="no">' + (x.read.po ? 'No open Access order has the P.O. \u201c' + esc(x.read.po) + '\u201d.' : 'The P.O. could not be read.') + ' Pick it below.</p>') +
+      (x.read.confirmation_date ? '<p class="note">The date on the confirmation (' + fmt(x.read.confirmation_date) + ') is only the day Elmira made it, not a delivery date.</p>' : '') +
+    '</div><div><h4>Order Confirmation' + (x.read.sales_order ? ' (Elmira ' + esc(x.read.sales_order) + ')' : '') + '</h4><div class="pages" id="pages"></div></div></div>');
+
+  renderPages(x.doc, $('pages'));
+  if(x.stored) return;
+  $('cf_po').onchange = function(){ x.po = this.value.toUpperCase().trim(); var y = Object.assign({}, x); openCompare(y); };
+  $('cf_save').onclick = function(){
+    var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, btn = this;
+    var rr = rowForPo(po, so), need = !(rr && (rr.confirmed || rr.pend.length));
+    if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
+    if(need && !dv){ $('cf_err').innerHTML = '<div class="err">The confirmation has no delivery date. Enter the day the doors arrive at our shop.</div>'; return; }
+    btn.disabled = true;
+    var path = 'elmira/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
+    var h = GIDCAuth.headers(false); h['Content-Type'] = 'application/pdf';
+    var aa = rr && rr.a, res = aa ? S.compare(aa.lines, x.read.lines) : {level: 'bad', rows: [], extra: [], note: 'No Access order'};
+    GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + path, {method: 'POST', headers: h, body: x.file})
+      .then(function(rp){ if(!rp.ok) return rp.text().then(function(t){ throw new Error('Could not keep the PDF: ' + t); }); })
+      .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read,
+              p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
+      .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name)}) : null; })
+      .then(reload).then(function(){ close(); })
+      .catch(function(e){ btn.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+function showStored(r, c){
+  var h = GIDCAuth.headers(false);
+  GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + c.path, {headers: h})
+    .then(function(rp){ if(!rp.ok) throw new Error('Could not open the PDF'); return rp.arrayBuffer(); })
+    .then(function(buf){ return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise; })
+    .then(function(doc){ openCompare({read: c.read || {}, doc: doc, po: r.po, stored: c, name: c.file_name}); })
+    .catch(function(e){ alertIn($('ov').querySelector('.card') || document.body, e.message); });
+}
+(function(){
+  var dz = $('drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
+  $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
+})();
+
+/* ---------- loading ---------- */
+function reload(){
+  return rpc('sup_staff_list').then(function(j){
+    D = j; ADMIN = j.role === 'admin';
+    build(); draw();
+    var st = j.state || {}, last = st.last_seen ? new Date(st.last_seen) : null;
+    var old = !last || Date.now() - last > 15 * 60e3;
+    $('state').innerHTML = (old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access dates may be out of date.</span>'
+      : 'Access read ' + when(st.loaded_at || st.last_seen) + ' (' + (st.orders || 0) + ' orders).');
+    $('needtxt').textContent = SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's');
+  });
+}
+GIDCAuth.load();
+GIDCAuth.whoami().then(function(me){
+  if(!me) return;
+  reload().catch(function(e){ $('state').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  setInterval(function(){ if(!$('ov').innerHTML) reload().catch(function(){}); }, 120000);
+});
+})();
+</script>
+</body>
+</html>
