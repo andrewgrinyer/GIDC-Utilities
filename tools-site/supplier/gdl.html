@@ -84,7 +84,7 @@ button{font:inherit}
 .grp .mu{font-weight:500;font-size:13px}
 .side{display:grid;grid-template-columns:1fr 1fr;gap:0}
 @media(max-width:1000px){.side{grid-template-columns:1fr}}
-.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}.side>div[style*=grid-column]+div{border-left:0}
 .side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
 input[type=date],input[type=text],select,textarea{font:inherit;padding:5px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
@@ -106,7 +106,7 @@ input.req{border:1.5px solid var(--r)}
    scrolls and the column headings stick under the frozen tabs. */
 #list .card{overflow:visible}#list .tw{overflow:visible}
 #list .tw th{position:sticky;top:var(--tabsH, 56px);z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
-.what{white-space:normal;min-width:280px;max-width:420px;font-size:13px;line-height:1.35}.what div+div{margin-top:3px}
+.what{white-space:normal;min-width:260px;max-width:360px;font-size:13px;line-height:1.35}.what div+div{margin-top:3px}
 .what .op{display:inline-block;min-width:18px;font-weight:700}
 .dl td{vertical-align:top}.dl .x{white-space:normal;max-width:240px}
 </style>
@@ -309,7 +309,7 @@ function drawList(){
         '<td>' + fmt(dval(r.confirmed)) + '</td>' +
         '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
         '<td>' + shipText(r) + '</td>' +
-        '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
+        '<td style="white-space:normal;min-width:200px;max-width:280px">' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
           (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
         '<td>' + conf + '</td></tr>';
     }).join('') + '</table></div></div>';
@@ -392,14 +392,16 @@ function linesTable(a, cmp){
       '<p style="margin:10px 0 0"><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found' +
       (cmp.level === 'ok' ? ', sizes and quantities match.' : cmp.level === 'warn' ? ', sizes and quantities match; check the notes.' : '.') + '</b> <span class="mu">Access has the opening sizes of GDL doors; SGA may print the opening or the door size, so check by eye. Prices are not checked.</span></p>';
   }
-  return '<table class="dl"><tr><th>Opening</th><th>Location</th><th>Door</th><th>Panels</th><th>Opening Size</th><th>Order Size</th><th>Frame</th><th>Insert</th><th>Extras</th><th>Note</th><th>Received</th></tr>' + a.lines.map(function(l){
-    return '<tr><td class="c"><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td class="x">' + doorCell(l) + '</td>' +
+  var hasX = a.lines.some(function(l){ return extras(l).length; }), hasN = a.lines.some(function(l){ return l.note; });
+  return '<div style="overflow-x:auto"><table class="dl"><tr><th>Opening</th><th>Location</th><th>Door</th><th>Panels</th><th>Opening Size</th><th>Order Size</th><th>Frame</th><th>Insert</th>' +
+    (hasX ? '<th>Extras</th>' : '') + (hasN ? '<th>Note</th>' : '') + '<th>Received</th></tr>' + a.lines.map(function(l){
+    return '<tr><td class="c"><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td class="x" style="min-width:150px">' + esc([l.type, l.style].filter(Boolean).join(' ')) + '</td>' +
       '<td class="c">' + (l.panels || l.qty || '') + '</td>' +
       '<td>' + (l.w && l.h ? inch(l.w) + ' x ' + inch(l.h) : '<span class="mu">no size</span>') + '</td>' +
       '<td>' + (l.ow && l.oh ? inch(l.ow) + ' x ' + inch(l.oh) : '') + (l.cut_h ? '<br><span class="mu">panel cut ' + inch(l.cut_h) + '</span>' : '') + '</td>' +
       '<td>' + esc(l.frame || '') + '</td><td>' + esc([l.insert_colour, l.insert].filter(Boolean).join(' ')) + '</td>' +
-      '<td class="x">' + esc(extras(l).join(', ')) + '</td><td class="x">' + esc(l.note || '') + '</td>' +
-      '<td class="' + (l.rec ? 'ok">Yes' : 'no">No') + '</td></tr>'; }).join('') + '</table>';
+      (hasX ? '<td class="x">' + esc(extras(l).join(', ')) + '</td>' : '') + (hasN ? '<td class="x" style="min-width:160px">' + esc(l.note || '') + '</td>' : '') +
+      '<td class="' + (l.rec ? 'ok">Yes' : 'no">No') + '</td></tr>'; }).join('') + '</table></div>';
 }
 /* Andrew 22 Dec: "add more detail to the GDL door order page". What SGA makes, from the Access door
    lines: type, style and model, panels, sizes, frame and insert, extras and the line note. */
@@ -453,8 +455,8 @@ function openOrder(r){
   var dt = function(n, k){ return '<tr><td>' + n + '</td><td>' + fmt(i[k]) + '</td><td>' + (a && a[k] ? '<b>' + fmt(a[k]) + '</b>' : '<span class="mu">none</span>') + '</td></tr>'; };
   overlay('<div class="grp">' + esc(r.po) + (a ? ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') : ' &middot; <span class="no">no Access order</span>') +
       (o && o.sales_order ? ' &middot; SGA ' + esc(o.sales_order) : '') + ' <span class="mu">' + (o ? ({sheet: 'From Sheet', supplier: 'Added By SGA', staff: 'Added By Staff', access: 'From Access'}[o.source] || '') : 'Added From Access') + '</span> <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>' + portalButton(a) + '<button class="btn x" data-close>Close</button></div>' +
-    '<div class="side"><div><h4>GDL Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) +
-      '<h4 style="margin-top:14px">Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
+    '<div class="side"><div style="grid-column:1/-1;border-bottom:1px solid var(--rule)"><h4>GDL Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) + '</div>' +
+      '<div><h4>Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
       dt('GDL Delivery Date', 'arrival') + dt('Scheduled Paint Date (doors)', 'paint') +
       '<tr><td>Install Booked</td><td></td><td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
       '<tr><td>Date Ordered</td><td>' + fmt(o && o.date_ordered) + '</td><td></td></tr></table>' +
