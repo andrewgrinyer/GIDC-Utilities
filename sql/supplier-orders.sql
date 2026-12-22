@@ -105,6 +105,11 @@ create table if not exists public.sup_settings (
 comment on table public.sup_settings is
   'Per vendor. date_kind: is the supplier''s date the day the doors leave them (ship) or arrive here (arrival). Arrival = ship + transit_days. Needed by = cut date less need_days WORKING days. Andrew 22 Dec 2026: Elmira''s dates are the day the doors arrive at the shop; the doors are wanted 1 day before the cut date.';
 insert into public.sup_settings (vendor) values ('Elmira') on conflict (vendor) do nothing;
+-- The login's Supplier Company (profiles.supplier_name) must equal this
+-- company name, ignoring case and spaces; never part of a name, so another
+-- company can never open Elmira's orders. Andrew 22 Dec: "Elmira Door and Trim".
+alter table public.sup_settings add column if not exists company text;
+update public.sup_settings set company = 'Elmira Door and Trim' where vendor = 'Elmira' and company is null;
 alter table public.sup_settings enable row level security;
 drop policy if exists sup_settings_read on public.sup_settings;
 create policy sup_settings_read on public.sup_settings for select to authenticated using (public.can_use_supplier_orders());
@@ -117,7 +122,8 @@ create or replace function public.my_supplier()
 returns text language sql stable security definer set search_path = public as $$
   select v.vendor
     from public.profiles p
-    join public.sup_settings v on lower(btrim(p.supplier_name)) like lower(v.vendor) || '%'
+    join public.sup_settings v
+      on regexp_replace(lower(p.supplier_name), '\s+', '', 'g') = regexp_replace(lower(coalesce(v.company, v.vendor)), '\s+', '', 'g')
    where p.id = auth.uid()
      and coalesce(p.active, true)
      and coalesce(btrim(p.supplier_name), '') <> ''

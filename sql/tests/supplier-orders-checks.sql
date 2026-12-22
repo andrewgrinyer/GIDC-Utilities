@@ -6,12 +6,13 @@ grant select on all tables in schema public to service_role, authenticated;   --
 grant usage on schema storage to authenticated;
 grant select, insert on storage.objects to authenticated;
 insert into auth.users(id, email) values (md5('shop')::uuid, 'shop@x.ca'), (md5('office')::uuid, 'office@x.ca'),
-  (md5('elm')::uuid, 'orders@elmira.ca'), (md5('mas')::uuid, 'orders@masonite.ca'), (md5('elmstaff')::uuid, 'staff@x.ca')
+  (md5('elm')::uuid, 'orders@elmira.ca'), (md5('mas')::uuid, 'orders@masonite.ca'), (md5('elmstaff')::uuid, 'staff@x.ca'), (md5('part')::uuid, 'part@x.ca')
   on conflict do nothing;
 update profiles set name = 'Kevin', role = 'manufacturing' where id = md5('shop')::uuid;
 update profiles set name = 'Office', role = 'user' where id = md5('office')::uuid;
 update profiles set name = 'Andrew', role = 'admin' where id = md5('admin')::uuid;
-update profiles set name = 'Elmira Orders', role = null, supplier_name = 'Elmira Door + Trim' where id = md5('elm')::uuid;
+update profiles set name = 'Elmira Orders', role = null, supplier_name = '  ELMIRA door AND  Trim ' where id = md5('elm')::uuid;
+update profiles set name = 'Part', role = null, supplier_name = 'Elmira' where id = md5('part')::uuid;
 update profiles set name = 'Masonite', role = null, supplier_name = 'Masonite' where id = md5('mas')::uuid;
 -- a staff login that also carries a supplier name is staff, never a supplier
 update profiles set name = 'Mixed', role = 'manufacturing', supplier_name = 'Elmira' where id = md5('elmstaff')::uuid;
@@ -45,6 +46,8 @@ select set_config('request.jwt.claim.sub', md5('mas')::uuid::text, false);
 do $$ begin perform sup_supplier_list(); raise notice 'FAIL Masonite (no vendor set up) opened a list';
 exception when others then raise notice 'PASS a supplier with no vendor set up is refused: %', sqlerrm; end $$;
 
+select set_config('request.jwt.claim.sub', md5('part')::uuid::text, false);
+select case when my_supplier() is null then 'PASS part of the company name (Elmira) opens nothing' else 'FAIL partial name matched' end;
 select set_config('request.jwt.claim.sub', md5('elmstaff')::uuid::text, false);
 select case when my_supplier() is null and sup_role() = 'staff' then 'PASS a staff login with a supplier name is staff, not a supplier' else 'FAIL mixed login' end;
 
