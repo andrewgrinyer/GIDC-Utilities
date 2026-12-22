@@ -48,3 +48,14 @@ foreach ($t in ($tables | Where-Object { $_ -match 'note|comment|histor|log|memo
   }
 }
 $cn.Close()
+""
+"== product detail 2 'Ordered' (and 1, 3) on door product type: how the value is held, open orders sold last 120 days (first 40)"
+$cn = New-Object -ComObject ADODB.Connection
+$cn.Open("Provider=Microsoft.ACE.OLEDB.12.0;Data Source=$Database;Mode=Read;")
+Rows "select d.ProductTypeDetailID as ID, count(*) as N, sum(iif(d.ProductTypeDetailValue_DateTime is null,0,1)) as WithDate, sum(iif(d.ProductTypeDetailValue_Text is null or d.ProductTypeDetailValue_Text = '',0,1)) as WithText from (ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = ps.EstimateID where ps.ProductTypeID = 1 and o.SalesDate >= Date() - 120 and d.ProductTypeDetailID in (1,2,3) group by d.ProductTypeDetailID" | Format-Table -AutoSize | Out-String -Width 200
+Rows "select top 40 o.OrderNo as Ord, o.SalesDate as Sold, d.ProductTypeDetailValue_DateTime as DT, d.ProductTypeDetailValue_Text as Txt from (ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = ps.EstimateID where ps.ProductTypeID = 1 and o.SalesDate >= Date() - 120 and d.ProductTypeDetailID = 2 order by o.OrderNo desc" | Format-Table -AutoSize | Out-String -Width 200
+"== ProductsSelectedDetails columns"
+$rs = New-Object -ComObject ADODB.Recordset; $rs.Open("select top 1 * from ProductsSelectedDetails", $cn, 0, 1); ($rs.Fields | ForEach-Object { "$($_.Name)($($_.Type))" }) -join ", "; $rs.Close()
+"== ChangeHistory rows about detail 2 or ordered, last 60 days (first 15)"
+Rows "select top 15 TableName, TableIDName, FieldName, FieldValue_From, FieldValue_To, ChangeDescription, ChangedDateTime from ChangeHistory where ChangedDateTime >= Date() - 60 and (ChangeDescription like '*rdered*' or FieldName like '*rdered*') order by ChangedDateTime desc" | Format-Table -AutoSize | Out-String -Width 260
+$cn.Close()
