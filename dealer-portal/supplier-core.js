@@ -54,13 +54,24 @@
   /* the colour of one order.
      o = { promised: 'YYYY-MM-DD' | 'In Stock' | 'TBD' | null, shipping, cut, received, today, hasSalesOrder, dateMissing }
      returns { c: 'g'|'y'|'r'|'b', why } */
+  /* Andrew 22 Dec: Shipped is not received. A full shipment counts like Ready To Ship (red once the cut
+     comes and it is not here); a partial follows the back ordered doors' date; partly received says how many. */
   function statusOf(o, set) {
+    var s = statusOf1(o, set);
+    if (o.received) return s;
+    var pre = [];
+    if (o.recDoors > 0 && o.doors > o.recDoors) pre.push('Partly Received ' + o.recDoors + ' Of ' + o.doors);
+    if (/^partial/i.test(o.shipping || '')) pre.push('Partial Shipped');
+    if (pre.length) s.why = pre.join(', ') + ', ' + s.why;
+    return s;
+  }
+  function statusOf1(o, set) {
     var today = o.today || today_();
     if (o.received) return { c: 'b', why: 'Received' };
     var cut = o.cut, need = needBy(cut, set), p = o.promised;
-    var ready = /ready/i.test(o.shipping || '') || p === 'In Stock';
+    var ready = /ready|^shipped$/i.test(o.shipping || '') || p === 'In Stock';
     var arr = arrivalOf(p, set);
-    var tag = ready ? (/ready/i.test(o.shipping || '') ? 'Ready To Ship' : 'In Stock') : '';
+    var tag = ready ? (/^shipped$/i.test(o.shipping || '') ? 'Shipped' : /ready/i.test(o.shipping || '') ? 'Ready To Ship' : 'In Stock') : '';
     /* Andrew 22 Dec: a confirmation saved with no date is never on time; it follows the cut like any order with no date */
     if (o.dateMissing && !p && !ready) {
       var dm = cut ? daysBetween(today, cut) : null;

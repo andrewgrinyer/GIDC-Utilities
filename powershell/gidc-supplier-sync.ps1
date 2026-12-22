@@ -202,7 +202,7 @@ function Read-Orders {
       [void]$lines.Add([ordered]@{
         opening = Str $l["DoorOpeningNumber"]; type = $types[(Int0 $l["DoorTypeID"])]; style = (($sn | Select-Object -Unique) -join " / ")
         w = Num $l["DoorOrderWidth"]; h = Num $l["DoorOrderHeight"]; thick = Str $l["DoorOrderThickness"]; core = Str $l["DoorCore"]
-        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]) })
+        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]); rec = [bool]$rec })
     }
     if ($lines.Count -eq 0) { continue }   # only GDL doors: not an Elmira order
     $sent = $anyOrd -or $later -or ($o["_status"] -match $OrderSent) -or (Yes $o["SupplierOrderDoors"])

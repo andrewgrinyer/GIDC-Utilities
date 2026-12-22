@@ -186,3 +186,30 @@ reset role; select case when pg_temp.ship() = 'Delayed' then 'PASS a new date re
 do $$ begin perform sup_ready_to_ship('GDLONLY 1', null, true); raise notice 'FAIL Elmira marked an order that is not hers';
 exception when others then raise notice 'PASS Ready To Ship only on her own sent orders'; end $$;
 reset role;
+
+\echo -- Shipped and Partial Shipped (Andrew 22 Dec)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select sup_ship('DERRY 2120', '40001', '[{"key":"30|80|HC|MERCER|13/8","label":"Mercer 30 x 80","qty":5}]'::jsonb, '2027-02-03')->>'doors' as partial_doors;
+reset role;
+select case when pg_temp.ship() = 'Partial Shipped' then 'PASS partial shipment marks Partial Shipped' else 'FAIL partial ' || coalesce(pg_temp.ship(), 'null') end;
+select case when exists (select 1 from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.value = '2027-02-03' and d.status = 'pending' and d.note = 'Back ordered doors')
+  then 'PASS the back ordered date waits for an admin' else 'FAIL back order date' end;
+select case when (select doors from sup_shipments where not full_order order by id desc limit 1) = 5 then 'PASS 5 doors shipped recorded' else 'FAIL shipped count' end;
+set role authenticated;
+select sup_ship('DERRY 2120', '40001', null, null)->>'doors' as full_doors;
+reset role;
+select case when pg_temp.ship() = 'Shipped' and (select doors from sup_shipments where full_order order by id desc limit 1) = 8 then 'PASS the rest shipped marks Shipped (8 doors, GDL left out)' else 'FAIL full ' || coalesce(pg_temp.ship(), 'null') end;
+create or replace function pg_temp.last_ship() returns bigint language sql security definer as $f$ select max(id) from public.sup_shipments where undone_at is null $f$;
+set role authenticated;
+select sup_ship_undo(pg_temp.last_ship())->>'ok' as undo;
+reset role;
+select case when pg_temp.ship() = 'Partial Shipped' then 'PASS Undo goes back to the shipment before' else 'FAIL undo ship ' || coalesce(pg_temp.ship(), 'null') end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select case when (sup_supplier_list()->'rows') @> '[{"po":"DERRY 2120"}]' and (select jsonb_array_length(r->'shipments') from jsonb_array_elements(sup_supplier_list()->'rows') r where r->>'po' = 'DERRY 2120' and r->>'sales_order' = '40001') = 1
+  then 'PASS Elmira sees her shipment' else 'FAIL Elmira shipments' end;
+select set_config('request.jwt.claim.sub', md5('mas')::uuid::text, false);
+do $$ begin perform sup_ship_undo(pg_temp.last_ship()); raise notice 'FAIL Masonite undid Elmira''s shipment';
+exception when others then raise notice 'PASS another supplier cannot undo it'; end $$;
+reset role;

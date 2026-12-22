@@ -168,9 +168,15 @@ function signIn(msg){
 }
 
 /* ---------- the rows ---------- */
+function recCount(r){ return (r.lines || []).reduce(function(n, l){ return n + (l.rec ? (+l.qty || 0) : 0); }, 0); }
 function statusOf(r){
+  var s = statusOf1(r), rc = recCount(r);
+  if(!r.received && rc > 0 && rc < (+r.doors || 0)) s = {c: s.c, why: 'Partly Received By Grinyer ' + rc + ' Of ' + r.doors + ', ' + s.why};
+  return s;
+}
+function statusOf1(r){
   var last = r.dates[r.dates.length - 1];
-  if(r.received) return {c: 'b', why: 'Received'};
+  if(r.received) return {c: 'b', why: 'Received By Grinyer'};
   if(last && last.status === 'pending') return {c: 'y', why: 'Waiting For Grinyer Okay'};
   if(last && last.status === 'turned_down') return {c: 'r', why: 'Not Accepted' + (last.decision_note ? ': ' + last.decision_note : '')};
   if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: r.confirmations ? 'Date Missing, Please Enter Arrival Date' : 'Please Enter Arrival Date'};
@@ -181,10 +187,14 @@ function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status ===
 /* Andrew 22 Dec: the new date is entered right on the list (and in the opened order).
    Nothing is saved until Send is pressed; then it waits for a Grinyer okay. */
 /* shipping is set from the dates (On Track, Delayed); the only thing they press is Ready To Ship, with an Undo */
-function shipCell(cur, k){
-  return (cur ? '<span class="' + (cur === 'Delayed' ? 'no' : cur === 'Ready To Ship' ? 'ok' : '') + '">' + esc(cur) + '</span><br>' : '') +
-    (cur === 'Ready To Ship' ? '<button class="btn rts" data-k="' + k + '" data-ready="0" style="padding:2px 10px;font-size:12px">Undo</button>'
-                             : '<button class="btn rts" data-k="' + k + '" data-ready="1" style="padding:3px 10px;font-size:12px">Ready To Ship</button>');
+/* Ready To Ship, Shipped and Partial Shipped (Andrew 22 Dec). Received By Grinyer comes from our system only. */
+function shipCell(cur, k, r){
+  var ships = (r && r.shipments) || [], last = ships[ships.length - 1], sent = ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0);
+  var b = function(t, a, v){ return '<button class="btn rts" data-k="' + k + '" data-a="' + a + '"' + (v != null ? ' data-v="' + v + '"' : '') + ' style="padding:2px 9px;font-size:12px;margin:2px 2px 0 0">' + t + '</button>'; };
+  var head = cur ? '<span class="' + (cur === 'Delayed' ? 'no' : /ready|shipped/i.test(cur) ? 'ok' : '') + '">' + esc(cur) + (cur === 'Partial Shipped' && r && r.doors ? ' ' + Math.min(sent, r.doors) + ' Of ' + r.doors : '') + '</span><br>' : '';
+  if(last) return head + (cur === 'Shipped' ? '' : b('Shipped', 'ship') + b('Partial', 'part')) + b('Undo', 'unship', last.id);
+  if(cur === 'Ready To Ship') return head + b('Shipped', 'ship') + b('Partial', 'part') + b('Undo', 'unready');
+  return head + b('Ready To Ship', 'ready') + b('Shipped', 'ship') + b('Partial', 'part');
 }
 function dateCell(last, cr, k){
   if(last && last.status === 'pending') return '<b>' + fmt(dval(last)) + '</b><br><span class="mu" style="font-size:12px">sent, waiting</span>';
@@ -200,10 +210,14 @@ function wireInline(list, target){
       var b = list.querySelector('.send[data-k="' + k + '"]'); if(b) b.disabled = !any; }
   });
   list.querySelectorAll('.rts').forEach(function(b){ b.onclick = function(e){
-    e.stopPropagation(); var t = target(+b.getAttribute('data-k'));
+    e.stopPropagation(); var t = target(+b.getAttribute('data-k')), act = b.getAttribute('data-a');
+    if(act === 'part') return partial(t);
+    var call = act === 'ready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: true})
+             : act === 'unready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: false})
+             : act === 'ship' ? rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: null, p_back_date: null})
+             : rpc('sup_ship_undo', {p_id: +b.getAttribute('data-v')});
     b.disabled = true;
-    rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: b.getAttribute('data-ready') === '1'})
-      .then(reload).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+    call.then(reload).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
   }; });
   list.querySelectorAll('.send').forEach(function(b){ b.onclick = function(e){
     e.stopPropagation();
@@ -235,7 +249,7 @@ function draw(){
     rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
         '<td><b>' + fmt(r.want) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
-        '<td>' + dateCell(last, cr, i) + '</td><td>' + shipCell(r.shipping, i) + '</td>' +
+        '<td>' + dateCell(last, cr, i) + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
         '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span> ' + sendCell(i, last && last.status === 'pending') + '</td></tr>'; }).join('') +
     '</table></div></div><p class="note">Enter a new arrival date on the row and press Send; it waits for a Grinyer okay and the shipping update follows by itself. Press Ready To Ship when the order is ready. Tap an order to see what we ordered and every date you have entered.</p>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
@@ -249,7 +263,7 @@ function drawSupplies(kind){
       var st = statusOf(r), cr = confirmedOf(r), last = so.dates[so.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td class="po">' + esc(s.po) + '</td><td>' + esc(s.sales_orders.map(function(x){ return x.sales_order; }).filter(Boolean).join(', ')) + '</td><td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td>' +
         '<td><b>' + fmt(s.needed_by) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td><td>' + dateCell(last, cr, i) + '</td>' +
-        '<td>' + shipCell(so.shipping, i) + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span> ' + sendCell(i, last && last.status === 'pending') + '</td>' +
+        '<td>' + shipCell(so.shipping, i, null) + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span> ' + sendCell(i, last && last.status === 'pending') + '</td>' +
         '<td style="white-space:normal">' + S.groupItems(s.lines).map(function(l){ return esc(l.qty + ' ' + l.unit + ' ' + l.item); }).join('<br>') + '</td></tr>'; }).join('') + '</table></div></div>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ var s = sup[+tr.getAttribute('data-i')], so = s.sales_orders[0] || {};
     tr.onclick = function(){ openRow({po: s.po, sales_order: so.sales_order, shipping: so.shipping, dates: so.dates || [], confirmations: so.confirmations || 0, lines: [], items: s.lines, want: s.needed_by}, 'supplies'); }; });
@@ -257,6 +271,29 @@ function drawSupplies(kind){
 }
 
 /* ---------- overlays ---------- */
+/* Partial Shipped: how many of each door went; the rest is back ordered and needs its arrival date */
+function partial(t){
+  var g = t.lines && t.lines.length ? S.groupLines(t.lines) : [];
+  overlay('<div class="grp">Partial Shipment &middot; ' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:14px 18px">' + (g.length ? '<table><tr><th>Door</th><th>Size</th><th>Ordered</th><th>Shipped Now</th><th>Back Ordered</th></tr>' + g.map(function(x, i){
+      return '<tr><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td>' +
+        '<td><input type="number" class="pq" data-i="' + i + '" min="0" max="' + x.qty + '" value="0" style="width:70px"></td><td class="c bo" data-i="' + i + '">' + x.qty + '</td></tr>'; }).join('') + '</table>'
+      : '<p class="mu">Enter the number of doors shipped.</p><input type="number" class="pq" data-i="0" min="0" value="0" style="width:80px">') +
+    '<p style="margin-top:12px"><b>Arrival Date At Grinyer For The Back Ordered Doors</b> <input type="date" id="pb_date"> <span class="mu">it waits for a Grinyer okay</span></p>' +
+    '<button class="btn k" id="pb_save">Save Partial Shipment</button><div id="pb_err"></div></div>');
+  document.querySelectorAll('.pq').forEach(function(q){ q.oninput = function(){ var x = g[+q.getAttribute('data-i')]; if(!x) return;
+    var v = Math.max(0, Math.min(x.qty, +q.value || 0)); var c = document.querySelector('.bo[data-i="' + q.getAttribute('data-i') + '"]'); if(c) c.textContent = x.qty - v; }; });
+  $('pb_save').onclick = function(){
+    var lines = [].map.call(document.querySelectorAll('.pq'), function(q){ var x = g[+q.getAttribute('data-i')] || {key: 'doors', w: 0, h: 0, qty: 9999};
+      return {key: x.key, label: x.w ? (x.style ? x.style + ' ' : '') + x.w + ' x ' + x.h : 'Doors', qty: Math.max(0, Math.min(x.qty, +q.value || 0))}; }).filter(function(l){ return l.qty > 0; });
+    if(!lines.length){ $('pb_err').innerHTML = '<div class="err">Enter how many doors shipped.</div>'; return; }
+    var back = g.reduce(function(n, x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return n + x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)); }, 0);
+    if(back > 0 && !$('pb_date').value){ $('pb_err').innerHTML = '<div class="err">' + back + ' door' + (back === 1 ? ' is' : 's are') + ' back ordered: enter the day they arrive at Grinyer.</div>'; return; }
+    this.disabled = true; var b = this;
+    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: $('pb_date').value || null})
+      .then(reload).then(close).catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
 function overlay(html){ $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
   $('ovbg').onclick = function(e){ if(e.target === this) close(); }; $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; }); }
 function close(){ $('ov').innerHTML = ''; }

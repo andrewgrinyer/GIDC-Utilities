@@ -80,4 +80,11 @@ eq('date missing, cut in 14 days = red', [dm('2027-01-05').c, !!dm('2027-01-05')
 eq('date missing, cut passed = red hash', [dm('2026-12-21').c, !!dm('2026-12-21').miss], ['r', true]);
 eq('a date entered clears Date Missing', S.statusOf({promised: '2027-01-07', cut: '2027-01-11', today: T, hasSalesOrder: true, dateMissing: false}, SET).why, 'On Track');
 
+// Andrew 22 Dec: shipped is not received
+const sh = (shipping, cut, extra) => S.statusOf(Object.assign({promised: '2027-01-07', cut, shipping, today: T, hasSalesOrder: true}, extra || {}), SET);
+eq('shipped, cut ahead = green Shipped', [sh('Shipped', '2027-01-11').c, sh('Shipped', '2027-01-11').why], ['g', 'Shipped']);
+eq('shipped but not here by the cut = red hash', [sh('Shipped', '2026-12-21').c, !!sh('Shipped', '2026-12-21').miss], ['r', true]);
+eq('partial follows the back ordered date', [sh('Partial Shipped', '2027-01-11', {promised: '2027-01-12'}).c, sh('Partial Shipped', '2027-01-11', {promised: '2027-01-12'}).why], ['r', 'Partial Shipped, Misses Cut Date']);
+eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, doors: 15}).why, 'Partly Received 8 Of 15, On Track');
+
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

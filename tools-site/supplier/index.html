@@ -127,7 +127,7 @@ input.req{border:1.5px solid var(--r)}
   <div id="list"></div>
 </div>
 <div id="ov"></div>
-<div class="gidc-build">Tools 3.88 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Tools 3.89 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -151,7 +151,7 @@ function tabsH(){
 }
 window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
 new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
-var D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
+var SHIPS = {}, D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
 var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -183,6 +183,7 @@ function build(){
   D.dates.forEach(function(d){ (datesBy[d.sup_order] = datesBy[d.sup_order] || []).push(d); });
   D.confirmations.forEach(function(c){ (confBy[c.sup_order] = confBy[c.sup_order] || []).push(c); });
   D.moves.forEach(function(m){ (movesBy[m.order_no] = movesBy[m.order_no] || []).push(m); });
+  SHIPS = {}; (D.shipments || []).forEach(function(x){ (SHIPS[x.sup_order] = SHIPS[x.sup_order] || []).push(x); });
   var rows = [], seenPo = {};
   D.orders.forEach(function(o){
     var k = String(o.po || '').toUpperCase(), a = (accBy[k] || [])[0] || null;
@@ -212,9 +213,13 @@ function mk(o, a, dates, confs, moves){
   /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
   var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
   /* a confirmation kept with no arrival date yet (Andrew 22 Dec): red Date Missing flag until one is entered */
+  /* Received By GIDC comes from Access line by line (the Receiving app writes it there) */
+  r.recDoors = a ? (a.lines || []).reduce(function(n, l){ return n + (l.rec ? (+l.qty || 0) : 0); }, 0) : 0;
+  r.ships = o ? SHIPS[o.id] || [] : [];
   r.dateMissing = confs.length > 0 && !dates.some(function(d){ return d.status !== 'turned_down' && (d.value || d.value_text); });
   r.st = S.statusOf({promised: dval(forStatus) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
-                     today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised || r.dateMissing, dateMissing: r.dateMissing}, SET);
+                     today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised || r.dateMissing, dateMissing: r.dateMissing,
+                     doors: a ? +a.doors || 0 : 0, recDoors: r.recDoors}, SET);
   return r;
 }
 
@@ -283,7 +288,7 @@ function drawList(){
         '<td><b>' + (r.cut ? fmt(r.cut) : (a ? '<span class="no">Missing</span>' : '')) + '</b></td>' +
         '<td>' + fmt(dval(r.confirmed)) + '</td>' +
         '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
-        '<td>' + esc(o && o.shipping || '') + '</td>' +
+        '<td>' + shipText(r) + '</td>' +
         '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
           (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
         '<td>' + conf + '</td></tr>';
@@ -397,6 +402,14 @@ function linesTable(a, cmp){
   }
   return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + S.groupLines(a.lines).map(function(g){
     return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + (g.w && g.h ? g.w + ' x ' + g.h : '<span class="mu">no size</span>') + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td></tr>'; }).join('') + '</table>';
+}
+/* shipping as Elmira set it, plus what our system has received (Andrew 22 Dec) */
+function shipText(r){
+  var o = r.o, a = r.a, doors = a ? +a.doors || 0 : 0, sent = r.ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0), t = esc(o && o.shipping || '');
+  if(o && o.shipping === 'Partial Shipped' && doors) t += ' <span class="mu">' + Math.min(sent, doors) + ' of ' + doors + '</span>';
+  if(r.received) t = '<b style="color:var(--b)">Received By GIDC</b>';
+  else if(r.recDoors > 0 && r.recDoors < doors) t += (t ? '<br>' : '') + '<b style="color:var(--b)">Partly Received ' + r.recDoors + ' of ' + doors + '</b>';
+  return t;
 }
 /* the order in the dealer portal, matched by its Access link; staff only */
 var PORTAL = 'https://dealers.gidc.ca/';
