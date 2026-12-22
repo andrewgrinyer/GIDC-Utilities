@@ -156,5 +156,17 @@ function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
   eq('labels tell them apart', ds.map(d => d.label), ['Door 3', 'Door 4 (1 of 3)', 'Door 4 (2 of 3)', 'Door 4 (3 of 3)']);
   const dd = S.doorDates([{value: '2027-01-20'}, {value: '2027-02-03', doors: ['D4-2']}], ds);
   eq('one of three matching doors late: only it moves, the order takes its date', [dd.per['D4-1'].value, dd.per['D4-2'].value, dd.date.value, dd.split], ['2027-01-20', '2027-02-03', '2027-02-03', true]);
+  const pd = S.doorDates([{value: '2027-01-20'}, {id: 9, status: 'pending', value: '2027-02-10', doors: ['D3-1', 'D4-3'], door_dates: {'D3-1': '2027-02-01', 'D4-3': '2027-02-10'}}], ds);
+  eq('one save with a date per door: each door its own date, order takes the latest', [pd.per['D3-1'].value, pd.per['D4-1'].value, pd.per['D4-3'].value, pd.date.value, pd.date.id, pd.split], ['2027-02-01', '2027-01-20', '2027-02-10', '2027-02-10', 9, true]);
+  const tb = S.doorDates([{value: '2027-01-20'}, {value_text: 'TBD', doors: ['D4-1'], door_dates: {'D4-1': 'TBD'}}], ds);
+  eq('a door set to TBD makes the order TBD', [S.dateValue(tb.per['D4-1']), S.dateValue(tb.date), S.dateValue(tb.per['D3-1'])], ['TBD', 'TBD', '2027-01-20']);
+}
+// the per door date list is shared by both pages
+{
+  const a = fs.readFileSync(path.join(__dirname, '../tools-site/supplier/sup-doors.js'), 'utf8');
+  eq('door date list copies match', a, fs.readFileSync(path.join(__dirname, '../dealer-portal/supplier-doors.js'), 'utf8'));
+  const D = require('../tools-site/supplier/sup-doors.js');
+  const h = D.html({doors: S.doorsOf([{opening: '4', style: 'Logan', w: 24, h: 80, qty: 2}]), per: {'D4-1': {value: '2027-01-20'}, 'D4-2': {value_text: 'TBD'}}});
+  eq('every door has its own date box, filled with its date now', [(h.match(/class="gdd-d"/g) || []).length, /value="2027-01-20"/.test(h), /<option selected>TBD<\/option>/.test(h)], [2, true, true]);
 }
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

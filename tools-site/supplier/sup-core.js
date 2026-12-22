@@ -217,14 +217,25 @@
      latest, In Stock as earliest. dates: entries in the order entered; pick: which entries count.
      Returns {date: the entry that sets the order date, per: {key: entry}, split: doors differ}. */
   function dateRank(d) { if (!d) return ''; var v = d.value || ''; var t = d.value_text || d.text || ''; return v ? '1' + String(v).slice(0, 10) : t === 'TBD' ? '2' : t ? '0' : ''; }
+  /* one door's date out of an entry that gives each door its own date (door_dates {key: date|In Stock|TBD}):
+     the same entry (id, status, note) with that door's value */
+  function doorEntry(d, v) {
+    var e = {}; for (var k in d) e[k] = d[k];
+    var isDate = /^\d{4}-\d{2}-\d{2}/.test(v || '');
+    e.value = isDate ? v : null; e.value_text = isDate ? null : v || null; e.text = e.value_text; e.entry = d;
+    return e;
+  }
+  /* the value a door date box starts with: YYYY-MM-DD, In Stock, TBD or '' */
+  function dateValue(d) { return !d ? '' : d.value ? String(d.value).slice(0, 10) : d.value_text || d.text || ''; }
   function doorDates(dates, groups, pick) {
     var keys = (groups || []).map(function (g) { return g.key; }), per = {}, last = null;
     (dates || []).forEach(function (d) {
       if (pick && !pick(d)) return;
       if (!(d.value || d.value_text || d.text)) return;
       last = d;
-      var ds = d.doors && d.doors.length ? d.doors : null;
-      keys.forEach(function (k) { if (!ds || ds.indexOf(k) >= 0) per[k] = d; });
+      var dd = d.door_dates && typeof d.door_dates === 'object' ? d.door_dates : null;
+      var ds = dd ? Object.keys(dd) : d.doors && d.doors.length ? d.doors : null;
+      keys.forEach(function (k) { if (!ds || ds.indexOf(k) >= 0) per[k] = dd ? doorEntry(d, dd[k]) : d; });
     });
     if (!keys.length) return { date: last, per: per, split: false };
     var best = null, seen = {};
@@ -294,6 +305,6 @@
 
   var api = { today: today_, iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
               settingsFor: settingsFor, arrivalOf: arrivalOf, needBy: needBy, statusOf: statusOf, suggestMove: suggestMove, needsMove: needsMove,
-              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, doorDates: doorDates, doorsOf: doorsOf, isSplit: isSplit, dateRank: dateRank, textLines: textLines };
+              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, doorDates: doorDates, doorsOf: doorsOf, dateValue: dateValue, isSplit: isSplit, dateRank: dateRank, textLines: textLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcSup = api;
 })(this);

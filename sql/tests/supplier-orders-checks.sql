@@ -204,6 +204,25 @@ set role authenticated;
 select sup_ready_to_ship('DERRY 2120', '40001', false)->>'ok' as unready;
 reset role;
 select case when (select ready_doors from sup_orders where po = 'DERRY 2120' and sales_order = '40001') is null then 'PASS Undo clears the Ready To Ship doors' else 'FAIL unready doors' end;
+\echo -- every door its own date, several doors in one save (Andrew 22 Dec)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select sup_enter_date('DERRY 2120', '40001', null, null, 'Two doors late', null, 'doors', null, '{"D3-1":"2027-02-12","D5-2":"2027-02-19"}'::jsonb)->>'ok' as per_door;
+select sup_enter_date('DERRY 2120', '40001', null, null, null, null, 'doors', null, '{"D6-1":"TBD","D7-1":"2027-02-01"}'::jsonb)->>'ok' as per_door_tbd;
+reset role;
+select case when (select d.value from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.note = 'Two doors late') = '2027-02-19'
+             and (select d.doors @> '["D3-1","D5-2"]'::jsonb and d.door_dates->>'D3-1' = '2027-02-12' and d.status = 'pending' from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.note = 'Two doors late')
+  then 'PASS one save keeps each door''s own date, one entry to approve, its date the latest' else 'FAIL per door dates' end;
+select case when exists (select 1 from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.door_dates->>'D6-1' = 'TBD' and d.value is null and d.value_text = 'TBD')
+  then 'PASS a TBD door makes the entry TBD' else 'FAIL per door TBD' end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+do $$ begin perform sup_enter_date('DERRY 2120', '40001', null, null, null, null, 'doors', null, '{"D3-1":"soon"}'::jsonb); raise notice 'FAIL a bad door date was taken';
+exception when others then raise notice 'PASS a bad door date is refused'; end $$;
+select sup_ship('DERRY 2120', '40001', '[{"key":"D1-1","label":"Door 1","qty":1}]'::jsonb, null, 'doors', null, '{"D2-1":"2027-02-05","D3-1":"2027-02-09"}'::jsonb)->>'ok' as part_per_door;
+reset role;
+select case when exists (select 1 from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.note = 'Back ordered doors' and d.value = '2027-02-09' and d.door_dates->>'D2-1' = '2027-02-05')
+  then 'PASS back ordered doors each keep their own date' else 'FAIL back ordered per door' end;
 
 \echo -- Shipped and Partial Shipped (Andrew 22 Dec)
 set role authenticated;
@@ -225,7 +244,7 @@ reset role;
 select case when pg_temp.ship() = 'Partial Shipped' then 'PASS Undo goes back to the shipment before' else 'FAIL undo ship ' || coalesce(pg_temp.ship(), 'null') end;
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
-select case when (sup_supplier_list()->'rows') @> '[{"po":"DERRY 2120"}]' and (select jsonb_array_length(r->'shipments') from jsonb_array_elements(sup_supplier_list()->'rows') r where r->>'po' = 'DERRY 2120' and r->>'sales_order' = '40001') = 1
+select case when (sup_supplier_list()->'rows') @> '[{"po":"DERRY 2120"}]' and (select jsonb_array_length(r->'shipments') from jsonb_array_elements(sup_supplier_list()->'rows') r where r->>'po' = 'DERRY 2120' and r->>'sales_order' = '40001') = 2
   then 'PASS Elmira sees her shipment' else 'FAIL Elmira shipments' end;
 select set_config('request.jwt.claim.sub', md5('mas')::uuid::text, false);
 do $$ begin perform sup_ship_undo(pg_temp.last_ship()); raise notice 'FAIL Masonite undid Elmira''s shipment';

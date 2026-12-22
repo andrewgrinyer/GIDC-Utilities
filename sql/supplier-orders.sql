@@ -283,6 +283,10 @@ create index if not exists sup_dates_pending on public.sup_dates (status) where 
 -- Each door's date is the latest entry that covers it; the order's date is the latest door date.
 alter table public.sup_dates add column if not exists doors jsonb;
 alter table public.sup_orders add column if not exists ready_doors jsonb;
+-- Andrew 22 Dec (second go): every single door has its own date field. One save can give several
+-- doors several dates: door_dates = {"D5-1":"2027-01-12","D8-1":"TBD"}, only the doors that changed.
+-- doors then lists the same keys; value is the latest of them. The admin approves the whole entry once.
+alter table public.sup_dates add column if not exists door_dates jsonb;
 alter table public.sup_dates enable row level security;
 drop policy if exists sup_dates_read on public.sup_dates;
 create policy sup_dates_read on public.sup_dates for select to authenticated using (public.can_use_supplier_orders());
@@ -534,14 +538,39 @@ returns jsonb language sql immutable as $$
   select case when p is null or jsonb_typeof(p) <> 'array' or jsonb_array_length(p) = 0 then null
               else (select jsonb_agg(distinct left(x, 120)) from jsonb_array_elements_text(p) x where btrim(x) <> '') end;
 $$;
+-- each door's own date: {key: 'YYYY-MM-DD' | 'In Stock' | 'TBD'}; null when empty; refuses anything else
+create or replace function public.sup_door_dates(p jsonb)
+returns jsonb language plpgsql stable as $$
+declare k text; v text; out jsonb := '{}'::jsonb; dt date;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then return null; end if;
+  for k, v in select key, value from jsonb_each_text(p) loop
+    if btrim(coalesce(k, '')) = '' then continue; end if;
+    v := btrim(coalesce(v, ''));
+    if v in ('In Stock', 'TBD') then out := out || jsonb_build_object(left(btrim(k), 120), v); continue; end if;
+    begin dt := v::date; exception when others then raise exception 'Use a date, In Stock or TBD for %', k; end;
+    if dt < current_date - 400 or dt > current_date + 400 then raise exception 'That date looks wrong'; end if;
+    out := out || jsonb_build_object(left(btrim(k), 120), dt::text);
+  end loop;
+  return case when out = '{}'::jsonb then null else out end;
+end $$;
 drop function if exists public.sup_enter_date(text, text, date, text, text, text, text);
+drop function if exists public.sup_enter_date(text, text, date, text, text, text, text, jsonb);
 create or replace function public.sup_enter_date(p_po text, p_sales_order text, p_date date, p_text text default null,
                                                  p_note text default null, p_shipping text default null, p_kind text default 'doors',
-                                                 p_doors jsonb default null)
+                                                 p_doors jsonb default null, p_door_dates jsonb default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare r text := public.sup_role(); v text; oid bigint; did bigint; t text := nullif(btrim(coalesce(p_text, '')), ''); k text := coalesce(p_kind, 'doors');
+        dd jsonb := public.sup_door_dates(p_door_dates); dk jsonb;
 begin
   if r is null then raise exception 'Not allowed'; end if;
+  if dd is not null then
+    -- each door its own date: the entry's date is the latest door date (TBD counts as latest)
+    select jsonb_agg(key), max(case when value ~ '^\d{4}-' then value::date end) into dk, p_date from jsonb_each_text(dd);
+    t := case when exists (select 1 from jsonb_each_text(dd) where value = 'TBD') then 'TBD' when p_date is null then 'In Stock' end;
+    if t = 'TBD' then p_date := null; end if;
+    p_doors := dk;
+  end if;
   v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
   if r = 'supplier' and not public.sup_po_is_sent(p_po, k) then raise exception 'That P.O. is not one of your orders'; end if;
   if p_date is null and t is null and nullif(btrim(coalesce(p_shipping, '')), '') is null then raise exception 'Enter a date'; end if;
@@ -562,15 +591,15 @@ begin
      where o.id = oid;
   end if;
   if p_date is not null or t is not null then
-    insert into sup_dates (sup_order, value, value_text, note, entered_as, entered_by, entered_name, doors)
+    insert into sup_dates (sup_order, value, value_text, note, entered_as, entered_by, entered_name, doors, door_dates)
     values (oid, p_date, case when p_date is null then t end, left(nullif(btrim(coalesce(p_note, '')), ''), 300), r, auth.uid(), public.sup_who(),
-            public.sup_door_keys(p_doors))
+            public.sup_door_keys(p_doors), dd)
     returning id into did;
   end if;
   return jsonb_build_object('ok', true, 'sup_order', oid, 'date_id', did);
 end $$;
-revoke all on function public.sup_enter_date(text, text, date, text, text, text, text, jsonb) from public, anon;
-grant execute on function public.sup_enter_date(text, text, date, text, text, text, text, jsonb) to authenticated;
+revoke all on function public.sup_enter_date(text, text, date, text, text, text, text, jsonb, jsonb) from public, anon;
+grant execute on function public.sup_enter_date(text, text, date, text, text, text, text, jsonb, jsonb) to authenticated;
 
 -- The supplier's Ready To Ship button (Andrew 22 Dec). One press marks the
 -- order, with who and when; pressing Undo takes it back. No date changes and
@@ -827,10 +856,12 @@ revoke all on function public.sup_shipping_from_dates(bigint) from public, anon,
 
 drop function if exists public.sup_ship(text, text, jsonb, date);
 drop function if exists public.sup_ship(text, text, jsonb, date, text);
+drop function if exists public.sup_ship(text, text, jsonb, date, text, jsonb);
 create or replace function public.sup_ship(p_po text, p_sales_order text, p_lines jsonb default null, p_back_date date default null, p_kind text default 'doors',
-                                           p_back_doors jsonb default null)
+                                           p_back_doors jsonb default null, p_back_door_dates jsonb default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare r text := public.sup_role(); v text; oid bigint; sid bigint; total int; n int; part boolean; k text := coalesce(p_kind, 'doors');
+        bdd jsonb := public.sup_door_dates(p_back_door_dates); bt text;
 begin
   if r is null then raise exception 'Not allowed'; end if;
   v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
@@ -849,7 +880,14 @@ begin
   values (oid, not part, case when part then p_lines else '[]'::jsonb end, n, auth.uid(), public.sup_who())
   returning id into sid;
   update sup_orders set shipping = case when part then 'Partial Shipped' else 'Shipped' end, ready_at = null, ready_name = null where id = oid;
-  if part and p_back_date is not null then
+  if part and bdd is not null then
+    -- each back ordered door its own date (Andrew 22 Dec), one entry for the admin
+    select max(case when value ~ '^\d{4}-' then value::date end) into p_back_date from jsonb_each_text(bdd);
+    bt := case when exists (select 1 from jsonb_each_text(bdd) where value = 'TBD') then 'TBD' when p_back_date is null then 'In Stock' end;
+    insert into sup_dates (sup_order, value, value_text, note, entered_as, entered_by, entered_name, doors, door_dates)
+    values (oid, case when bt is null then p_back_date end, bt, 'Back ordered doors', r, auth.uid(), public.sup_who(),
+            (select jsonb_agg(key) from jsonb_each_text(bdd)), bdd);
+  elsif part and p_back_date is not null then
     -- the back ordered doors get their own date: the same split as a date for some doors (Andrew 22 Dec)
     insert into sup_dates (sup_order, value, note, entered_as, entered_by, entered_name, doors)
     values (oid, p_back_date, case when k = 'handles' then 'Back ordered handles' else 'Back ordered doors' end, r, auth.uid(), public.sup_who(),
@@ -857,8 +895,8 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'shipment', sid, 'doors', n);
 end $$;
-revoke all on function public.sup_ship(text, text, jsonb, date, text, jsonb) from public, anon;
-grant execute on function public.sup_ship(text, text, jsonb, date, text, jsonb) to authenticated;
+revoke all on function public.sup_ship(text, text, jsonb, date, text, jsonb, jsonb) from public, anon;
+grant execute on function public.sup_ship(text, text, jsonb, date, text, jsonb, jsonb) to authenticated;
 
 create or replace function public.sup_ship_undo(p_id bigint)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -931,7 +969,7 @@ begin
            s.doors, coalesce(s.received, false) as received,
            public.sup_supplier_lines(k, s.lines) as lines,
            coalesce((select jsonb_agg(jsonb_build_object('value', d.value, 'text', d.value_text, 'note', d.note,
-                                                         'at', d.entered_at, 'doors', d.doors, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id)
+                                                         'at', d.entered_at, 'doors', d.doors, 'door_dates', d.door_dates, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id)
                        from sup_dates d where d.sup_order = m.id), '[]'::jsonb) as dates,
            (select count(*) from sup_confirmations c where c.sup_order = m.id)::int as confirmations,
            coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'full', x.full_order, 'lines', x.lines, 'doors', x.doors, 'at', x.entered_at, 'name', x.entered_name) order by x.entered_at)
@@ -955,7 +993,7 @@ begin
     select coalesce(jsonb_agg(x || jsonb_build_object(
              'sales_orders', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'sales_order', o.sales_order, 'shipping', o.shipping,
                                 'dates', (select coalesce(jsonb_agg(jsonb_build_object('value', d.value, 'text', d.value_text, 'note', d.note,
-                                            'at', d.entered_at, 'doors', d.doors, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id), '[]'::jsonb)
+                                            'at', d.entered_at, 'doors', d.doors, 'door_dates', d.door_dates, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id), '[]'::jsonb)
                                             from sup_dates d where d.sup_order = o.id),
                                 'confirmations', (select count(*) from sup_confirmations c where c.sup_order = o.id))), '[]'::jsonb)
                                 from sup_orders o where o.vendor = v and o.kind = 'doors' and not o.hidden and upper(o.po) = x->>'po'))), '[]'::jsonb)
