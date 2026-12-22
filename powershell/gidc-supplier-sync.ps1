@@ -64,7 +64,8 @@ param(
   [string] $TestDatabase = "",   # read AND write this COPY of Access instead
   [string] $MoveFile = "",       # test: write the moves in this file, report nothing to Supabase
   [switch] $Once,
-  [switch] $NoWrite
+  [switch] $NoWrite,
+  [string] $ShowPo = ""          # dry run: also print the order with this P.O.
 )
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -155,6 +156,10 @@ function Read-Orders {
       if ($n -match $OrderSkip) { continue }
       $r["_status"] = $n; $orders[[int]$r["OrderID"]] = $r
     }
+    # interior door lines: product type 1, and lines with no product type at all
+    # (SFD Erdman 8764, order 5181: all 26 lines have DoorProductTypeID 0, so
+    # probe 3 did not see it, 22 Dec). GDL (3) and GDL Wood (2) stay out.
+    $DoorLine = "(d.DoorProductTypeID = 1 or d.DoorProductTypeID = 0 or d.DoorProductTypeID is null)"
     $det = @{}
     foreach ($r in (Rows $cn "select ps.EstimateID as E, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V
                                 from (ProductsSelectedDetails as d inner join ProductsSelected as ps on ps.ProductSelectedID = d.ProductSelectedID)
@@ -163,12 +168,12 @@ function Read-Orders {
       $e = Int0 $r["E"]; if (-not $det.ContainsKey($e)) { $det[$e] = @{} }; $det[$e][[int]$r["D"]] = Day $r["V"] }
     $panels = @{}
     foreach ($r in (Rows $cn "select p.DoorOrderID as L, p.DoorStyleID as S from (DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID)
-                                inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since and d.DoorProductTypeID = 1")) {
+                                inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since and $DoorLine")) {
       $l = Int0 $r["L"]; if (-not $panels.ContainsKey($l)) { $panels[$l] = New-Object System.Collections.ArrayList }; [void]$panels[$l].Add((Int0 $r["S"])) }
     $dl = Rows $cn "select d.DoorOrderID, d.OrderID, d.DoorOpeningNumber, d.DoorTypeID, d.DoorOrderWidth, d.DoorOrderHeight, d.DoorOrderThickness,
                            d.DoorCore, d.DoorQuantity, d.DoorProductionStatusID
                       from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID
-                     where o.SalesDate >= $since and d.DoorProductTypeID = 1 order by d.OrderID, d.DoorOpeningNumber"
+                     where o.SalesDate >= $since and $DoorLine order by d.OrderID, d.DoorOpeningNumber"
   } finally { $cn.Close() }
 
   $by = @{}
@@ -333,6 +338,7 @@ while ($true) {
       if ($dry) {
         Say "Would send $sum (read $read s)" "Cyan"
         $orders | Select-Object -First 5 | ForEach-Object { Say ("  " + ($_ | ConvertTo-Json -Compress -Depth 5)) }
+        if ($ShowPo) { $orders | Where-Object { $_.po -like ("*" + $ShowPo.ToUpperInvariant() + "*") } | ForEach-Object { Say ("  SHOW " + ($_ | ConvertTo-Json -Compress -Depth 5)) } }
       } elseif ($hash -ne $lastHash) {
         $r = Api @{ action = "load"; orders = @($orders) }
         $lastHash = $hash; $lastBeat = Get-Date
