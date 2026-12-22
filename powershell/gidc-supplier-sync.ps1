@@ -65,7 +65,8 @@ param(
   [string] $MoveFile = "",       # test: write the moves in this file, report nothing to Supabase
   [switch] $Once,
   [switch] $NoWrite,
-  [string] $ShowPo = ""          # dry run: also print the order with this P.O.
+  [string] $ShowPo = "",         # dry run: also print the order with this P.O.
+  [switch] $Gdl                  # also send the Concept SGA (GDL) list; only once supplier-gdl.sql and the new supplier-sync function are in
 )
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -216,6 +217,109 @@ function Read-Orders {
   return , $out
 }
 
+# ---- 1b. read GDL orders for Concept SGA (22 Dec 2026) --------------------------------------
+# Andrew: "the GDL tool which has sent orders to Concept SGA". Same page and
+# rules as Elmira, GDL lines only (kind gdl). From Access (read only probe
+# gidc-concept-sga-probe.ps1, 22 Dec):
+#   sent      the order's SGA ordered tick (Orders.SupplierOrderSGA), the
+#             Grinyer Door Line product's Ordered box ticked, or a GDL line
+#             Ordered or further
+#   received  every GDL line Received or further (the Receiving app writes it
+#             from SGA packing slips), or the order In Production or later
+#   arrival   the Grinyer Door Line product's Delivery Date (product type 3,
+#             detail 14): SGA's delivery date
+#   sga_order its PO Number (detail 13, SGA's own order number)
+#   ordered_on its Ordered box (detail 12, a typed date)
+#   cut, prime, paint, pack: the order's door dates, for the Need By date
+# A GDL line: product type 2 (GDL Wood) or 3 (GDL Aluminum), or a line with
+# no product type whose panel style is a GDL style.
+function Read-Gdl {
+  $cn = Open-Db $Database
+  try {
+    $ps  = Names $cn "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus" "DoorProductionStatusID" "DoorProductionStatusName"
+    $psRank = @{}; foreach ($r in (Rows $cn "select DoorProductionStatusID, SortOrder from def_DoorProductionStatus")) { $psRank[[int]$r["DoorProductionStatusID"]] = Int0 $r["SortOrder"] }
+    $receivedRank = ($psRank.Keys | Where-Object { $ps[$_] -eq "Received" -and $psRank[$_] } | ForEach-Object { $psRank[$_] } | Measure-Object -Minimum).Minimum
+    $orderedRank  = ($psRank.Keys | Where-Object { $ps[$_] -eq "Ordered" -and $psRank[$_] } | ForEach-Object { $psRank[$_] } | Measure-Object -Minimum).Minimum
+    $os  = Names $cn "select OrderStatusID, OrderStatusName from def_OrderStatus" "OrderStatusID" "OrderStatusName"
+    $types = Names $cn "select DoorTypeID, DoorType from def_DoorTypes" "DoorTypeID" "DoorType"
+    $gdlStyle = @{}; $styleName = @{}
+    foreach ($r in (Rows $cn "select DoorStyleID, DoorProductTypeID, DoorStyleMktgName from def_DoorStyles")) {
+      $styleName[[int]$r["DoorStyleID"]] = Str $r["DoorStyleMktgName"]
+      if ((Int0 $r["DoorProductTypeID"]) -in @(2, 3)) { $gdlStyle[[int]$r["DoorStyleID"]] = $true } }
+    $since = Lit ((Get-Date).Date.AddDays(-$DaysBack))
+    $orders = @{}
+    foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.EstimateID, o.SalesDate, o.InstallBookedDate, o.OrderStatusID, o.SupplierOrderSGA,
+                                     e.LastName, e.FirstName, e.Address1
+                                from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID
+                               where o.SalesDate >= $since")) {
+      $n = if (Blank $r["OrderStatusID"]) { "" } else { $os[[int]$r["OrderStatusID"]] }
+      if ($n -match $OrderSkip) { continue }
+      $r["_status"] = $n; $orders[[int]$r["OrderID"]] = $r
+    }
+    $det = @{}   # estimate -> { "1:29" = date, "3:14" = date, "3:13" = text, "3:12" = text, "3:12c" = tick }
+    foreach ($r in (Rows $cn "select ps.EstimateID as E, ps.ProductTypeID as P, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V,
+                                     d.ProductTypeDetailValue_Text as T, d.ProductTypeDetailValue_Checkbox as C
+                                from (ProductsSelectedDetails as d inner join ProductsSelected as ps on ps.ProductSelectedID = d.ProductSelectedID)
+                                inner join Orders as o on o.EstimateID = ps.EstimateID
+                               where o.SalesDate >= $since and ((ps.ProductTypeID = 1 and d.ProductTypeDetailID between 29 and 33)
+                                     or (ps.ProductTypeID = 3 and d.ProductTypeDetailID between 12 and 14))")) {
+      $e = Int0 $r["E"]; if (-not $det.ContainsKey($e)) { $det[$e] = @{} }
+      $k = "{0}:{1}" -f (Int0 $r["P"]), (Int0 $r["D"])
+      $det[$e][$k] = Day $r["V"]; $det[$e][$k + "t"] = Str $r["T"]; $det[$e][$k + "c"] = Int0 $r["C"] }
+    $panels = @{}
+    foreach ($r in (Rows $cn "select p.DoorOrderID as L, p.DoorStyleID as S from (DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID)
+                                inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since")) {
+      $l = Int0 $r["L"]; if (-not $panels.ContainsKey($l)) { $panels[$l] = New-Object System.Collections.ArrayList }; [void]$panels[$l].Add((Int0 $r["S"])) }
+    $dl = Rows $cn "select d.DoorOrderID, d.OrderID, d.DoorOpeningNumber, d.DoorTypeID, d.DoorOpeningWidth, d.DoorOpeningHeight, d.DoorQuantity,
+                           d.DoorProductionStatusID, d.DoorProductTypeID, d.DoorStyleModelList
+                      from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID
+                     where o.SalesDate >= $since order by d.OrderID, d.DoorOpeningNumber"
+  } finally { $cn.Close() }
+
+  $by = @{}; $others = @{}
+  foreach ($l in $dl) {
+    $oid = Int0 $l["OrderID"]; if (-not $orders[$oid]) { continue }
+    $pt = Int0 $l["DoorProductTypeID"]; $p = $panels[(Int0 $l["DoorOrderID"])]
+    $isGdl = $pt -in @(2, 3) -or ($pt -eq 0 -and $p -and @($p | Where-Object { $gdlStyle[[int]$_] }).Count)
+    if (-not $isGdl) { $others[$oid] = 1 + [int]$others[$oid]; continue }
+    if (-not $by.ContainsKey($oid)) { $by[$oid] = New-Object System.Collections.ArrayList }
+    [void]$by[$oid].Add($l)
+  }
+  $out = New-Object System.Collections.ArrayList
+  foreach ($oid in $by.Keys) {
+    $o = $orders[$oid]; $later = $o["_status"] -match $OrderLater
+    $x = $det[(Int0 $o["EstimateID"])]; if (-not $x) { $x = @{} }
+    $lines = New-Object System.Collections.ArrayList; $doors = 0; $allRec = $true; $anyOrd = $false
+    foreach ($l in $by[$oid]) {
+      $pid2 = Int0 $l["DoorProductionStatusID"]; $rank = if ($pid2) { $psRank[$pid2] } else { 0 }
+      $rec = ($receivedRank -and $rank -ge $receivedRank -and $ps[$pid2] -notmatch 'QC Failed|Reordered') -or $later
+      if (-not $rec) { $allRec = $false }
+      if ($orderedRank -and $rank -ge $orderedRank) { $anyOrd = $true }
+      $qty = Int0 $l["DoorQuantity"]; if ($qty -lt 1) { $qty = 1 }
+      $doors += $qty
+      # "Glassade Square 9" in Access (its own spelling) reads Glissade Square 9 here
+      $style = (Str $l["DoorStyleModelList"]) -replace '^Glassade\b', 'Glissade'
+      if (-not $style) { $p = $panels[(Int0 $l["DoorOrderID"])]; if ($p) { $style = (@($p | Select-Object -Unique | ForEach-Object { $styleName[[int]$_] }) -join " / ") } }
+      [void]$lines.Add([ordered]@{
+        opening = Str $l["DoorOpeningNumber"]; type = $types[(Int0 $l["DoorTypeID"])]; style = $style
+        w = Num $l["DoorOpeningWidth"]; h = Num $l["DoorOpeningHeight"]; thick = ""; core = ""
+        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]); rec = [bool]$rec })
+    }
+    $sent = [bool]((Yes $o["SupplierOrderSGA"]) -or $x["3:12c"] -eq 1 -or $anyOrd)
+    $orderedOn = $null; $t = $x["3:12t"]
+    if ($t) { try { $orderedOn = ([datetime]::Parse($t, $inv)).ToString("yyyy-MM-dd") } catch { $orderedOn = $null } }
+    [void]$out.Add([ordered]@{
+      vendor = "Concept SGA"
+      order_no = Str $o["OrderNo"]; order_id = $oid; po = PoOf (Str $o["LastName"]) (Str $o["FirstName"]) (Str $o["Address1"])
+      order_status = $o["_status"]; sent = $sent; received = [bool]($allRec -and $lines.Count -gt 0)
+      sales_date = Day $o["SalesDate"]; install = Day $o["InstallBookedDate"]
+      arrival = $x["3:14"]; cut = $x["1:30"]; prime = $x["1:31"]; paint = $x["1:32"]; pack = $x["1:33"]
+      sga_order = $x["3:13t"]; ordered_on = $orderedOn; other_doors = [int]$others[$oid]
+      doors = $doors; lines = @($lines) })
+  }
+  return , $out
+}
+
 # ---- 2. write approved moves -------------------------------------------------------------
 function Backup-Hour {
   $dir = Join-Path $WorkDir "backups"
@@ -322,7 +426,7 @@ function Write-Moves($moves) {
 
 # ---- run ---------------------------------------------------------------------------------
 if (-not $Key -and -not $dry -and -not $MoveFile) { throw "No GIDC_KPI_KEY on this machine" }
-$lastHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue; $told = @{}
+$lastHash = ""; $lastGdlHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue; $told = @{}
 while ($true) {
   try {
     if ($MoveFile) {
@@ -349,6 +453,24 @@ while ($true) {
         Log "sent $sum (read $read s, loaded $($r.loaded))"; Say "Sent $sum" "Green"
       } elseif (((Get-Date) - $lastBeat).TotalMinutes -ge 1.5) {   # every quiet read still says "read, nothing changed" (page shows the last read)
         [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date
+      }
+      # GDL orders for Concept SGA: their own list (kind gdl), only sent when they change.
+      # Off unless -Gdl: an older supplier-sync function ignores kind and would load them as doors.
+      if ($Gdl) {
+        try {
+          $gOrders = Read-Gdl
+          $gjson = $gOrders | ConvertTo-Json -Depth 6 -Compress
+          $ghash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$gjson))).Replace("-", "")
+          $gsum = "{0} GDL orders, {1} sent to SGA, {2} received" -f $gOrders.Count, @($gOrders | Where-Object { $_.sent }).Count, @($gOrders | Where-Object { $_.received }).Count
+          if ($dry) {
+            Say "Would send $gsum" "Cyan"
+            $gOrders | Where-Object { $_.sent -and -not $_.received } | ForEach-Object { Say ("  GDL " + ($_ | ConvertTo-Json -Compress -Depth 5)) }
+          } elseif ($ghash -ne $lastGdlHash) {
+            $r = Api @{ action = "load"; kind = "gdl"; orders = @($gOrders) }
+            $lastGdlHash = $ghash
+            Log "sent $gsum (loaded $($r.loaded))"; Say "Sent $gsum" "Green"
+          }
+        } catch { Log ("GDL ERROR " + $_.Exception.Message); Say ("GDL ERROR " + $_.Exception.Message) "Red" }
       }
     }
     if (-not $dry -and $NoWrite) {
