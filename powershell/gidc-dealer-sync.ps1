@@ -16,6 +16,17 @@
 #  And hourly, in Task Scheduler:
 #      powershell -ExecutionPolicy Bypass -File "C:\GIDC\gidc-dealer-sync.ps1"
 #
+#  EVERY MINUTE, ONLY WHEN SOMETHING CHANGED (15 Dec 2026)
+#
+#      .\gidc-dealer-sync.ps1 -OnlyIfChanged
+#
+#  Reads Access the same way (read only), but sends only when a dealer
+#  order's status, number or packaging date differs from what it last
+#  sent (remembered as one fingerprint in -StateFile), or when an hour has
+#  passed (-SendAnywayMinutes), so the portal side links still run. What
+#  it sends is the same whole list the hourly run sends. GIDC live runs it
+#  every minute; the hourly task is untouched.
+#
 #  WHAT IT NEEDS
 #    The same GIDC_KPI_KEY the KPI import already uses. No new secret.
 #
@@ -44,6 +55,9 @@ param(
   [string] $Anon = "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj",
   [string] $Key  = $env:GIDC_KPI_KEY,
   [string] $LogDir = "C:\GIDC\logs",
+  [switch] $OnlyIfChanged,
+  [string] $StateFile = "C:\GIDC\state\dealer-sync-sent.txt",
+  [int]    $SendAnywayMinutes = 60,
   # THE TAGS, AS THEY ARE TYPED AT THE FRONT OF THE LAST NAME
   #
   # South Florida proved the matching on 15 October, so Cincinnati and
@@ -64,7 +78,9 @@ param(
   # It asks Access for names beginning PIT, and that catches Pittaway
   # and the rest as well, so every row is now checked against this list
   # properly before it is sent. See "the tag has to be one of ours".
-  [string[]] $Tags = @("SFD", "CIN", "CDC", "PIT"),
+  # CLE added 21 Dec 2026: a new dealer whose orders (Clark, Ralph, Rickles,
+  # Elzoria, standy) sat Under Review because the sync never read them.
+  [string[]] $Tags = @("SFD", "CIN", "CDC", "PIT", "CLE"),
   # THE PRODUCTION DATE THE SHIP DATE IS COUNTED FROM
   #
   # "Packaging Date", id 33, which is what def_ProductTypeDetails calls
@@ -85,7 +101,9 @@ if (-not (Test-Path -LiteralPath $Database)) { Stop-Badly "Cannot see the databa
 $cn = New-Object -ComObject ADODB.Connection
 $opened = $false
 foreach ($ver in @("16.0", "12.0")) {
-  try { $cn.Open("Provider=Microsoft.ACE.OLEDB.$ver;Data Source=$Database"); $opened = $true; break } catch { }
+  # the every minute run opens it read only; the hourly run as it always has
+  $ro = if ($OnlyIfChanged) { ";Mode=Read" } else { "" }
+  try { $cn.Open("Provider=Microsoft.ACE.OLEDB.$ver;Data Source=$Database$ro"); $opened = $true; break } catch { }
 }
 if (-not $opened) {
   $bits = if ([Environment]::Is64BitProcess) { "64 bit" } else { "32 bit" }
@@ -227,6 +245,29 @@ if ($WhatIfPreference) {
 if (-not $Key) { Stop-Badly "No key. Set GIDC_KPI_KEY on this machine, or pass -Key. Use -WhatIf to see the rows without one." }
 if (-not $rows.Count) { Say "Nothing to send"; exit 0 }
 
+# ---- -OnlyIfChanged: the same list as last time is not sent again ----
+$print = $null
+if ($OnlyIfChanged) {
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($r in ($rows | Sort-Object order_id)) {
+    [void]$sb.Append(("{0}|{1}|{2}|{3}|{4}|{5}|{6}`n" -f $r.order_id, $r.order_no, $r.tag, $r.last_name,
+                      $r.street_number, $r.order_status_id, $r.packed_on))
+  }
+  $md5 = [System.Security.Cryptography.MD5]::Create()
+  $print = [BitConverter]::ToString($md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($sb.ToString()))).Replace("-", "")
+  $lastPrint = $null; $lastAt = $null
+  if (Test-Path -LiteralPath $StateFile) {
+    $p = ([System.IO.File]::ReadAllText($StateFile)).Trim().Split(" ")
+    if ($p.Count -eq 2) {
+      $lastPrint = $p[0]
+      try { $lastAt = [datetime]::ParseExact($p[1], "yyyy-MM-ddTHH:mm:ss", $null) } catch { }
+    }
+  }
+  $fresh = $lastAt -and ((Get-Date) - $lastAt).TotalMinutes -lt $SendAnywayMinutes
+  if ($print -eq $lastPrint -and $fresh) { Say "Nothing changed since the last send, nothing sent." "Green"; exit 0 }
+  Say $(if ($print -ne $lastPrint) { "Something changed, sending." } else { "Nothing changed, but an hour has passed, sending." })
+}
+
 $body = @{ orders = $rows } | ConvertTo-Json -Depth 5 -Compress
 $headers = @{ "apikey" = $Anon; "Authorization" = "Bearer $Anon"
               "x-gidc-key" = $Key; "Content-Type" = "application/json" }
@@ -260,10 +301,19 @@ if ($res.changes) {
 }
 if ($res.unmatched) { Say ("    {0} portal order(s) still need lining up by hand" -f $res.unmatched) "Yellow" }
 
+# remembered only once the portal took it
+if ($OnlyIfChanged -and $print) {
+  try {
+    $dir = Split-Path -Parent $StateFile
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [System.IO.File]::WriteAllText($StateFile, ("{0} {1}" -f $print, (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")))
+  } catch { Say ("Could not remember what was sent: " + $_.Exception.Message) "Yellow" }
+}
+
 # ---- a line in the log ----------------------------------------------
 try {
   if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
-  $line = "{0}  read {1}  matched {2}  moved {3}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm"),
-          $rows.Count, $res.matched, $res.changed
+  $line = "{0}  read {1}  matched {2}  moved {3}{4}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm"),
+          $rows.Count, $res.matched, $res.changed, $(if ($OnlyIfChanged) { "  (every minute run)" } else { "" })
   Add-Content -LiteralPath (Join-Path $LogDir "dealer-sync.log") -Value $line
 } catch { }

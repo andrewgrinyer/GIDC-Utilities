@@ -1,0 +1,41 @@
+# Every night, copies the exact files of each live Cloudflare site (the
+# GitHub commit each one was installed from) onto SVR-GDDC, into
+# C:\GIDC\backups\site-sources, so the nightly backup holds every file and
+# Datto takes it offsite. Only copies when a site's live commit changed.
+# Scheduled runs only start once this file is on the default branch.
+name: Back up site sources
+
+on:
+  schedule:
+    - cron: '45 7 * * *'   # 2:45 AM Eastern (winter)
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch whose script to use
+        type: string
+        default: claude/project-thread-v22e24
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    runs-on: [self-hosted, svr-gddc]
+    timeout-minutes: 60
+    steps:
+      - name: Copy the live site files from GitHub
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BRANCH: ${{ inputs.branch || 'claude/project-thread-v22e24' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'gidc-server'; Accept = 'application/vnd.github.raw' }
+          $out = Join-Path $env:RUNNER_TEMP 'gidc-site-sources.ps1'
+          $br = [uri]::EscapeDataString($env:BRANCH)
+          Invoke-WebRequest -Uri "https://api.github.com/repos/$env:REPO/contents/powershell/nightly-backup/gidc-site-sources.ps1?ref=$br" -Headers $h -OutFile $out -UseBasicParsing
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $out
+          exit $LASTEXITCODE

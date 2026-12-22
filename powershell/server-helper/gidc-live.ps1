@@ -58,65 +58,81 @@ try {
     $jobs = @(Get-GidcJobs | Where-Object { $_.group -eq 'live' })
 
     foreach ($job in $jobs) {
-      $name = [string]$job.name
-      $st = $state[$name]
-      if (-not $st) { $st = [pscustomobject]@{ name = $name; lastStart = ''; lastEnd = ''; result = 'not moved here yet'; pid = 0; nextRun = '' }; $state[$name] = $st; $changed = $true }
-      $timeout = if ($job.timeoutMinutes) { [double]$job.timeoutMinutes } else { 60 }
-
-      # Is it running?
-      $running = $false
-      if ($procs.ContainsKey($name)) {
-        $p = $procs[$name]
-        if ($p.HasExited) {
-          $st.lastEnd = Stamp (Get-Date); $st.result = if ($p.ExitCode -eq 0) { 'ok' } else { 'exit code ' + $p.ExitCode }
-          $st.pid = 0; $procs.Remove($name); $changed = $true
-        } else { $running = $true }
-      } elseif ($st.pid -gt 0) {
-        # started by an earlier copy of this loop
-        $q = Get-Process -Id $st.pid -ErrorAction SilentlyContinue
-        $ls = ToTime $st.lastStart
-        if ($q -and $ls -and [math]::Abs(($q.StartTime - $ls).TotalSeconds) -lt 30) { $running = $true }
-        else { $st.pid = 0; if ($st.result -eq 'running') { $st.result = 'finished (result not seen)' }; $changed = $true }
-      }
-      if ($running -and -not $job.schedule.always) {
-        $ls = ToTime $st.lastStart
-        if ($ls -and ((Get-Date) - $ls).TotalMinutes -gt $timeout) {
-          Stop-GidcTree $st.pid
-          Add-Content -LiteralPath (Get-GidcLogPath $job) -Value ("===== stopped after {0} minutes (too long)" -f $timeout)
-          $st.result = "stopped, ran over $timeout minutes"; $st.lastEnd = Stamp (Get-Date); $st.pid = 0
-          if ($procs.ContainsKey($name)) { $procs.Remove($name) }
-          $changed = $true
-        }
-        continue
-      }
-      if ($running) { continue }
-
-      if ($moved -notcontains $name) {
-        if ($st.result -ne 'not moved here yet') { $st.result = 'not moved here yet'; $changed = $true }
-        continue
-      }
-
-      $next = ToTime $st.nextRun
-      if (-not $next) { $next = if ($job.schedule.always -or -not $st.lastStart) { $now } else { Get-NextRun $job $now }; $st.nextRun = Stamp $next; $changed = $true }
-      if ($job.schedule.always) {
-        $ls = ToTime $st.lastStart
-        if ($ls -and ($now - $ls).TotalSeconds -lt 60) { continue }   # no fast crash loop
-      } elseif ($now -lt $next) { continue }
-
-      $problem = Get-GidcJobProblem $job
-      if ($problem) {
-        $st.result = $problem; $st.nextRun = Stamp ($now.AddMinutes(5)); $changed = $true
-        continue
-      }
       try {
-        $p = Start-GidcJob $job
-        $procs[$name] = $p
-        $st.pid = $p.Id; $st.lastStart = Stamp $now; $st.result = 'running'
-        $st.nextRun = Stamp (Get-NextRun $job $now)
+        $name = [string]$job.name
+        $st = $state[$name]
+        if (-not $st) { $st = [pscustomobject]@{ name = $name; lastStart = ''; lastEnd = ''; result = 'not moved here yet'; pid = 0; nextRun = '' }; $state[$name] = $st; $changed = $true }
+        $timeout = if ($job.timeoutMinutes) { [double]$job.timeoutMinutes } else { 60 }
+
+        # Is it running?
+        $running = $false
+        if ($procs.ContainsKey($name)) {
+          $p = $procs[$name]
+          if ($p.HasExited) {
+            $st.lastEnd = Stamp (Get-Date); $st.result = if ($p.ExitCode -eq 0) { 'ok' } else { 'exit code ' + $p.ExitCode }
+            $st.pid = 0; $procs.Remove($name); $changed = $true
+          } else { $running = $true }
+        } elseif ($st.pid -gt 0) {
+          # started by an earlier copy of this loop
+          $q = Get-Process -Id $st.pid -ErrorAction SilentlyContinue
+          $ls = ToTime $st.lastStart
+          if ($q -and $ls -and [math]::Abs(($q.StartTime - $ls).TotalSeconds) -lt 30) { $running = $true }
+          else { $st.pid = 0; if ($st.result -eq 'running') { $st.result = 'finished (result not seen)' }; $changed = $true }
+        }
+        if ($running -and -not $job.schedule.always) {
+          $ls = ToTime $st.lastStart
+          if ($ls -and ((Get-Date) - $ls).TotalMinutes -gt $timeout) {
+            Stop-GidcTree $st.pid
+            Add-Content -LiteralPath (Get-GidcLogPath $job) -Value ("===== stopped after {0} minutes (too long)" -f $timeout)
+            $st.result = "stopped, ran over $timeout minutes"; $st.lastEnd = Stamp (Get-Date); $st.pid = 0
+            if ($procs.ContainsKey($name)) { $procs.Remove($name) }
+            $changed = $true
+          }
+          continue
+        }
+        if ($running) { continue }
+
+        if ($moved -notcontains $name) {
+          if ($st.result -ne 'not moved here yet') { $st.result = 'not moved here yet'; $changed = $true }
+          continue
+        }
+
+        $next = ToTime $st.nextRun
+        if (-not $next) { $next = if ($job.schedule.always -or -not $st.lastStart) { $now } else { Get-NextRun $job $now }; $st.nextRun = Stamp $next; $changed = $true }
+        if ($job.schedule.always) {
+          $ls = ToTime $st.lastStart
+          if ($ls -and ($now - $ls).TotalSeconds -lt 60) { continue }   # no fast crash loop
+        } elseif ($now -lt $next) { continue }
+
+        $problem = Get-GidcJobProblem $job
+        if ($problem) {
+          $st.result = $problem; $st.nextRun = Stamp ($now.AddMinutes(5)); $changed = $true
+          continue
+        }
+        # Log still held open by a copy of this job left from an earlier run
+        # (20 Dec: two change syncs hung after "Nothing changed" and held their
+        # logs for hours, so every start failed). Stop copies older than the
+        # job's time limit. If one will not stop, the job logs to <job>-b.log.
+        $mainLog = Join-Path $GidcLogs ((($job.name) -replace '[^A-Za-z0-9\-]+', '-').Trim('-') + '.log')
+        if (-not (Test-GidcFileFree $mainLog)) {
+          $gone = @(); try { $gone = @(Stop-GidcLeftovers $job $timeout) } catch { }
+          if ($gone.Count) { Write-Host ("{0}: stopped copies left running (started, pid): {1}" -f $name, ($gone -join ', ')); Start-Sleep -Seconds 2 }
+        }
+        try {
+          $p = Start-GidcJob $job
+          $procs[$name] = $p
+          $st.pid = $p.Id; $st.lastStart = Stamp $now; $st.result = 'running'
+          $st.nextRun = Stamp (Get-NextRun $job $now)
+        } catch {
+          $st.result = 'could not start: ' + $_.Exception.Message; $st.nextRun = Stamp ($now.AddMinutes(5))
+        }
+        $changed = $true
       } catch {
-        $st.result = 'could not start: ' + $_.Exception.Message; $st.nextRun = Stamp ($now.AddMinutes(5))
+        # One job's trouble never stops the others (or GIDC live itself).
+        Write-Host ("{0}: {1}" -f $job.name, $_.Exception.Message)
+        try { $state[[string]$job.name].result = 'GIDC live error: ' + $_.Exception.Message; $state[[string]$job.name].nextRun = Stamp ((Get-Date).AddMinutes(5)) } catch { }
+        $changed = $true
       }
-      $changed = $true
     }
 
     if ($changed -or ((Get-Date) - $lastWrite).TotalSeconds -ge 60) {

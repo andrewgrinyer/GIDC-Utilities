@@ -1,1 +1,115 @@
-{ "jobs": [] }
+{
+  "jobs": [
+    {
+      "name": "measurement sync",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-measurement-sync.ps1\"",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-measurement-sync.ps1",
+      "schedule": {
+        "everyMinutes": 60,
+        "atMinute": 27
+      },
+      "timeoutMinutes": 30,
+      "oldTask": "GIDC measurement sync"
+    },
+    {
+      "name": "measurement sync changes",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-measurement-sync.ps1\" -Changes",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-measurement-sync.ps1",
+      "schedule": {
+        "everyMinutes": 1
+      },
+      "timeoutMinutes": 10
+    },
+    {
+      "name": "dealer sync changes",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-dealer-sync.ps1\" -OnlyIfChanged",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-dealer-sync.ps1",
+      "schedule": {
+        "everyMinutes": 1
+      },
+      "timeoutMinutes": 10
+    },
+    {
+      "name": "materials sync",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-materials-sync.ps1\"",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-materials-sync.ps1",
+      "schedule": {
+        "everyMinutes": 60,
+        "atMinute": 47
+      },
+      "timeoutMinutes": 30,
+      "oldTask": "GIDC materials sync"
+    },
+    {
+      "name": "web leads sync",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-web-leads-sync.ps1\"",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-web-leads-sync.ps1",
+      "schedule": {
+        "everyMinutes": 60,
+        "atMinute": 42
+      },
+      "timeoutMinutes": 15,
+      "oldTask": "GIDC web leads sync"
+    },
+    {
+      "name": "sales map sync",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\gidc-sales-map-sync.ps1\"",
+      "workdir": "C:\\GIDC",
+      "checkFile": "C:\\GIDC\\gidc-sales-map-sync.ps1",
+      "schedule": {
+        "everyMinutes": 60,
+        "atMinute": 17
+      },
+      "timeoutMinutes": 30,
+      "oldTask": "GIDC sales map sync"
+    },
+    {
+      "name": "nightly backup",
+      "group": "nightly",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\backup\\gidc-backup.ps1\"",
+      "workdir": "C:\\GIDC\\backup",
+      "checkFile": "C:\\GIDC\\backup\\gidc-backup.ps1",
+      "timeoutMinutes": 360,
+      "oldTask": "GIDC nightly backup"
+    },
+    {
+      "name": "alerts",
+      "group": "live",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\jobs\\gidc-alerts.ps1\"",
+      "workdir": "C:\\GIDC\\jobs",
+      "checkFile": "C:\\GIDC\\jobs\\gidc-alerts.ps1",
+      "schedule": {
+        "everyMinutes": 10
+      },
+      "timeoutMinutes": 5
+    },
+    {
+      "name": "alerts nightly check",
+      "group": "nightly",
+      "execute": "powershell.exe",
+      "arguments": "-ExecutionPolicy Bypass -NoProfile -File \"C:\\GIDC\\jobs\\gidc-alerts.ps1\" -FromNightly",
+      "workdir": "C:\\GIDC\\jobs",
+      "checkFile": "C:\\GIDC\\jobs\\gidc-alerts.ps1",
+      "timeoutMinutes": 5
+    }
+  ]
+}
