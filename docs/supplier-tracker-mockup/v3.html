@@ -55,11 +55,12 @@ tr.flag td:first-child{box-shadow:inset 6px 0 #000}
 <p class="sub">Doors only (GDL gets its own window). Loaded from your Order Updates sheet, plus every door order Access has as ordered that was not on it.</p>
 <div class="mock"><b>MOCKUP 3.</b> Real rows: your sheet (64 rows) and Access, read only, 22 Dec. The two waiting dates in the red box are made up to show how it works. Placeholders still: Need By = Cut Date less 3 days; the supplier's date is read as the date the doors leave Elmira.</div>
 
-<div class="okay"><div class="hd">NEW DATES · NEEDS UPDATING <span class="cnt">2</span><span class="who">Only Grinyer admins can Accept or Turn Down. Nothing goes into Access until you Accept.</span></div>
-<table><tr><th>Entered</th><th>Our P.O.</th><th>Sales Order #</th><th>Cut Date</th><th>Old Date</th><th>New Date</th><th>Moves</th><th>Result</th><th>Supplier Note</th><th></th></tr>
-<tr><td>Today 9:14 AM · Elmira</td><td class="po">CDC BIGUS 1850</td><td>35796</td><td>1/18/2027</td><td>1/20/2027</td><td class="no">1/27/2027</td><td class="no">+7 Days</td><td><span class="tag r">Misses Cut Date By 9 Days</span></td><td class="mu">Glass back ordered</td><td><span class="btn k">Accept</span> <span class="btn rd">Turn Down</span></td></tr>
-<tr><td>Today 8:52 AM · Elmira</td><td class="po">CDC LEBOYER 1492</td><td>35042</td><td>1/4/2027</td><td>12/23/2026</td><td class="no">12/30/2026</td><td class="wa">+7 Days</td><td><span class="tag y">Still Before Cut Date, 2 Days Late</span></td><td class="mu">Delayed</td><td><span class="btn k">Accept</span> <span class="btn rd">Turn Down</span></td></tr>
-</table></div>
+<div class="okay"><div class="hd">NEW DATES · NEEDS UPDATING <span class="cnt">2</span><span class="who">Only Grinyer admins can Approve or Turn Down. Nothing goes into Access until you Approve.</span></div>
+<table><tr><th>Entered</th><th>Our P.O.</th><th>Sales Order #</th><th class="dt">Initial Delivery</th><th class="dt">Current Revised</th><th class="dt">New Supplier Date</th><th>Moves</th><th class="dt">Initial Cut</th><th class="dt">New Revised Cut Date</th><th>Still On The Schedule (not moved)</th><th>Supplier Note</th><th></th></tr>
+<tr><td>Today 9:14 AM<br>Elmira</td><td class="po">CDC BIGUS 1850</td><td>35796</td><td>1/14/2027</td><td class="mu">none</td><td class="no">1/27/2027</td><td class="no">+13 Days</td><td>1/18/2027</td><td><input value="1/29/2027" size="9" style="font:inherit;font-weight:700;border:1.5px solid var(--r);border-radius:6px;padding:2px 6px"><br><span class="mu" style="font-size:11.5px">suggested: same 2 working days after arrival</span></td><td><span class="no">Packaging 1/20/2027 is before the new cut</span><br><span class="mu">Install: not booked</span></td><td class="mu">Glass back ordered</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
+<tr><td>Today 8:52 AM<br>Elmira</td><td class="po">CDC LEBOYER 1492</td><td>35042</td><td>1/4/2027</td><td class="mu">none</td><td class="wa">12/30/2026</td><td class="mu">5 Days Early</td><td>1/4/2027</td><td><b>1/4/2027</b><br><span class="mu" style="font-size:11.5px">no change needed, arrives before the cut</span></td><td class="mu">Packaging, Install: no clash</td><td class="mu">Delayed from 12/23</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
+</table>
+<p style="margin:0;padding:8px 14px;font-size:13px;border-top:1px solid var(--rule)">Approve saves the new date as its own entry (never overwrites), sets the Revised Delivery Date and Revised Cut Date, and the server writes them into Access Arrival Date and Schedule Cut Date. The Initial dates never change. <b>Question for you:</b> move the cut date only when the doors would arrive too late for it (as shown), or every time the delivery date moves?</p></div>
 
 <div class="top">
  <div class="drop"><b>Drop Order Confirmation Here</b><span class="mu">PDF. Read on this device, no AI. Finds the P.O. and Sales Order #, then opens it side by side with what we ordered.</span></div>
@@ -98,10 +99,16 @@ tr.flag td:first-child{box-shadow:inset 6px 0 #000}
 <div class="side"><div>
  <h4>Ordered (18 doors)</h4><p class="mu" style="margin:0">Every Access door line with style, type, size, core, thickness and quantity, as in the box above.</p>
  <h4 style="margin-top:12px">Dates</h4>
- <table><tr><td>Date Ordered</td><td>12/14/2026</td><td class="mu">sheet said 12/14/206, fixed on load</td></tr><tr><td>Initial Want Date</td><td>1/14/2027</td></tr><tr><td>Cut Date (Access)</td><td>1/18/2027</td></tr>
- <tr><td>Supplier Confirmed</td><td>1/20/2027</td><td class="mu">from sheet</td></tr><tr><td>Supplier Revised</td><td class="no">1/27/2027</td><td><span class="nd">NEEDS UPDATING</span></td></tr></table></div>
+ <table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Revised (latest approved)</th></tr>
+ <tr><td>Want Date</td><td>1/14/2027</td><td class="mu">n/a</td></tr>
+ <tr><td>Delivery Date</td><td>1/14/2027</td><td class="mu">none yet</td></tr>
+ <tr><td>Cut Date</td><td>1/18/2027</td><td class="mu">none yet</td></tr>
+ <tr><td>Date Ordered</td><td>12/14/2026</td><td class="mu">sheet said 12/14/206, fixed on load</td></tr></table></div>
  <div><h4>Confirmations</h4><p style="margin:0">SalesOrd 35796.pdf · dropped 12/15/2026 · <span class="ok">All Lines Match</span> · <u>Open Side By Side</u></p>
- <h4 style="margin-top:12px">History</h4><p class="mu" style="margin:0">12/15 Confirmed 1/20/2027 (sheet) · Today 9:14 AM Elmira asked for 1/27/2027, waiting</p></div></div>
+ <h4 style="margin-top:12px">Every Supplier Date (each one its own entry)</h4>
+ <table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Result</th></tr>
+ <tr><td>1</td><td>12/15/2026</td><td>From your sheet</td><td>1/20/2027</td><td class="ok">Approved on load</td></tr>
+ <tr><td>2</td><td>Today 9:14 AM</td><td>Elmira</td><td class="no">1/27/2027</td><td><span class="nd">NEEDS UPDATING</span></td></tr></table></div></div>
 </div>
 </div>
 
