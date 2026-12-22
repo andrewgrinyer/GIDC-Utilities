@@ -33,7 +33,10 @@
   Andrew 18 Dec: only orders marked as cut show (a door scanned on the
   Cutting screen, or Access at Cut or later), until every door has passed QC.
 -->
-<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<!-- Tools 3.48, Andrew 20 Dec: the Sanding role opens this screen with the
+     Initial Sand and Final Sand tabs only. The database holds it too:
+     can_finish_step() in sql/finishing.sql. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing', 'sanding', 'painting']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/cutting/drawings.js"></script>
@@ -47,6 +50,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .tabs button{display:flex;align-items:center;gap:7px;height:46px;padding:0 12px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
 .tabs button b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
+body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab="paint"],body.sandonly .tabs button[data-tab="qc"]{display:none}
 .scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
 #scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
@@ -56,7 +60,6 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .main{flex:1;display:flex;min-height:0}
 .sched{width:270px;flex:0 0 270px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto;-webkit-overflow-scrolling:touch}
 .sched h3{margin:2px 0 8px;font-size:16px}
-#find{width:100%;font-size:16px;padding:8px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
 .o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px;cursor:pointer}
 .o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
 .o.on{border:3px solid #2563eb;background:#eff6ff}
@@ -115,10 +118,11 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
     <button data-tab="paint">Paint <b id="n-paint">0</b></button>
     <button data-tab="qc">QC <b id="n-qc">0</b></button>
   </div>
-  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
+  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none" autofocus><div id="toast"></div></div>
 </div>
 <div id="stale"></div>
 <div class="main" id="main"></div>
+
 <script>
 (function(){
 'use strict';
@@ -297,7 +301,6 @@ function render(){
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
   [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
-  var keepFind = document.activeElement && document.activeElement.id === 'find', pos = keepFind ? document.activeElement.selectionStart : 0;
   var keepScroll = {}; [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ keepScroll[e.className] = e.scrollTop; });
   var M = document.getElementById('main');
   if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
@@ -305,21 +308,19 @@ function render(){
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
   else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
-  var f = document.getElementById('find');
-  if (f) { f.value = state.q; if (keepFind) { f.focus(); try { f.setSelectionRange(pos, pos); } catch (e) {} } }
 }
-function searchBox(){ return '<input id="find" type="search" autocomplete="off" placeholder="Search job no or name">'; }
 function doorTab(tab, list){
   var open = orderById(state.open[tab]);
+  if (open && list.indexOf(open) < 0 && state.q) open = null;   // a search opens what it found
   if (open && list.indexOf(open) < 0 && !state.q) {
     // keep an order open while it is being worked, even once it is done; else the first
     var keep = open && doorsOf(open).length && (Date.now() - (state.openedAt || 0) < 30 * 60000);
     if (!keep) open = null;
   }
-  if (open && list.indexOf(open) < 0 && open._c) list = [open].concat(list);   // just finished: stays in view a while
+  if (open && list.indexOf(open) < 0 && open._c && !state.q) list = [open].concat(list);   // just finished: stays in view a while
   if (!open && list.length) { open = list[0]; state.open[tab] = open.access_order_id; }
   var S = SANDS[tab], head = S ? S.head : 'Doors To QC';
-  var h = '<div class="sched">' + searchBox() + '<h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
+  var h = '<div class="sched"><h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
   if (!list.length) h += '<div class="empty">' + (state.q ? 'No order matches.' : S ? S.none : 'Nothing waiting for QC.') + '</div>';
   list.forEach(function(o){
     var c = o._c, n = o._n, done, of, sub;
@@ -344,7 +345,11 @@ function doorTab(tab, list){
   h += '<div class="ph"><div><div class="t">' + esc(name(open)) + '</div><div class="s">' + esc(sub2.join(' \u00b7 ')) + '</div></div><div class="p">' + top + '</div></div>';
   h += '<div class="hint">' + (S ? 'Scan a door sticker, or tap a door to mark it ' + S.did + '. Tap a green door again to take it back.'
                                              : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
-  h += '<div class="grid">' + ds.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  /* Andrew 20 Dec: only doors marked cut. On Initial Sand a door not cut yet is
+     left off (a line says how many); it shows once Cutting scans it. */
+  var shown = tab === 'sand' ? ds.filter(function(d){ return d.stage >= 1; }) : ds, hidden = ds.length - shown.length;
+  h += '<div class="grid">' + shown.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  if (hidden) h += '<div class="foot"><b>' + plural(hidden, 'door') + ' on this order ' + (hidden === 1 ? 'is' : 'are') + ' not marked cut yet</b>, so ' + (hidden === 1 ? 'it is' : 'they are') + ' not shown. ' + (hidden === 1 ? 'It shows' : 'They show') + ' once the Cutting screen scans ' + (hidden === 1 ? 'it' : 'them') + '.</div>';
   h += '<div class="foot">Saved here as you go. Access moves a few seconds later, once every door on a line has reached the step.</div>';
   return h + '</div>';
 }
@@ -382,7 +387,7 @@ function paintTab(L, only){
       '<div class="day">' + (day ? (step === 'prime' ? 'Prime ' : 'Paint ') + nice(day) : '') + '</div>' +
       '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
   }
-  var h = '<div class="wrap"><div>' + searchBox() + '</div>';
+  var h = '<div class="wrap">';
   if (only === 'prime') h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No initial sanded doors waiting.</div>') + '</div>';
   else h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No final sanded doors waiting.</div>') + '</div>';
   // today's order moves, newest first, with Undo
@@ -417,7 +422,8 @@ function after(r){
   beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
   if (r.order_id && (r.ok || r.already) && (SANDS[state.tab] || state.tab === 'qc')) { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
   if (r.panel) state.just = r.panel;
-  return load();
+  focusBox();
+  return load().then(focusBox);
 }
 function oops(e){ beep(false); toast('bad', e.message); }
 function scan(code){
@@ -458,7 +464,7 @@ function failCard(id){
     '<input id="why" autocomplete="off" placeholder="What is wrong (optional): run, chip, dust..." value="' + esc(hold && d.last ? d.last.note || '' : '') + '">' +
     '<div class="row2"><button data-x style="background:#e5e7eb">Cancel</button><button data-go style="background:#dc2626;color:#fff">' + (hold ? 'Send To Repaint' : 'Fail Door ' + esc(d.label)) + '</button></div></div>';
   document.body.appendChild(tip);
-  function close(){ modal = false; tip.remove(); box.focus(); }
+  function close(){ modal = false; tip.remove(); box.focus({ preventScroll: true }); }
   tip.addEventListener('click', function(e){
     var p = e.target.closest('[data-pick]');
     if (p) { pick = p.dataset.pick; [].forEach.call(tip.querySelectorAll('[data-pick]'), function(b){ b.classList.toggle('on', b === p); });
@@ -471,32 +477,58 @@ function failCard(id){
   });
 }
 
-box.addEventListener('keydown', function(e){
-  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
-});
-// keystrokes anywhere go to the scan box (a scanner is a keyboard)
+/* Andrew 20 Dec: the scanner typed into the search box and the iPad gave the
+   search no keyboard (a paired scanner IS a keyboard, so iOS hides its own).
+   Andrew: this screen does not need a search, so it has none (Tools 3.49), and
+   every key the scanner sends goes to the scan box. */
+/* Andrew 20 Dec: this scanner ends each scan with Tab, not Enter. Tab counts
+   as the end of a scan everywhere on this page (nothing here needs Tab). */
+/* Andrew 20 Dec, 3.49.2: on the iPad the box did not clear after a scan and
+   the numbers ran together, so the end of a scan was not always seen. Now the
+   page does not depend on the scanner's last key at all: it collects the
+   scanner's keys itself, whatever has the cursor, and a scan is complete on
+   Enter, on Tab, or when the keys stop: 4 or more digits and then a quiet
+   spell (200 ms after a fast burst, 500 ms otherwise). Then the box clears. */
+function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
+var buf = '', lastKey = 0, fast = 0, quiet = null;
+function finish(){
+  clearTimeout(quiet); quiet = null;
+  var v = (buf || box.value).trim(); buf = ''; box.value = ''; fast = 0;
+  if (v) scan(v);
+}
 document.addEventListener('keydown', function(e){
-  var t = e.target;
-  if (modal || t === box || (t && t.id === 'find') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
-});
-// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
-var findAt = 0;
-document.addEventListener('input', function(e){ if (e.target.id === 'find') { state.q = e.target.value; findAt = Date.now(); render(); } });
-document.addEventListener('keydown', function(e){
-  if (!e.target || e.target.id !== 'find') return;
-  findAt = Date.now();
-  if (e.key === 'Escape') { state.q = ''; render(); box.focus(); }
-  if (e.key === 'Enter') { e.preventDefault(); box.focus(); }
+  if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key, now = Date.now();
+  if (isEnd(k)) { e.preventDefault(); e.stopPropagation(); finish(); box.focus(); return; }
+  if (!/^[0-9A-Za-z*]$/.test(k)) return;
+  e.preventDefault(); e.stopPropagation();          // the page types it, so nothing is lost or put in the wrong place
+  fast = now - lastKey < 60 ? fast + 1 : 0; lastKey = now;
+  buf += k; box.value = buf;
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  clearTimeout(quiet);
+  // 3.49.3: an iPad can pass a scanner's keys on slower than a computer, so
+  // any 4 or more digits followed by a short quiet spell is a scan
+  quiet = setTimeout(function(){ if (/^\D{0,3}\d{4,9}\D{0,3}$/.test(buf)) finish(); }, fast >= 2 ? 200 : 500);
 }, true);
-document.addEventListener('focusin', function(e){ if (e.target.id === 'find') findAt = Date.now(); });
+// a key typed slowly by hand stays in the box until Enter or Tab
 function keepFocus(){
   var a = document.activeElement;
-  if (a && a.id === 'find' && Date.now() - findAt < 20000) return;
   if (!modal && a !== box) box.focus({ preventScroll: true });
   box.classList.toggle('lost', !document.hasFocus());
 }
 setInterval(keepFocus, 700);
+/* Tools 3.49.4 (Andrew 20 Dec): the cursor sits in Ready to scan by itself. An iPad only lets
+   a page move the cursor during a touch, so every touch or click anywhere puts it back in the
+   box (except the fail card's note box). */
+function focusBox(){ if (!modal && document.activeElement !== box) box.focus({ preventScroll: true }); }
+['pointerup', 'touchend', 'click'].forEach(function(ev){
+  document.addEventListener(ev, function(e){
+    if (modal || (e.target && e.target.closest && e.target.closest('.tip'))) return;
+    focusBox();
+  }, true);
+});
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) focusBox(); });
+window.addEventListener('pageshow', focusBox);
 window.addEventListener('blur', function(){ box.classList.add('lost'); });
 window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
 
@@ -504,7 +536,8 @@ document.addEventListener('click', function(e){
   if (modal) return;
   var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo]');
   if (!t) return;
-  if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); return render(); }
+  if (t.dataset.tab && sandOnly && !SANDS[t.dataset.tab]) return;
+  if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); render(); return focusBox(); }
   if (t.dataset.open) { var oid = Number(t.dataset.open); if (state.open[state.tab] !== oid) state.openedAt = Date.now(); state.open[state.tab] = oid; state.just = null; remember(); return render(); }
   if (state.busy) return;
   function go(p){ state.busy = true; var done = function(){ state.busy = false; }; p.then(done, done); }
@@ -522,11 +555,20 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- start --------------------------------------------------------------------- */
+/* Tools 3.48: the Sanding role sees the two sanding tabs and nothing else. */
+var sandOnly = false;
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
+  GIDCAuth.whoami().then(function(me){
+    if (!GIDCAuth.isSanding || !GIDCAuth.isSanding(me)) return;
+    sandOnly = true;
+    document.body.classList.add('sandonly');
+    if (!SANDS[state.tab]) { state.tab = 'sand'; remember(); }
+    render();
+  });
   render();
-  load().then(function(){ poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
+  load().then(function(){ focusBox(); poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
   box.focus();
 }
 start();

@@ -31,7 +31,14 @@
      date, or two weeks after its template date (Andrew chose the cut
      date first, 20 November). Cuts are fitted whole into stock lengths, so a
      valance is never pieced, with a waste allowance on top. -->
-<script>window.GIDC_TOOL = {who: 'shop'};</script>
+<!-- Tools 3.48, Andrew 20 Dec: the Sanding role opens the sanding list only,
+     to count, order and mark deliveries received. Items, suppliers and who
+     is copied stay with the shop. The database holds the same:
+     can_use_supply_list() in sql/sanding-role.sql. -->
+<script>window.GIDC_TOOL = {who: function(me){
+  var r = String(me && me.role || ''), list = (new URLSearchParams(location.search).get('c') || 'shop').toLowerCase();
+  return GIDCAuth.GROUPS.shop.indexOf(r) !== -1 || (r === 'sanding' && list === 'sanding');
+}};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/countsheet.js"></script>
@@ -147,6 +154,7 @@ table.sched{border-collapse:collapse;width:100%;font-size:14px;font-variant-nume
 .nocol{color:var(--warn);font-weight:600}
 
 details.set{margin-top:26px}
+body.sandonly #newitem,body.sandonly [data-edit],body.sandonly #settings,body.sandonly a.back{display:none}
 details.set summary{cursor:pointer;font-weight:600;font-size:15px}
 table.cov{border-collapse:collapse;font-size:14px;margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
 .cov th,.cov td{padding:7px 10px;border-bottom:1px solid var(--rule-soft);text-align:left}
@@ -1272,6 +1280,7 @@ GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;              /* the guard is already holding the page */
+  if(GIDCAuth.isSanding && GIDCAuth.isSanding(me)) document.body.classList.add('sandonly');
   if(window.GIDCCountSheet) GIDCCountSheet.attach({
     buttons: $('csbtns'), items: countItems,
     get list(){ return CAT ? CAT.name : 'Supplies'; }, get prefix(){ return CAT ? CAT.po_prefix : ''; }
