@@ -23,8 +23,9 @@
      - Their date is the day the doors ARRIVE at Grinyer's shop. Every date is
        its own entry and waits for a Grinyer admin; a turned down date shows
        Grinyer's reason.
-     - Tabs: Doors, Supplies (SHP shop stock from Order Supplies). Hardware
-       comes later.
+     - Tabs: Doors, Supplies (SHP shop stock from Order Supplies), Hardware
+       (HDW P.O.s from Order Supplies: bypass tracks, roller sets). Mag
+       catches and handles have no Elmira order record yet; JRD never shows.
      supplier-core.js is the same file as tools-site/supplier/sup-core.js and
      supplier-match.js the same as tools-site/receiving/match.js
      (tests/supplier-core.test.js checks). -->
@@ -153,11 +154,11 @@ function statusOf(r){
 function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }); return {c: a[0], r: a.length > 1 && dval(a[a.length-1]) !== dval(a[0]) ? a[a.length-1] : null}; }
 
 function draw(){
-  var rows = D.rows || [], sup = D.supplies || [];
+  var rows = D.rows || [], sup = (D.supplies || []).filter(function(x){ return !/^HDW/i.test(x.po); }), hdw = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po); });
   $('app').innerHTML = '<div class="bar"><h1>' + esc(D.vendor) + ' &middot; Grinyer Orders</h1><span class="out">' + esc(session.user && session.user.email || '') + '<a id="so">Sign Out</a></span></div>' +
     '<p class="sub">Only your own orders with Grinyer. Your date is the day the doors <b>arrive at Grinyer\u2019s shop</b>. Every new date waits for a Grinyer okay; if it is not accepted you will see why.</p>' +
     '<label class="drop" id="drop"><b>Drop Your Order Confirmation Here</b><span class="mu">PDF, or tap to pick one. It is matched by our P.O. and checked against what we ordered. Enter the arrival date if it is not on the confirmation.</span><input type="file" id="file" accept="application/pdf,.pdf" hidden></label>' +
-    '<div class="tabs"><button class="tab' + (TAB === 'doors' ? ' on' : '') + '" data-t="doors">Doors (' + rows.length + ')</button><button class="tab' + (TAB === 'supplies' ? ' on' : '') + '" data-t="supplies">Supplies (' + sup.length + ')</button></div><div id="list"></div><div id="msg"></div>';
+    '<div class="tabs"><button class="tab' + (TAB === 'doors' ? ' on' : '') + '" data-t="doors">Doors (' + rows.length + ')</button><button class="tab' + (TAB === 'supplies' ? ' on' : '') + '" data-t="supplies">Supplies (' + sup.length + ')</button><button class="tab' + (TAB === 'hardware' ? ' on' : '') + '" data-t="hardware">Hardware (' + hdw.length + ')</button></div><div id="list"></div><div id="msg"></div>';
   $('so').onclick = function(){ save(null); signIn(); };
   document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-t'); draw(); }; });
   var dz = $('drop');
@@ -165,7 +166,7 @@ function draw(){
   ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
   dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
   $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
-  if(TAB === 'supplies') return drawSupplies();
+  if(TAB === 'supplies' || TAB === 'hardware') return drawSupplies(TAB);
   if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open orders.</div></div>'; return; }
   rows.sort(function(a, b){ return String(a.want || '9').localeCompare(String(b.want || '9')); });
   $('list').innerHTML = '<div class="card"><div class="tw"><table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date (At Our Shop)</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>' +
@@ -177,10 +178,10 @@ function draw(){
     '</table></div></div><p class="note">Tap an order to see what we ordered, every date you have entered, and to enter a new date.</p>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
 }
-function drawSupplies(){
-  var sup = (D.supplies || []).slice().sort(function(a, b){ return String(a.needed_by || '9').localeCompare(String(b.needed_by || '9')); });
-  if(!sup.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open supply orders.</div></div>'; return; }
-  $('list').innerHTML = '<div class="card"><div class="grp">Supplies <span class="mu">Shop stock for Grinyer, by the date we need it.</span></div><div class="tw"><table><tr><th>Our P.O.</th><th>Your Sales Order #</th><th>Ordered</th><th class="dt">Needed By</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Status</th><th>Items</th></tr>' +
+function drawSupplies(kind){
+  var sup = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po) === (kind === 'hardware'); }).sort(function(a, b){ return String(a.needed_by || '9').localeCompare(String(b.needed_by || '9')); });
+  if(!sup.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open ' + (kind === 'hardware' ? 'hardware' : 'supply') + ' orders.</div></div>'; return; }
+  $('list').innerHTML = '<div class="card"><div class="grp">' + (kind === 'hardware' ? 'Hardware <span class="mu">Tracks, roller sets and other hardware for Grinyer, by the date we need it.</span>' : 'Supplies <span class="mu">Shop stock for Grinyer, by the date we need it.</span>') + '</div><div class="tw"><table><tr><th>Our P.O.</th><th>Your Sales Order #</th><th>Ordered</th><th class="dt">Needed By</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Status</th><th>Items</th></tr>' +
     sup.map(function(s, i){ var so = s.sales_orders[0] || {dates: [], confirmations: 0}, r = {dates: so.dates, confirmations: so.confirmations, received: s.status === 'received'};
       var st = statusOf(r), cr = confirmedOf(r), last = so.dates[so.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td class="po">' + esc(s.po) + '</td><td>' + esc(s.sales_orders.map(function(x){ return x.sales_order; }).filter(Boolean).join(', ')) + '</td><td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td>' +
