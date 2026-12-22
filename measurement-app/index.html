@@ -2509,7 +2509,7 @@ async function contractPdf(job, opts){
   const scaleW = (LW - 56) / COLS.reduce((a, c) => a + c[1], 0);
   // 2.32: the size ordered from the supplier, next to each opening
   const orderedText = (op, o, i) => { const z = sizeCheck(op, o, cv('R' + PAGE_ROWS[i]));
-    return z.status === 'so' ? 'S/O' : z.stock || ''; };
+    return z.status === 'so' ? soPrice(z) : z.stock || ''; };
   const soList = specialOrders(job);
   // 2.56: a door's note in small red under its line, the order note above the pricing
   const noteW = LW - 56 - COLS[0][1] * scaleW - 6;
@@ -3384,6 +3384,8 @@ function openPlan(op, o){
     list = PORTAL_BIFOLD_W; limit = 1;
     // where the supplier lists its bifold units, only those (a pair is twice the unit)
     if(L) list = list.filter(w => (L.bifold || BIFOLD_HEIGHTS)[80].indexOf(w * per) >= 0);
+    // 2.99.17: a style on Andrew's bifold sheet is ordered at the sheet's widths, 16 to 36 a unit
+    if(bifoldSheetKey(o, t)) list = BIFOLD_UNIT_COLS;
   } else if(bypass){
     per = Math.max(2, q); finW = (rough ? W - ROUGH_W : W) / per; finH = H - 2.5; limit = null;
     if(W > BYPASS_OPEN_MAX + 0.01){ P.per = per; P.so = 'bypass openings go up to ' + BYPASS_OPEN_MAX + '"'; return P; }
@@ -3438,7 +3440,11 @@ function openPlan(op, o){
   const under = (swing || rough || realBi || /pocket/i.test(t)) && !P.typedH ? hs.filter(h => real(h) <= finH + CUT_TOL).pop() : undefined;
   /* 2.51, Andrew 19 Nov: less slack on a bifold (a 79 is made for an 80 1/2
      opening): up to 1/4" extra gap, not the swing door's 3/4" */
-  const fits = under !== undefined && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
+  /* 2.99.18, Andrew 18 Dec (a 100 high rough opening was given a 96 bifold):
+     a bifold in a rough opening taller than the tallest bifold can fill is an
+     error, not the tallest door hung short */
+  const roughTall = rough && bifold && hs.length > 0 && finH - real(hs[hs.length - 1]) > BIFOLD_GAP_EXTRA + CUT_TOL;
+  const fits = under !== undefined && !roughTall && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
   if(fits) finH = real(under);
   P.finH = r4(finH);
   if(P.valance){
@@ -3462,7 +3468,10 @@ function openPlan(op, o){
      door width (0.600" over the pair on a double) and still take that door;
      the door is then hung uncut on width and the reveal is a little wider. */
   const over = per > 1 ? SWING_OVER_DOUBLE : SWING_OVER_SINGLE;
-  const roughW = rough ? (ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
+  /* 2.99.18, Andrew 18 Dec (a 58 1/4 rough opening must take a 60, not two 28s):
+     a bifold in a rough opening takes the next width up, cut down, like any bifold */
+  const roughW = rough ? (bifold ? ws.find(w => w >= finW - CUT_TOL)
+    : ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
   const bW = P.typedW ? tW : rough ? roughW : swing ? ws.find(w => W <= w * per + over + 1e-6)
                                    : P.pocket ? ws.find(w => w >= finW - 1e-6)
                                    : ws.find(w => w >= finW - CUT_TOL);
@@ -3958,7 +3967,7 @@ function mixPrices(op, o, row){
   return o.v.mix.map(m => {
     if(!m.style || !m.product || !/^=/.test(f)) return 'S/O';
     const z = sizeCheck(op, Object.assign({}, o, {v:Object.assign({}, o.v, {doorStyle:m.style, productType:m.product})}));
-    if(z.status === 'so' && !z.keepPrice) return 'S/O';
+    if(z.status === 'so' && !z.keepPrice) return soPrice(z);
     const lit = x => '"' + String(x).replace(/"/g, '""') + '"';
     const put = (g, col, x) => g.replace(new RegExp('(^|[^!:$A-Z])\\$' + col + '(\\d+)(?!\\d)', 'g'), (s, b, n) => +n === row ? b + lit(x) : s);
     let r;
@@ -4167,7 +4176,8 @@ function sizeWarnings(op){
   const w = widthNum(op) - (op.cond === 'Rough Opening' && sized(op) && !/barn/i.test(quoteType(op)) ? ROUGH_W : 0), out = [];
   if(!(w > 0)) return out;
   const t = quoteType(op);
-  if(BIFOLD_TYPES.indexOf(t) >= 0 && BIFOLD_WARN.some(([a, b, open]) => open ? (a === 0 ? w < b : w > a) : w >= a && w <= b))
+  const qo = op.options.find(o => o.include && o.v.doorType) || op.options.find(o => o.v.doorType);
+  if(BIFOLD_TYPES.indexOf(t) >= 0 && !(qo && bifoldSheetKey(qo, t)) && BIFOLD_WARN.some(([a, b, open]) => open ? (a === 0 ? w < b : w > a) : w >= a && w <= b))
     out.push('Bifold opening of ' + sizeText(w) + '". ' + OFFICE);
   if(BYPASS_TYPES.indexOf(t) >= 0 && w < 36)
     out.push('Bypass narrower than 36" is not recommended.');
@@ -5039,7 +5049,7 @@ function sheetInputs(job){
     const typed = k => { const v = o.v[k]; return v === '' || v == null || isNaN(v) ? null : Number(v); };
     /* 2.76: a mixed door's MSRP is the average of its locations' prices,
        which only the calculator can work out (mixCells puts it in after) */
-    out.push(['R' + row, typed('msrpTyped') != null ? typed('msrpTyped') : isMix(op, o) ? null : z.status === 'so' && !z.keepPrice ? 'S/O' : null]);
+    out.push(['R' + row, typed('msrpTyped') != null ? typed('msrpTyped') : isMix(op, o) ? null : z.status === 'so' && !z.keepPrice ? soPrice(z) : null]);
     out.push(['U' + row, typed('handleTyped')]);
   });
 
@@ -5480,6 +5490,231 @@ lineOf('lite5', ['5 Lite Privacy','5 Lite Clear']);
 lineOf('lite10', ['10 Lite Clear']);
 lineOf('lite15', ['15 Lite Clear']);
 
+/* ---------------- bifold sizes by brand and style (2.99.17, Andrew 18 Dec) ----------------
+ *
+ * Andrew's sheet "GIDC Bifold Sizes by Brand and Style", tab "Bifold sizes":
+ * one row per brand, style, finish and height (80, 84, 96 nominal), one mark
+ * per bifold width in BIFOLD_COLS. Marks (the sheet's Key tab):
+ *   Stock   the supplier calls it stock                 -> Stock
+ *   Yes     offered, stock not stated                   -> the app's own check, unchanged
+ *   Pair    two units side by side (48, 60, 72)         -> the half width's mark
+ *   Call    longer lead or special order                -> Special order
+ *   Check   sources disagree / no width published       -> Check
+ *   ''      no column for that width in the chart       -> Check
+ *   No      not offered                                 -> Not available, price N/A
+ * A height with no row is Check. The sizes come from published catalogues
+ * (Lynden Nov 2022, Trimlite mostly the 2022 Surrey BC catalogue, some Jeld
+ * Wen heights conflict). To update: change the sheet, then rebuild the
+ * table between the markers with scripts/bifold-sizes.py. Nothing else.
+ *
+ * Regular and Premium Bifold only (Andrew 18 Dec); GDL never. The app orders
+ * the sheet's widths (Andrew 18 Dec: "Order a 28 where the style makes it"):
+ * each unit is the smallest of 16 to 36 at or above the door worked out from
+ * the opening, a pair is two of them. */
+const BIFOLD_COLS = [16,18,22,24,26,28,30,32,34,36,48,60,64,72];
+const BIFOLD_UNIT_COLS = BIFOLD_COLS.filter(w => w <= 36);
+const BIFOLD_SIZES = {
+// BIFOLD_SIZES start
+  'Lynden|Mercer|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Mercer|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Mercer|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Whitman|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Whitman|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Whitman|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Aberdeen|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Aberdeen|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Aberdeen|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Yarrow|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Yarrow|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Winthrop|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Winthrop|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Winthrop|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Kingston|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Kingston|Smooth|84': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Kingston|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Rosario|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Rosario|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Rosario|Smooth|96': ',Call,,No,,Call,Call,Call,,Call,No,Call,Call,Call',
+  'Lynden|Lopez|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Lopez|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Lopez|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Samish|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Samish|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Samish|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Benton|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Benton|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Columbia|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Columbia|Smooth|84': ',Call,,Call,,Call,Stock,Call,,Stock,Call,Stock,Call,Stock',
+  'Lynden|Columbia|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Blakely|Textured|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Bonneville|Textured|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Bonneville|Textured|84': ',Call,,Call,,Call,Call,Call,,Stock,Call,Call,Call,Stock',
+  'Lynden|Bonneville|Textured|96': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Masonite|Lincoln Park|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Lincoln Park|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Lincoln Park|Smooth|96': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|96': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Winslow|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Winslow|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Berkley|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Hamel|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Melrose|Smooth|80': ',Yes,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Berkley|Smooth|84': ',No,,Check,,No,Check,No,,Check,No,No,,No',
+  'Masonite|Melrose|Smooth|84': ',No,,Check,,No,Check,No,,Check,No,No,,No',
+  'Masonite|Livingston|Smooth|80': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Livingston|Smooth|84': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Livingston|Smooth|96': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Cheyenne|Smooth|80': ',No,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Cheyenne|Smooth|96': ',No,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|84': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Saddlebrook|Smooth|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Saddlebrook|Smooth|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Textured|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|96': 'No,No,,No,,No,Yes,Yes,,Yes,No,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|3 Panel|Textured|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|80': 'Yes,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|84': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Jeld Wen|Birkdale|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Birkdale|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Birkdale|Smooth|96': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Caiman|Smooth|80': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Caiman|Smooth|96': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Camden|Textured|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|80': ',,Yes,Yes,No,No,Yes,Check,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|84': ',,Yes,Yes,No,No,Yes,No,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|96': ',,Yes,Yes,No,No,Yes,No,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Colonist|Smooth|80': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Smooth|96': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Textured|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Colonist|Textured|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Textured|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Conmore|Smooth|80': ',,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Conmore|Smooth|84': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Conmore|Smooth|96': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Craftsman III|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Craftsman III|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Madison|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Madison|Smooth|84': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Madison|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|84': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|96': ',,No,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Princeton|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Princeton|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Princeton|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Rockport|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Rockport|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Rockport|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Santa Fe|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Santa Fe|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Santa Fe|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Trimlite|8401|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8401|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8403|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8403|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8433|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8444|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8405|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8433|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8405|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8401|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8730 Louvre|Primed|80': ',,,Stock,No,No,Stock,No,No,Stock,Pair,Pair,,Pair',
+// BIFOLD_SIZES end
+};
+/* the app's styles on the sheet (Andrew 18 Dec). Not here, so not checked
+   this way: Flat Slab, Flush (Lynden, no row), Fineline, Van Air, glass. */
+const BIFOLD_STYLE = {
+  'Columbia':'Lynden|Columbia|Smooth', 'Bonneville':'Lynden|Bonneville|Textured', 'Kingston':'Lynden|Kingston|Smooth',
+  'Rosario':'Lynden|Rosario|Smooth', 'Samish (Smooth)':'Lynden|Samish|Smooth', 'Lopez':'Lynden|Lopez|Smooth',
+  'Mercer':'Lynden|Mercer|Smooth', 'Whitman':'Lynden|Whitman|Smooth', 'Aberdeen':'Lynden|Aberdeen|Smooth',
+  'Yarrow':'Lynden|Yarrow|Smooth', 'Winthrop':'Lynden|Winthrop|Smooth', 'Benton':'Lynden|Benton|Smooth',
+  '2 Panel Square':'Lynden|Kingston|Smooth',           // Andrew: Lynden, Kingston's sizes
+  'Lincoln Park':'Masonite|Lincoln Park|Smooth', 'Logan':'Masonite|Logan|Smooth', 'Winslow':'Masonite|Winslow|Smooth',
+  'Berkley':'Masonite|Berkley|Smooth', 'Melrose':'Masonite|Melrose|Smooth', 'Riverside':'Masonite|Riverside|Smooth',
+  'Cheyenne':'Masonite|Cheyenne|Smooth', 'Livingston':'Masonite|Livingston|Smooth',
+  '2 Panel Arch Top':'Masonite|2 Panel Arch Top|Smooth', '2 Panel Roman Smooth':'Masonite|2 Panel Roman|Smooth',
+  'Monroe Smooth':'Jeld Wen|Monroe|Smooth', 'Birkdale Smooth':'Jeld Wen|Birkdale|Smooth', 'Rockport Smooth':'Jeld Wen|Rockport|Smooth',
+  'Santa Fe Smooth':'Jeld Wen|Santa Fe|Smooth', 'Carrara Smooth':'Jeld Wen|Carrara|Smooth', 'Conmore Smooth':'Jeld Wen|Conmore|Smooth',
+  'Craftsman III Smooth':'Jeld Wen|Craftsman III|Smooth', 'Madison Smooth':'Jeld Wen|Madison|Smooth',
+  'Colonist Textured':'Jeld Wen|Colonist|Textured', 'Camden Textured':'Jeld Wen|Camden|Textured',
+  '1 Panel True Shaker':'Trimlite|8401|Primed shaker', '2 Panel True Shaker':'Trimlite|8402|Primed shaker',
+  '3 Panel Shaker (T-Shape)':'Trimlite|8403|Primed shaker', '3 Panel Equal Shaker':'Trimlite|8433|Primed shaker',
+  '4 Panel True Shaker':'Trimlite|8444|Primed shaker', '5 Panel True Shaker':'Trimlite|8405|Primed shaker',
+  'Plantation Louver':'Trimlite|8730 Louvre|Primed',
+};
+// the sheet row for a regular or Premium Bifold of this style, else null
+const bifoldSheetKey = (o, type) => BIFOLD_TYPES.indexOf(type) >= 0 && !isGdlLine(o, type) && BIFOLD_STYLE[o.v.doorStyle || ''] || null;
+// marks at one height, by width; null when the sheet has no row for it
+function bifoldMarks(key, h){
+  const s = BIFOLD_SIZES[key + '|' + h];
+  if(s === undefined) return null;
+  const m = {}; s.split(',').forEach((x, i) => m[BIFOLD_COLS[i]] = x); return m;
+}
+const BIFOLD_COMES = ['Stock', 'Yes', 'Pair', 'Call', 'Check'];
+/* the sheet's answer for one nominal width: {mark, unit} (unit set where a
+   Pair was looked up by its half), and the widths that style comes in */
+function bifoldLookup(key, h, w, unitW){
+  const m = bifoldMarks(key, h);
+  if(!m) return null;
+  let mark = m[w] || '', unit = 0;
+  if(mark === 'Pair'){ unit = w / 2; mark = m[unit] || ''; }
+  // a pair the sheet has no column for (56 is two 28): the unit's own mark
+  else if(!(w in m) && unitW && w > unitW){ unit = unitW; mark = m[unitW] || ''; }
+  const comes = BIFOLD_COLS.filter(x => BIFOLD_COMES.indexOf(m[x]) >= 0)
+    .map(x => x + (m[x] === 'Check' || (m[x] === 'Pair' && m[x / 2] === 'Check') ? ' (check)' : ''));
+  return {mark, unit, comes};
+}
+
 /* 32 shows as 2'8", the way the suppliers write it */
 function ftin(n){
   const f = Math.floor(n / 12), i = Math.round((n - f * 12) * 8) / 8;
@@ -5525,6 +5760,31 @@ function sizeCheckRaw(op, o, msrp){
   // height: the smallest stock height at or above what the opening needs
   const h = STOCK_H.find(x => x >= hNeed - 0.01);
   if(!h){ so('Taller than 8\'0"'); return res; }
+  // 2.99.17: a bifold whose style is on Andrew's bifold sheet is judged by the sheet
+  const bk = bifoldSheetKey(o, type);
+  if(bk){
+    res.line = bk.split('|')[0] + ' bifold sizes';
+    const q = Math.max(1, Number(op.qty) || 1);
+    // the nominal width the app orders: the worked out bifold, or on an older job the unit for the typed opening
+    const unitW = ls.plan && ls.plan.blankW ? ls.plan.blankW
+      : BIFOLD_UNIT_COLS.find(c => c >= (q <= 1 ? w - BIFOLD_SLACK : w / q - 0.75) - CUT_TOL);
+    const per = ls.plan && ls.plan.blankW ? ls.plan.per || 1 : q;
+    if(unitW === undefined){ so('Each bifold door would be wider than 3\'0"'); return res; }
+    const nom = unitW * per, z = bifoldLookup(bk, h, nom, unitW);
+    res.bifold = {key:bk, w:nom, h, mark:z ? z.mark : null};
+    res.stock = nom + '" x ' + h + '"' + (per > 1 ? ' (two ' + unitW + '" units)' : z && z.unit ? ' (two ' + z.unit + '" units)' : '');
+    if(!z){ ck('Bifold height not listed for this style'); return res; }
+    if(z.mark === 'Stock') return res;
+    if(z.mark === 'Call'){ so('Bifold size is longer lead or special order'); return res; }
+    if(z.mark === 'No'){
+      res.na = true;
+      so('This style does not come in this bifold width (' + nom + '")');
+      res.why.push('Not available. ' + styleName(style) + ' comes in ' + (z.comes.length ? z.comes.join(', ') : 'no width') + ' at ' + h + '"');
+      return res;
+    }
+    if(z.mark !== 'Yes'){ ck('Confirm this bifold size with the supplier'); return res; }
+    // Yes: offered, stock not stated, so the app's own check below stands, at the sheet's width
+  }
   if(!L.heights[h]){ so(L.name + ' is not stocked at ' + ftin(h) + (h === 96 ? ' (8\'0" is special order)' : '')); return res; }
   if(h === 84 && L.noTall) { so(L.noTall); if(L.tallPriced) res.keepPrice = true; return res; }
   if(h === 84 && L.tall84 && L.tall84.indexOf(style) < 0) so(style + ' is not offered at 7\'0" by Masonite');
@@ -5552,6 +5812,7 @@ function sizeCheckRaw(op, o, msrp){
     need = ls.plan && ls.plan.blankW ? w : Math.max(0, w - BIFOLD_SLACK);
     what = 'the bifold';
     list = (L.bifold || BIFOLD_HEIGHTS)[h];
+    if(bk){ need = res.bifold.w; list = BIFOLD_COLS; }      // 2.99.17: a Yes on the sheet, at its own width
     if(!list){ so(L.name + ' bifolds are 6\'8", 7\'0" and 8\'0" only'); return res; }
   }
   if(BYPASS_TYPES.indexOf(type) >= 0){
@@ -5573,7 +5834,7 @@ function sizeCheckRaw(op, o, msrp){
       so(what[0].toUpperCase() + what.slice(1) + ' needs ' + sizeText(need) + '", wider than the widest ' +
          L.name + ' at ' + ftin(h) + ' (' + ftin(list[list.length - 1]) + ')');
     } else {
-      res.stock = ftin(stockW) + ' x ' + ftin(h);
+      res.stock = bk ? res.stock : ftin(stockW) + ' x ' + ftin(h);
       if(need < list[0] - 0.01){
         if(L.glass) so(what[0].toUpperCase() + what.slice(1) + ' needs ' + sizeText(need) +
                        '", narrower than the narrowest ' + L.name + ' (' + ftin(list[0]) + '). Glass doors are not cut down');
@@ -5588,6 +5849,9 @@ function sizeCheckRaw(op, o, msrp){
   return res;
 }
 const SIZE_WORD = {ok:'Stock', check:'Check', so:'Special order', none:'Not checked'};
+// 2.99.17: a bifold width the style does not come in is Not available (red, like special order, price N/A)
+const sizeWord = z => z.na ? 'Not available' : SIZE_WORD[z.status];
+const soPrice = z => z.na ? 'N/A' : 'S/O';
 /* 2.32, Andrew 18 Nov: a line the size check marks Check has to be
    confirmed with the supplier, as stock or as special order, before the
    contract can be signed or sent to sign. Who and when are kept on the
@@ -5597,8 +5861,9 @@ const sizeFp = (op, o) => JSON.stringify([o.v.doorStyle || '', o.v.productType |
 /* 2.49, Andrew 19 Nov: a bifold opening in one of the warning ranges fails
    the size check: special order, so its price is pulled (S/O), and the
    warning still shows. A Door MSRP typed on the review still wins. */
+/* 2.99.17: not for a style on Andrew's bifold sheet, which now says what each width is */
 const bifoldOffSize = (op, o) => BIFOLD_TYPES.indexOf(o.v.doorType || quoteType(op)) >= 0 &&
-  sizeWarnings(op).some(x => /^Bifold opening/.test(x));
+  !bifoldSheetKey(o, o.v.doorType || quoteType(op)) && sizeWarnings(op).some(x => /^Bifold opening/.test(x));
 function sizeCheck(op, o, msrp){
   const res = sizeCheckRaw(op, o, msrp), c = o.sizeOk;
   if(bifoldOffSize(op, o)){
@@ -5620,7 +5885,7 @@ const sizeUnconfirmed = job => reviewLines(job).slice(0, PAGE_ROWS.length)
 // the special order lines, in words, for the contract and its emails
 const specialOrders = job => { if(calc) calcJob(job); return reviewLines(job).slice(0, PAGE_ROWS.length).map(({op, o}, i) => {
   const z = sizeCheck(op, o, calc ? cv('R' + PAGE_ROWS[i]) : undefined);
-  return z.status === 'so' ? {n:op.number, text:'Opening ' + op.number + (op.location ? ' (' + op.location + ')' : '') + ': ' +
+  return z.status === 'so' && !z.na ? {n:op.number, text:'Opening ' + op.number + (op.location ? ' (' + op.location + ')' : '') + ': ' +
     styleName(o.v.doorStyle || o.v.doorType || 'door') + (z.stock ? ', ' + z.stock : '')} : null; }).filter(Boolean); };
 
 /* ---------------- the number pad ----------------
@@ -6128,16 +6393,16 @@ function renderReview(){
     const cell = (c, n) => {
       if(c.k === 'size')
         return '<td' + cs(n) + ' class="rv-size rv-' + z.status + '" title="' + esc(z.why.join('. ')) + '">' + cap(c) + '<b>' +
-          SIZE_WORD[z.status] + '</b>' + (z.stock ? '<span>' + esc(z.stock) + '</span>' : '') + '</td>';
+          sizeWord(z) + '</b>' + (z.stock ? '<span>' + esc(z.stock) + '</span>' : '') + '</td>';
       if(c.money && PRICE_EDIT[c.c]){ const v = cv(c.c + row), k = PRICE_EDIT[c.c], t = o.v[k];
         const typed = t !== '' && t != null;
-        return '<td' + cs(n) + ' class="num rv-price' + (typed ? ' rv-typed' : isErr(v) || v === 'S/O' ? ' rv-err' : '') + '">' + cap(c) +
+        return '<td' + cs(n) + ' class="num rv-price' + (typed ? ' rv-typed' : isErr(v) || v === 'S/O' || v === 'N/A' ? ' rv-err' : '') + '">' + cap(c) +
           '<input type="number" inputmode="decimal" step="0.01" min="0" data-rvprice="' + k + '" data-op="' + op.id + '" data-o="' + o.id + '"' +
           ' value="' + (typed ? esc(t) : '') + '" placeholder="' + esc(typeof v === 'number' ? v.toFixed(2) : plain(v)) + '"' +
           ' title="Type a price to use instead of the price list. Clear it to go back.">' +
           '<span class="rv-pp">' + money(v) + '</span></td>'; }
       if(c.money){ const v = cv(c.c + row);
-        return '<td' + cs(n) + ' class="num' + (isErr(v) || v === 'S/O' ? ' rv-err' : '') + '">' + cap(c) + money(v) + '</td>'; }
+        return '<td' + cs(n) + ' class="num' + (isErr(v) || v === 'S/O' || v === 'N/A' ? ' rv-err' : '') + '">' + cap(c) + money(v) + '</td>'; }
       // 2.59: a GDL door has a frame colour and an insert colour where the handle goes, and nothing else of the second line
       if(isGdl(o) && GDL_OFF.indexOf(c.k) >= 0){
         const at = k => 'data-rv="' + k + '" data-op="' + op.id + '" data-o="' + o.id + '"';
@@ -6201,7 +6466,7 @@ function renderReview(){
     const z = lineSize({op, o}, i);
     const ids = ' data-op="' + op.id + '" data-o="' + o.id + '"';
     if(z.status === 'so' || z.status === 'check' || z.confirmed)
-      sizeNotes.push('<li class="rv-' + z.status + '"><b>Opening ' + op.number + ' · ' + SIZE_WORD[z.status] +
+      sizeNotes.push('<li class="rv-' + z.status + '"><b>Opening ' + op.number + ' · ' + sizeWord(z) +
         '</b> ' + esc((o.v.doorStyle || '') + (z.line ? ' (' + z.line + ')' : '')) + ': ' +
         esc(z.why.join('. ')) +
         (z.status === 'check' ? '<span class="rv-conf">Checked with the supplier? ' +
@@ -6224,6 +6489,9 @@ function renderReview(){
     if(narrowGlass(op)) notes.push('Opening ' + op.number + ': glass door under 24" wide. Check with the office.');
     sizeWarnings(op).forEach(x => notes.push('Opening ' + op.number + ': ' + x));
   });
+  if(prices && lines.some((l, i) => i < PAGE_ROWS.length && cv('R' + PAGE_ROWS[i]) === 'N/A'))
+    notes.push('N/A means not available: that door style does not come in that bifold width. ' +
+               'Pick a width or style it comes in. The totals show #VALUE! until then.');
   if(prices && lines.some((l, i) => i < PAGE_ROWS.length && cv('R' + PAGE_ROWS[i]) === 'S/O'))
     notes.push('S/O means special order: the price list in the workbook has no price for that door, ' +
                'or the supplier size check says that size is special order. ' +
@@ -9951,6 +10219,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.16 · 18 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.18 · 18 Dec 2026</div>
 </body>
 </html>
