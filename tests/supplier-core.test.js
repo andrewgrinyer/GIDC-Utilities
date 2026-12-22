@@ -95,5 +95,24 @@ eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, do
   if (a !== b) throw new Error('sup-done.js and supplier-done.js differ');
   console.log('PASS pop up copies match');
 }
+// Handle orders (22 Dec 2026): due by the Cut Date; no Cut Date is never On Track
+{
+  const Hd = require('../tools-site/supplier/sup-handles.js');
+  const fsh = require('fs'), ph = require('path');
+  if (fsh.readFileSync(ph.join(__dirname, '../tools-site/supplier/sup-handles.js'), 'utf8') !== fsh.readFileSync(ph.join(__dirname, '../dealer-portal/supplier-handles.js'), 'utf8'))
+    throw new Error('sup-handles.js and supplier-handles.js differ');
+  const T = '2026-12-22', st = o => Hd.statusOf(Object.assign({vendor: 'Cedar Shoppe', sent: true, today: T}, o));
+  eq('handles: no vendor', st({vendor: ''}).why, 'Vendor Not Chosen');
+  eq('handles: not ordered', st({sent: false}).why, 'Not Ordered Yet');
+  eq('handles: on time for the cut is green', st({promised: '2027-01-10', cut: '2027-01-12'}).c, 'g');
+  eq('handles: arriving the cut day is green (by the cut date)', st({promised: '2027-01-12', cut: '2027-01-12'}).c, 'g');
+  eq('handles: after the cut is red', st({promised: '2027-01-13', cut: '2027-01-12'}).c, 'r');
+  eq('handles: a date but no cut date is never green', st({promised: '2027-01-13', cut: null}).c, 'y');
+  eq('handles: no date and no cut date says so', st({cut: null}).why, 'No Date Yet, No Cut Date');
+  eq('handles: no date, cut close is red', st({cut: '2026-12-30'}).c, 'r');
+  eq('handles: no date, cut far is yellow', st({cut: '2027-02-20'}).c, 'y');
+  eq('handles: shipped, cut passed, not received is red', st({shipping: 'Shipped', cut: '2026-12-21', promised: '2026-12-20'}).c, 'r');
+  eq('handles: grouped lines', Hd.summary([{type: 'Passage', handle: 'Andover', finish: 'Matte Black', qty: 1, opening: '1'}, {type: 'Passage', handle: 'Andover', finish: 'Matte Black', qty: 1, opening: '2'}, {type: 'Privacy', handle: 'Andover', finish: 'Matte Black', qty: 1}]),
+     ['2 x Passage Andover Matte Black', '1 x Privacy Andover Matte Black']);
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);
-
