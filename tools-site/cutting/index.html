@@ -25,7 +25,7 @@
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
-<script src="drawings.js?v=3.79"></script>
+<script src="drawings.js?v=3.102"></script>
 <script src="door-photos.js"></script>
 <script src="stickers.js"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
@@ -486,7 +486,9 @@ function renderPane(side){
   if (side === 'R' && CHK.want) { var cw = items.filter(function(it){ return it.key === CHK.want; })[0]; if (cw) { sel = cw; state.sel[side] = cw.key; } }
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
   var title = o.order_no + ' ' + showName(o);
-  var bits = [colours(o), 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
+  // Andrew 22 Dec: the order date (Access Orders.SalesDate) at the top, beside the cut date
+  var sold = (o.info || {}).sold;
+  var bits = [colours(o), sold ? 'Ordered ' + nice(sold) : '', 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
   var h = '<div class="ph oh"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="ohr"><div class="r1">' +
           '<div class="t" title="' + esc(title) + '">' + esc(title) + '</div>' +
           bits.map(function(b){ return '<div class="i">' + esc(b) + '</div>'; }).join('') +
@@ -565,8 +567,10 @@ function ourSheet(o, l){
   base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
   if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l, !!(state.bd || {})[o.access_order_id + '|' + String(l.opening).trim()]); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
   base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
-  if (inList(PIVOT, t)) return D.pivot(base);
+  if (inList(PIVOT, t)) { if (l.resized_w > 0 && l.order_w > l.resized_w) base.blankW = l.order_w; return D.pivot(base); }
   base.footer = 'Finished size.';
+  // Andrew 22 Dec: barn doors cut down from the blank show the saw passes too
+  if (t === 5 && l.cut_w > 0 && l.order_w > l.cut_w) base.blankW = l.order_w;
   return D.plain(base);
 }
 

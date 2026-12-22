@@ -28,6 +28,7 @@
 <script src="/receiving/match.js"></script>
 <script src="sup-core.js"></script>
 <script src="sup-done.js"></script>
+<script src="sup-filter.js"></script>
 <script src="sup-handles.js"></script>
 <style>
 :root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
@@ -131,7 +132,7 @@ tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
   <div id="list"></div>
 </div>
 <div id="ov"></div>
-<div class="gidc-build">Tools 3.92 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Tools 3.100 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -139,7 +140,7 @@ tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
 var S = window.GidcSup, P = window.GidcRecv, H = window.GidcHandles;
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
 var $ = function(id){ return document.getElementById(id); };
-var D = null, ROWS = [], TAB = 'none', FIND = '', ADMIN = false, VENDORS = ['Cedar Shoppe', 'Elmira'];
+var D = null, ROWS = [], TAB = 'none', F = GidcFilter.state(), CODES = [], ADMIN = false, VENDORS = ['Cedar Shoppe', 'Elmira'];
 var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
 function tabsH(){
@@ -207,23 +208,44 @@ function draw(){
   var tabs = [['none', 'Vendor Not Chosen (' + n('none') + ')']].concat(VENDORS.map(function(v){ return [v, v + ' (' + n(v) + ')']; }))
              .concat([['notsent', 'Not Ordered Yet (' + n('notsent') + ')'], ['all', 'All (' + ROWS.length + ')']]);
   $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + esc(t[0]) + '">' + esc(t[1]) + '</button>'; }).join('') +
-    '<input type="search" id="find" placeholder="Find a P.O., client, handle or sales order" value="' + esc(FIND) + '">';
+    '<div id="fbar" style="width:100%"></div>';
   $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
-  $('find').oninput = function(){ FIND = this.value; drawList(); };
+  drawFilter();
   drawList();
 }
-function hit(r){
-  if(!FIND) return true;
-  var f = FIND.toUpperCase();
-  return [r.po, r.a.order_no, r.o && r.o.sales_order, H.summary(r.a.lines).join(' ')].join(' ').toUpperCase().indexOf(f) >= 0;
+/* search bar and filters, shared with the door page (sup-filter.js, Andrew 22 Dec) */
+var STATUSES = [['new', 'New Date'], ['r', 'Red'], ['y', 'Yellow'], ['g', 'On Track'], ['nocut', 'No Cut Date'], ['missing', 'Date Missing'], ['b', 'Received']];
+function keysOf(r){
+  var k = [r.st.c];
+  if(r.pend.length) k.push('new');
+  if(!r.cut) k.push('nocut');
+  if(r.dateMissing) k.push('missing');
+  return k;
 }
+function infoOf(r){
+  return {text: [r.po, r.a.order_no, r.o && r.o.sales_order, r.vendor, r.st && r.st.why, r.o && r.o.shipping, H.summary(r.a.lines).join(' ')],
+          keys: keysOf(r), date: r.cut, group: GidcFilter.groupOf(r.po, CODES)};
+}
+function inTab(r){ return TAB === 'all' || r.group === TAB; }
+function drawFilter(){
+  var el = $('fbar'); if(!el) return;
+  CODES = GidcFilter.dealerCodes(ROWS.map(function(r){ return r.po; }));
+  var counts = {};
+  ROWS.filter(inTab).forEach(function(r){ keysOf(r).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; }); });
+  var opts = {placeholder: 'Search P.O., customer, dealer, handle, Access order or sales order', statuses: STATUSES, counts: counts, dates: true, dateLabel: 'Cut',
+              groups: [['GRINYER', 'Grinyer Orders']].concat(CODES.map(function(c){ return [c, c + ' Orders']; }))};
+  el.innerHTML = GidcFilter.html(F, opts);
+  GidcFilter.wire(el, F, opts, drawList);
+}
+function hit(r){ return GidcFilter.match(F, infoOf(r)); }
 var ORD = {f: 0, r: 1, n: 2, y: 3, g: 4, b: 5};
 function seg(r){
   return '<span class="seg" data-o="' + esc(r.a.order_no) + '">' + VENDORS.map(function(v){
     return '<button data-v="' + esc(v) + '"' + (r.vendor === v ? ' class="on"' : '') + (ADMIN ? '' : ' disabled title="Only a Grinyer admin picks the supplier"') + '>' + esc(v) + '</button>'; }).join('') + '</span>';
 }
 function drawList(){
-  var rows = ROWS.filter(function(r){ return (TAB === 'all' || r.group === TAB) && hit(r); });
+  var all = ROWS.filter(inTab), rows = all.filter(hit);
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
   rows.sort(function(x, y){ var a = x.pend.length ? 'f' : x.st.c, b = y.pend.length ? 'f' : y.st.c;
     return (ORD[a] - ORD[b]) || String(x.cut || '9').localeCompare(String(y.cut || '9')) || String(x.po).localeCompare(String(y.po)); });
   var head = TAB === 'notsent' ? '<div class="grp">Not Ordered Yet <span class="mu">Hardware Ordered = No (or not set) in Access. Staff only: no supplier sees these. They move up once the button says Yes.</span></div>'
@@ -437,7 +459,7 @@ function reload(){
     build(); draw();
     var st = j.state || {}, last = st.last_seen ? new Date(st.last_seen) : null;
     var old = !last || Date.now() - last > 15 * 60e3;
-    $('state').innerHTML = old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access may be out of date.</span>'
+    $('state').innerHTML = old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen).replace(/\.$/, '') : 'never') + '. Access may be out of date.</span>'
       : 'Access read ' + when(st.last_seen).replace(/\.$/, '') + '.';
   });
 }

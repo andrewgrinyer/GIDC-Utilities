@@ -138,4 +138,35 @@ eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, do
   eq('dealer codes need two P.O.s', codes, ['CDC', 'SFD']);
   eq('Grinyer order has no code', [G.groupOf('LAFLEUR 1673', codes), G.groupOf('DEL BONO 12', codes), G.groupOf('CDC JACOBS 9405', codes)], ['GRINYER', 'GRINYER', 'CDC']);
 }
+function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
+// dates for some doors (Andrew 22 Dec): the latest door date drives the order
+{
+  const g = [{key: 'A'}, {key: 'B'}];
+  const d1 = {value: '2027-01-20', status: 'approved'}, d2 = {value: '2027-02-10', doors: ['B'], status: 'pending'}, d3 = {value: '2027-01-25', status: 'approved'};
+  eq('one door later: the order takes the later date and is split', [S.doorDates([d1, d2], g).date.value, S.doorDates([d1, d2], g).split], ['2027-02-10', true]);
+  eq('a later all doors date ends the split', [S.doorDates([d1, d2, d3], g).date.value, S.doorDates([d1, d2, d3], g).split], ['2027-01-25', false]);
+  eq('one door earlier: the order keeps the later date', S.doorDates([d1, {value: '2027-01-10', doors: ['A']}], g).date.value, '2027-01-20');
+  eq('no lines: the last date', S.doorDates([d1, d2], []).date.value, '2027-02-10');
+  eq('TBD on one door makes the order TBD', dval(S.doorDates([d1, {value_text: 'TBD', doors: ['A']}], g).date), 'TBD');
+}
+// every single door on its own (Andrew 22 Dec: "a field for each door")
+{
+  const ds = S.doorsOf([{opening: '3', style: 'Logan', w: 24, h: 80, qty: 1}, {opening: '4', style: 'Logan', w: 24, h: 80, qty: 3}]);
+  eq('identical doors are never merged: 4 doors', ds.map(d => d.key), ['D3-1', 'D4-1', 'D4-2', 'D4-3']);
+  eq('labels tell them apart', ds.map(d => d.label), ['Door 3', 'Door 4 (1 of 3)', 'Door 4 (2 of 3)', 'Door 4 (3 of 3)']);
+  const dd = S.doorDates([{value: '2027-01-20'}, {value: '2027-02-03', doors: ['D4-2']}], ds);
+  eq('one of three matching doors late: only it moves, the order takes its date', [dd.per['D4-1'].value, dd.per['D4-2'].value, dd.date.value, dd.split], ['2027-01-20', '2027-02-03', '2027-02-03', true]);
+  const pd = S.doorDates([{value: '2027-01-20'}, {id: 9, status: 'pending', value: '2027-02-10', doors: ['D3-1', 'D4-3'], door_dates: {'D3-1': '2027-02-01', 'D4-3': '2027-02-10'}}], ds);
+  eq('one save with a date per door: each door its own date, order takes the latest', [pd.per['D3-1'].value, pd.per['D4-1'].value, pd.per['D4-3'].value, pd.date.value, pd.date.id, pd.split], ['2027-02-01', '2027-01-20', '2027-02-10', '2027-02-10', 9, true]);
+  const tb = S.doorDates([{value: '2027-01-20'}, {value_text: 'TBD', doors: ['D4-1'], door_dates: {'D4-1': 'TBD'}}], ds);
+  eq('a door set to TBD makes the order TBD', [S.dateValue(tb.per['D4-1']), S.dateValue(tb.date), S.dateValue(tb.per['D3-1'])], ['TBD', 'TBD', '2027-01-20']);
+}
+// the per door date list is shared by both pages
+{
+  const a = fs.readFileSync(path.join(__dirname, '../tools-site/supplier/sup-doors.js'), 'utf8');
+  eq('door date list copies match', a, fs.readFileSync(path.join(__dirname, '../dealer-portal/supplier-doors.js'), 'utf8'));
+  const D = require('../tools-site/supplier/sup-doors.js');
+  const h = D.html({doors: S.doorsOf([{opening: '4', style: 'Logan', w: 24, h: 80, qty: 2}]), per: {'D4-1': {value: '2027-01-20'}, 'D4-2': {value_text: 'TBD'}}});
+  eq('every door has its own date box, filled with its date now', [(h.match(/class="gdd-d"/g) || []).length, /value="2027-01-20"/.test(h), /<option selected>TBD<\/option>/.test(h)], [2, true, true]);
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);
