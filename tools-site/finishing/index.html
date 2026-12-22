@@ -52,7 +52,8 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
 body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab="paint"],body.sandonly .tabs button[data-tab="qc"]{display:none}
 .scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
-#scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
+#scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none;line-height:26px;white-space:nowrap;overflow:hidden;box-sizing:border-box;-webkit-user-select:none;user-select:none}
+#scanbox:empty::before{content:attr(data-ready);opacity:.7}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
 #toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
 #toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
@@ -118,7 +119,7 @@ body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab
     <button data-tab="paint">Paint <b id="n-paint">0</b></button>
     <button data-tab="qc">QC <b id="n-qc">0</b></button>
   </div>
-  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none" autofocus><div id="toast"></div></div>
+  <div class="scan"><div id="scanbox" tabindex="-1" data-ready="Ready to scan"></div><div id="toast"></div></div>
 </div>
 <div id="stale"></div>
 <div class="main" id="main"></div>
@@ -493,7 +494,7 @@ function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
 var buf = '', lastKey = 0, fast = 0, quiet = null;
 function finish(){
   clearTimeout(quiet); quiet = null;
-  var v = (buf || box.value).trim(); buf = ''; box.value = ''; fast = 0;
+  var v = buf.trim(); buf = ''; box.textContent = ''; fast = 0;
   if (v) scan(v);
 }
 document.addEventListener('keydown', function(e){
@@ -503,7 +504,7 @@ document.addEventListener('keydown', function(e){
   if (!/^[0-9A-Za-z*]$/.test(k)) return;
   e.preventDefault(); e.stopPropagation();          // the page types it, so nothing is lost or put in the wrong place
   fast = now - lastKey < 60 ? fast + 1 : 0; lastKey = now;
-  buf += k; box.value = buf;
+  buf += k; box.textContent = buf;
   if (document.activeElement !== box) box.focus({ preventScroll: true });
   clearTimeout(quiet);
   // 3.49.3: an iPad can pass a scanner's keys on slower than a computer, so
@@ -517,6 +518,10 @@ function keepFocus(){
   box.classList.toggle('lost', !document.hasFocus());
 }
 setInterval(keepFocus, 700);
+/* Tools 3.63 (Andrew 21 Dec): the iPad keyboard kept popping up, because every touch put the
+   cursor in a text box. Ready to scan is now a plain box, not a text box, so there is nothing
+   for a keyboard to open on. The scanner's keys are collected by the page (keydown above).
+   Keep it that way: never make #scanbox an input. Only the fail card's note is typed in. */
 /* Tools 3.49.4 (Andrew 20 Dec): the cursor sits in Ready to scan by itself. An iPad only lets
    a page move the cursor during a touch, so every touch or click anywhere puts it back in the
    box (except the fail card's note box). */

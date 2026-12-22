@@ -55,6 +55,10 @@
        active              the installer roles
        measure_tech        final-measure.sql (the Measure Tech tick, 10 Dec) */
   var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech',
+             /* Tools 3.64, Andrew 21 Dec: email-verification.sql has not run,
+                so both asks with email_verified_at fail and the tick was lost
+                with them: Final Measure never showed for a sales login. */
+             'id,name,role,dealer_role,active,measure_tech',
              'id,name,role,dealer_role,active,email_verified_at',
              'id,name,role,dealer_role,active', 'id,name,role,active', 'id,name,role'];
   function whoami(step){
@@ -146,7 +150,12 @@
      admin          everything
      user           Grinyer staff not yet put in a group
      sales          the showroom and the road
-     manufacturing  the shop
+     manufacturing  the shop: the Production tools and nothing else
+                    (Tools 3.57, Andrew 21 Dec: "manufacturing staff should
+                    only have access to the manufacturing group"). They still
+                    count as staff for signing in, but the staff and team
+                    groups below leave them out, so a tool opens to them only
+                    when it names manufacturing (or shop) itself.
      installer      on site, and nothing else: the go back form only
      sanding        the sanders (Tools 3.48, Andrew 20 Dec): the Initial Sand
                     and Final Sand tabs of Finishing and the Sanding Supplies
@@ -168,9 +177,10 @@
      or as one of the words below, and anything that says nothing is staff
      only, so a tool added later is closed until somebody opens it rather
      than open until somebody closes it. */
+  var OFFICE = ['admin', 'user', 'sales'];   // staff, less the shop (3.57)
   var GROUPS = {
-    staff:     STAFF,
-    team:      STAFF.concat(['installer']),   // everyone who works here
+    staff:     OFFICE,
+    team:      OFFICE.concat(['installer']),  // everyone off the shop floor
     admin:     ['admin'],
     shop:      ['admin', 'manufacturing', 'painting'],   // Order Supplies and Paint
     sales:     ['admin', 'sales'],

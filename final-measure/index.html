@@ -248,13 +248,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.30"></script>
-<script src="prld-codec.js?v=1.30"></script>
-<script src="prld-templates.js?v=1.30"></script>
-<script src="prld-convert.js?v=1.30"></script>
+<script src="fflate.js?v=1.31"></script>
+<script src="prld-codec.js?v=1.31"></script>
+<script src="prld-templates.js?v=1.31"></script>
+<script src="prld-convert.js?v=1.31"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.30 · 19 Dec 2026';
+const VERSION = 'Final Measure 1.31 · 20 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -995,7 +995,7 @@ async function push(apply){
   try{
     /* only this app's fields go, merged into the order by the database */
     const rows = {};
-    o.form.rows.forEach(r => { if(r.final) rows[r.id] = {final: r.final, set: apply ? finalFields(r) : {}}; });
+    o.form.rows.forEach(r => { if(r.final) rows[r.id] = {final: r.final, set: apply ? finalFields(r) : (r.final.paintChosen ? {paintColour: r.final.paintChosen} : {})}; });   // 1.31: the chosen colour goes onto the line at once
     // 1.12: Measured By is the tech whose phone saved the measurements
     if(Object.keys(rows).length && (state.me || {}).name)
       o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {measuredBy: state.me.name, measuredAt: new Date().toISOString()});
@@ -1151,6 +1151,7 @@ function finalFields(r){
   if(isSwing(r) && f.hQty) out.hQty = String(f.hQty);
   if(isSwing(r) && f.hSize) out.hSize = f.hSize;
   if(f.paintColour) out.paintColour = f.paintColour;     // 1.7: changed at the customer sign off
+  if(f.paintChosen) out.paintColour = f.paintChosen;     // 1.31: the colour chosen at the sign off, on site or by email
   return out;
 }
 /* 1.26: the door type options, shown in the type's card */
@@ -1438,11 +1439,11 @@ function render(){
   $('hd').textContent = state.order && state.view !== 'list' ? (state.order.order_ref || 'Final Measure') : 'Final Measure';
   // 1.13: the way out, top right: All Jobs inside a job, Sign Out on the list
   $('hdbtn').innerHTML = state.view === 'list' ? '<button class="btn sm" data-signout="1">Sign Out</button>'
-    : (state.order && ['job', 'door', 'closet', 'confirm', 'colours'].indexOf(state.view) >= 0 ? '<button class="btn sm" data-go="list">All Jobs</button>' : '');
+    : (state.order && ['job', 'door', 'closet', 'confirm', 'colours', 'paintmail'].indexOf(state.view) >= 0 ? '<button class="btn sm" data-go="list">All Jobs</button>' : '');
   /* 1.28.1, Andrew 19 Dec: a back button on every screen, top left. One level up:
      a door, closet, sign off or confirm goes to the job, the job to All Jobs, and
      All Jobs (or sign in) back to the GIDC Tools home page, like the logo. */
-  $('hdback').innerHTML = state.view === 'boot' ? '' : (state.order && ['door', 'closet', 'confirm', 'colours', 'review'].indexOf(state.view) >= 0
+  $('hdback').innerHTML = state.view === 'boot' ? '' : (state.order && ['door', 'closet', 'confirm', 'colours', 'review', 'paintmail'].indexOf(state.view) >= 0
     ? '<button class="btn sm" data-go="job">&#8249; Back</button>' : state.order && state.view === 'job'
     ? '<button class="btn sm" data-go="list">&#8249; Back</button>' : EMBED ? '' : '<a class="btn sm" href="https://tools.gidc.ca/">&#8249; Back</a>');
   if(state.view === 'boot') h = '<div class="card">Loading</div>';
@@ -1453,6 +1454,7 @@ function render(){
   else if(state.view === 'closet') h = viewCloset();
   else if(state.view === 'confirm') h = viewConfirm();
   else if(state.view === 'colours') h = viewColours();
+  else if(state.view === 'paintmail') h = viewPaintMail();
   a.innerHTML = h; a.className = 'v-' + state.view;   // 1.14: lets the tablet lay out the door screen
   dock();
   ccamPaint(); paintSave();
@@ -1523,6 +1525,7 @@ function dock(){
   if(state.view === 'confirm') h = '<button class="btn" data-door="' + (n - 1) + '">Back</button>' +
     '<button class="btn primary" data-go="colours">Door Colours, Sign Off</button>';
   if(state.view === 'colours') h = '<button class="btn" data-go="job">Back</button><button class="btn primary" data-csave="1">Customer Signed, Save</button>';
+  if(state.view === 'paintmail') h = '<button class="btn" data-go="job">Back</button><button class="btn primary" data-pmsend="1"' + (PM.busy ? ' disabled' : '') + '>Send by Email</button>';
   if(!h) return;
   d = document.createElement('div'); d.id = 'dock'; d.className = 'dock'; d.innerHTML = h; document.body.appendChild(d);
 }
@@ -1601,7 +1604,7 @@ function viewJob(){
     (so ? '<div class="flag ok">Signed by ' + esc(so.name) + ' on ' + esc(fmtDate(so.at)) + '</div>' : '<p class="sub">Check each colour with the customer, then the customer signs.</p>') +
     (so && hwOpen.length ? '<div class="flag warn">Hardware changed on door' + (hwOpen.length > 1 ? 's ' : ' ') + esc(hwOpen.map(x => x.opening).join(', ')) +
       ' since the customer signed. The customer signs again.</div>' : '') +
-    '<button class="btn" data-go="colours">' + (so ? 'Open Again' : 'Door Colours and Sign Off') + '</button></div>';
+    '<button class="btn" data-go="colours">' + (so ? 'Open Again' : 'Door Colours and Sign Off') + '</button>' + pmStatus() + '</div>';
   h += coCard();                             // 1.29: the change order, once filed
   h += '<div class="card"><h3>Doors</h3><div class="steps">' + rows.map((r, i) => {
     const cls = bigDiffs(r).length ? 'flagged' : (r.final && !todo(r).length ? 'done' : '');
@@ -1969,9 +1972,12 @@ function viewColours(){
       '<div class="chg"><b>Door ' + esc(x.opening) + (x.location ? ', ' + esc(x.location) : '') + '</b>' +
       '<div class="sub">Was ' + esc(x.was || 'no handle') + '</div><div><b>Now ' + esc(x.now) + '</b></div></div>').join('') +
     '<p class="sub">Changed on the door screens. The office sees the change and decides on the contract.</p></div>';
+  // 1.31, Andrew 20 Dec: the homeowner cannot choose now, so it goes by email instead
+  h += '<div class="card"><h3>Homeowner Cannot Choose Today?</h3><p class="sub">Send this paint sign off by email to choose and sign later. ' +
+    'Sanchita is copied to follow up.</p><button class="btn" data-go="paintmail">Send by Email Instead</button>' + pmStatus() + '</div>';
   h += '<div class="card"><h3>Customer Sign Off</h3><p style="font-size:17px;margin:0 0 10px">I Confirm the Door Colours' + (hw.length ? ' and Hardware' : '') +
     ' Above Are Correct. My Doors Will Be Painted in These Colours' + (hw.length ? ' With This Hardware' : '') +
-    ', and a Colour Cannot Be Changed Once the Doors Are in Production. A Change From My Contract Is a Change Order, Reviewed by Grinyer.</p>' +
+    ', and a Colour Cannot Be Changed Once the Doors Are in Production.' + (hw.length ? ' A Hardware Change From My Contract Is a Change Order, Reviewed by Grinyer.' : '') + '</p>' +   // 1.31: choosing the colour is not a change order
     '<label>Customer Name</label><input type="text" id="cname" value="' + esc(c.name || '') + '">' +
     '<div style="position:relative;margin-top:12px"><canvas id="sig" style="width:100%;height:180px;border:2px dashed var(--rule);border-radius:12px;background:#fff;touch-action:none;display:block"></canvas>' +
     (c.sig ? '' : '<span id="sighint" style="position:absolute;left:14px;bottom:10px;color:#9AA0A6;pointer-events:none">Customer signs here with a finger</span>') + '</div>' +
@@ -2001,8 +2007,14 @@ async function colSave(){
   if(anyCustom && !cu.code && !cu.name) return toast('Type the custom colour\'s Sherwin Williams code or name');
   if(!String(c.name || '').trim()) return toast('Type the customer\'s name');
   if(!c.sig) return toast('The customer signs in the box');
-  groups.forEach(g => { const d = c.dec[g.colour];
-    g.rows.forEach(r => { r.final = r.final || {}; if(d.pick === 'change') r.final.paintColour = d.to.trim(); else delete r.final.paintColour; touch(r); }); });
+  /* 1.31, Andrew 20 Dec: the colour signed for at the house is the colour
+     CHOSEN, not a change order. It goes onto each door line straight away
+     (final.paintChosen and the line's paintColour), so the portal, this app
+     and Access (sql/paint-signoff.sql) all have it. Only a later change,
+     sent by email, files a change order. */
+  groups.forEach(g => { const d = c.dec[g.colour], to = d.pick === 'change' ? d.to.trim() : g.colour;
+    g.rows.forEach(r => { r.final = r.final || {}; delete r.final.paintColour;
+      if(!/^no colour/i.test(to)){ r.final.paintChosen = to; r.paintColour = to; } touch(r); }); });
   o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {colourSignOff: {name: c.name.trim(), sig: c.sig, at: new Date().toISOString(),
     by: (state.me || {}).name || '', colours: groups.map(g => { const d = c.dec[g.colour];
       return {colour: g.colour, doors: g.rows.map(r => r.opening), ok: d.pick === 'ok',
@@ -2010,9 +2022,100 @@ async function colSave(){
     custom: anyCustom ? cu : undefined,
     hardware: hwChanges().map(x => Object.assign({opening: x.opening}, x.pick))}});   // 1.29
   state.dirty = true; draftPut(o); clearTimeout(saveT);
-  await push(!!(o.form.finalMeasure || {}).confirmedAt);      // once confirmed, the colour goes onto the order too
+  await push(!!(o.form.finalMeasure || {}).confirmedAt);      // once confirmed, the sizes go onto the order too
   toast(state.dirty ? 'Signed on this phone. It goes to the portal when there is signal.' : 'Customer sign off saved to the portal');
   state.view = 'job'; render();
+}
+/* ---- 1.31, Andrew 20 Dec: THE PAINT SIGN OFF BY EMAIL ----
+   When the homeowner cannot confirm the paint colour at the measurement,
+   the sign off goes to them by email (the paint-signoff function) with
+   Sanchita copied to follow up. They pick one of the four standard Sherwin
+   Williams colours or Benjamin Moore Chantilly Lace (Semi Gloss) on
+   measurement.gidc.ca/paint and sign. Signed, the database puts it on the
+   order by itself, like the sign off at the house (sql/paint-signoff.sql),
+   and Access gets it from the server. The first choice is not a change
+   order. Sent again later, once a colour is signed for, it is a colour
+   CHANGE, and that files a change order. */
+const PM_FN = '/functions/v1/paint-signoff';
+const PM = {email: '', busy: false};
+async function pmCall(body){
+  const r = await sb(PM_FN, {method: 'POST', headers: sbHeaders(true), body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ('The paint sign off service did not answer (' + r.status + ')'));
+  return j;
+}
+const pmChange = () => { const so = (state.order.form.finalMeasure || {}).colourSignOff; return !!(so && so.sig); };
+// where the email stands, in words, for the job screen and the sign off screen
+function pmStatus(){
+  const fm = (state.order && state.order.form.finalMeasure) || {}, pr = fm.paintRemote, ac = fm.paintAccess;
+  if(!pr) return '';
+  let h = '';
+  if(pr.status === 'sent') h = '<div class="flag warn" style="margin-top:10px">' + (pr.kind === 'change' ? 'Colour change sent' : 'Sent') + ' by email to ' + esc(pr.sentTo || '') +
+    ' on ' + esc(fmtDate(pr.sentAt)) + (pr.openedAt ? ', opened ' + esc(fmtDate(pr.openedAt)) : ', not opened yet') + '. Waiting for the homeowner to sign.</div>' +
+    '<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-pmcheck="1">Check</button><button class="btn sm" data-go="paintmail">Send Again</button>' +
+    '<button class="btn sm" data-pmstop="1">Stop the Link</button></div>';
+  else if(pr.status === 'signed') h = '<div class="flag ok" style="margin-top:10px">Signed by email by ' + esc(pr.name || '') + ' on ' + esc(fmtDate(pr.signedAt)) +
+    '. The colour is on the order.</div>';
+  else if(pr.status === 'cancelled') h = '<div class="sub" style="margin-top:8px">The emailed link was stopped.</div>';
+  if(ac && pr.status === 'signed') h += '<div class="sub" style="margin-top:6px">Access: ' + esc(ac.state === 'error' ? 'not written, ' + (ac.note || '') : (ac.note || 'written')) + '</div>';
+  return h;
+}
+function viewPaintMail(){
+  const change = pmChange(), groups = colGroups(), hw = hwChanges();
+  return '<div class="card"><h2>' + (change ? 'Send a Colour Change by Email' : 'Send the Paint Sign Off by Email') + '</h2>' +
+    '<p class="sub">' + (change
+      ? 'The homeowner already signed for a colour. Use this when they call or email to change it: once they sign, a change order goes to the office so the team knows.'
+      : 'For a homeowner who cannot confirm the paint colour today. They choose and sign on their own phone or computer, and the colour goes onto the order by itself. It is not a change order.') + '</p>' +
+    '<p class="sub">They choose from Extra White SW 7006, Pure White SW 7005, Alabaster SW 7008, Pearly White SW 7009 (Sherwin Williams) or Chantilly Lace OC-65 (Benjamin Moore), Semi Gloss. ' +
+    'The email says a late choice adds to the lead time and can delay the install, and that custom colours cost extra. Sanchita is copied to follow up.</p>' +
+    '<label>Homeowner Email</label><input type="email" id="pmemail" inputmode="email" autocomplete="email" value="' + esc(PM.email || '') + '"></div>' +
+    '<div class="card"><h3>What They Choose For</h3>' + groups.map(g => '<div><b>Door' + (g.rows.length > 1 ? 's ' : ' ') + esc(g.rows.map(r => r.opening).join(', ')) + '</b>' +
+      '<span class="sub">, on the order now: ' + esc(g.colour) + '</span></div>').join('') +
+    (hw.length ? '<p class="sub" style="margin-top:10px">They also sign for the hardware change' + (hw.length > 1 ? 's' : '') + ' on door' + (hw.length > 1 ? 's ' : ' ') + esc(hw.map(x => x.opening).join(', ')) + '.</p>' : '') +
+    pmStatus() + '</div>';
+}
+async function pmSend(){
+  const o = state.order, to = String(PM.email || '').trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return toast('Type the homeowner\'s email address');
+  if(navigator.onLine === false) return toast('Sending needs signal');
+  PM.busy = true; render();
+  try{
+    if(state.dirty) await push();
+    const res = await pmCall({action: 'send', order_id: o.id, email: to,
+      hardware: hwChanges().map(x => Object.assign({opening: x.opening, location: x.location, was: x.was, now: x.now}, x.pick))});
+    const r = res.request || {};
+    o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {paintRemote: {id: r.id, status: 'sent', kind: r.kind, sentTo: r.sentTo, cc: r.cc, sentAt: r.sentAt, sentBy: r.sentBy}});
+    draftPut(o);
+    toast('Sent to ' + to + ((res.cc || []).length ? ', copied to ' + res.cc.join(', ') : ''));
+    state.view = 'job';
+  }catch(err){ toast(err.message); }
+  PM.busy = false; render();
+}
+async function pmCheck(){
+  const o = state.order;
+  try{
+    const fresh = await loadOrder(o.id);
+    const fm = (fresh.form || {}).finalMeasure || {};
+    o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {paintRemote: fm.paintRemote, paintAccess: fm.paintAccess},
+      fm.colourSignOff && fm.colourSignOff.where === 'remote' ? {colourSignOff: fm.colourSignOff} : {});
+    pmTakeRows(o, fresh);
+    draftPut(o); render();
+    const pr = fm.paintRemote || {};
+    toast(pr.status === 'signed' ? 'Signed by ' + (pr.name || 'the homeowner') : pr.openedAt ? 'Opened, not signed yet' : 'Not opened yet');
+  }catch(err){ toast(err.message); }
+}
+async function pmStop(){
+  const o = state.order;
+  try{ const res = await pmCall({action: 'cancel', order_id: o.id}); const r = res.request || {};
+    o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {paintRemote: Object.assign({}, (o.form.finalMeasure || {}).paintRemote, {status: r.status})});
+    draftPut(o); render(); toast('The link was stopped'); }
+  catch(err){ toast(err.message); }
+}
+// the colours signed for by email, from the portal's copy of the order onto this phone's
+function pmTakeRows(o, fresh){
+  (fresh.form.rows || []).forEach(fr => { const r = o.form.rows.find(x => x.id === fr.id); if(!r) return;
+    const ch = (fr.final || {}).paintChosen;
+    if(ch){ r.final = r.final || {}; r.final.paintChosen = ch; delete r.final.paintColour; r.paintColour = fr.paintColour; } });
 }
 function viewConfirm(){
   const o = state.order, rows = o.form.rows, fm = o.form.finalMeasure || {};
@@ -2061,7 +2164,7 @@ function viewConfirm(){
 
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-closet],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-plprld],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-closet],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-plprld],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear],[data-pmsend],[data-pmstop],[data-pmcheck]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof && state.view === 'closet'){ const rr = curR(); if(!rr) return; const want = kbPick(rr, d.padof);   // 1.27
@@ -2098,6 +2201,10 @@ document.addEventListener('click', async e => {
   if(d.cset !== undefined){ const c = state.col; c.dec[d.cset] = Object.assign({}, c.dec[d.cset], {pick: d.v}); return render(); }
   if(d.sigclear){ state.col.sig = ''; return render(); }
   if(d.csave) return colSave();
+  if(d.go === 'paintmail'){ PM.email = PM.email || String((state.order.form.fromJob || {}).email || '').trim(); state.view = 'paintmail'; window.scrollTo(0, 0); return render(); }
+  if(d.pmsend) return pmSend();
+  if(d.pmstop) return pmStop();
+  if(d.pmcheck) return pmCheck();
   if(d.go === 'confirm'){ state.view = 'confirm'; window.scrollTo(0, 0); return render(); }
   if(d.open) return openOrder(d.open);
   if(d.door !== undefined){ const i = +d.door; if(i < 0 || i >= state.order.form.rows.length) return;
@@ -2130,6 +2237,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if(t.id === 'pmemail'){ PM.email = t.value; return; }
   if(t.id === 'q'){ state.q = t.value; const p = t.selectionStart; render(); const q = $('q'); q.focus(); q.setSelectionRange(p, p); return; }
   if(state.view === 'colours' && state.col){
     if(t.dataset.cnew !== undefined){ state.col.dec[t.dataset.cnew] = Object.assign({}, state.col.dec[t.dataset.cnew], {to: t.value}); return; }
@@ -2195,7 +2303,10 @@ function coPreview(){
 function coBlocked(){
   if(!state.order) return '';
   const so = (state.order.form.finalMeasure || {}).colourSignOff;
-  if(hwChanges().length && !(so && so.sig)) return 'The customer signs for the hardware change first (Door Colours, Hardware and Sign Off).';
+  const pr = (state.order.form.finalMeasure || {}).paintRemote;
+  if(hwChanges().length && !(so && so.sig)) return pr && pr.status === 'sent'
+    ? 'The hardware change waits for the homeowner to sign the paint sign off sent by email.'
+    : 'The customer signs for the hardware change first (Door Colours, Hardware and Sign Off).';
   const open = hwUnsigned();
   if(open.length) return 'Hardware changed on door' + (open.length > 1 ? 's ' : ' ') + open.map(x => x.opening).join(', ') +
     ' after the customer signed. The customer signs again.';
@@ -2267,7 +2378,12 @@ async function openOrder(id){
   try{
     const o = await loadOrder(id);
     o.form = o.form || {rows:[]}; o.form.rows = o.form.rows || [];
+    const srv = JSON.parse(JSON.stringify(o));   // 1.31: the portal's copy, before this phone's own is laid over it
     draftApply(o);
+    { const sf = srv.form.finalMeasure || {}, so = sf.colourSignOff, mine = (o.form.finalMeasure || {}).colourSignOff;
+      if(so && so.where === 'remote' && (!mine || String(mine.at || '') < String(so.at || ''))){
+        o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {colourSignOff: so}); pmTakeRows(o, srv); }
+      if(sf.paintRemote) o.form.finalMeasure = Object.assign({}, o.form.finalMeasure, {paintRemote: sf.paintRemote, paintAccess: sf.paintAccess}); }
     state.order = o; state.co = null; state.view = 'job'; render();
     coLoad(o);                               // 1.29: the change order, if any
     clLoad(o).then(() => { if(state.order === o && ['job', 'confirm'].indexOf(state.view) >= 0) render(); });   // 1.27
