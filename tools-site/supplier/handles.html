@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Supplier Handle Orders</title>
+
+<!-- gidc-guard
+     who: admin and manufacturing (can_use_supplier_orders() in
+     sql/supplier-orders.sql). Only admins pick the vendor and approve or turn
+     down a date (sup_choose_vendor, sup_decide: enforced in the database).
+     Andrew, 22 Dec 2026 (thread "Build handle hardware supplier tool"):
+     - Handle orders are split between Cedar Shoppe and Elmira, order by order,
+       not by handle type: a switch on each order. Until it is set no supplier
+       sees the order; once set, only that supplier does.
+     - Same operation and layout as Supplier Door Orders (index.html).
+     - Ordered = the Hardware Ordered radio button on the Access order screen
+       (Yes). No = Not Ordered Yet, staff only. N/A, customer supplied handles,
+       completed jobs and installs already past never show (the server leaves
+       them out, powershell/gidc-supplier-handles.ps1).
+     - Handles are due at the shop by the door Cut Date ("By the Cut Date").
+       An order with no Cut Date says so plainly and is never On Track.
+     - Handle dates never go into Access. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="/cutting/pdfjs-3.11.174.min.js"></script>
+<script src="/receiving/match.js"></script>
+<script src="sup-core.js"></script>
+<script src="sup-done.js"></script>
+<script src="sup-handles.js"></script>
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB;--n:#5B2A86;--n-soft:#F2EAFB}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1560px;margin:0 auto;padding:20px 16px 70px}
+.back{display:inline-block;margin:0 0 6px;color:var(--red);font-weight:600;text-decoration:none}
+h1{font-size:26px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 10px;max-width:110ch}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+/* Andrew 22 Dec: a missed date is the red and white hash, until received or its dates move.
+   No confirmation yet stays plain light red; a new date waiting for an admin has the black edge and badge. */
+tr.flag td{background:#fff}
+tr.miss td,tr.flag.miss td{background:repeating-linear-gradient(135deg,#fff 0 10px,#F9D3D8 10px 20px)}
+tr.miss td.po,tr.miss td b{text-shadow:0 0 3px #fff,0 0 3px #fff}
+tr.flag td:first-child{box-shadow:inset 6px 0 #000}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
+.nd{display:inline-block;background:#B00020;color:#fff;border-radius:5px;padding:2px 8px;font-weight:800;font-size:11.5px;letter-spacing:.03em}
+.src{font-size:11px;color:var(--muted)}.src.a{color:var(--b);font-weight:700}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+button{font:inherit}
+.btn{display:inline-block;border-radius:8px;padding:6px 13px;font-weight:700;font-size:13px;border:1px solid var(--ink);cursor:pointer;background:#fff;color:var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn.rd{color:var(--r);border-color:var(--r)}.btn.go{background:var(--g);border-color:var(--g);color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+.okay{border:2px solid #B00020;border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+.okay .hd{background:#B00020;color:#fff;padding:9px 14px;font-weight:800;font-size:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.okay .hd .cnt{background:#fff;color:#B00020;border-radius:999px;padding:0 9px}
+.okay .hd .who{margin-left:auto;font-weight:500;font-size:13px;opacity:.92}
+.top{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:900px){.top{grid-template-columns:1fr}}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center;cursor:pointer}
+.drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
+.sum{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:700px){.sum{grid-template-columns:repeat(3,1fr)}}
+.k.on{outline:2px solid var(--ink)}
+.k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
+.k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}
+.k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap;align-items:center}
+.tab{border:1px solid var(--rule);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tabs input[type=search]{margin-left:auto;font:inherit;padding:6px 12px;border:1px solid var(--rule);border-radius:9px;min-width:240px}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:0}
+@media(max-width:1000px){.side{grid-template-columns:1fr}}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
+input[type=date],input[type=text],select,textarea{font:inherit;padding:5px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
+input.req{border:1.5px solid var(--r)}
+.ov{position:fixed;inset:0;background:rgba(20,20,26,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.ov .card{width:100%;max-width:1400px;margin:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.ov .x{margin-left:auto;font-size:13px}
+.pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
+.msg{padding:10px 14px;color:var(--muted)}
+.err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
+.note{font-size:12.5px;color:var(--muted)}
+.gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+#list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
+#list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
+</style>
+<style>
+.seg{display:inline-flex;border:1px solid #C9C9D0;border-radius:8px;overflow:hidden;background:#fff}
+.seg button{border:0;background:#fff;padding:5px 10px;font-weight:700;font-size:12.5px;cursor:pointer;color:var(--ink)}
+.seg button+button{border-left:1px solid #C9C9D0}
+.seg button.on[data-v="Cedar Shoppe"]{background:var(--b);color:#fff}.seg button.on[data-v="Elmira"]{background:var(--g);color:#fff}
+.seg button[disabled]{cursor:default}
+td.hd2{white-space:normal;min-width:250px;font-size:12.5px}
+tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+.k.n .n{color:var(--n)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">&larr; Tools</a>
+  <h1>Supplier Handle Orders &middot; Cedar Shoppe and Elmira</h1>
+  <div id="state" class="sub">Reading&hellip;</div>
+  <div id="okay"></div>
+  <div class="top">
+    <label class="drop" id="drop"><b>Drop Order Confirmation Here</b>
+      <span class="mu">PDF from Cedar Shoppe or Elmira, or tap to pick one. Read on this device. Opens side by side with the handles we ordered.</span>
+      <input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <div class="sum" id="sum"></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</div>
+<div id="ov"></div>
+<div class="gidc-build">Tools 3.92 &middot; 22 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var S = window.GidcSup, P = window.GidcRecv, H = window.GidcHandles;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
+var $ = function(id){ return document.getElementById(id); };
+var D = null, ROWS = [], TAB = 'none', FIND = '', ADMIN = false, VENDORS = ['Cedar Shoppe', 'Elmira'];
+var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
+
+function tabsH(){
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+  document.querySelectorAll('#list .tw').forEach(function(w){
+    var card = w.closest('.card'), above = card ? w.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
+    w.style.maxHeight = Math.max(240, window.innerHeight - t.offsetHeight - above - 30) + 'px';
+  });
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmt(s){ if(!s) return ''; if(!S.isISO(String(s).slice(0,10))) return esc(s); s = String(s).slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts);
+  var dd = new Intl.DateTimeFormat('en-CA', {timeZone: TZ}).format(d);
+  return (dd === S.today() ? 'Today' : fmt(dd)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: TZ}); }
+function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
+function rpc(name, body){
+  return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {})}).then(function(r){
+    return r.text().then(function(t){ var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || ('Error ' + r.status)); return j; });
+  });
+}
+
+/* ---------- rows: one per Access order with handles ---------- */
+function build(){
+  var by = function(list, k){ var m = {}; (list || []).forEach(function(x){ (m[x[k]] = m[x[k]] || []).push(x); }); return m; };
+  var datesBy = by(D.dates, 'sup_order'), confBy = by(D.confirmations, 'sup_order'), shipBy = by(D.shipments, 'sup_order');
+  ROWS = (D.access || []).map(function(a){
+    /* the supplier's own order row(s) for this P.O. at the chosen vendor */
+    var os = (D.orders || []).filter(function(o){ return a.vendor && o.vendor === a.vendor && String(o.po).toUpperCase() === String(a.po).toUpperCase(); });
+    var o = os.filter(function(x){ return x.sales_order; })[0] || os[0] || null;
+    var dates = [], confs = [], ships = [];
+    os.forEach(function(x){ dates = dates.concat(datesBy[x.id] || []); confs = confs.concat(confBy[x.id] || []); ships = ships.concat(shipBy[x.id] || []); });
+    dates.sort(function(x, y){ return String(x.entered_at).localeCompare(String(y.entered_at)) || x.id - y.id; });
+    var appr = dates.filter(function(d){ return d.status === 'approved'; }), pend = dates.filter(function(d){ return d.status === 'pending'; });
+    var confirmed = appr[0] || null, revised = appr.length > 1 ? appr[appr.length - 1] : null;
+    if(revised && dval(revised) === dval(confirmed)) revised = null;
+    var lastPend = pend[pend.length - 1], promised = lastPend && dval(lastPend) ? lastPend : (revised || confirmed);
+    var dateMissing = confs.length > 0 && !dates.some(function(d){ return d.status !== 'turned_down' && (d.value || d.value_text); });
+    var r = {a: a, o: o, os: os, po: a.po, vendor: a.vendor || '', dates: dates, confs: confs, ships: ships, pend: pend,
+             confirmed: confirmed, revised: revised, cut: a.cut, dateMissing: dateMissing,
+             group: !a.sent ? 'notsent' : !a.vendor ? 'none' : a.vendor};
+    r.st = H.statusOf({vendor: r.vendor, sent: a.sent, promised: dval(promised) || null, shipping: o && o.shipping, cut: a.cut,
+                       received: a.received, dateMissing: dateMissing, today: S.today()});
+    return r;
+  });
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  var waiting = [];
+  ROWS.forEach(function(r){ r.pend.forEach(function(d){ waiting.push({r: r, d: d}); }); });
+  drawOkay(waiting);
+  var sent = ROWS.filter(function(r){ return r.group !== 'notsent'; });
+  var cnt = function(f){ return sent.filter(f).length; };
+  $('sum').innerHTML = '<div class="k nd2"><div class="n">' + waiting.length + '</div><div class="l">New Dates Need An Admin</div></div>' +
+    '<div class="k n"><div class="n">' + cnt(function(r){ return !r.vendor; }) + '</div><div class="l">Vendor Not Chosen</div></div>' +
+    '<div class="k r"><div class="n">' + cnt(function(r){ return r.vendor && r.st.c === 'r'; }) + '</div><div class="l">Will Miss Cut Or Date Missing</div></div>' +
+    '<div class="k y"><div class="n">' + cnt(function(r){ return r.vendor && r.st.c === 'y'; }) + '</div><div class="l">No Date Or No Cut Date</div></div>' +
+    '<div class="k g"><div class="n">' + cnt(function(r){ return r.vendor && r.st.c === 'g'; }) + '</div><div class="l">On Track</div></div>' +
+    '<div class="k"><div class="n">' + ROWS.filter(function(r){ return r.group === 'notsent'; }).length + '</div><div class="l">Not Ordered Yet</div></div>';
+  var n = function(g){ return ROWS.filter(function(r){ return r.group === g; }).length; };
+  var tabs = [['none', 'Vendor Not Chosen (' + n('none') + ')']].concat(VENDORS.map(function(v){ return [v, v + ' (' + n(v) + ')']; }))
+             .concat([['notsent', 'Not Ordered Yet (' + n('notsent') + ')'], ['all', 'All (' + ROWS.length + ')']]);
+  $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + esc(t[0]) + '">' + esc(t[1]) + '</button>'; }).join('') +
+    '<input type="search" id="find" placeholder="Find a P.O., client, handle or sales order" value="' + esc(FIND) + '">';
+  $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
+  $('find').oninput = function(){ FIND = this.value; drawList(); };
+  drawList();
+}
+function hit(r){
+  if(!FIND) return true;
+  var f = FIND.toUpperCase();
+  return [r.po, r.a.order_no, r.o && r.o.sales_order, H.summary(r.a.lines).join(' ')].join(' ').toUpperCase().indexOf(f) >= 0;
+}
+var ORD = {f: 0, r: 1, n: 2, y: 3, g: 4, b: 5};
+function seg(r){
+  return '<span class="seg" data-o="' + esc(r.a.order_no) + '">' + VENDORS.map(function(v){
+    return '<button data-v="' + esc(v) + '"' + (r.vendor === v ? ' class="on"' : '') + (ADMIN ? '' : ' disabled title="Only a Grinyer admin picks the supplier"') + '>' + esc(v) + '</button>'; }).join('') + '</span>';
+}
+function drawList(){
+  var rows = ROWS.filter(function(r){ return (TAB === 'all' || r.group === TAB) && hit(r); });
+  rows.sort(function(x, y){ var a = x.pend.length ? 'f' : x.st.c, b = y.pend.length ? 'f' : y.st.c;
+    return (ORD[a] - ORD[b]) || String(x.cut || '9').localeCompare(String(y.cut || '9')) || String(x.po).localeCompare(String(y.po)); });
+  var head = TAB === 'notsent' ? '<div class="grp">Not Ordered Yet <span class="mu">Hardware Ordered = No (or not set) in Access. Staff only: no supplier sees these. They move up once the button says Yes.</span></div>'
+           : TAB === 'none' ? '<div class="grp">Vendor Not Chosen <span class="mu">' + (ADMIN ? 'Tap Cedar Shoppe or Elmira on each order. Tap it again to take it back.' : 'A Grinyer admin picks the supplier.') + ' Nobody outside Grinyer sees these yet.</span></div>' : '';
+  if(!rows.length){ $('list').innerHTML = '<div class="card">' + head + '<div class="msg">Nothing here.</div></div>'; return; }
+  var ns = TAB === 'notsent';
+  $('list').innerHTML = '<div class="card">' + head + '<div class="tw"><table><tr>' + (ns ? '' : '<th>Supplier</th>') + '<th>Our P.O.</th><th>Access Order</th><th>Handles</th><th>Total</th>' +
+    (ns ? '<th>Order Status</th><th class="dt">Cut Date</th><th class="dt">Install</th>' :
+    '<th>Supplier Sales Order #</th><th class="dt">Cut Date (Need By)</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th class="dt">Install</th><th>Shipping</th><th>Status</th><th>Confirmation</th>') + '</tr>' +
+    rows.map(function(r){
+      var a = r.a, o = r.o, p = r.pend[r.pend.length - 1];
+      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (ns ? 'n' : r.st.c) + (r.st.miss ? ' miss' : '');
+      var items = H.summary(a.lines).map(esc).join('<br>');
+      if(ns) return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '"><td class="po">' + esc(r.po) + '</td><td>' + esc(a.order_no) + '</td><td class="hd2">' + items + '</td><td class="c"><b>' + (a.doors || '') + '</b></td>' +
+        '<td>' + esc(a.order_status || '') + '</td><td>' + (a.cut ? fmt(a.cut) : '<span class="mu">none</span>') + '</td><td>' + (a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>';
+      return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '"><td>' + seg(r) + '</td><td class="po">' + esc(r.po) + '</td><td>' + esc(a.order_no) + '</td><td class="hd2">' + items + '</td><td class="c"><b>' + (a.doors || '') + '</b></td>' +
+        '<td>' + (o && o.sales_order ? esc(o.sales_order) : '<span class="mu">none yet</span>') + '</td>' +
+        '<td><b>' + (a.cut ? fmt(a.cut) : '<span class="no">No Cut Date</span>') + '</b></td>' +
+        '<td>' + fmt(dval(r.confirmed)) + '</td>' +
+        '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
+        '<td>' + (a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td>' +
+        '<td>' + shipText(r) + '</td>' +
+        '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS AN ADMIN</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') + '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span></td>' +
+        '<td>' + (r.confs.length ? '<span class="ok">On File</span>' : r.vendor ? '<span class="mu">None</span>' : '') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(e){ if(e.target.closest('.seg')) return; openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
+  $('list').querySelectorAll('.seg button').forEach(function(b){ b.onclick = function(e){
+    e.stopPropagation(); if(!ADMIN) return;
+    var no = b.parentNode.getAttribute('data-o'), v = b.getAttribute('data-v'), r = ROWS.filter(function(x){ return x.a.order_no === no; })[0];
+    var to = r.vendor === v ? null : v;
+    b.parentNode.querySelectorAll('button').forEach(function(x){ x.disabled = true; });
+    rpc('sup_choose_vendor', {p_kind: 'handles', p_rows: [{order_no: no, vendor: to}]}).then(reload).then(function(){
+      done(to ? 'Sent To ' + to : 'Supplier Taken Off', refOf(r.po), to ? to + ' now sees this order on their page.' : 'No supplier sees this order now.', r.vendor && to ? r.vendor + ' no longer sees it.' : ''); })
+      .catch(function(err){ alert(err.message); reload(); });
+  }; });
+}
+function shipText(r){
+  var o = r.o, t = esc(o && o.shipping || ''), sent = r.ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0);
+  if(o && o.shipping === 'Partial Shipped' && r.a.doors) t += ' <span class="mu">' + Math.min(sent, r.a.doors) + ' of ' + r.a.doors + '</span>';
+  return t;
+}
+
+function drawOkay(waiting){
+  if(!waiting.length){ $('okay').innerHTML = ''; return; }
+  waiting.sort(function(x, y){ return String(x.d.entered_at).localeCompare(String(y.d.entered_at)); });
+  $('okay').innerHTML = '<div class="okay"><div class="hd">NEW DATES &middot; NEED AN ADMIN <span class="cnt">' + waiting.length + '</span>' +
+    '<span class="who">' + (ADMIN ? 'Approve or turn down. Handle dates never go into Access.' : 'Only a Grinyer admin can approve or turn down.') + '</span></div>' +
+    '<div class="tw"><table><tr><th>Entered</th><th>Supplier</th><th>Our P.O.</th><th>Sales Order #</th><th class="dt">Current Date</th><th class="dt">New Supplier Date</th><th class="dt">Cut Date</th><th>Result</th><th>Note</th><th></th></tr>' +
+    waiting.map(function(w){
+      var r = w.r, d = w.d, cur = dval(r.revised || r.confirmed), nv = dval(d);
+      var res = !S.isISO(nv) ? '<span class="mu">' + esc(nv) + '</span>' : !r.cut ? '<span class="wa">No Cut Date</span>' : nv <= r.cut ? '<span class="ok">In Time For The Cut</span>' : '<span class="no">After The Cut</span>';
+      return '<tr><td>' + when(d.entered_at) + '<br><span class="mu">' + esc(d.entered_name || d.entered_as) + '</span></td><td>' + esc(r.vendor) + '</td>' +
+        '<td class="po">' + esc(r.po) + '</td><td>' + esc(r.o && r.o.sales_order || '') + '</td><td>' + (fmt(cur) || '<span class="mu">none</span>') + '</td>' +
+        '<td class="no">' + fmt(nv) + '</td><td>' + fmt(r.cut) + '</td><td>' + res + '</td><td style="white-space:normal;max-width:240px">' + esc(d.note || '') + '</td>' +
+        '<td>' + (ADMIN ? '<button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '<span class="mu">Waiting for an admin</span>') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  var find = function(id){ for(var i = 0; i < waiting.length; i++) if(waiting[i].d.id === id) return waiting[i]; };
+  $('okay').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-ap')); decide(w.r, w.d, true, '', b); }; });
+  $('okay').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-td')); openTurnDown(w.r, w.d); }; });
+}
+function openTurnDown(r, d){
+  overlay('<div class="grp">Turn Down &middot; ' + esc(r.po) + ' &middot; ' + fmt(dval(d)) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+    '<p>Say why. ' + esc(r.vendor || 'The supplier') + ' sees this note beside the date.</p><input type="text" id="td_note" size="60" placeholder="Reason"> <button class="btn rd" id="td_go">Turn Down</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
+  $('td_go').onclick = function(){
+    if(!$('td_note').value.trim()){ $('mv_err').innerHTML = '<div class="err">Say why.</div>'; return; }
+    decide(r, d, false, $('td_note').value, this);
+  };
+}
+function decide(r, d, ok, note, btn){
+  btn.disabled = true;
+  rpc('sup_decide', {p_date_id: d.id, p_approve: ok, p_note: note || null, p_dates: null})
+    .then(function(){ close(); return reload(); })
+    .then(function(){ var so = r.o && r.o.sales_order;
+      if(ok) done('New Date Approved', refOf(r.po, so), 'Handles arrive at Grinyer: ' + fmt(dval(d)) + '.', 'Handle dates never go into Access.');
+      else done('New Date Turned Down', refOf(r.po, so), (r.vendor || 'The supplier') + ' sees your reason beside the date.'); })
+    .catch(function(e){ btn.disabled = false; var m = $('mv_err'); if(m) m.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; else alert(e.message); });
+}
+
+/* ---------- overlays ---------- */
+function done(head, ref, sub, note){ GidcDone.show({head: head, ref: ref, sub: sub, note: note, logo: 'grinyer-logo.png'}); }
+function refOf(po, so){ return [po, so ? 'Sales Order ' + so : ''].filter(Boolean).join(' \u00b7 '); }
+function overlay(html){
+  $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
+  $('ovbg').onclick = function(e){ if(e.target === this) close(); };
+  $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; });
+}
+function close(){ $('ov').innerHTML = ''; }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && $('ov').innerHTML) close(); });
+function linesTable(a){
+  var g = H.group(a && a.lines);
+  if(!g.length) return '<p class="mu">No handle lines from Access.</p>';
+  return '<table><tr><th>Type</th><th>Handle</th><th>Finish</th><th>Qty</th><th>Openings</th></tr>' + g.map(function(x){
+    return '<tr><td>' + esc(x.type || '') + '</td><td><b>' + esc(x.handle || '') + '</b></td><td>' + esc(x.finish || '') + '</td><td class="c">' + x.qty + '</td><td class="mu">' + esc(x.openings.join(', ')) + '</td></tr>'; }).join('') + '</table>';
+}
+function openOrder(r){
+  var a = r.a, o = r.o;
+  overlay('<div class="grp">' + esc(r.po) + ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') + (r.vendor ? ' &middot; ' + esc(r.vendor) + (o && o.sales_order ? ' ' + esc(o.sales_order) : '') : '') +
+      ' <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span><button class="btn x" data-close>Close</button></div>' +
+    '<div class="side"><div><h4>Handles We Ordered (' + (a.doors || 0) + ')</h4>' + linesTable(a) +
+      '<h4 style="margin-top:14px">Dates</h4><table><tr><td>Hardware Ordered (Access)</td><td><b>' + esc(a.hw || 'not set') + '</b></td></tr>' +
+      '<tr><td>Cut Date (handles due)</td><td>' + (a.cut ? '<b>' + fmt(a.cut) + '</b>' : '<span class="no">No Cut Date in Access</span>') + (a.initial && a.initial.cut && a.initial.cut !== a.cut ? ' <span class="mu">first ' + fmt(a.initial.cut) + '</span>' : '') + '</td></tr>' +
+      '<tr><td>Packaging Date</td><td>' + (a.pack ? fmt(a.pack) : '<span class="mu">none</span>') + '</td></tr>' +
+      '<tr><td>Install Booked</td><td>' + (a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
+      '<tr><td>Sold</td><td>' + fmt(a.sales_date) + '</td></tr></table>' +
+    '</div><div><h4>Confirmations</h4>' + (r.confs.length ? '<table>' + r.confs.map(function(c){
+        return '<tr><td>' + esc(c.file_name || 'confirmation') + '</td><td>' + when(c.uploaded_at) + '<br><span class="mu">' + esc(c.uploaded_name || c.uploaded_as) + '</span></td>' +
+          '<td>' + (c.path ? '<button class="btn" data-conf="' + c.id + '">Open Side By Side</button>' : '') + '</td></tr>'; }).join('') + '</table>'
+        : '<p class="mu">None yet.</p>') +
+      '<h4 style="margin-top:14px">Every Supplier Date (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Note</th><th>Result</th></tr>' +
+        r.dates.map(function(d, k){
+          var res = d.status === 'pending' ? '<span class="nd">NEEDS AN ADMIN</span>' + (ADMIN ? ' <button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '')
+                  : d.status === 'approved' ? '<span class="ok">Approved</span> <span class="mu">' + esc(d.decided_name || '') + ' ' + when(d.decided_at) + '</span>'
+                  : '<span class="no">Turned Down</span> <span class="mu">' + esc(d.decision_note || '') + '</span>';
+          return '<tr><td>' + (k + 1) + '</td><td>' + when(d.entered_at) + '</td><td>' + esc(d.entered_name || d.entered_as) + '</td>' +
+            '<td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal;max-width:200px">' + esc(d.note || '') + '</td><td style="white-space:normal">' + res + '</td></tr>';
+        }).join('') + '</table>' : '<p class="mu">No supplier dates yet.</p>') +
+      (r.vendor ? '<h4 style="margin-top:14px">Enter A New Supplier Date</h4>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
+      ' <input type="text" id="nd_so" placeholder="Sales Order #" size="10" value="' + esc(o && o.sales_order || '') + '"> <input type="text" id="nd_note" placeholder="Note" size="20"> <button class="btn k" id="nd_save">Save</button></div>' +
+      '<p class="note">The day the handles arrive at our shop. It waits in the red box for an admin.</p><div id="nd_err"></div>'
+      : '<p class="no" style="margin-top:14px">Pick Cedar Shoppe or Elmira first.</p>') +
+    '</div></div>');
+  $('ov').querySelectorAll('[data-conf]').forEach(function(b){ b.onclick = function(){ showStored(r, r.confs.filter(function(x){ return x.id === +b.getAttribute('data-conf'); })[0]); }; });
+  $('ov').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ decide(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-ap'); })[0], true, '', b); }; });
+  $('ov').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ openTurnDown(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-td'); })[0]); }; });
+  if($('nd_save')) $('nd_save').onclick = function(){
+    var dv = $('nd_date').value, tv = $('nd_text').value, so = $('nd_so').value.trim(), b = this;
+    if(!dv && !tv){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock or TBD.</div>'; return; }
+    b.disabled = true;
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: so || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: null, p_kind: 'handles'})
+      .then(reload).then(function(){ close(); done('New Date Saved', refOf(r.po, so), dv ? 'Handles arrive at Grinyer: ' + fmt(dv) + '.' : tv + '.', 'It waits for a Grinyer admin okay.'); })
+      .catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+
+/* ---------- confirmations: read on this device, shown beside what we ordered ---------- */
+function readPdf(bytes){
+  return pdfjsLib.getDocument({data: bytes}).promise.then(function(doc){
+    var lines = [], p = Promise.resolve();
+    for(var n = 1; n <= doc.numPages; n++) (function(n){ p = p.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ lines = lines.concat(S.textLines(tc.items)); }); })(n);
+    return p.then(function(){ return {doc: doc, lines: lines}; });
+  });
+}
+function findPo(read){
+  var po = String(read.po || '').toUpperCase().replace(/\s+/g, ' ').trim(), all = ROWS.filter(function(r){ return r.vendor; }).map(function(r){ return r.po; });
+  if(all.indexOf(po) >= 0) return po;
+  var text = (read.text || '').toUpperCase();
+  var hits = all.filter(function(k){ return text.indexOf(k) >= 0; });
+  return hits.length === 1 ? hits[0] : '';
+}
+function onFile(f){
+  if(!f) return;
+  if(!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)){ alert('That is not a PDF.'); return; }
+  f.arrayBuffer().then(function(buf){
+    var blob = new Blob([buf.slice(0)], {type: 'application/pdf'});
+    return readPdf(new Uint8Array(buf)).then(function(x){
+      var read = S.parseConfirmation(x.lines, P) || {}; read.text = x.lines.join('\n'); read.file_name = f.name;
+      openCompare({read: read, doc: x.doc, blob: blob, name: f.name, po: findPo(read)});
+    });
+  }).catch(function(e){ alert('Could not read that PDF: ' + e.message); });
+}
+function showStored(r, c){
+  GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + c.path, {headers: GIDCAuth.headers(false)})
+    .then(function(rp){ if(!rp.ok) throw new Error('Could not open the PDF'); return rp.arrayBuffer(); })
+    .then(function(buf){ return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise; })
+    .then(function(doc){ openCompare({read: c.read || {}, doc: doc, po: r.po, stored: c, name: c.file_name}); })
+    .catch(function(e){ alert(e.message); });
+}
+function openCompare(x){
+  var r = ROWS.filter(function(q){ return q.po === x.po; })[0];
+  var pos = ROWS.filter(function(q){ return q.vendor; }).map(function(q){ return q.po; });
+  overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (r && r.vendor ? ' &middot; ' + esc(r.vendor) : '') + (x.read.sales_order ? ' &middot; Sales Order ' + esc(x.read.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    (x.stored ? '' : '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + pos.map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      ' <b>Sales Order #</b> <input type="text" id="cf_so" size="10" value="' + esc(x.read.sales_order || '') + '"> <b>Arrival At Our Shop</b> <input type="date" id="cf_date">' +
+      ' <button class="btn k" id="cf_save">Save Confirmation</button><div id="cf_err" style="width:100%"></div></div>') +
+    '<div class="side"><div><h4>Handles We Ordered</h4>' + (r ? linesTable(r.a) + '<p class="note">Check the handles, finishes and quantities against the confirmation by eye.</p>' : '<p class="no">Pick the P.O. above (only orders with a supplier chosen).</p>') +
+    '</div><div><h4>The Confirmation</h4><div class="pages" id="pages"></div></div></div>');
+  var pages = $('pages'), p = Promise.resolve();
+  for(var n = 1; n <= Math.min(x.doc.numPages, 4); n++) (function(n){ p = p.then(function(){ return x.doc.getPage(n); }).then(function(pg){
+    var v = pg.getViewport({scale: 1.6}), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; pages.appendChild(c);
+    return pg.render({canvasContext: c.getContext('2d'), viewport: v}).promise; }); })(n);
+  if(x.stored) return;
+  $('cf_po').onchange = function(){ x.po = this.value.toUpperCase().trim(); openCompare(x); };
+  $('cf_save').onclick = function(){
+    var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, b = this;
+    var rr = ROWS.filter(function(q){ return q.po === po && q.vendor; })[0];
+    if(!rr){ $('cf_err').innerHTML = '<div class="err">Pick a P.O. that has a supplier chosen.</div>'; return; }
+    b.disabled = true;
+    var path = rr.vendor.toLowerCase() + '/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
+    var read = {po: x.read.po || '', sales_order: x.read.sales_order || '', date_ordered: x.read.date_ordered || null, file_name: x.name};
+    GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + path, {method: 'POST', body: x.blob, headers: Object.assign(GIDCAuth.headers(false), {'Content-Type': 'application/pdf'})})
+      .then(function(rp){ if(!rp.ok) return rp.text().then(function(t){ throw new Error('Could not save the PDF: ' + t); }); })
+      .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: read, p_result: {level: 'warn', note: 'handles, checked by eye'}, p_kind: 'handles'}); })
+      .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name), p_kind: 'handles'}) : null; })
+      .then(reload).then(close).then(function(){ done('Confirmation Saved', refOf(po, so), dv ? 'Handles arrive at Grinyer: ' + fmt(dv) + '. It waits for an admin okay.' : 'No arrival date yet: it shows Date Missing until one is entered.'); })
+      .catch(function(e){ b.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+(function(){
+  var dz = $('drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
+  $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
+})();
+
+function reload(){
+  return rpc('sup_staff_list', {p_kind: 'handles'}).then(function(j){
+    D = j; ADMIN = j.role === 'admin';
+    VENDORS = (j.settings || []).map(function(s){ return s.vendor; }).sort();
+    build(); draw();
+    var st = j.state || {}, last = st.last_seen ? new Date(st.last_seen) : null;
+    var old = !last || Date.now() - last > 15 * 60e3;
+    $('state').innerHTML = old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access may be out of date.</span>'
+      : 'Access read ' + when(st.last_seen).replace(/\.$/, '') + '.';
+  });
+}
+GIDCAuth.load();
+GIDCAuth.whoami().then(function(me){
+  if(!me) return;
+  reload().catch(function(e){ $('state').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  setInterval(function(){ if(!$('ov').innerHTML && !document.hidden && document.activeElement !== $('find')) reload().catch(function(){}); }, 30000);
+});
+})();
+</script>
+</body>
+</html>

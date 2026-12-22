@@ -386,6 +386,17 @@ const APPS = [
     badge: 'sup_waiting_count'
   },
   {
+    /* Tools 3.92, Andrew 22 Dec: handle orders split per order between Cedar
+       Shoppe and Elmira; admin taps the vendor on each order. Status from the
+       Access Hardware Ordered radio; due by the Cut Date. */
+    name: 'Supplier Handle Orders',
+    group: 'Production',
+    desc: 'Handle orders for Cedar Shoppe and Elmira: pick the vendor for each order, dates against the cut date, and new dates waiting for an admin.',
+    url:  './supplier/handles.html',
+    icon: 'list',
+    who:  ['admin', 'manufacturing']
+  },
+  {
     /* Concept SGA (GDL) orders, Andrew 22 Dec: the Elmira door page for GDL
        lines. Need By = 5 working days before install, else the Paint Date,
        else typed. Only the GDL Delivery Date goes into Access, after an
@@ -1449,6 +1460,9 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.88, Andrew 22 Dec: supplier confirmations save with no date, flagged Date Missing. -->
 <!-- Tools 3.89, Andrew 22 Dec: supplier Shipped, Partial Shipped, Received By GIDC. -->
 <!-- Tools 3.90, Andrew 22 Dec: supplier pop up window confirming each saved change (supplier/sup-done.js, shared). -->
-<div class="gidc-build">Tools 3.90 · 22 Dec 2026</div>
+<!-- Tools 3.91, Andrew 22 Dec: big explanation note removed from the top of Supplier Door Orders. -->
+<!-- Tools 3.92, Andrew 22 Dec: Supplier Handle Orders (Cedar Shoppe and Elmira), supplier/handles.html. -->
+<!-- Tools 3.93, Andrew 22 Dec: Concept SGA GDL Orders, supplier/gdl.html. -->
+<div class="gidc-build">Tools 3.93 · 22 Dec 2026</div>
 </body>
 </html>

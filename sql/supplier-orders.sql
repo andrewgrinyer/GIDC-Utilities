@@ -124,7 +124,8 @@ alter table public.sup_settings add column if not exists company text;
 update public.sup_settings set company = 'Elmira Door and Trim' where vendor = 'Elmira' and company is null;
 -- Handles (Andrew 22 Dec): split between Cedar Shoppe and Elmira, chosen
 -- order by order on the staff page (sup_choice), never by handle type.
-insert into public.sup_settings (vendor, kind, company) values ('Elmira', 'handles', 'Elmira Door and Trim'), ('Cedar Shoppe', 'handles', 'Cedar Shoppe')
+-- need_days 0: handles are due at the shop by the Cut Date itself (Andrew 22 Dec)
+insert into public.sup_settings (vendor, kind, company, need_days) values ('Elmira', 'handles', 'Elmira Door and Trim', 0), ('Cedar Shoppe', 'handles', 'Cedar Shoppe', 0)
   on conflict do nothing;
 alter table public.sup_settings enable row level security;
 drop policy if exists sup_settings_read on public.sup_settings;
@@ -877,10 +878,10 @@ $$;
 revoke all on function public.sup_supplier_lines(text, jsonb) from public, anon, authenticated;
 
 -- the date the supplier is asked for: doors = the first Access Arrival Date;
--- handles = the first Packaging Date of the order (my reading, 22 Dec, asked)
+-- handles = the order's first door Cut Date (Andrew 22 Dec: "By the Cut Date")
 create or replace function public.sup_want(p_kind text, p_po text)
 returns date language sql stable security definer set search_path = public as $$
-  select case when p_kind = 'handles' then coalesce(i.pack, i.cut) else i.arrival end
+  select case when p_kind = 'handles' then i.cut else i.arrival end
     from sup_access a join sup_initial i on i.kind = a.kind and i.order_no = a.order_no
    where a.kind = p_kind and a.po = p_po order by a.order_no desc limit 1;
 $$;
