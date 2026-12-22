@@ -11,15 +11,17 @@ function Rows($sql) { $rs = New-Object -ComObject ADODB.Recordset; $rs.Open($sql
 function Show($title, $sql) { "== $title"; try { Rows $sql | Format-Table -AutoSize | Out-String -Width 300 } catch { "  (failed: $($_.Exception.Message))" } }
 Show "door product details (type 1)" "select ProductTypeDetailID, ProductTypeDetailName, SortOrder from def_ProductTypeDetails where ProductTypeID = 1 order by SortOrder"
 Show "Hardware Ordered rows: every value column, sample" "select top 8 d.* from (ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID where t.ProductTypeDetailName = 'Hardware Ordered' order by d.ProductSelectedDetailID desc"
+Show "Hardware Required values, orders sold last 400 days" "select d.ProductTypeDetailValue_Checkbox as V, count(*) as N from ((ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = p.EstimateID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID where p.ProductTypeID = 1 and o.SalesDate >= Date() - 400 and t.ProductTypeDetailName = 'Hardware Required' group by d.ProductTypeDetailValue_Checkbox"
 Show "Hardware Ordered values, orders sold last 400 days" "select d.ProductTypeDetailValue_Checkbox as V, count(*) as N from ((ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = p.EstimateID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID where p.ProductTypeID = 1 and o.SalesDate >= Date() - 400 and t.ProductTypeDetailName = 'Hardware Ordered' group by d.ProductTypeDetailValue_Checkbox"
-Show "tables named like a Yes No NA lookup" "select Name from MSysObjects where Type in (1,4,6) and (Name like '*YesNo*' or Name like '*Checkbox*' or Name like '*Option*')"
 Show "def_DoorHandleTypes" "select * from def_DoorHandleTypes"
 Show "def_DoorHandles" "select DoorHandleID, DoorHandle, DoorHandleSupplier, Active from def_DoorHandles"
 $os = @{}; foreach ($r in (Rows "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $os[[int]$r.OrderStatusID] = $r.OrderStatusName }
 "== JSON open orders with handle lines and their Hardware Ordered value"
 $q = "select o.OrderID, o.OrderNo, o.SalesDate, o.InstallBookedDate, o.OrderStatusID, o.SupplierOrderHardware, e.LastName, e.FirstName, e.Address1,
              (select max(d.ProductTypeDetailValue_Checkbox) from (ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID
-               where p.EstimateID = o.EstimateID and p.ProductTypeID = 1 and t.ProductTypeDetailName = 'Hardware Ordered') as HwOrdered
+               where p.EstimateID = o.EstimateID and p.ProductTypeID = 1 and t.ProductTypeDetailName = 'Hardware Ordered') as HwOrdered,
+             (select max(d.ProductTypeDetailValue_Checkbox) from (ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID
+               where p.EstimateID = o.EstimateID and p.ProductTypeID = 1 and t.ProductTypeDetailName = 'Hardware Required') as HwRequired
         from Orders o left join Estimates e on e.EstimateID = o.EstimateID
        where o.SalesDate >= Date() - 400 and o.OrderStatusID not in (10, 13, 14)"
 $orders = Rows $q
@@ -32,8 +34,10 @@ $out = foreach ($o in $orders) {
   $ls = @($by[[int]$o.OrderID] | Where-Object { $_ })
   [ordered]@{ order = "$($o.OrderNo)"; last = "$($o.LastName)"; first = "$($o.FirstName)"; addr = "$($o.Address1)"; status = $os[[int]$o.OrderStatusID]
     sold = $(if ($o.SalesDate -is [datetime]) { $o.SalesDate.ToString("yyyy-MM-dd") } else { "" }); install = $(if ($o.InstallBookedDate -is [datetime]) { $o.InstallBookedDate.ToString("yyyy-MM-dd") } else { "" })
-    hw = "$($o.HwOrdered)"; tick = "$($o.SupplierOrderHardware)"
+    hw = "$($o.HwOrdered)"; req = "$($o.HwRequired)"; tick = "$($o.SupplierOrderHardware)"
     lines = @($ls | ForEach-Object { [ordered]@{ op = "$($_.DoorOpeningNumber)"; q = "$($_.DoorQuantity)"; hid = "$($_.DoorHandleID)"; h = "$($_.DoorHandle)"; t = "$($_.DoorHandleType)"; f = "$($_.DoorHandleFinish)"; s = "$($_.DoorOrderStatusID)" } }) }
 }
-"JSONSTART"; $out | ConvertTo-Json -Depth 5 -Compress; "JSONEND"
+"orders read: $(@($orders).Count), lines read: $(@($lines).Count)"
+foreach ($x in $out) { if (@($x.lines | Where-Object { $_.hid -and $_.hid -ne "0" }).Count -gt 0 -or $x.hw -eq "1") { "J " + ($x | ConvertTo-Json -Depth 5 -Compress) } }
+"JSONEND"
 $cn.Close()
