@@ -99,7 +99,7 @@ button:disabled{opacity:.55;cursor:default}
       .catch(function(){ return null; });   // their password is set either way
   }
   function whereTo(s){
-    return fetch(CONFIG.supabaseUrl + '/rest/v1/profiles?select=role,dealer_role&id=eq.' + s.user.id,
+    return fetch(CONFIG.supabaseUrl + '/rest/v1/profiles?select=role,dealer_role,supplier_name&id=eq.' + s.user.id,
       {headers:{apikey:CONFIG.supabaseAnonKey, Authorization:'Bearer ' + s.access_token}})
       .then(function(r){ return r.ok ? r.json() : []; })
       .then(function(rows){ return rows[0] || {}; })
@@ -107,11 +107,13 @@ button:disabled{opacity:.55;cursor:default}
   }
   function done(title, line, s){
     return whereTo(s).then(function(p){
-      var team = !!p.role, dealer = !!p.dealer_role;
+      var team = !!p.role, dealer = !!p.dealer_role, supplier = !!p.supplier_name && !team && !dealer;
+      /* Andrew 22 Dec 2026: a supplier login (Elmira) goes on to its own
+         page here, supplier.html, signed in the same way as a dealer. */
       /* A dealer goes straight on to the portal signed in. Somebody with
          team access signs in on the tools site, which is a different
          address and keeps its own sign in. */
-      if(dealer){
+      if(dealer || supplier){
         try{ localStorage.setItem(SESSION, JSON.stringify(
           {access_token:s.access_token, refresh_token:s.refresh_token, user:s.user})); }catch(e){}
       }
@@ -119,7 +121,8 @@ button:disabled{opacity:.55;cursor:default}
         (dealer ? '<a class="go" href="/">Open the dealer portal</a>' : '') +
         (team ? '<a class="go' + (dealer ? ' ghost' : '') + '" href="https://tools.gidc.ca/">' +
                 'Open the Grinyer tools</a>' : '') +
-        (!team && !dealer ? '<p class="sub">Your login has no access yet. Grinyer will ' +
+        (supplier ? '<a class="go" href="/supplier.html">Open your Grinyer orders</a>' : '') +
+        (!team && !dealer && !supplier ? '<p class="sub">Your login has no access yet. Grinyer will ' +
                             'set it up and let you know.</p>' : '');
     });
   }
