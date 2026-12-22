@@ -36,9 +36,9 @@
 --
 --  WHAT IS HERE
 --    sup_settings        per vendor: is the supplier's date a ship date or
---                        an arrival date, transit days, days before the cut
---                        the doors are needed (Andrew to answer; settings so
---                        his answer needs no rebuild)
+--                        an arrival date, transit days, working days before
+--                        the cut the doors are needed. Andrew 22 Dec: Elmira's
+--                        date = arrival at the shop; needed 1 day before cut.
 --    sup_access          Access door orders, sent by the server (read only):
 --                        P.O., status, dates, door lines
 --    sup_initial         the first dates seen for each Access order, kept
@@ -97,13 +97,13 @@ comment on function public.can_approve_supplier_dates is
 -- ---------- settings ---------------------------------------------------
 create table if not exists public.sup_settings (
   vendor        text primary key,
-  date_kind     text not null default 'ship' check (date_kind in ('ship','arrival')),
+  date_kind     text not null default 'arrival' check (date_kind in ('ship','arrival')),
   transit_days  integer not null default 0 check (transit_days between 0 and 30),
-  need_days     integer not null default 3 check (need_days between 0 and 30),
+  need_days     integer not null default 1 check (need_days between 0 and 30),
   updated_at    timestamptz not null default now()
 );
 comment on table public.sup_settings is
-  'Per vendor. date_kind: is the supplier''s date the day the doors leave them (ship) or arrive here (arrival). Arrival = ship + transit_days. Needed by = cut date less need_days.';
+  'Per vendor. date_kind: is the supplier''s date the day the doors leave them (ship) or arrive here (arrival). Arrival = ship + transit_days. Needed by = cut date less need_days WORKING days. Andrew 22 Dec 2026: Elmira''s dates are the day the doors arrive at the shop; the doors are wanted 1 day before the cut date.';
 insert into public.sup_settings (vendor) values ('Elmira') on conflict (vendor) do nothing;
 alter table public.sup_settings enable row level security;
 drop policy if exists sup_settings_read on public.sup_settings;
