@@ -129,10 +129,10 @@ const check = (name, ok, got) => {
   const after = await page.evaluate(() => [cv('T9'), state.job.openings[0].options[0].v.productType]);
   check('changing product type on the review saves it', after[1] === '1.375 Solid', after);
   check('and moves the price', typeof after[0] === 'number' && after[0] !== before, [before, after[0]]);
-  await page.selectOption('select[data-rvjob="docType"]', 'Estimate - Financing');
+  await page.selectOption('select[data-rvjob="docType"]', 'Sales Contract - Financing');
   await page.waitForTimeout(200);
   const fin = await page.evaluate(() => [state.job.docType, cv('U54')]);
-  check('changing the document reprices the total', fin[0] === 'Estimate - Financing' && fin[1] !== total, [fin, total]);
+  check('changing the document reprices the total', fin[0] === 'Sales Contract - Financing' && fin[1] !== total, [fin, total]);
   // quantity rules still hold on the review
   const bifoldId = await page.evaluate(() => state.job.openings[1].id);
   // 2.63: the width is changed on the measurement screen only; the review shows it read only
