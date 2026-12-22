@@ -1177,7 +1177,7 @@ function boreSettle(how, id){
    Contact Andrew Grinyer, and Andrew is emailed. Only an admin can clear it,
    from any device. The manual side keeps scanning the whole time.
    sql/cut-door-checks.sql, edge function cut-check-alert. */
-var CHK = { ticks: {}, pick: {}, sig: null, admin: null, busy: false, mailed: {} };
+var CHK = { ticks: {}, pick: {}, sig: null, admin: null, busy: false, mailed: {}, eng: {} };
 var CHK_NAMES = { w_top: 'Width Top', w_mid: 'Width Middle', w_bot: 'Width Bottom', h_left: 'Height Left', h_mid: 'Height Middle', h_right: 'Height Right',
   hinge_loc: 'Hinge Locations', handle_loc: 'Handle Location', hinge_cut: 'Hinge Cuts', hinge_drill: 'Hinge Drilling', handle_hole: 'Handle Hole',
   barrel: 'Barrel Recess', engrave: 'Engraving' };
@@ -1210,17 +1210,22 @@ function chkList(c){
     mac.push(['hinge_cut', 'Hinges Cut Clean']); mac.push(['hinge_drill', 'Hinges Drilled']); mac.push(['handle_hole', 'Handle Hole Cut']);
     mac.push(['barrel', 'Barrel Recess Cut and Drilled']); mac.push(['engrave', 'Hinge Pocket Engraved']);
   } else if (inList(BYPASS, l.type_id) && finger(l)) mac.push(['handle_hole', 'Handle Hole Cut']);
+  if (swing) loc.push(['nohandle', 'No Handle On This Door']);
   loc.forEach(function(a){ rows.push({ grp: 'LOCATIONS, AS PER DRAWING', key: a[0], label: a[1] }); });
   mac.forEach(function(a){ rows.push({ grp: 'MACHINING', key: a[0], label: a[1] }); });
   return rows;
 }
-function chkKeys(c){ var k = []; chkList(c).forEach(function(r){ if (r.chips) r.chips.forEach(function(x){ k.push(x[0]); }); else k.push(r.key); }); return k; }
+var CHK_HANDLE = ['handle_loc', 'handle_hole', 'barrel'];
+// "No Handle On This Door" takes the handle boxes off (passive doors start with it ticked)
+function chkNoHandle(c){ var t = CHK.ticks[c.id] = CHK.ticks[c.id] || {}; if (t.nohandle == null) { var x = chkLine(c); t.nohandle = inList(DOUBLE, x.l.type_id) && x.p && x.p.active === false; } return t.nohandle; }
+function chkKeys(c){ var k = [], no = chkNoHandle(c);
+  chkList(c).forEach(function(r){ if (r.chips) r.chips.forEach(function(x){ k.push(x[0]); }); else if (r.key !== 'nohandle' && !(no && inList(CHK_HANDLE, r.key))) k.push(r.key); }); return k; }
 function chkClose(){ var el = document.getElementById('chk'); if (el) el.remove(); CHK.sig = null; if (CHK.want) { CHK.want = null; render(); } }
 function chkShow(){
   var pr = chkProblem(), op = !pr && state.open.R ? chkOpen() : null;
   if (CHK.admin === null && pr) { CHK.admin = false; rpc('can_clear_cut_check', {}).then(function(r){ CHK.admin = r === true; CHK.sig = null; chkShow(); }).catch(function(){}); }
   if (!pr && !op) { chkClose(); return; }
-  var c = pr || op, sig = JSON.stringify([c.id, c.state, c.problems, CHK.ticks[c.id] || {}, CHK.pick[c.id] || {}, CHK.admin, CHK.busy, c.emailed_at]);
+  var c = pr || op, sig = JSON.stringify([c.id, c.state, c.problems, CHK.ticks[c.id] || {}, CHK.pick[c.id] || {}, CHK.admin, CHK.busy, c.emailed_at, CHK.eng[c.id] || '']);
   if (sig === CHK.sig && document.getElementById('chk')) return;
   CHK.sig = sig;
   var el = document.getElementById('chk');
@@ -1245,8 +1250,12 @@ function chkDraw(el, c){
       var all = r.chips.every(function(a){ return t[a[0]]; });
       h += '<div class="row' + (all ? ' on' : '') + '" data-crow="' + r.key + '" data-ct="' + r.key + '"><span class="bx">' + (all ? '&#10003;' : '') + '</span>' + r.label + '<span class="chips">' +
         r.chips.map(function(a){ return '<span class="chip2' + (t[a[0]] ? ' on' : '') + '" data-ct="' + a[0] + '">' + a[1] + '</span>'; }).join('') + '</span></div>';
+    } else if (r.key === 'nohandle') {
+      h += '<div class="row nh' + (t.nohandle ? ' on' : '') + '" data-ct="nohandle"><span class="bx">' + (t.nohandle ? '&#10003;' : '') + '</span><span>No Handle On This Door<span class="eng">Tick when the drawing shows no lock: the handle boxes come off</span></span></div>';
+    } else if (t.nohandle && inList(CHK_HANDLE, r.key)) {
+      return;
     } else {
-      var eng = r.key === 'engrave' ? '<span class="eng">' + esc((x.o ? showName(x.o) : c.client || '') + ' · ' + (x.l.location || 'no location on the order')) + '</span>' : '';
+      var en = CHK.eng[c.id], eng = r.key === 'engrave' ? '<span class="eng">' + (en ? 'As on the drawing: ' + esc(en) : esc((x.o ? showName(x.o) : c.client || '') + ' · ' + (x.l.location || 'no location on the order'))) + '</span>' : '';
       h += '<div class="row' + (t[r.key] ? ' on' : '') + '" data-ct="' + r.key + '"><span class="bx">' + (t[r.key] ? '&#10003;' : '') + '</span><span>' + r.label + eng + '</span></div>';
     }
   });
@@ -1260,7 +1269,28 @@ function chkDraw(el, c){
   if (pic) { holder.innerHTML = pic; holder._for = c.id; } else chkPicture(c);
 }
 // the drawing of the door just cut: the CNC side is put on that door and its drawing copied
+// the engraving comes from the same Factory Door Pro project as the drawing, so its
+// Prj. Name and Location are shown (the order's own location can differ)
+function pdfLine(items, re){
+  var t = findText(items, re); if (!t) return '';
+  var y = Math.round(t.transform[5] / 2);
+  return items.filter(function(i){ return i.transform && Math.round(i.transform[5] / 2) === y; }).sort(function(a, b){ return a.transform[4] - b.transform[4]; })
+    .map(function(i){ return String(i.str).trim(); }).join(' ').replace(re, '').replace(/\s+/g, ' ').trim();
+}
+function chkEngrave(c){
+  var x = chkLine(c); if (!x.o || !inList(SWING, x.l.type_id) || CHK.eng[c.id] != null) return;
+  var path = filePath(x.o, x.l); if (!path) return;
+  CHK.eng[c.id] = '';
+  getPdf(path).then(function(p){
+    var want = inList(DOUBLE, x.l.type_id) ? (x.p.active ? /\(\s*Active\s*\)/i : /\(\s*Passive\s*\)/i) : null, pg = p.texts[0];
+    p.texts.forEach(function(t){ if (want && want.test(t.text)) pg = t; });
+    if (!pg) return;
+    var name = pdfLine(pg.items, /^\s*Prj\.?\s*Name:?/i), loc = pdfLine(pg.items, /^\s*Location\b:?/i);
+    if (name || loc) { CHK.eng[c.id] = [name, loc].filter(Boolean).join(' · '); CHK.sig = null; chkShow(); }
+  }).catch(function(){});
+}
 function chkPicture(c){
+  chkEngrave(c);
   var key = 'p' + c.panel_id, tries = 0;
   if (state.open.R === c.access_order_id && (state.sel.R !== key || CHK.want !== key)) { CHK.want = key; state.sel.R = key; render(); }
   (function look(){
