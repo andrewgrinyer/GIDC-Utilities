@@ -89,6 +89,10 @@ body.fs .sched{display:none}
 .ph.oh{padding:3px 8px;border-radius:8px}.ph.oh .ohr{gap:2px}.ph.oh .r2{row-gap:2px}
 .ph.oh .t{font-size:17px;line-height:21px}.ph.oh .i{font-size:13.5px;line-height:19px}.ph.oh .p{font-size:15px;line-height:19px}
 .ph.oh .x{height:23px;border-radius:6px}.ph.oh .side{padding:3px 8px;border-radius:6px}
+#sideask{position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:150000;background:#111827;color:#fff;border-radius:14px;padding:16px 20px;box-shadow:0 10px 40px rgba(0,0,0,.45);display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:560px}
+#sideask .sq{grid-column:1/3;font-size:22px;font-weight:800;text-align:center}
+#sideask button{border:0;color:#fff;font-size:24px;font-weight:800;border-radius:10px;height:70px;cursor:pointer}#sideask button.def{outline:4px solid #fde047}
+#sideask .sn{grid-column:1/3;text-align:center;color:#cbd5e1;font-size:14px}
 .ptop .warn{margin-top:4px;padding:4px 10px;font-size:14.5px;border-radius:7px;line-height:1.25}
 .warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
 .list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:130px}
@@ -432,14 +436,17 @@ function render(){
   var h = list.length ? '' : '<div class="empty">' + (words.length ? 'No order on the cut schedules matches.' : 'Nothing on the cut schedule this day.') + '</div>';
   list.forEach(function(o){
     var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
-    var side = state.open.L === o.access_order_id ? 'L' : state.open.R === o.access_order_id ? 'R' : '';
+    var onL = state.open.L === o.access_order_id, onR = state.open.R === o.access_order_id;
+    var side = onL && onR ? 'L R' : onL ? 'L' : onR ? 'R' : '';
     var doors = 0; (o.lines || []).forEach(function(l){ doors += (l.panels || []).length; });
     h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(showName(o)) + '</div>' +
          (words.length ? '<div class="m"><b>Cut ' + esc(nice(o.cut_date)) + '</b></div>' : '') +
          '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
          robotNote(o) + '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
-         (side ? '<span class="tag" style="background:' + SIDES[side].colour + '">OPEN ' + SIDES[side].name + '</span>'
-               : '<div class="btns"><button data-open="L" data-id="' + o.access_order_id + '">Open Left (manual)</button><button data-open="R" data-id="' + o.access_order_id + '">Open Right (CNC)</button></div>') +
+         // Andrew 22 Dec: one order can be open on both sides, CNC and manual cutting at the same time
+         ['L', 'R'].filter(function(s){ return state.open[s] === o.access_order_id; }).map(function(s){ return '<span class="tag" style="background:' + SIDES[s].colour + '">OPEN ' + SIDES[s].name + '</span> '; }).join('') +
+         (onL && onR ? '' : '<div class="btns">' + (onL ? '' : '<button data-open="L" data-id="' + o.access_order_id + '">' + (onR ? 'Also Open Left (manual)' : 'Open Left (manual)') + '</button>') +
+            (onR ? '' : '<button data-open="R" data-id="' + o.access_order_id + '">' + (onL ? 'Also Open Right (CNC)' : 'Open Right (CNC)') + '</button>') + '</div>') +
          '</div>';
   });
   var ol = document.getElementById('orders'); if (ol._h !== h) { ol._h = h; ol.innerHTML = h; }
@@ -782,7 +789,7 @@ function beep(ok){
     var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
     o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
 }
-function send(code, order, line, panel, part){
+function send(code, order, line, panel, part, by){
   return rpc('cut_scan', { p_code: code, p_order: order || null, p_line: line || null, p_panel: panel || null, p_part: part || null }).then(function(r){
     beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
     if (r.order_id) {
@@ -792,14 +799,41 @@ function send(code, order, line, panel, part){
         var side = !state.open.R ? 'R' : !state.open.L ? 'L' : null;
         if (side) { state.open[side] = r.order_id; remember(); }
       }
-      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line + (r.part || '') : state.sel[s]; });
+      var both = state.open.L === r.order_id && state.open.R === r.order_id;
+      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id && (!both || !by || by === s)) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line + (r.part || '') : state.sel[s]; });
+      // the same order open on both sides: a scanned door asks which side cut it (a hand tick knows its side)
+      if (both && r.ok && r.panel && !by) { load(); return sideAsk(r); }
     }
     // Andrew 22 Dec: doors cut on the CNC side are counted; door 1 and every 15 after get the door check
-    if (r.ok && r.panel && r.order_id && state.open.R === r.order_id)
+    if (r.ok && r.panel && r.order_id && state.open.R === r.order_id && (by ? by === 'R' : state.open.L !== r.order_id))
       return rpc('cut_check_count', { p_panel: r.panel }).catch(function(){}).then(load);
     return load();
   }).catch(function(e){ beep(false); toast('bad', e.message); });
 }
+/* Andrew 22 Dec: one order open on both sides. The cut is already saved (and goes to Access
+   once) the moment the sticker is scanned; this only says which side cut the door, so the
+   CNC door check counts CNC doors only. No answer in 10 s = the side picked last time.
+   While the CNC is held for the door check, a door from a shared order counts as manual. */
+var SIDEASK = { last: 'R', cur: null, timer: null };
+function sideAskDone(side){
+  var a = SIDEASK.cur; if (!a) return; SIDEASK.cur = null; clearTimeout(SIDEASK.timer);
+  var el = document.getElementById('sideask'); if (el) el.remove();
+  SIDEASK.last = side; state.sel[side] = 'p' + a.panel;
+  if (side === 'R') rpc('cut_check_count', { p_panel: a.panel }).catch(function(){}).then(load); else render();
+}
+function sideAsk(r){
+  if (SIDEASK.cur) sideAskDone(SIDEASK.last);
+  if (chkHold()) { state.sel.L = 'p' + r.panel; toast('ok', '\u2713 ' + r.message + '. Counted as manual: the CNC is held for the door check.'); return render(); }
+  SIDEASK.cur = { panel: r.panel };
+  var el = document.createElement('div'); el.id = 'sideask';
+  var it = itemsOf(orderById(r.order_id) || {}).filter(function(x){ return x.kind === 'door' && x.panel.id === r.panel; })[0];
+  el.innerHTML = '<div class="sq">' + esc(it ? it.label : 'Door ' + r.panel) + ' is saved as cut. Which side cut it?</div>' +
+    ['L', 'R'].map(function(s){ return '<button data-sideask="' + s + '" class="' + (SIDEASK.last === s ? 'def' : '') + '" style="background:' + SIDES[s].colour + '">' + SIDES[s].name + '</button>'; }).join('') +
+    '<div class="sn">Picks ' + SIDES[SIDEASK.last].name + ' by itself in 10 seconds</div>';
+  document.body.appendChild(el);
+  SIDEASK.timer = setTimeout(function(){ sideAskDone(SIDEASK.last); }, 10000);
+}
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-sideask]'); if (b) { e.stopPropagation(); sideAskDone(b.dataset.sideask); } }, true);
 // our drawings can be shorter than a full sheet (wide bypass sets): size the box to the drawing
 function sheetRatio(svg){ var m = /viewBox="0 0 850 (\d+)"/.exec(svg || ''); return m && m[1] !== '905' ? ' style="aspect-ratio:850/' + m[1] + '"' : ''; }
 function bigClose(){ var o = document.querySelector('.bigdraw'); if (o) o.remove(); }
@@ -820,7 +854,7 @@ document.addEventListener('click', function(e){
 });
 document.addEventListener('keydown', function(e){ if (e.key === 'Escape') bigClose(); });
 box.addEventListener('keydown', function(e){
-  if (e.key === 'Enter') { bigClose(); e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v && !chkBlocks(v)) send(v); }
+  if (e.key === 'Enter') { bigClose(); e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v && SIDEASK.cur) sideAskDone(SIDEASK.last); if (v && !chkBlocks(v)) send(v); }
 });
 // keystrokes anywhere on the page go to the scan box (a scanner is a keyboard)
 document.addEventListener('keydown', function(e){
@@ -863,8 +897,8 @@ document.addEventListener('click', function(e){
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
   if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
   if (t.id === 'today') { state.day = iso(new Date()); return render(); }
-  if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open, other = s === 'L' ? 'R' : 'L';
-    if (state.open[other] === id) state.open[other] = null; state.open[s] = id; state.sel[s] = null; remember(); return render(); }
+  if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open;
+    state.open[s] = id; state.sel[s] = null; remember(); return render(); }
   if (t.dataset.all) { state.all[t.dataset.all] = !state.all[t.dataset.all]; return renderPane(t.dataset.all); }
   if (t.dataset.close) { state.open[t.dataset.close] = null; remember(); return render(); }
   if (t.dataset.page) { state.page[t.dataset.page] = { key: t.dataset.key, n: Number(t.dataset.n) }; return renderPane(t.dataset.page); }
@@ -911,7 +945,7 @@ function tick(side, key){
   var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
   modal = false;
   if (go && side === 'R' && chkHold()) { toast('bad', 'The CNC is held for the door check. Finish it first.'); beep(false); return; }
-  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null, it.kind === 'trim' ? it.part : null);
+  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null, it.kind === 'trim' ? it.part : null, side);
 }
 
 /* ---------- production stickers (Andrew 21 Dec, Tools 3.67) ----------------------
@@ -1228,7 +1262,7 @@ function chkHold(){ return !!(chkProblem() || (state.open.R && chkOpen())); }
 // a scan of a door or trim on the order open on the CNC side waits while the check is up
 function chkBlocks(v){
   if (!chkHold()) return false;
-  var n = String(v).replace(/\D/g, ''), o = orderById(state.open.R); if (!n || !o) return false;
+  var n = String(v).replace(/\D/g, ''), o = orderById(state.open.R); if (!n || !o || state.open.L === state.open.R) return false;
   var hit = (o.lines || []).some(function(l){ return String(l.id) === n || (l.panels || []).some(function(p){ return String(p.id) === n; }); });
   if (hit) { beep(false); toast('bad', 'The CNC is held for the door check. Finish it first. The manual side can keep scanning.'); }
   return hit;
