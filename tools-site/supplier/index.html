@@ -125,14 +125,14 @@ var S = window.GidcSup, P = window.GidcRecv;
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
 var $ = function(id){ return document.getElementById(id); };
 var D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
-var BUCKET = 'supplier-confirmations';
+var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function fmt(s){ if(!s) return ''; if(!S.isISO(String(s).slice(0,10))) return esc(s); s = String(s).slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
 function when(ts){ if(!ts) return ''; var d = new Date(ts), t = S.iso(new Date());
-  var day = S.iso(d) === t ? 'Today' : fmt(S.iso(d));
-  return day + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
-function today(){ return S.iso(new Date()); }
+  var dd = new Intl.DateTimeFormat('en-CA', {timeZone: TZ}).format(d);
+  return (dd === S.today() ? 'Today' : fmt(dd)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: TZ}); }
+function today(){ return S.today(); }
 function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
 function rpc(name, body){
   return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {})}).then(function(r){
@@ -232,7 +232,7 @@ function drawList(){
            : TAB === 'check' ? '<div class="grp">Check <span class="mu">Elmira sales orders with a P.O. no open Access order has. Fix the P.O. in Access, or it is not a door order.</span></div>' : '';
   if(!rows.length){ L.innerHTML = '<div class="card">' + head + '<div class="msg">Nothing here.</div></div>'; return; }
   L.innerHTML = '<div class="card">' + head + '<div class="tw"><table><tr><th>Supplier Sales Order #</th><th>Date Ordered</th><th>Our P.O.</th><th>Access Order</th><th>Doors</th>' +
-    '<th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th><th>Source</th></tr>' +
+    '<th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th></tr>' +
     rows.map(function(r, i){
       var o = r.o, a = r.a, p = r.pend[r.pend.length - 1];
       var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c);
@@ -250,8 +250,7 @@ function drawList(){
         '<td>' + esc(o && o.shipping || '') + '</td>' +
         '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') +
           (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
-        '<td>' + conf + '</td>' +
-        '<td class="src' + (o ? '' : ' a') + '">' + (o ? ({sheet: 'From Sheet', supplier: 'Elmira', staff: 'Staff', access: 'Access'}[o.source] || '') : 'Added From Access') + '</td></tr>';
+        '<td>' + conf + '</td></tr>';
     }).join('') + '</table></div></div>';
   L.querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
 }
@@ -368,7 +367,7 @@ function openOrder(r){
   var a = r.a, o = r.o, i = a && a.initial || {};
   var dt = function(n, k){ return '<tr><td>' + n + '</td><td>' + fmt(i[k]) + '</td><td>' + (a && a[k] ? '<b>' + fmt(a[k]) + '</b>' : '<span class="mu">none</span>') + '</td></tr>'; };
   overlay('<div class="grp">' + esc(r.po) + (a ? ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') : ' &middot; <span class="no">no Access order</span>') +
-      (o && o.sales_order ? ' &middot; Elmira ' + esc(o.sales_order) : '') + ' <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span><button class="btn x" data-close>Close</button></div>' +
+      (o && o.sales_order ? ' &middot; Elmira ' + esc(o.sales_order) : '') + ' <span class="mu">' + (o ? ({sheet: 'From Sheet', supplier: 'Added By Elmira', staff: 'Added By Staff', access: 'From Access'}[o.source] || '') : 'Added From Access') + '</span> <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span><button class="btn x" data-close>Close</button></div>' +
     '<div class="side"><div><h4>What We Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) +
       '<h4 style="margin-top:14px">Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
       '<tr><td>Want Date</td><td>' + fmt(r.want) + '</td><td class="mu">n/a</td></tr>' +

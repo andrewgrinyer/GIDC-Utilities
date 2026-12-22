@@ -16,6 +16,12 @@
    Everything here is plain functions: no page, no network. */
 (function (root) {
   'use strict';
+  /* Grinyer is in Toronto: "today" is Toronto's date whatever the device says
+     (the coordinator, 22 Dec: a cut on 12/22 read "Cut Today" at 9 PM on 12/21). */
+  function today_() {
+    try { return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date()); }
+    catch (e) { return iso(new Date()); }
+  }
   function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function dt(s) { if (!s) return null; var p = String(s).slice(0, 10).split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
   function isISO(s) { return /^\d{4}-\d\d-\d\d$/.test(String(s || '')); }
@@ -49,7 +55,7 @@
      o = { promised: 'YYYY-MM-DD' | 'In Stock' | 'TBD' | null, shipping, cut, received, today, hasSalesOrder }
      returns { c: 'g'|'y'|'r'|'b', why } */
   function statusOf(o, set) {
-    var today = o.today || iso(new Date());
+    var today = o.today || today_();
     if (o.received) return { c: 'b', why: 'Received' };
     var cut = o.cut, need = needBy(cut, set), p = o.promised;
     var ready = /ready/i.test(o.shipping || '') || p === 'In Stock';
@@ -200,7 +206,7 @@
     return rows.map(function (r) { return r.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s.trim(); }).join('  '); });
   }
 
-  var api = { iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
+  var api = { today: today_, iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
               settingsFor: settingsFor, arrivalOf: arrivalOf, needBy: needBy, statusOf: statusOf, suggestMove: suggestMove, needsMove: needsMove,
               parseConfirmation: parseConfirmation, compare: compare, textLines: textLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcSup = api;

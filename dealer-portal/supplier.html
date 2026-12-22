@@ -99,7 +99,7 @@ var session = null, D = null, TAB = 'doors';
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function fmt(s){ if(!s) return ''; s = String(s); if(!S.isISO(s.slice(0,10))) return esc(s); s = s.slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
-function when(ts){ if(!ts) return ''; var d = new Date(ts); return fmt(S.iso(d)) + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts); return fmt(new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Toronto'}).format(d)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: 'America/Toronto'}); }
 function dval(d){ return d ? (d.value || d.text || '') : ''; }
 function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
 function thick(t){ var n = +t; if(isNaN(n)) return String(t || '').replace(/\s*"\s*$/, ''); return n === 1.375 ? '1 3/8' : n === 1.75 ? '1 3/4' : n ? String(n) : ''; }
