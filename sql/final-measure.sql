@@ -74,7 +74,11 @@ begin
   if 'email_verified_at' = any(has) then
     cols := cols || ', p.email_verified_at, (p.email_verified_at is not null) as email_verified';
   end if;
-  cols := cols || ', p.measure_tech, d.name as dealer_name';
+  cols := cols || ', p.measure_tech';
+  -- added by later files (change-orders.sql, supplier-logins.sql); kept if there
+  if 'change_order' = any(has) then cols := cols || ', p.change_order'; end if;
+  if 'supplier_name' = any(has) then cols := cols || ', p.supplier_name'; end if;
+  cols := cols || ', d.name as dealer_name';
   execute 'drop view if exists public.portal_users';
   execute format('create view public.portal_users as select %s from public.profiles p '
               || 'left join public.dealers d on d.id = p.dealer_id', cols);
