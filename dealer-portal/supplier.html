@@ -39,6 +39,7 @@
 <script src="supplier-match.js"></script>
 <script src="supplier-core.js"></script>
 <script src="supplier-done.js"></script>
+<script src="supplier-filter.js"></script>
 <script src="supplier-handles.js"></script>
 <style>
 :root{--paper:#F4F3F1;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
@@ -271,7 +272,7 @@ function draw(){
     '<label class="drop" id="drop"><b>Drop Your Order Confirmation Here</b><span class="mu">PDF, or tap to pick one. It is matched by our P.O. and checked against what we ordered. Enter the arrival date if it is not on the confirmation.</span><input type="file" id="file" accept="application/pdf,.pdf" hidden></label>' +
     '<div class="tabs">' + [['doors', 'Doors', rows.length, hasDoors()], ['handles', 'Handles', DH ? DH.rows.length : 0, kinds().indexOf('handles') >= 0],
                             ['supplies', 'Supplies', sup.length, hasDoors() || sup.length], ['hardware', 'Hardware', hdw.length, hasDoors() || hdw.length]]
-      .filter(function(t){ return t[3]; }).map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + t[2] + ')</button>'; }).join('') + '</div><div id="list"></div><div id="msg"></div>';
+      .filter(function(t){ return t[3]; }).map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + t[2] + ')</button>'; }).join('') + (TAB === 'doors' && rows.length ? '<div id="fbar" style="flex-basis:100%"></div>' : '') + '</div><div id="list"></div><div id="msg"></div>';
   $('so').onclick = function(){ save(null); signIn(); };
   document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-t'); draw(); }; });
   var dz = $('drop');
@@ -283,6 +284,35 @@ function draw(){
   if(TAB === 'handles') return drawHandles();
   if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open orders.</div></div>'; return; }
   rows.sort(function(a, b){ return String(a.want || '9').localeCompare(String(b.want || '9')); });
+  drawFilter(rows);
+  drawDoors(rows);
+}
+/* search bar and filters (Andrew 22 Dec), shared with Grinyer's own supplier pages (supplier-filter.js).
+   Only things this page already shows; no cut dates. */
+var F = GidcFilter.state();
+var STATUSES = [['need', 'Needs A Date'], ['waiting', 'Waiting For Grinyer Okay'], ['notok', 'Not Accepted'], ['accepted', 'Accepted'],
+                ['ready', 'Ready To Ship'], ['shipped', 'Shipped'], ['partial', 'Partial Shipped'], ['received', 'Received By Grinyer']];
+function keysOf(r){
+  var k = [], last = r.dates[r.dates.length - 1], sh = r.shipping || '';
+  if(r.received) k.push('received');
+  else if(last && last.status === 'pending') k.push('waiting');
+  else if(last && last.status === 'turned_down') k.push('notok');
+  else if(!r.dates.some(function(d){ return d.status === 'approved'; })) k.push('need');
+  else k.push('accepted');
+  if(sh === 'Ready To Ship') k.push('ready'); else if(sh === 'Shipped') k.push('shipped'); else if(sh === 'Partial Shipped') k.push('partial');
+  return k;
+}
+function drawFilter(rows){
+  var el = $('fbar'); if(!el) return;
+  var counts = {}; rows.forEach(function(r){ keysOf(r).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; }); });
+  var opts = {placeholder: 'Search our P.O., customer or your sales order', statuses: STATUSES, counts: counts};
+  el.innerHTML = GidcFilter.html(F, opts);
+  GidcFilter.wire(el, F, opts, function(){ drawDoors(rows); });
+}
+function drawDoors(all){
+  var rows = all.filter(function(r){ return GidcFilter.match(F, {text: [r.po, r.sales_order, statusOf(r).why, r.shipping], keys: keysOf(r)}); });
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
+  if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No orders match. Press Clear to see them all.</div></div>'; return; }
   $('list').innerHTML = '<div class="card"><div class="tw"><table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date (At Our Shop)</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>' +
     rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
