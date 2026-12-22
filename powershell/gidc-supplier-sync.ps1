@@ -382,6 +382,8 @@ function Write-Moves($moves) {
     try {
       $kind = if ([string]$m.kind -eq "gdl") { "gdl" } else { "doors" }
       $map = if ($kind -eq "gdl") { $GDL_DETAIL } else { $DETAIL }
+      # GDL: only the Delivery Date, ever (Andrew 22 Dec); anything else refuses the whole move
+      if ($kind -eq "gdl") { foreach ($pn in @($m.dates.PSObject.Properties | ForEach-Object { $_.Name })) { if ($pn -ne "arrival") { throw "A GDL move may only carry the Delivery Date, not $pn" } } }
       $want = [ordered]@{}
       foreach ($k in $map.Keys) {
         $v = $m.dates.$k

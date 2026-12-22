@@ -386,6 +386,19 @@ const APPS = [
     badge: 'sup_waiting_count'
   },
   {
+    /* Concept SGA (GDL) orders, Andrew 22 Dec: the Elmira door page for GDL
+       lines. Need By = 5 working days before install, else the Paint Date,
+       else typed. Only the GDL Delivery Date goes into Access, after an
+       admin approves. sql/supplier-gdl.sql. */
+    name: 'Concept SGA GDL Orders',
+    group: 'Production',
+    desc: 'GDL orders sent to Concept SGA: delivery dates against the Need By date, SGA dates, confirmations and shipping, new dates waiting for an admin.',
+    url:  './supplier/gdl.html',
+    icon: 'list',
+    who:  ['admin', 'manufacturing'],
+    badge: 'sup_gdl_waiting_count'
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',

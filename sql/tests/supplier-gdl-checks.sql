@@ -93,3 +93,8 @@ reset role;
 select case when (select arrival from sup_access where kind = 'gdl' and order_no = '5176') = current_date + 10
              and (select arrival from sup_access where kind = 'doors' and order_no = '5176') is distinct from current_date + 10
   then 'PASS written: the GDL row shows the new date, a door row of the same order number is untouched' else 'FAIL move done' end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select sup_enter_date('GUMA 36', '610803', current_date + 25, null, null, null, 'gdl');
+select case when sup_gdl_waiting_count() = 1 then 'PASS the GDL tile counts GDL dates waiting' else 'FAIL gdl count ' || sup_gdl_waiting_count() end;
+reset role;

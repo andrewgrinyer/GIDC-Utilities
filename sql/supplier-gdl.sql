@@ -122,3 +122,12 @@ do $$ begin
   begin execute 'grant execute on function public.sup_gdl_link(jsonb) to service_role';
   exception when undefined_object then null; end;
 end $$;
+
+-- the red count on the Concept SGA GDL Orders tile: GDL dates waiting for an admin
+create or replace function public.sup_gdl_waiting_count()
+returns integer language sql stable security definer set search_path = public as $$
+  select case when public.can_use_supplier_orders() then
+    (select count(*)::int from sup_dates d join sup_orders o on o.id = d.sup_order where d.status = 'pending' and o.kind = 'gdl') else 0 end;
+$$;
+revoke all on function public.sup_gdl_waiting_count() from public, anon;
+grant execute on function public.sup_gdl_waiting_count() to authenticated;
