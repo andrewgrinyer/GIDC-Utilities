@@ -10,7 +10,7 @@ function Rows($sql) { $rs = New-Object -ComObject ADODB.Recordset; $rs.Open($sql
 $types = @{}; foreach ($r in (Rows "select DoorTypeID, DoorType from def_DoorTypes")) { $types["$($r.DoorTypeID)"] = $r.DoorType }
 $ht = @{}; foreach ($r in (Rows "select DoorHandleTypeID, DoorHandleType from def_DoorHandleTypes")) { $ht["$($r.DoorHandleTypeID)"] = $r.DoorHandleType }
 foreach ($no in $Orders.Split(',')) {
-  $o = Rows "select o.OrderID, o.OrderNo, o.EstimateID, e.LastName from Orders o left join Estimates e on e.EstimateID = o.EstimateID where o.OrderNo = $no"
+  $o = @(Rows "select o.OrderID, o.OrderNo, o.EstimateID, e.LastName from Orders o left join Estimates e on e.EstimateID = o.EstimateID where o.OrderNo = $no")
   if (-not $o) { "== $no not found"; continue }
   $o = $o[0]; "== order $no $($o.LastName)"
   foreach ($d in (Rows "select t.ProductTypeDetailName as N, d.ProductTypeDetailValue_Checkbox as C, d.ProductTypeDetailValue_Text as T, p.ProductTypeID as P from (ProductsSelectedDetails d inner join ProductsSelected p on p.ProductSelectedID = d.ProductSelectedID) inner join def_ProductTypeDetails t on t.ProductTypeDetailID = d.ProductTypeDetailID where p.EstimateID = $($o.EstimateID) and d.ProductTypeDetailValue_Checkbox is not null")) {
