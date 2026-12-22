@@ -104,12 +104,28 @@ create table if not exists public.sup_settings (
 );
 comment on table public.sup_settings is
   'Per vendor. date_kind: is the supplier''s date the day the doors leave them (ship) or arrive here (arrival). Arrival = ship + transit_days. Needed by = cut date less need_days WORKING days. Andrew 22 Dec 2026: Elmira''s dates are the day the doors arrive at the shop; the doors are wanted 1 day before the cut date.';
-insert into public.sup_settings (vendor) values ('Elmira') on conflict (vendor) do nothing;
+insert into public.sup_settings (vendor) values ('Elmira') on conflict do nothing;
+-- One row per vendor AND kind of order (22 Dec 2026, handles and GDL join
+-- the doors): doors, handles, gdl. Each row keeps its own date rule.
+alter table public.sup_settings add column if not exists kind text not null default 'doors';
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'sup_settings_pkey' and conrelid = 'public.sup_settings'::regclass and array_length(conkey, 1) = 1) then
+    alter table public.sup_settings drop constraint sup_settings_pkey;
+    alter table public.sup_settings add constraint sup_settings_pkey primary key (vendor, kind);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'sup_settings_kind_ok') then
+    alter table public.sup_settings add constraint sup_settings_kind_ok check (kind in ('doors','handles','gdl'));
+  end if;
+end $$;
 -- The login's Supplier Company (profiles.supplier_name) must equal this
 -- company name, ignoring case and spaces; never part of a name, so another
 -- company can never open Elmira's orders. Andrew 22 Dec: "Elmira Door and Trim".
 alter table public.sup_settings add column if not exists company text;
 update public.sup_settings set company = 'Elmira Door and Trim' where vendor = 'Elmira' and company is null;
+-- Handles (Andrew 22 Dec): split between Cedar Shoppe and Elmira, chosen
+-- order by order on the staff page (sup_choice), never by handle type.
+insert into public.sup_settings (vendor, kind, company) values ('Elmira', 'handles', 'Elmira Door and Trim'), ('Cedar Shoppe', 'handles', 'Cedar Shoppe')
+  on conflict do nothing;
 alter table public.sup_settings enable row level security;
 drop policy if exists sup_settings_read on public.sup_settings;
 create policy sup_settings_read on public.sup_settings for select to authenticated using (public.can_use_supplier_orders());
@@ -137,6 +153,13 @@ returns boolean language sql stable security definer set search_path = public as
   select public.my_supplier() is not null;
 $$;
 
+-- the kinds of order (doors, handles, gdl) the caller's vendor is set up for
+create or replace function public.my_supplier_kinds()
+returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(kind order by case kind when 'doors' then 1 when 'handles' then 2 else 3 end), '{}')
+    from public.sup_settings where vendor = public.my_supplier();
+$$;
+
 -- ---------- Access door orders (server only writes) ---------------------
 create table if not exists public.sup_access (
   order_no      text primary key,
@@ -157,6 +180,18 @@ create table if not exists public.sup_access (
   seen_at       timestamptz not null default now()
 );
 create index if not exists sup_access_po on public.sup_access (po);
+-- kind of order and the vendor it went to (22 Dec 2026). Doors: the doors
+-- vendor (Elmira). Handles: the vendor chosen on the staff page, null until
+-- chosen, and a null vendor is seen by no supplier.
+alter table public.sup_access add column if not exists kind text not null default 'doors';
+alter table public.sup_access add column if not exists vendor text;
+update public.sup_access set vendor = 'Elmira' where kind = 'doors' and vendor is null;
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'sup_access_pkey' and conrelid = 'public.sup_access'::regclass and array_length(conkey, 1) = 1) then
+    alter table public.sup_access drop constraint sup_access_pkey;
+    alter table public.sup_access add constraint sup_access_pkey primary key (kind, order_no);
+  end if;
+end $$;
 alter table public.sup_access enable row level security;
 drop policy if exists sup_access_read on public.sup_access;
 create policy sup_access_read on public.sup_access for select to authenticated using (public.can_use_supplier_orders());
@@ -180,6 +215,13 @@ create table if not exists public.sup_initial (
   pack        date,
   captured_at timestamptz not null default now()
 );
+alter table public.sup_initial add column if not exists kind text not null default 'doors';
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'sup_initial_pkey' and conrelid = 'public.sup_initial'::regclass and array_length(conkey, 1) = 1) then
+    alter table public.sup_initial drop constraint sup_initial_pkey;
+    alter table public.sup_initial add constraint sup_initial_pkey primary key (kind, order_no);
+  end if;
+end $$;
 alter table public.sup_initial enable row level security;
 drop policy if exists sup_initial_read on public.sup_initial;
 create policy sup_initial_read on public.sup_initial for select to authenticated using (public.can_use_supplier_orders());
@@ -198,7 +240,11 @@ create table if not exists public.sup_orders (
   created_at    timestamptz not null default now(),
   created_by    text
 );
-create unique index if not exists sup_orders_so on public.sup_orders (vendor, sales_order) where sales_order is not null;
+-- the kind of order this sales order is for (doors, handles, gdl): Elmira can
+-- hold a door order and a handle order on the same P.O.
+alter table public.sup_orders add column if not exists kind text not null default 'doors';
+drop index if exists public.sup_orders_so;
+create unique index if not exists sup_orders_so_kind on public.sup_orders (vendor, kind, sales_order) where sales_order is not null;
 create index if not exists sup_orders_po on public.sup_orders (vendor, upper(po));
 -- Ready To Ship button (Andrew 22 Dec): who pressed it and when
 alter table public.sup_orders add column if not exists ready_at timestamptz;
@@ -297,14 +343,32 @@ returns text language sql stable security definer set search_path = public as $$
               when public.my_supplier() is not null then 'supplier' end;
 $$;
 
--- a supplier may only touch an order that is theirs AND sent to them
-create or replace function public.sup_po_is_sent(p_po text)
+-- a supplier may only touch an order that is theirs AND sent to them: the
+-- Access order of that kind went to the caller's vendor, and the vendor is
+-- set up for that kind. Order Supplies P.O.s count under doors (their tab).
+drop function if exists public.sup_po_is_sent(text);
+create or replace function public.sup_po_is_sent(p_po text, p_kind text default 'doors')
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.sup_access a where upper(a.po) = upper(btrim(p_po)) and a.sent)
-      or exists (select 1 from public.supply_orders s
+  select public.my_supplier() is not null and (
+         exists (select 1 from public.sup_access a
+                  where a.kind = coalesce(p_kind, 'doors') and upper(a.po) = upper(btrim(p_po)) and a.sent
+                    and a.vendor = public.my_supplier()
+                    and exists (select 1 from public.sup_settings v where v.vendor = a.vendor and v.kind = a.kind))
+      or (coalesce(p_kind, 'doors') = 'doors' and exists (select 1 from public.supply_orders s
                   where upper(s.po_no) = upper(btrim(p_po)) and s.status <> 'cancelled'
-                    and lower(coalesce(s.supplier_name, '')) like lower(coalesce(public.my_supplier(), '-')) || '%');
+                    and lower(coalesce(s.supplier_name, '')) like lower(public.my_supplier()) || '%')));
 $$;
+
+-- the vendor a staff entry belongs to: the vendor the Access order of that
+-- kind went to, else the only vendor set up for that kind (doors: Elmira)
+create or replace function public.sup_vendor_for(p_kind text, p_po text)
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce(
+    (select a.vendor from public.sup_access a where a.kind = coalesce(p_kind, 'doors') and upper(a.po) = upper(btrim(p_po)) and a.vendor is not null
+      order by a.received, a.order_no desc limit 1),
+    (select min(v.vendor) from public.sup_settings v where v.kind = coalesce(p_kind, 'doors') having count(distinct v.vendor) = 1));
+$$;
+revoke all on function public.sup_vendor_for(text, text) from public, anon, authenticated;
 
 -- the Order Supplies orders a vendor has: open, or received in the last 30 days
 create or replace function public.sup_supply_rows(p_vendor text)
@@ -321,16 +385,20 @@ returns jsonb language sql stable security definer set search_path = public as $
      and (s.status = 'requested' or (s.status = 'received' and s.received_on > current_date - 30));
 $$;
 revoke all on function public.sup_supply_rows(text) from public, anon, authenticated;
-revoke all on function public.sup_po_is_sent(text) from public, anon;
+revoke all on function public.sup_po_is_sent(text, text) from public, anon;
 
 -- find or make the sales order row a date or confirmation belongs to
-create or replace function public.sup_order_for(p_vendor text, p_po text, p_sales_order text, p_source text)
+drop function if exists public.sup_order_for(text, text, text, text);
+create or replace function public.sup_order_for(p_vendor text, p_po text, p_sales_order text, p_source text, p_kind text default 'doors')
 returns bigint language plpgsql security definer set search_path = public as $$
 declare v_id bigint; so text := nullif(btrim(coalesce(p_sales_order, '')), ''); v_po text := upper(btrim(coalesce(p_po, '')));
+        k text := coalesce(p_kind, 'doors');
 begin
   if v_po = '' then raise exception 'A P.O. is needed'; end if;
+  if p_vendor is null then raise exception 'Choose the supplier for this order first'; end if;
+  if not exists (select 1 from sup_settings where vendor = p_vendor and kind = k) then raise exception '% is not set up for %', p_vendor, k; end if;
   if so is not null then
-    select id into v_id from sup_orders where vendor = p_vendor and sales_order = so;
+    select id into v_id from sup_orders where vendor = p_vendor and kind = k and sales_order = so;
     if v_id is not null then
       if upper(btrim((select o.po from sup_orders o where o.id = v_id))) <> v_po then
         raise exception 'Sales Order % is already on another P.O.', so;
@@ -338,62 +406,75 @@ begin
       return v_id;
     end if;
     -- an order row with this P.O. and no sales order yet takes the number
-    select id into v_id from sup_orders where vendor = p_vendor and upper(sup_orders.po) = v_po and sales_order is null order by id limit 1;
+    select id into v_id from sup_orders where vendor = p_vendor and kind = k and upper(sup_orders.po) = v_po and sales_order is null order by id limit 1;
     if v_id is not null then update sup_orders set sales_order = so where id = v_id; return v_id; end if;
   else
-    select id into v_id from sup_orders where vendor = p_vendor and upper(sup_orders.po) = v_po order by (sales_order is null) desc, id limit 1;
+    select id into v_id from sup_orders where vendor = p_vendor and kind = k and upper(sup_orders.po) = v_po order by (sales_order is null) desc, id limit 1;
     if v_id is not null then return v_id; end if;
   end if;
-  insert into sup_orders (vendor, po, sales_order, source, created_by)
-  values (p_vendor, v_po, so, p_source, public.sup_who()) returning id into v_id;
+  insert into sup_orders (vendor, kind, po, sales_order, source, created_by)
+  values (p_vendor, k, v_po, so, p_source, public.sup_who()) returning id into v_id;
   return v_id;
 end $$;
-revoke all on function public.sup_order_for(text, text, text, text) from public, anon, authenticated;
+revoke all on function public.sup_order_for(text, text, text, text, text) from public, anon, authenticated;
 
 -- ---------- server: Access door orders in ---------------------------------
-create or replace function public.sup_access_load(p_orders jsonb)
+-- p_kind: which kind of order the list holds (doors from the door sync; gdl
+-- from the GDL part of it). Only rows of that kind are replaced. A row's
+-- vendor is o.vendor, else the only vendor set up for that kind.
+drop function if exists public.sup_access_load(jsonb);
+create or replace function public.sup_access_load(p_orders jsonb, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare n integer;
+declare n integer; k text := coalesce(p_kind, 'doors');
 begin
+  if k not in ('doors','gdl') then raise exception 'Unknown kind %', k; end if;   -- handles come from Ordered Items (sup_handles_refresh)
   if p_orders is null then
-    update sup_state set last_seen = now() where id = 1;
+    if k = 'doors' then update sup_state set last_seen = now() where id = 1; end if;
     return jsonb_build_object('ok', true, 'heartbeat', true);
   end if;
   if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
-  delete from sup_access where true;   -- Supabase refuses a DELETE with no WHERE (pg_safeupdate)
-  insert into sup_access (order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
-  select o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
+  delete from sup_access where kind = k;
+  insert into sup_access (kind, vendor, order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
+  select k, coalesce(nullif(btrim(o->>'vendor'), ''), public.sup_vendor_for(k, '')), o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
          coalesce((o->>'sent')::boolean, false), coalesce((o->>'received')::boolean, false),
          nullif(o->>'sales_date', '')::date, nullif(o->>'arrival', '')::date, nullif(o->>'cut', '')::date,
          nullif(o->>'prime', '')::date, nullif(o->>'paint', '')::date, nullif(o->>'pack', '')::date, nullif(o->>'install', '')::date,
-         -- GDL lines (product type 2 or 3) never count (Andrew 22 Dec), whatever the server sends
-         case when exists (select 1 from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where l->>'pt' in ('2', '3'))
+         -- on a door list GDL lines (product type 2 or 3) never count (Andrew 22 Dec), whatever the server sends
+         case when k <> 'doors' then coalesce((o->>'doors')::int, 0)
+              when exists (select 1 from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where l->>'pt' in ('2', '3'))
               then (select coalesce(sum(coalesce((l->>'qty')::int, 0)), 0) from jsonb_array_elements(o->'lines') l where coalesce(l->>'pt', '') not in ('2', '3'))
               else coalesce((o->>'doors')::int, 0) end,
-         coalesce((select jsonb_agg(l) from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where coalesce(l->>'pt', '') not in ('2', '3')), '[]'::jsonb), now()
+         coalesce((select jsonb_agg(l) from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where k <> 'doors' or coalesce(l->>'pt', '') not in ('2', '3')), '[]'::jsonb), now()
     from jsonb_array_elements(p_orders) o
    where coalesce(o->>'order_no', '') <> '' and coalesce(btrim(o->>'po'), '') <> ''
-     -- an order with only GDL doors is not an Elmira order: it never appears
-     and not (jsonb_array_length(coalesce(o->'lines', '[]'::jsonb)) > 0
+     -- an order with only GDL doors is not an Elmira door order: it never appears on the door list
+     and not (k = 'doors' and jsonb_array_length(coalesce(o->'lines', '[]'::jsonb)) > 0
               and not exists (select 1 from jsonb_array_elements(o->'lines') l where coalesce(l->>'pt', '') not in ('2', '3')))
-  on conflict (order_no) do nothing;
+  on conflict (kind, order_no) do nothing;
   get diagnostics n = row_count;
-  -- the original plan, the first time an order is seen with dates
-  insert into sup_initial (order_no, arrival, cut, prime, paint, pack)
-  select order_no, arrival, cut, prime, paint, pack from sup_access
-   where arrival is not null or cut is not null
-  on conflict (order_no) do nothing;
-  -- a date the first load did not have (cut date typed later) fills in once
+  perform public.sup_initial_fill(k);
+  if k = 'doors' then update sup_state set loaded_at = now(), last_seen = now(), orders = n where id = 1; end if;
+  return jsonb_build_object('loaded', n);
+end $$;
+revoke all on function public.sup_access_load(jsonb, text) from public, anon, authenticated;
+
+-- the original plan, the first time an order of a kind is seen with dates;
+-- a date the first load did not have (cut date typed later) fills in once
+create or replace function public.sup_initial_fill(p_kind text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  insert into sup_initial (kind, order_no, arrival, cut, prime, paint, pack)
+  select kind, order_no, arrival, cut, prime, paint, pack from sup_access
+   where kind = p_kind and (arrival is not null or cut is not null or pack is not null)
+  on conflict (kind, order_no) do nothing;
   update sup_initial i set arrival = coalesce(i.arrival, a.arrival), cut = coalesce(i.cut, a.cut), prime = coalesce(i.prime, a.prime),
                            paint = coalesce(i.paint, a.paint), pack = coalesce(i.pack, a.pack)
     from sup_access a
-   where a.order_no = i.order_no
+   where a.kind = p_kind and i.kind = a.kind and a.order_no = i.order_no
      and ((i.arrival is null and a.arrival is not null) or (i.cut is null and a.cut is not null) or (i.prime is null and a.prime is not null)
           or (i.paint is null and a.paint is not null) or (i.pack is null and a.pack is not null));
-  update sup_state set loaded_at = now(), last_seen = now(), orders = n where id = 1;
-  return jsonb_build_object('loaded', n);
 end $$;
-revoke all on function public.sup_access_load(jsonb) from public, anon, authenticated;
+revoke all on function public.sup_initial_fill(text) from public, anon, authenticated;
 
 -- ---------- server: moves to write into Access ----------------------------
 create or replace function public.sup_moves_queued()
@@ -418,7 +499,7 @@ begin
                             prime = coalesce(nullif(m.dates->>'prime', '')::date, a.prime),
                             paint = coalesce(nullif(m.dates->>'paint', '')::date, a.paint),
                             pack = coalesce(nullif(m.dates->>'pack', '')::date, a.pack)
-      from sup_moves m where m.id = p_id and a.order_no = m.order_no;
+      from sup_moves m where m.id = p_id and a.kind = 'doors' and a.order_no = m.order_no;
   end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -429,18 +510,19 @@ revoke all on function public.sup_move_done(bigint, boolean, jsonb, text) from p
 -- (Andrew 22 Dec: only Grinyer admins confirm). An admin's own entry also
 -- waits until they press Approve on it, so the move screen is never skipped.
 drop function if exists public.sup_enter_date(text, text, date, text, text, text);
+drop function if exists public.sup_enter_date(text, text, date, text, text, text, text);
 create or replace function public.sup_enter_date(p_po text, p_sales_order text, p_date date, p_text text default null,
-                                                 p_note text default null, p_shipping text default null)
+                                                 p_note text default null, p_shipping text default null, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare r text := public.sup_role(); v text; oid bigint; did bigint; t text := nullif(btrim(coalesce(p_text, '')), '');
+declare r text := public.sup_role(); v text; oid bigint; did bigint; t text := nullif(btrim(coalesce(p_text, '')), ''); k text := coalesce(p_kind, 'doors');
 begin
   if r is null then raise exception 'Not allowed'; end if;
-  v := case when r = 'supplier' then public.my_supplier() else 'Elmira' end;
-  if r = 'supplier' and not public.sup_po_is_sent(p_po) then raise exception 'That P.O. is not one of your orders'; end if;
+  v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
+  if r = 'supplier' and not public.sup_po_is_sent(p_po, k) then raise exception 'That P.O. is not one of your orders'; end if;
   if p_date is null and t is null and nullif(btrim(coalesce(p_shipping, '')), '') is null then raise exception 'Enter a date'; end if;
   if t is not null and t not in ('In Stock','TBD') then raise exception 'Use a date, In Stock or TBD'; end if;
   if p_date is not null and (p_date < current_date - 400 or p_date > current_date + 400) then raise exception 'That date looks wrong'; end if;
-  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end);
+  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end, k);
   if nullif(btrim(coalesce(p_shipping, '')), '') is not null then
     update sup_orders set shipping = left(btrim(p_shipping), 40) where id = oid;
   end if;
@@ -461,20 +543,21 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'sup_order', oid, 'date_id', did);
 end $$;
-revoke all on function public.sup_enter_date(text, text, date, text, text, text) from public, anon;
-grant execute on function public.sup_enter_date(text, text, date, text, text, text) to authenticated;
+revoke all on function public.sup_enter_date(text, text, date, text, text, text, text) from public, anon;
+grant execute on function public.sup_enter_date(text, text, date, text, text, text, text) to authenticated;
 
 -- The supplier's Ready To Ship button (Andrew 22 Dec). One press marks the
 -- order, with who and when; pressing Undo takes it back. No date changes and
 -- nothing goes near Access, so no admin okay is needed.
-create or replace function public.sup_ready_to_ship(p_po text, p_sales_order text, p_ready boolean)
+drop function if exists public.sup_ready_to_ship(text, text, boolean);
+create or replace function public.sup_ready_to_ship(p_po text, p_sales_order text, p_ready boolean, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare r text := public.sup_role(); v text; oid bigint; last2 date[];
+declare r text := public.sup_role(); v text; oid bigint; last2 date[]; k text := coalesce(p_kind, 'doors');
 begin
   if r is null then raise exception 'Not allowed'; end if;
-  v := case when r = 'supplier' then public.my_supplier() else 'Elmira' end;
-  if r = 'supplier' and not public.sup_po_is_sent(p_po) then raise exception 'That P.O. is not one of your orders'; end if;
-  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end);
+  v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
+  if r = 'supplier' and not public.sup_po_is_sent(p_po, k) then raise exception 'That P.O. is not one of your orders'; end if;
+  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end, k);
   if p_ready then
     update sup_orders set shipping = 'Ready To Ship', ready_at = now(), ready_name = public.sup_who() where id = oid;
   else
@@ -488,8 +571,8 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'sup_order', oid);
 end $$;
-revoke all on function public.sup_ready_to_ship(text, text, boolean) from public, anon;
-grant execute on function public.sup_ready_to_ship(text, text, boolean) to authenticated;
+revoke all on function public.sup_ready_to_ship(text, text, boolean, text) from public, anon;
+grant execute on function public.sup_ready_to_ship(text, text, boolean, text) to authenticated;
 
 -- ---------- admin: approve or turn down -----------------------------------
 -- p_dates: the dates to write into Access, only the ticked ones, e.g.
@@ -521,7 +604,8 @@ begin
   end if;
   if clean <> '{}'::jsonb then
     select * into o from sup_orders where id = d.sup_order;
-    select * into a from sup_access where upper(po) = upper(o.po) order by received, order_no desc limit 1;
+    if o.kind <> 'doors' then raise exception 'Only door dates go into Access. Approve this date without moving any Access date.'; end if;
+    select * into a from sup_access where kind = 'doors' and upper(po) = upper(o.po) order by received, order_no desc limit 1;
     if a.order_no is null then raise exception 'No Access order has the P.O. %', o.po; end if;
     if exists (select 1 from sup_moves where order_no = a.order_no and status = 'queued') then
       raise exception 'Order % already has dates waiting to go into Access. Wait a minute and try again.', a.order_no;
@@ -550,16 +634,17 @@ revoke all on function public.sup_move_cancel(bigint) from public, anon;
 grant execute on function public.sup_move_cancel(bigint) to authenticated;
 
 -- ---------- a confirmation was dropped -------------------------------------
+drop function if exists public.sup_add_confirmation(text, text, text, text, jsonb, jsonb);
 create or replace function public.sup_add_confirmation(p_po text, p_sales_order text, p_path text, p_file_name text,
-                                                       p_read jsonb, p_result jsonb)
+                                                       p_read jsonb, p_result jsonb, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare r text := public.sup_role(); v text; oid bigint; cid bigint;
+declare r text := public.sup_role(); v text; oid bigint; cid bigint; k text := coalesce(p_kind, 'doors');
 begin
   if r is null then raise exception 'Not allowed'; end if;
-  v := case when r = 'supplier' then public.my_supplier() else 'Elmira' end;
-  if r = 'supplier' and not public.sup_po_is_sent(p_po) then raise exception 'That P.O. is not one of your orders'; end if;
-  if p_path is not null and split_part(p_path, '/', 1) <> lower(v) then raise exception 'Wrong folder'; end if;
-  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end);
+  v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
+  if r = 'supplier' and not public.sup_po_is_sent(p_po, k) then raise exception 'That P.O. is not one of your orders'; end if;
+  if p_path is not null and split_part(p_path, '/', 1) <> lower(coalesce(v, '-')) then raise exception 'Wrong folder'; end if;
+  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end, k);
   if p_read ? 'date_ordered' and nullif(p_read->>'date_ordered', '') is not null then
     update sup_orders set date_ordered = coalesce(date_ordered, (p_read->>'date_ordered')::date) where id = oid;
   end if;
@@ -568,8 +653,8 @@ begin
   returning id into cid;
   return jsonb_build_object('ok', true, 'sup_order', oid, 'confirmation', cid);
 end $$;
-revoke all on function public.sup_add_confirmation(text, text, text, text, jsonb, jsonb) from public, anon;
-grant execute on function public.sup_add_confirmation(text, text, text, text, jsonb, jsonb) to authenticated;
+revoke all on function public.sup_add_confirmation(text, text, text, text, jsonb, jsonb, text) from public, anon;
+grant execute on function public.sup_add_confirmation(text, text, text, text, jsonb, jsonb, text) to authenticated;
 
 -- ---------- admin: load Andrew's Order Updates sheet -----------------------
 -- rows: [{sales_order, date_ordered, po, confirmed (date or "In Stock"/"TBD"),
@@ -583,7 +668,7 @@ begin
   if not public.can_approve_supplier_dates() then raise exception 'Only an admin can load the sheet'; end if;
   for x in select * from jsonb_array_elements(p_rows) loop
     if coalesce(btrim(x->>'sales_order'), '') = '' or coalesce(btrim(x->>'po'), '') = '' then skipped := skipped + 1; continue; end if;
-    if exists (select 1 from sup_orders where vendor = 'Elmira' and sales_order = btrim(x->>'sales_order')) then skipped := skipped + 1; continue; end if;
+    if exists (select 1 from sup_orders where vendor = 'Elmira' and kind = 'doors' and sales_order = btrim(x->>'sales_order')) then skipped := skipped + 1; continue; end if;
     insert into sup_orders (vendor, po, sales_order, date_ordered, initial_want, shipping, source, created_by)
     values ('Elmira', upper(btrim(x->>'po')), btrim(x->>'sales_order'), nullif(x->>'date_ordered', '')::date,
             case when coalesce(x->>'want', '') ~ '^\d{4}-\d\d-\d\d$' then (x->>'want')::date end,
@@ -607,16 +692,18 @@ revoke all on function public.sup_load_sheet(jsonb) from public, anon;
 grant execute on function public.sup_load_sheet(jsonb) to authenticated;
 
 -- ---------- admin / staff: settings ----------------------------------------
-create or replace function public.sup_save_settings(p_vendor text, p_date_kind text, p_transit integer, p_need integer)
+drop function if exists public.sup_save_settings(text, text, integer, integer);
+create or replace function public.sup_save_settings(p_vendor text, p_date_kind text, p_transit integer, p_need integer, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   if not public.can_approve_supplier_dates() then raise exception 'Only an admin can change this'; end if;
-  update sup_settings set date_kind = p_date_kind, transit_days = p_transit, need_days = p_need, updated_at = now() where vendor = p_vendor;
+  update sup_settings set date_kind = p_date_kind, transit_days = p_transit, need_days = p_need, updated_at = now()
+   where vendor = p_vendor and kind = coalesce(p_kind, 'doors');
   if not found then raise exception 'No such supplier'; end if;
   return jsonb_build_object('ok', true);
 end $$;
-revoke all on function public.sup_save_settings(text, text, integer, integer) from public, anon;
-grant execute on function public.sup_save_settings(text, text, integer, integer) to authenticated;
+revoke all on function public.sup_save_settings(text, text, integer, integer, text) from public, anon;
+grant execute on function public.sup_save_settings(text, text, integer, integer, text) to authenticated;
 
 -- ---------- the staff page ---------------------------------------------------
 -- The dealer portal order for each Access order, matched by the Access link
@@ -643,30 +730,35 @@ begin
 end $$;
 revoke all on function public.sup_portal_links() from public, anon, authenticated;
 
-create or replace function public.sup_staff_list()
+-- p_kind: doors (default, what the live door page asks for), handles or gdl.
+-- Handles add 'choices' (the vendor chosen for each order) and 'vendors'.
+drop function if exists public.sup_staff_list();
+create or replace function public.sup_staff_list(p_kind text default 'doors')
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare out jsonb;
+declare out jsonb; k text := coalesce(p_kind, 'doors');
 begin
   if not public.can_use_supplier_orders() then raise exception 'Not allowed'; end if;
   select jsonb_build_object(
     'role', public.sup_role(),
-    'state', (select to_jsonb(s) from sup_state s where id = 1),
-    'settings', (select coalesce(jsonb_agg(to_jsonb(v)), '[]'::jsonb) from sup_settings v),
+    'kind', k,
+    'state', case when k = 'handles' then (select to_jsonb(s) from ordered_state s where id = 1) else (select to_jsonb(s) from sup_state s where id = 1) end,
+    'settings', (select coalesce(jsonb_agg(to_jsonb(v) order by v.vendor), '[]'::jsonb) from sup_settings v where v.kind = k),
     'access', (select coalesce(jsonb_agg(to_jsonb(a) || jsonb_build_object('initial', to_jsonb(i))), '[]'::jsonb)
-                 from sup_access a left join sup_initial i on i.order_no = a.order_no),
-    'orders', (select coalesce(jsonb_agg(to_jsonb(o)), '[]'::jsonb) from sup_orders o where not o.hidden),
-    'dates', (select coalesce(jsonb_agg(to_jsonb(d) order by d.entered_at, d.id), '[]'::jsonb) from sup_dates d),
-    'confirmations', (select coalesce(jsonb_agg(to_jsonb(c) order by c.uploaded_at), '[]'::jsonb) from sup_confirmations c),
-    'shipments', (select coalesce(jsonb_agg(to_jsonb(x) order by x.entered_at), '[]'::jsonb) from sup_shipments x where x.undone_at is null),
+                 from sup_access a left join sup_initial i on i.kind = a.kind and i.order_no = a.order_no where a.kind = k),
+    'orders', (select coalesce(jsonb_agg(to_jsonb(o)), '[]'::jsonb) from sup_orders o where o.kind = k and not o.hidden),
+    'dates', (select coalesce(jsonb_agg(to_jsonb(d) order by d.entered_at, d.id), '[]'::jsonb) from sup_dates d join sup_orders o on o.id = d.sup_order where o.kind = k),
+    'confirmations', (select coalesce(jsonb_agg(to_jsonb(c) order by c.uploaded_at), '[]'::jsonb) from sup_confirmations c join sup_orders o on o.id = c.sup_order where o.kind = k),
+    'shipments', (select coalesce(jsonb_agg(to_jsonb(x) order by x.entered_at), '[]'::jsonb) from sup_shipments x join sup_orders o on o.id = x.sup_order where o.kind = k and x.undone_at is null),
     'moves', (select coalesce(jsonb_agg(to_jsonb(m) order by m.id), '[]'::jsonb) from sup_moves m
-               where m.status = 'queued' or m.requested_at > now() - interval '30 days'),
-    'supplies', public.sup_supply_rows('Elmira'),
+               where k = 'doors' and (m.status = 'queued' or m.requested_at > now() - interval '30 days')),
+    'supplies', case when k = 'doors' then public.sup_supply_rows('Elmira') else '[]'::jsonb end,
+    'choices', (select coalesce(jsonb_agg(to_jsonb(c) order by c.order_no), '[]'::jsonb) from sup_choice c where c.kind = k),
     'portal', public.sup_portal_links()
   ) into out;
   return out;
 end $$;
-revoke all on function public.sup_staff_list() from public, anon;
-grant execute on function public.sup_staff_list() to authenticated;
+revoke all on function public.sup_staff_list(text) from public, anon;
+grant execute on function public.sup_staff_list(text) to authenticated;
 
 -- ---------- shipments (Andrew 22 Dec) -----------------------------------------
 -- The supplier marks an order Shipped, or Partial Shipped with how many of
@@ -701,15 +793,16 @@ returns text language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.sup_shipping_from_dates(bigint) from public, anon, authenticated;
 
-create or replace function public.sup_ship(p_po text, p_sales_order text, p_lines jsonb default null, p_back_date date default null)
+drop function if exists public.sup_ship(text, text, jsonb, date);
+create or replace function public.sup_ship(p_po text, p_sales_order text, p_lines jsonb default null, p_back_date date default null, p_kind text default 'doors')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare r text := public.sup_role(); v text; oid bigint; sid bigint; total int; n int; part boolean;
+declare r text := public.sup_role(); v text; oid bigint; sid bigint; total int; n int; part boolean; k text := coalesce(p_kind, 'doors');
 begin
   if r is null then raise exception 'Not allowed'; end if;
-  v := case when r = 'supplier' then public.my_supplier() else 'Elmira' end;
-  if r = 'supplier' and not public.sup_po_is_sent(p_po) then raise exception 'That P.O. is not one of your orders'; end if;
+  v := case when r = 'supplier' then public.my_supplier() else public.sup_vendor_for(k, p_po) end;
+  if r = 'supplier' and not public.sup_po_is_sent(p_po, k) then raise exception 'That P.O. is not one of your orders'; end if;
   part := p_lines is not null and jsonb_typeof(p_lines) = 'array' and jsonb_array_length(p_lines) > 0;
-  select coalesce(sum(a.doors), 0) into total from sup_access a where upper(a.po) = upper(btrim(p_po)) and a.sent;
+  select coalesce(sum(a.doors), 0) into total from sup_access a where a.kind = k and upper(a.po) = upper(btrim(p_po)) and a.sent;
   if part then
     select coalesce(sum(greatest(coalesce((l->>'qty')::int, 0), 0)), 0) into n from jsonb_array_elements(p_lines) l;
     if n <= 0 then raise exception 'Enter how many doors shipped'; end if;
@@ -717,19 +810,19 @@ begin
   else
     n := total;
   end if;
-  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end);
+  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end, k);
   insert into sup_shipments (sup_order, full_order, lines, doors, entered_by, entered_name)
   values (oid, not part, case when part then p_lines else '[]'::jsonb end, n, auth.uid(), public.sup_who())
   returning id into sid;
   update sup_orders set shipping = case when part then 'Partial Shipped' else 'Shipped' end, ready_at = null, ready_name = null where id = oid;
   if part and p_back_date is not null then
     insert into sup_dates (sup_order, value, note, entered_as, entered_by, entered_name)
-    values (oid, p_back_date, 'Back ordered doors', r, auth.uid(), public.sup_who());
+    values (oid, p_back_date, case when k = 'handles' then 'Back ordered handles' else 'Back ordered doors' end, r, auth.uid(), public.sup_who());
   end if;
   return jsonb_build_object('ok', true, 'shipment', sid, 'doors', n);
 end $$;
-revoke all on function public.sup_ship(text, text, jsonb, date) from public, anon;
-grant execute on function public.sup_ship(text, text, jsonb, date) to authenticated;
+revoke all on function public.sup_ship(text, text, jsonb, date, text) from public, anon;
+grant execute on function public.sup_ship(text, text, jsonb, date, text) to authenticated;
 
 create or replace function public.sup_ship_undo(p_id bigint)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -739,7 +832,7 @@ begin
   select * into sh from sup_shipments where id = p_id and undone_at is null;
   if not found then raise exception 'That shipment is not there'; end if;
   select * into o from sup_orders where id = sh.sup_order;
-  if r = 'supplier' and (o.vendor is distinct from public.my_supplier() or not public.sup_po_is_sent(o.po)) then raise exception 'Not allowed'; end if;
+  if r = 'supplier' and (o.vendor is distinct from public.my_supplier() or not public.sup_po_is_sent(o.po, o.kind)) then raise exception 'Not allowed'; end if;
   update sup_shipments set undone_at = now(), undone_name = public.sup_who() where id = p_id;
   update sup_orders set shipping = coalesce(
       (select case when s2.full_order then 'Shipped' else 'Partial Shipped' end from sup_shipments s2
@@ -756,24 +849,51 @@ grant execute on function public.sup_ship_undo(bigint) to authenticated;
 -- them and not yet received, the door lines (style, size, core, quantity),
 -- the want date and their own dates. No Access order number, customer,
 -- price, Grinyer schedule, or orders not sent yet.
-create or replace function public.sup_supplier_list()
+-- what a supplier may see of an order's lines. Doors: style, size, core,
+-- quantity. Handles: type, handle, finish, quantity. Never a status or price.
+create or replace function public.sup_supplier_lines(p_kind text, p_lines jsonb)
+returns jsonb language sql immutable as $$
+  select coalesce(jsonb_agg(case when p_kind = 'handles'
+           then jsonb_build_object('opening', l->>'opening', 'type', l->>'type', 'handle', l->>'handle', 'finish', l->>'finish',
+                                   'qty', l->'qty', 'rec', coalesce((l->>'rec')::boolean, false))
+           else jsonb_build_object('opening', l->>'opening', 'type', l->>'type', 'style', l->>'style',
+                                   'w', l->'w', 'h', l->'h', 'thick', l->>'thick', 'core', l->>'core', 'qty', l->'qty', 'rec', coalesce((l->>'rec')::boolean, false)) end), '[]'::jsonb)
+    from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) l;
+$$;
+revoke all on function public.sup_supplier_lines(text, jsonb) from public, anon, authenticated;
+
+-- the date the supplier is asked for: doors = the first Access Arrival Date;
+-- handles = the first Packaging Date of the order (my reading, 22 Dec, asked)
+create or replace function public.sup_want(p_kind text, p_po text)
+returns date language sql stable security definer set search_path = public as $$
+  select case when p_kind = 'handles' then coalesce(i.pack, i.cut) else i.arrival end
+    from sup_access a join sup_initial i on i.kind = a.kind and i.order_no = a.order_no
+   where a.kind = p_kind and a.po = p_po order by a.order_no desc limit 1;
+$$;
+revoke all on function public.sup_want(text, text) from public, anon, authenticated;
+
+-- p_kind: doors (default), handles or gdl. Only Access orders of that kind
+-- sent to the caller's own vendor, and only kinds the vendor is set up for.
+-- 'kinds' tells the page which tabs to show.
+drop function if exists public.sup_supplier_list();
+create or replace function public.sup_supplier_list(p_kind text default 'doors')
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare v text := public.my_supplier(); out jsonb;
+declare v text := public.my_supplier(); out jsonb; k text := coalesce(p_kind, 'doors');
+        ok boolean;
 begin
   if v is null then raise exception 'Not allowed'; end if;
+  ok := k = any(public.my_supplier_kinds());
   with sent as (
     select a.po, sum(a.doors)::int as doors, bool_and(a.received) as received, min(a.arrival) as arrival,
            (array_agg(a.lines order by a.order_no desc))[1] as lines
-      from sup_access a where a.sent group by a.po
+      from sup_access a where ok and a.kind = k and a.vendor = v and a.sent group by a.po
   ), mine as (
-    select o.* from sup_orders o where o.vendor = v and not o.hidden
+    select o.* from sup_orders o where ok and o.vendor = v and o.kind = k and not o.hidden
   ), rows_ as (
     select m.id, m.sales_order, m.po, m.date_ordered, m.shipping,
-           coalesce(m.initial_want, (select i.arrival from sup_access a join sup_initial i on i.order_no = a.order_no where a.po = m.po order by a.order_no desc limit 1)) as want,
+           coalesce(m.initial_want, public.sup_want(k, m.po)) as want,
            s.doors, coalesce(s.received, false) as received,
-           coalesce((select jsonb_agg(jsonb_build_object('opening', l->>'opening', 'type', l->>'type', 'style', l->>'style',
-                                                         'w', l->'w', 'h', l->'h', 'thick', l->>'thick', 'core', l->>'core', 'qty', l->'qty', 'rec', coalesce((l->>'rec')::boolean, false)))
-                       from jsonb_array_elements(coalesce(s.lines, '[]'::jsonb)) l), '[]'::jsonb) as lines,
+           public.sup_supplier_lines(k, s.lines) as lines,
            coalesce((select jsonb_agg(jsonb_build_object('value', d.value, 'text', d.value_text, 'note', d.note,
                                                          'at', d.entered_at, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id)
                        from sup_dates d where d.sup_order = m.id), '[]'::jsonb) as dates,
@@ -785,16 +905,14 @@ begin
     union all
     -- sent to the supplier, no sales order row yet
     select null, null, s.po, null, null,
-           (select i.arrival from sup_access a join sup_initial i on i.order_no = a.order_no where a.po = s.po order by a.order_no desc limit 1),
+           public.sup_want(k, s.po),
            s.doors, s.received,
-           coalesce((select jsonb_agg(jsonb_build_object('opening', l->>'opening', 'type', l->>'type', 'style', l->>'style',
-                                                         'w', l->'w', 'h', l->'h', 'thick', l->>'thick', 'core', l->>'core', 'qty', l->'qty', 'rec', coalesce((l->>'rec')::boolean, false)))
-                       from jsonb_array_elements(coalesce(s.lines, '[]'::jsonb)) l), '[]'::jsonb),
+           public.sup_supplier_lines(k, s.lines),
            '[]'::jsonb, 0, '[]'::jsonb
       from sent s
      where not s.received and not exists (select 1 from mine m where m.po = s.po)
   )
-  select jsonb_build_object('vendor', v, 'rows', coalesce(jsonb_agg(to_jsonb(r) order by r.date_ordered nulls last, r.sales_order), '[]'::jsonb))
+  select jsonb_build_object('vendor', v, 'kind', k, 'kinds', to_jsonb(public.my_supplier_kinds()), 'rows', coalesce(jsonb_agg(to_jsonb(r) order by r.date_ordered nulls last, r.sales_order), '[]'::jsonb))
     into out from rows_ r where not r.received;
   -- the Supplies tab: their Order Supplies P.O.s, with their own sales order rows and dates
   out := out || jsonb_build_object('supplies', (
@@ -804,12 +922,111 @@ begin
                                             'at', d.entered_at, 'status', d.status, 'decision_note', d.decision_note) order by d.entered_at, d.id), '[]'::jsonb)
                                             from sup_dates d where d.sup_order = o.id),
                                 'confirmations', (select count(*) from sup_confirmations c where c.sup_order = o.id))), '[]'::jsonb)
-                                from sup_orders o where o.vendor = v and not o.hidden and upper(o.po) = x->>'po'))), '[]'::jsonb)
+                                from sup_orders o where o.vendor = v and o.kind = 'doors' and not o.hidden and upper(o.po) = x->>'po'))), '[]'::jsonb)
       from jsonb_array_elements(public.sup_supply_rows(v)) x));
   return out;
 end $$;
-revoke all on function public.sup_supplier_list() from public, anon;
-grant execute on function public.sup_supplier_list() to authenticated;
+revoke all on function public.sup_supplier_list(text) from public, anon;
+grant execute on function public.sup_supplier_list(text) to authenticated;
+
+-- ---------- handles: which vendor each order went to (Andrew 22 Dec) -------
+-- "It's not split by handle type. You'll need to provide a list and we'll
+-- toggle which went each way." One row per Access order and kind; no row,
+-- or a null vendor, = not chosen yet, and no supplier sees the order.
+create table if not exists public.sup_choice (
+  kind        text not null default 'handles',
+  order_no    text not null,
+  vendor      text,
+  chosen_by   uuid,
+  chosen_name text,
+  chosen_at   timestamptz not null default now(),
+  primary key (kind, order_no)
+);
+alter table public.sup_choice enable row level security;
+drop policy if exists sup_choice_read on public.sup_choice;
+create policy sup_choice_read on public.sup_choice for select to authenticated using (public.can_use_supplier_orders());
+
+-- Handle orders from Ordered Items (ordered_lines kind 'hardware', which the
+-- server's ordered sync fills from Access every few minutes), one row per
+-- Access order. sent = a handle line Ordered (the Hardware Ordered tick);
+-- received = every handle line Complete. Cut and Packaging dates come from
+-- the order's door row. Lines read "Opening 3, Privacy, Andover, Matte Black".
+create or replace function public.sup_handles_refresh()
+returns integer language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  delete from sup_access where kind = 'handles';
+  insert into sup_access (kind, vendor, order_no, order_id, po, order_status, sent, received, sales_date, install, cut, pack, doors, lines, seen_at)
+  select 'handles', c.vendor, h.order_no, h.order_id, h.po, h.order_status, h.sent, h.received, h.sales_date, h.install,
+         d.cut, d.pack, h.qty, h.lines, now()
+    from (select l.order_no, min(l.access_order_id) as order_id, upper(btrim(max(l.po))) as po, max(l.order_status) as order_status,
+                 bool_or(l.status in ('ordered','received','reordered')) as sent, bool_and(l.status = 'received') as received,
+                 max(l.sales_date) as sales_date, max(l.install_date) as install, sum(l.qty)::int as qty,
+                 jsonb_agg(public.sup_handle_line(l.item, l.qty, l.status) order by l.line_id) as lines
+            from ordered_lines l
+           where l.kind = 'hardware' and coalesce(l.order_no, '') <> '' and coalesce(btrim(l.po), '') <> ''
+           group by l.order_no) h
+    left join sup_choice c on c.kind = 'handles' and c.order_no = h.order_no
+    left join sup_access d on d.kind = 'doors' and d.order_no = h.order_no
+  on conflict (kind, order_no) do nothing;
+  get diagnostics n = row_count;
+  perform public.sup_initial_fill('handles');
+  return n;
+end $$;
+revoke all on function public.sup_handles_refresh() from public, anon, authenticated;
+
+create or replace function public.sup_handle_line(p_item text, p_qty numeric, p_status text)
+returns jsonb language plpgsql immutable as $$
+declare p text[] := string_to_array(coalesce(p_item, ''), ', '); t text; h text; f text; o text;
+begin
+  o := regexp_replace(coalesce(p[1], ''), '^Opening\s*', '');
+  p := p[2:];
+  if coalesce(p[1], '') ~* '(passage|privacy|dummy|latch|lever|knob|pull|entry|single|double)' and coalesce(array_length(p, 1), 0) >= 2 then
+    t := p[1]; p := p[2:];
+  end if;
+  h := p[1]; f := array_to_string(p[2:], ', ');
+  return jsonb_build_object('opening', o, 'type', t, 'handle', h, 'finish', nullif(f, ''), 'qty', coalesce(p_qty, 1)::int,
+                            'rec', p_status = 'received', 'status', p_status);
+end $$;
+
+-- after every Ordered Items load (one statement), rebuild the handle rows
+create or replace function public.sup_handles_after_load()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform public.sup_handles_refresh();
+  return null;
+end $$;
+drop trigger if exists sup_handles_after_load on public.ordered_lines;
+create trigger sup_handles_after_load after insert on public.ordered_lines
+  for each statement execute function public.sup_handles_after_load();
+
+-- admin: choose the vendor for orders. p_rows: [{"order_no":"5294","vendor":"Cedar Shoppe"}],
+-- vendor null or "" = not chosen. Only vendors set up for the kind.
+create or replace function public.sup_choose_vendor(p_kind text, p_rows jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare x jsonb; k text := coalesce(p_kind, 'handles'); v text; n int := 0;
+begin
+  if not public.can_approve_supplier_dates() then raise exception 'Only a Grinyer admin can choose the supplier'; end if;
+  if k <> 'handles' then raise exception 'Only handle orders are chosen by hand'; end if;
+  if jsonb_typeof(p_rows) <> 'array' then raise exception 'rows must be a list'; end if;
+  for x in select * from jsonb_array_elements(p_rows) loop
+    v := nullif(btrim(coalesce(x->>'vendor', '')), '');
+    if v is not null and not exists (select 1 from sup_settings where vendor = v and kind = k) then raise exception '% is not set up for handles', v; end if;
+    if coalesce(btrim(x->>'order_no'), '') = '' then continue; end if;
+    insert into sup_choice (kind, order_no, vendor, chosen_by, chosen_name, chosen_at)
+    values (k, btrim(x->>'order_no'), v, auth.uid(), public.sup_who(), now())
+    on conflict (kind, order_no) do update set vendor = excluded.vendor, chosen_by = excluded.chosen_by,
+                                                 chosen_name = excluded.chosen_name, chosen_at = excluded.chosen_at;
+    update sup_access set vendor = v where kind = k and order_no = btrim(x->>'order_no');
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'chosen', n);
+end $$;
+revoke all on function public.sup_choose_vendor(text, jsonb) from public, anon;
+grant execute on function public.sup_choose_vendor(text, jsonb) to authenticated;
+
+-- fill the handle rows now (later loads keep them up to date)
+select public.sup_handles_refresh();
 
 -- ---------- the red count on the tools landing tile ------------------------
 create or replace function public.sup_waiting_count()
@@ -821,13 +1038,13 @@ grant execute on function public.sup_waiting_count() to authenticated;
 
 -- nothing reads these tables directly from outside but the functions above
 revoke insert, update, delete on public.sup_settings, public.sup_access, public.sup_initial, public.sup_orders, public.sup_dates,
-                                public.sup_confirmations, public.sup_moves, public.sup_state from anon, authenticated;
+                                public.sup_confirmations, public.sup_moves, public.sup_state, public.sup_choice from anon, authenticated;
 
 -- the server's calls (through the supplier-sync edge function, service role)
 do $$
 declare f text;
 begin
-  foreach f in array array['sup_access_load(jsonb)', 'sup_moves_queued()', 'sup_move_done(bigint, boolean, jsonb, text)'] loop
+  foreach f in array array['sup_access_load(jsonb, text)', 'sup_moves_queued()', 'sup_move_done(bigint, boolean, jsonb, text)'] loop
     begin execute 'grant execute on function public.' || f || ' to service_role';
     exception when undefined_object then null; end;
   end loop;
