@@ -410,6 +410,18 @@ const APPS = [
     badge: 'sup_gdl_waiting_count'
   },
   {
+    /* Tools 3.94, Andrew 22 Dec: Hardware Scan Test. Scan a Schlage box with
+       a hand scanner or the phone camera and see what was read and which
+       handle it is. A test only: no stock, orders or Access. Taught codes in
+       sql/hardware-scan-test.sql (can_use_hw_scan()). */
+    name: 'Hardware Scan Test',
+    group: 'Production',
+    desc: 'Scan a handle box with the hand scanner or the phone camera to check it reads the bar code and identifies the handle properly.',
+    url:  './hwscan/',
+    icon: 'tag',
+    who:  ['admin', 'user', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1463,6 +1475,7 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.91, Andrew 22 Dec: big explanation note removed from the top of Supplier Door Orders. -->
 <!-- Tools 3.92, Andrew 22 Dec: Supplier Handle Orders (Cedar Shoppe and Elmira), supplier/handles.html. -->
 <!-- Tools 3.93, Andrew 22 Dec: Concept SGA GDL Orders, supplier/gdl.html. -->
-<div class="gidc-build">Tools 3.93 · 22 Dec 2026</div>
+<!-- Tools 3.94, Andrew 22 Dec: Hardware Scan Test, hwscan/ (hand scanner or phone camera, official Schlage list + taught codes). -->
+<div class="gidc-build">Tools 3.94 · 22 Dec 2026</div>
 </body>
 </html>
