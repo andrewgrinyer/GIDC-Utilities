@@ -6,6 +6,8 @@
 //
 //     { "action": "heartbeat" }
 //     { "action": "load", "orders": [ ... ] }      every Access door order, all or nothing
+//     { "action": "load", "kind": "gdl", "orders": [ ... ] }   every Access order with GDL lines
+//                                                  (Concept SGA, 22 Dec 2026), then sup_gdl_link
 //     { "action": "moves" }                        approved date moves waiting for Access
 //     { "action": "done", "id": 1, "ok": true, "before": {...}, "error": null }
 const CORS = {
@@ -38,11 +40,13 @@ Deno.serve(async (req) => {
     try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
     const action = String(b.action ?? "");
     let fn = "", args: Record<string, unknown> = {};
-    if (action === "heartbeat") { fn = "sup_access_load"; args = { p_orders: null }; }
+    const kind = b.kind == null ? "doors" : String(b.kind);
+    if (kind !== "doors" && kind !== "gdl") return json({ error: "Unknown kind" }, 400);
+    if (action === "heartbeat") { fn = "sup_access_load"; args = { p_orders: null, p_kind: kind }; }
     else if (action === "load") {
       if (!Array.isArray(b.orders)) return json({ error: "orders must be a list" }, 400);
       if (b.orders.length > MAX_ORDERS) return json({ error: `At most ${MAX_ORDERS} orders` }, 413);
-      fn = "sup_access_load"; args = { p_orders: b.orders };
+      fn = "sup_access_load"; args = { p_orders: b.orders, p_kind: kind };
     } else if (action === "moves") { fn = "sup_moves_queued"; }
     else if (action === "done") {
       const id = Number(b.id);
@@ -60,7 +64,19 @@ Deno.serve(async (req) => {
       });
       const text = await r.text();
       if (!r.ok) return json({ error: `${fn} refused: ${text.slice(0, 300)}` }, 502);
-      return json(text ? JSON.parse(text) : { ok: true });
+      const out = text ? JSON.parse(text) : { ok: true };
+      // GDL: the Concept SGA order rows (SGA order number, date ordered, first delivery date)
+      if (action === "load" && kind === "gdl") {
+        const r2 = await fetch(`${url}/rest/v1/rpc/sup_gdl_link`, {
+          method: "POST", signal: stop.signal,
+          headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_orders: b.orders }),
+        });
+        const t2 = await r2.text();
+        if (!r2.ok) return json({ error: `sup_gdl_link refused: ${t2.slice(0, 300)}` }, 502);
+        return json({ ...out, link: t2 ? JSON.parse(t2) : null });
+      }
+      return json(out);
     } finally { clearTimeout(t); }
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e) }, 500);
