@@ -1,0 +1,127 @@
+-- Checks for sql/supplier-orders.sql, run by supplier-orders.sh on a local
+-- stand in. Read the PASS / FAIL lines.
+\pset footer off
+\pset tuples_only on
+grant select on all tables in schema public to service_role, authenticated;   -- as on Supabase
+grant usage on schema storage to authenticated;
+grant select, insert on storage.objects to authenticated;
+insert into auth.users(id, email) values (md5('shop')::uuid, 'shop@x.ca'), (md5('office')::uuid, 'office@x.ca'),
+  (md5('elm')::uuid, 'orders@elmira.ca'), (md5('mas')::uuid, 'orders@masonite.ca'), (md5('elmstaff')::uuid, 'staff@x.ca')
+  on conflict do nothing;
+update profiles set name = 'Kevin', role = 'manufacturing' where id = md5('shop')::uuid;
+update profiles set name = 'Office', role = 'user' where id = md5('office')::uuid;
+update profiles set name = 'Andrew', role = 'admin' where id = md5('admin')::uuid;
+update profiles set name = 'Elmira Orders', role = null, supplier_name = 'Elmira Door + Trim' where id = md5('elm')::uuid;
+update profiles set name = 'Masonite', role = null, supplier_name = 'Masonite' where id = md5('mas')::uuid;
+-- a staff login that also carries a supplier name is staff, never a supplier
+update profiles set name = 'Mixed', role = 'manufacturing', supplier_name = 'Elmira' where id = md5('elmstaff')::uuid;
+
+-- an Order Supplies P.O. to Elmira (SHP) and one to someone else
+insert into supply_orders (category, po_no, supplier_name, needed_by, status, requested_by) values
+  ('shop', 'SHP00001', 'Elmira Door + Trim', current_date + 5, 'requested', 'Ashley'),
+  ('shop', 'SHP00002', 'Uline', current_date + 5, 'requested', 'Ashley');
+insert into supply_order_lines (order_id, shop_name, supplier_item, unit, qty)
+  select id, 'Door Stop 11mm', 'DS11', 'piece', 40 from supply_orders where po_no = 'SHP00001';
+
+\echo -- server loads three Access orders: Bigus sent, Moretta not sent, Kendall received
+set role service_role;
+select sup_access_load('[
+ {"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","order_status":"Order Sent","sent":true,"received":false,"arrival":"2027-01-14","cut":"2027-01-18","prime":"2027-01-19","paint":"2027-01-19","pack":"2027-01-20","doors":18,
+  "lines":[{"opening":"1","type":"Single Swing","style":"Rosario","w":28,"h":80,"thick":"1 3/8","core":"HC","qty":2}]},
+ {"order_no":"5247","order_id":5247,"po":"MORETTA 1905","order_status":"To Be Ordered","sent":false,"received":false,"doors":11,"lines":[]},
+ {"order_no":"4717","order_id":4717,"po":"KENDALL 15","order_status":"In Production","sent":true,"received":true,"arrival":"2026-12-17","cut":"2026-12-21","doors":12,"lines":[]}]'::jsonb);
+reset role;
+select case when (select count(*) from sup_access) = 3 and (select cut from sup_initial where order_no = '5288') = '2027-01-18'
+  then 'PASS server load keeps the original plan' else 'FAIL load' end;
+
+set role authenticated;
+\echo -- who may open what
+select set_config('request.jwt.claim.sub', md5('office')::uuid::text, false);
+do $$ begin perform sup_staff_list(); raise notice 'FAIL office opened the staff list';
+exception when others then raise notice 'PASS office (role user) refused: %', sqlerrm; end $$;
+select case when (select count(*) from sup_access) = 0 and (select count(*) from sup_dates) = 0 then 'PASS office reads no tables' else 'FAIL office reads' end;
+
+select set_config('request.jwt.claim.sub', md5('mas')::uuid::text, false);
+do $$ begin perform sup_supplier_list(); raise notice 'FAIL Masonite (no vendor set up) opened a list';
+exception when others then raise notice 'PASS a supplier with no vendor set up is refused: %', sqlerrm; end $$;
+
+select set_config('request.jwt.claim.sub', md5('elmstaff')::uuid::text, false);
+select case when my_supplier() is null and sup_role() = 'staff' then 'PASS a staff login with a supplier name is staff, not a supplier' else 'FAIL mixed login' end;
+
+\echo -- Elmira: own list only
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select case when my_supplier() = 'Elmira' then 'PASS Elmira Door + Trim login works for Elmira' else 'FAIL my_supplier ' || coalesce(my_supplier(), 'null') end;
+select case when (sup_supplier_list()->'rows') @> '[{"po":"CDC BIGUS 1850"}]'
+             and not (sup_supplier_list()->'rows') @> '[{"po":"MORETTA 1905"}]'
+             and not (sup_supplier_list()->'rows') @> '[{"po":"KENDALL 15"}]'
+  then 'PASS Elmira sees the sent order, not the unsent or received ones' else 'FAIL supplier rows ' || (sup_supplier_list()->'rows')::text end;
+select case when sup_supplier_list()::text !~* '"cut"|"prime"|"paint"|"pack"|order_no|"5288"|install|price'
+  then 'PASS no Grinyer schedule, order number or price in what Elmira gets' else 'FAIL leak ' || sup_supplier_list()::text end;
+select case when (sup_supplier_list()->'supplies') @> '[{"po":"SHP00001"}]' and not (sup_supplier_list()->'supplies') @> '[{"po":"SHP00002"}]'
+  then 'PASS Supplies tab: Elmira sees its SHP order with lines, not Uline''s' else 'FAIL supplies ' || (sup_supplier_list()->'supplies')::text end;
+select case when (select count(*) from sup_access) + (select count(*) from sup_orders) + (select count(*) from sup_dates) = 0
+  then 'PASS Elmira reads no table directly' else 'FAIL Elmira reads tables' end;
+do $$ begin perform sup_staff_list(); raise notice 'FAIL Elmira opened the staff list';
+exception when others then raise notice 'PASS Elmira refused the staff list: %', sqlerrm; end $$;
+do $$ begin perform sup_enter_date('MORETTA 1905', '99999', current_date + 10); raise notice 'FAIL Elmira dated an unsent order';
+exception when others then raise notice 'PASS Elmira cannot touch an order not sent to them: %', sqlerrm; end $$;
+select sup_enter_date('CDC BIGUS 1850', '35796', '2027-01-27', null, 'Glass back ordered', 'Delayed') is not null as elmira_date;
+select sup_enter_date('SHP00001', '35411', current_date + 3) is not null as elmira_supply_date;
+do $$ begin perform sup_decide((select max(id) from sup_dates), true, null, null); raise notice 'FAIL Elmira approved';
+exception when others then raise notice 'PASS Elmira cannot approve: %', sqlerrm; end $$;
+select case when (sup_supplier_list()->'rows'->0->'dates'->0->>'status') = 'pending' then 'PASS Elmira sees her date waiting' else 'FAIL pending view' end;
+insert into storage.objects (bucket_id, name) values ('supplier-confirmations', 'elmira/a.pdf');
+do $$ begin insert into storage.objects (bucket_id, name) values ('supplier-confirmations', 'masonite/a.pdf'); raise notice 'FAIL Elmira wrote outside her folder';
+exception when others then raise notice 'PASS Elmira stores files only in her own folder: %', sqlerrm; end $$;
+select sup_add_confirmation('CDC BIGUS 1850', '35796', 'elmira/a.pdf', 'SalesOrd_35796.pdf',
+  '{"confirmation_date":"2026-12-15","lines":[]}'::jsonb, '{"found":18,"of":18}'::jsonb) is not null as elmira_conf;
+
+\echo -- shop (manufacturing): enters a date, cannot approve
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select sup_enter_date('CDC BIGUS 1850', '35796', '2027-01-29', null, 'phoned') is not null as shop_date;
+do $$ begin perform sup_decide((select max(id) from sup_dates), true, null, null); raise notice 'FAIL shop approved';
+exception when others then raise notice 'PASS staff who are not admins cannot approve: %', sqlerrm; end $$;
+select case when (select count(*) from sup_dates where status = 'pending') = 3 then 'PASS every new date waits (3 pending)' else 'FAIL pending count' end;
+select case when sup_waiting_count() = 3 then 'PASS tile count 3' else 'FAIL tile count' end;
+
+\echo -- admin
+select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
+do $$ begin perform sup_decide((select min(id) from sup_dates where status = 'pending'), false, '', null); raise notice 'FAIL turned down with no reason';
+exception when others then raise notice 'PASS turning down needs a reason: %', sqlerrm; end $$;
+select sup_decide((select max(id) from sup_dates where status = 'pending'), false, 'Elmira already gave us 1/27', null) is not null as turned_down;
+select sup_decide((select min(id) from sup_dates where status = 'pending' and value = '2027-01-27'), true, null,
+  '{"arrival":"2027-01-27","cut":"2027-01-29","prime":"2027-02-01","paint":"2027-02-01","pack":"2027-02-02"}'::jsonb)->>'move' is not null as approved_move;
+select sup_enter_date('CDC BIGUS 1850', '35796', '2027-01-28') is not null as admin_date;
+do $$ begin perform sup_decide((select max(id) from sup_dates where status = 'pending'), true, null, '{"arrival":"2027-01-28"}'::jsonb);
+  raise notice 'FAIL second move queued on the same order';
+exception when others then raise notice 'PASS one waiting move per order: %', sqlerrm; end $$;
+do $$ begin perform sup_decide((select min(id) from sup_dates where status = 'approved'), true, null, null); raise notice 'FAIL approved twice';
+exception when others then raise notice 'PASS a decided date cannot be decided again: %', sqlerrm; end $$;
+do $$ begin perform sup_decide((select min(id) from sup_dates where status = 'pending'), true, null, '{"install":"2027-02-05"}'::jsonb);
+  raise notice 'FAIL install date moved';
+exception when others then raise notice 'PASS the install date is never moved: %', sqlerrm; end $$;
+select case when (sup_staff_list()->'moves'->0->'dates') = '{"arrival":"2027-01-27","cut":"2027-01-29","prime":"2027-02-01","paint":"2027-02-01","pack":"2027-02-02"}'::jsonb
+  then 'PASS the move waits with only the ticked dates' else 'FAIL move ' || (sup_staff_list()->'moves')::text end;
+select sup_load_sheet('[{"sales_order":"35351","date_ordered":"2026-11-26","po":"OZDEMIR 17","confirmed":"2027-01-14","want":"2027-01-04"},
+                        {"sales_order":"35360","date_ordered":"2026-11-26","po":"STEFFAN 410","confirmed":"In Stock","shipping":"Ready To Ship"}]'::jsonb)->>'added' as sheet_added;
+select case when (sup_load_sheet('[{"sales_order":"35351","po":"OZDEMIR 17"}]'::jsonb)->>'skipped') = '1' then 'PASS loading the sheet twice adds nothing' else 'FAIL sheet twice' end;
+select case when (select count(*) from sup_dates where entered_as = 'sheet' and status = 'approved') = 2 then 'PASS sheet dates load as already approved' else 'FAIL sheet dates' end;
+do $$ begin perform sup_enter_date('X', null, current_date + 900); raise notice 'FAIL silly date';
+exception when others then raise notice 'PASS a date years away is refused: %', sqlerrm; end $$;
+reset role;
+
+\echo -- server writes the move
+set role service_role;
+select jsonb_array_length(sup_moves_queued()) as queued;
+reset role;
+select sup_move_done((select min(id) from sup_moves), true, '{"arrival":"2027-01-14","cut":"2027-01-18"}'::jsonb, null)->>'ok' as done;
+select case when (select cut from sup_access where order_no = '5288') = '2027-01-29' and (select cut from sup_initial where order_no = '5288') = '2027-01-18'
+  then 'PASS Access dates move, the initial plan stays' else 'FAIL after write' end;
+set role service_role;
+select sup_access_load('[{"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","sent":true,"arrival":"2027-01-27","cut":"2027-01-29","doors":18,"lines":[]}]'::jsonb)->>'loaded' as reload;
+reset role;
+select case when (select cut from sup_initial where order_no = '5288') = '2027-01-18' then 'PASS a later load never changes the initial plan' else 'FAIL initial changed' end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select case when sup_supplier_list()::text like '%Elmira already gave us 1/27%' then 'PASS Elmira sees why a date was turned down' else 'FAIL turned down note' end;
+reset role;
