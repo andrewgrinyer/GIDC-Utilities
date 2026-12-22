@@ -1,0 +1,110 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Concept SGA GDL orders mockup</title>
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB;--n:#5B2A86;--n-soft:#F2EAFB}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1560px;margin:0 auto;padding:20px 18px 30px}
+.back{color:var(--red);font-weight:600;text-decoration:none}
+h1{font-size:26px;margin:6px 0 2px}.sub{color:var(--muted);margin:0 0 10px}
+.mock{background:#FFF3E0;border:1px solid #F0C88A;color:#7A4300;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13.5px}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+tr.flag td{background:repeating-linear-gradient(135deg,#fff 0 10px,#FDECEE 10px 20px)}
+tr.flag td:first-child{box-shadow:inset 6px 0 #000}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
+.nd{display:inline-block;background:#B00020;color:#fff;border-radius:5px;padding:2px 8px;font-weight:800;font-size:11.5px;letter-spacing:.03em}
+.src{font-size:11px;color:var(--muted)}.src.a{color:var(--b);font-weight:700}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+.btn{display:inline-block;border-radius:8px;padding:5px 12px;font-weight:700;font-size:13px;border:1px solid var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn.o{background:#fff;color:var(--ink)}.btn.rd{background:#fff;color:var(--r);border-color:var(--r)}
+.okay{border:2px solid #B00020;border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+.okay .hd{background:#B00020;color:#fff;padding:9px 14px;font-weight:800;font-size:16px;display:flex;gap:10px;align-items:center}
+.okay .hd .cnt{background:#fff;color:#B00020;border-radius:999px;padding:0 9px}
+.okay .hd .who{margin-left:auto;font-weight:500;font-size:13px;opacity:.9}
+.top{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-bottom:12px}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center}.drop b{font-size:17px;display:block}
+.sum{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
+.k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}.k.n2 .n{color:var(--n)}
+.k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.side>div{padding:12px 14px}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.shot{width:100%;border:1px solid var(--rule);border-radius:6px}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--rule);background:#FFF8F8}
+.field input,.field select{font:inherit;padding:5px 8px;border:1.5px solid var(--r);border-radius:7px}
+.tile{width:240px;border:1px solid var(--rule);border-radius:12px;background:#fff;padding:12px 14px;position:relative}
+.tile .badge{position:absolute;top:-8px;right:-8px;background:#B00020;color:#fff;border-radius:999px;font-weight:800;padding:2px 9px;font-size:13px}
+.sec{margin:26px 0 8px;font-size:13px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+</style></head><body><div class="wrap">
+</head>
+<body><div class="wrap">
+<a class="back" href="#">&lsaquo; Ordered Items</a>
+<h1>Supplier Orders &middot; Concept SGA (GDL)</h1>
+<p class="sub">Every GDL order Access has as sent to Concept SGA and not yet received. GDL lines only: a mixed order shows just its GDL doors here and just its regular doors on the Elmira page.</p>
+<div class="mock"><b>MOCKUP.</b> Real rows, read from Access (read only) this morning. Nothing is built or installed yet. Placeholders marked with a star are my guesses for you to confirm.</div>
+
+<div class="top">
+ <div class="drop"><b>Drop Concept SGA Order Confirmation Here</b><span class="mu">PDF. Read on this device, no AI. Finds our P.O. and the SGA order number, then opens it side by side with what we ordered.</span></div>
+ <div class="sum">
+  <div class="k nd2"><div class="n">0</div><div class="l">New Dates, Needs Updating</div></div>
+  <div class="k r"><div class="n">7</div><div class="l">Delivery Date Passed, Not Received</div></div>
+  <div class="k y"><div class="n">0</div><div class="l">Behind</div></div>
+  <div class="k g"><div class="n">3</div><div class="l">On Track</div></div>
+  <div class="k b"><div class="n">10</div><div class="l">Open GDL Orders</div></div>
+ </div>
+</div>
+
+<div class="card"><div class="grp">Sent To Concept SGA <span class="mu">Red first, then yellow, then green</span></div>
+<table>
+<tr><th>Our P.O.</th><th>SGA Order #</th><th>Access Order</th><th>Date Ordered</th><th>GDL Ordered</th><th>Other Doors On Order</th><th class="dt">Initial Delivery</th><th class="dt">SGA Confirmed Delivery</th><th class="dt">SGA Revised</th><th class="dt">Need By &#9733;</th><th>Status</th></tr>
+<tr class="r"><td class="po">PACHECO 1250</td><td>609861</td><td>5173</td><td>11/16/2026</td><td>3 sets Economy ByPass</td><td class="mu">none</td><td>12/1/2026</td><td>12/1/2026</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag r">Delivery Passed 21 Days Ago</span></td></tr>
+<tr class="r"><td class="po">TURNER 556</td><td>609874</td><td>5186</td><td>11/16/2026</td><td>2 sets Glissade Square 9 ByPass</td><td>1 door, paint 12/28</td><td>12/1/2026</td><td>12/1/2026</td><td class="mu">none</td><td>12/24/2026</td><td><span class="tag r">Delivery Passed 21 Days Ago</span></td></tr>
+<tr class="r"><td class="po">DICKINSON- REMAKE 3310</td><td>609864</td><td>5223</td><td>11/16/2026</td><td>1 set Glissade Square 9 ByPass</td><td class="mu">none</td><td>12/1/2026</td><td>12/1/2026</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag r">Delivery Passed 21 Days Ago</span></td></tr>
+<tr class="r"><td class="po">THOMPSON 3600</td><td>610274</td><td>5135</td><td>11/26/2026</td><td>1 set Glissade Bifold 9</td><td>2 doors, paint 12/29</td><td>12/15/2026</td><td>12/15/2026</td><td class="mu">none</td><td>12/28/2026</td><td><span class="tag r">Delivery Passed 7 Days Ago</span></td></tr>
+<tr class="r"><td class="po">STEFFAN 410</td><td>610277</td><td>5176</td><td>11/26/2026</td><td>2 sets Glissade Square 9 ByPass</td><td>5 doors, paint 1/7</td><td>12/15/2026</td><td>12/15/2026</td><td class="mu">none</td><td>1/6/2027</td><td><span class="tag r">Delivery Passed 7 Days Ago</span></td></tr>
+<tr class="r"><td class="po">WALLINGTON 24</td><td>610276</td><td>5193</td><td>11/26/2026</td><td>1 set Glissade Square 9 ByPass</td><td class="mu">none</td><td>12/15/2026</td><td>12/15/2026</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag r">Delivery Passed 7 Days Ago</span></td></tr>
+<tr class="r"><td class="po">DEL BONO 1701</td><td>610273</td><td>5214</td><td>11/26/2026</td><td>2 sets Glissade Square 9 ByPass</td><td>1 door, paint 1/11</td><td>12/15/2026</td><td>12/15/2026</td><td class="mu">none</td><td>1/8/2027</td><td><span class="tag r">Delivery Passed 7 Days Ago</span></td></tr>
+<tr class="g"><td class="po">GUMA 36</td><td>610803</td><td>5196</td><td>12/10/2026</td><td>1 set Glissade Square 9 ByPass</td><td class="mu">none</td><td>1/13/2027</td><td>1/13/2027</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag g">On Track</span></td></tr>
+<tr class="g"><td class="po">GUITARD 4597</td><td>610807</td><td>5215</td><td>12/10/2026</td><td>1 set Glissade Square 1 ByPass<br>1 set Economy ByPass</td><td class="mu">none</td><td>1/13/2027</td><td>1/13/2027</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag g">On Track</span></td></tr>
+<tr class="g"><td class="po">GARDINER 2047</td><td>610808</td><td>5244</td><td>12/10/2026</td><td>1 set Economy ByPass</td><td class="mu">none</td><td>1/13/2027</td><td>1/13/2027</td><td class="mu">none</td><td class="mu">no date to meet</td><td><span class="tag g">On Track</span></td></tr>
+</table>
+<p style="margin:0;padding:8px 14px;font-size:13px;border-top:1px solid var(--rule)">Where these come from in Access: <b>Sent</b> = the order's SGA ordered tick. <b>SGA Order #</b> = PO Number on the order's Grinyer Door Line product. <b>Date Ordered</b> = its Ordered box. <b>Delivery</b> = its Delivery Date. <b>Received</b> = the GDL lines marked Received (the Receiving app does this from SGA packing slips), or the order In Production or later, the same rule as Elmira.</p>
+</div>
+
+<div class="card"><div class="grp">Opened order &middot; STEFFAN 410 &middot; Access Order 5176 &middot; SGA 610277</div>
+<div class="side"><div>
+ <h4>GDL Ordered</h4>
+ <table><tr><th>Opening</th><th>Door</th><th>Opening Size</th><th>Doors</th><th>Received</th></tr>
+ <tr><td>1</td><td>Glissade Square 9, ByPass, frame and insert colour</td><td>from Access</td><td class="c">2</td><td class="no">No</td></tr>
+ <tr><td>6</td><td>Glissade Square 9, ByPass, frame and insert colour</td><td>from Access</td><td class="c">2</td><td class="no">No</td></tr></table>
+ <h4 style="margin-top:12px">Dates</h4>
+ <table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Revised (latest approved)</th></tr>
+ <tr><td>SGA Delivery Date</td><td>12/15/2026</td><td class="mu">none yet</td></tr>
+ <tr><td>Need By &#9733;</td><td>1/6/2027</td><td class="mu">1 working day before the order's Paint Date 1/7</td></tr></table></div>
+ <div><h4>Every SGA Date (each one its own entry)</h4>
+ <table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Result</th></tr>
+ <tr><td>1</td><td>11/26/2026</td><td>From Access</td><td>12/15/2026</td><td class="ok">Approved on load</td></tr></table>
+ <p class="mu" style="margin:10px 0 0">A new date from SGA or staff waits in the red box for a Grinyer admin, exactly like Elmira. Approve writes the new date into the GDL <b>Delivery Date</b> in Access, through the server, with a backup. Cut, Prime, Paint and Packaging are never moved from here.</p></div></div>
+</div>
+
+<div class="sec">What Concept SGA sees when they sign in</div>
+<div class="card">
+<div class="grp">Concept SGA &middot; Grinyer GDL Orders <span class="mu">Only GDL orders sent to SGA. No customer details, prices, costs or Grinyer schedule.</span></div>
+<table><tr><th>SGA Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th></th></tr>
+<tr><td>610277</td><td class="po">STEFFAN 410</td><td>11/26/2026</td><td>2 sets Glissade Square 9 ByPass</td><td>12/15/2026</td><td>12/15/2026</td><td><input value="mm/dd/yyyy" size="10" style="font:inherit;padding:3px 6px;border:1.5px solid var(--rule);border-radius:6px"> <span class="btn k">Send</span></td><td class="mu">On Track</td><td><span class="btn o">Ready To Ship</span> <span class="btn o">Shipped</span></td></tr>
+<tr><td>610803</td><td class="po">GUMA 36</td><td>12/10/2026</td><td>1 set Glissade Square 9 ByPass</td><td>1/13/2027</td><td>1/13/2027</td><td><input value="mm/dd/yyyy" size="10" style="font:inherit;padding:3px 6px;border:1.5px solid var(--rule);border-radius:6px"> <span class="btn k">Send</span></td><td class="mu">On Track</td><td><span class="btn o">Ready To Ship</span> <span class="btn o">Shipped</span></td></tr>
+</table></div>
+<div class="sec">Tools landing page</div>
+<div style="display:flex;gap:14px"><div class="tile"><b>Supplier Orders</b><br><span class="mu">Elmira &middot; Concept SGA</span></div>
+<p class="mu" style="max-width:700px;margin:0">One tile, a tab per supplier (Elmira Doors, Concept SGA GDL, handles from the handle thread). The red count adds up new dates waiting on an admin from every supplier.</p></div>
+</div></body></html>
