@@ -58,12 +58,17 @@ const MINOR = "75";
 const DEFAULT_RETURN = "https://tools.gidc.ca/quickbooks/";
 const RETURN_OK = /^https:\/\/([a-z0-9]+\.)*gidc\.ca\//;
 
+let lastTid = "";
+const tidNote = () => (lastTid ? ` [intuit_tid ${lastTid}]` : "");
 async function call(what: string, url: string, init: RequestInit, ms = 25000) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), ms);
   try {
     const r = await fetch(url, { ...init, signal: stop.signal });
-    console.log(`${what}: ${r.status}`);
+    // Intuit's own id for the call (intuit_tid), logged with every call and
+    // put on every refusal so Intuit support can find it (Intuit questionnaire, 21 Dec)
+    lastTid = r.headers.get("intuit_tid") ?? "";
+    console.log(`${what}: ${r.status}${lastTid ? ` intuit_tid=${lastTid}` : ""}`);
     return r;
   } finally { clearTimeout(t); }
 }
@@ -115,7 +120,9 @@ async function tokenCall(form: Record<string, string>) {
     body: new URLSearchParams(form).toString(),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw new Error(`QuickBooks refused the sign in (${r.status} ${j.error ?? ""})`);
+  if (!r.ok || !j.access_token) throw new Error(j.error === "invalid_grant"
+    ? `QuickBooks has ended this connection (it expired or was disconnected in QuickBooks). Press Connect QuickBooks Again on tools.gidc.ca/quickbooks.${tidNote()}`
+    : `QuickBooks refused the sign in (${r.status} ${j.error ?? ""})${tidNote()}`);
   return j as { access_token: string; refresh_token: string; expires_in: number; x_refresh_token_expires_in?: number };
 }
 const later = (s?: number) => s ? new Date(Date.now() + (s - 60) * 1000).toISOString() : null;
@@ -140,12 +147,29 @@ async function accessToken() {
 }
 
 // ---- QuickBooks reads -------------------------------------------------------
+// Disconnect (Intuit questionnaire, 21 Dec): the tokens are revoked at Intuit
+// and removed here, so nothing can reach QuickBooks until Connect again.
+const REVOKE_URL = "https://developer.api.intuit.com/v2/oauth2/tokens/revoke";
+async function disconnect() {
+  const c = await connection();
+  if (!c) return { disconnected: true, note: "Was not connected." };
+  let revoked = false;
+  try {
+    const r = await call("intuit revoke", REVOKE_URL, { method: "POST",
+      headers: { Authorization: basic(), Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ token: c.refresh_token }) });
+    revoked = r.ok;
+  } catch (_) { /* removed here either way */ }
+  const r = await call("db delete connection", `${SB_URL}/rest/v1/qbo_connection?env=eq.${ENV}`, { method: "DELETE", headers: svc });
+  if (!r.ok) throw new Error(`The connection could not be removed (${r.status}).`);
+  return { disconnected: true, revoked };
+}
 async function qbo(c: { realm_id: string; access_token: string }, path: string) {
   const sep = path.includes("?") ? "&" : "?";
   const r = await call(`qbo ${path.slice(0, 40)}`, `${API}/v3/company/${c.realm_id}/${path}${sep}minorversion=${MINOR}`,
     { headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/json" } });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`QuickBooks read refused (${r.status}): ${JSON.stringify(j).slice(0, 300)}`);
+  if (!r.ok) throw new Error(`QuickBooks read refused (${r.status}): ${JSON.stringify(j).slice(0, 300)}${tidNote()}`);
   return j;
 }
 async function queryAll(c: { realm_id: string; access_token: string }, entity: string, where = "") {
@@ -250,14 +274,14 @@ async function qboPost(c: Conn, entity: string, body: unknown) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const e = j?.Fault?.Error?.[0];
-    throw new Error(`QuickBooks refused the ${entity} (${r.status}): ${e ? `${e.Message} ${e.Detail ?? ""}` : JSON.stringify(j).slice(0, 300)}`);
+    throw new Error(`QuickBooks refused the ${entity} (${r.status}): ${e ? `${e.Message} ${e.Detail ?? ""}` : JSON.stringify(j).slice(0, 300)}${tidNote()}`);
   }
   return j;
 }
 async function qboPdf(c: Conn, invoiceId: string) {
   const r = await call("qbo pdf", `${API}/v3/company/${c.realm_id}/invoice/${invoiceId}/pdf?minorversion=${MINOR}`,
     { headers: { Authorization: `Bearer ${c.access_token}`, Accept: "application/pdf" } }, 40000);
-  if (!r.ok) throw new Error(`QuickBooks would not print the invoice (${r.status})`);
+  if (!r.ok) throw new Error(`QuickBooks would not print the invoice (${r.status})${tidNote()}`);
   const u = new Uint8Array(await r.arrayBuffer());
   let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
   return btoa(s);
@@ -1073,6 +1097,7 @@ Deno.serve(async (req) => {
       u.searchParams.set("state", state);
       return json({ url: u.toString() });
     }
+    if (body.action === "disconnect") return json({ ok: true, ...(await disconnect()) });
     if (body.action === "scan") return json({ ok: true, scan: await scan(userId) });
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
