@@ -357,7 +357,7 @@ begin
     return jsonb_build_object('ok', true, 'heartbeat', true);
   end if;
   if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
-  delete from sup_access;
+  delete from sup_access where true;   -- Supabase refuses a DELETE with no WHERE (pg_safeupdate)
   insert into sup_access (order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
   select o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
          coalesce((o->>'sent')::boolean, false), coalesce((o->>'received')::boolean, false),

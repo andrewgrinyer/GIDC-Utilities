@@ -1096,7 +1096,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.52 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.53 · 21 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -7131,6 +7131,11 @@ async function openInvoicing(palletId, btn){
       state.inv.lines[o.id] = buildInvoiceLines(o, back);
     });
     state.inv.qbo = await qboDirect();
+    /* real books: one run of numbers for retail and dealer invoices (Andrew
+       21 Dec); shown from QuickBooks here, and given for good when created */
+    if(state.inv.qbo && state.inv.qbo.env === "production"){
+      try{ const n = await qboFn({action: "next_number"}); if(n.next) state.inv.firstNo = String(n.next); }catch(_){}
+    }
     state.view = "invoice";
     render();
   }catch(err){
@@ -7499,6 +7504,7 @@ async function makeInvoices(btn){
           (free ? ". " + free + " of them no charge." : "."),
     detail: v.qbo
       ? "Each one is created in QuickBooks (" + (v.qbo.company || v.qbo.env) + ") and recorded against its order, so none can be billed twice. " +
+        (v.qbo.env === "production" ? "QuickBooks numbers them next in line after the last invoice, retail or dealer. " : "") +
         "No charge orders are recorded here only. An invoice whose job is not a project in QuickBooks yet goes on the dealer and moves onto the project once the office makes it." +
         (v.customs.make ? " The customs papers are made for the whole pallet and kept on it." : "")
       : "They are recorded against each order so none can be billed twice, " +
