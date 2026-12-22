@@ -20,7 +20,7 @@
 #   3. Stops a running copy and switches the job on.
 #  Safe to run twice.
 # =====================================================================
-param([switch] $Test, [switch] $Writes, [switch] $Off)
+param([switch] $Test, [switch] $Writes, [switch] $Off, [switch] $Gdl)   # -Gdl: also read Concept SGA (GDL) orders (needs the supplier-sync fn that takes kind)
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
 $name = 'supplier sync'
@@ -35,6 +35,7 @@ $testDb = 'D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb'
 $mode = if ($Writes) { '' } elseif ($Test) { ' -TestDatabase "' + $testDb + '"' } else { ' -NoWrite' }
 if ($Test -and -not (Test-Path -LiteralPath $testDb)) { throw "No TEST copy at $testDb" }
 $args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-supplier-sync.ps1"' + $mode
+if ($Gdl) { $args2 += ' -Gdl' }
 
 $p = Join-Path $jobsDir 'jobs.json'
 $o = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json
