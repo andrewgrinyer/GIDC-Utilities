@@ -1,11 +1,8 @@
--- Read only check: web lead count on the dashboard (22 Dec 2026). Safe to run twice; changes nothing.
+-- Read only check: how dashboard periods and targets are built (22 Dec 2026). Safe to run twice; changes nothing.
 select json_build_object(
-  'tracker_dec_calendar', (select count(*) from web_lead_tracker where lead_day between '2026-12-01' and '2026-12-31'),
-  'tracker_dec_from_7', (select count(*) from web_lead_tracker where lead_day between '2026-12-07' and '2026-12-31'),
-  'kpi_dec_calendar', (select sum(value) from kpi_daily where metric='web_leads' and dim='' and on_date between '2026-12-01' and '2026-12-31'),
-  'kpi_dec_from_7', (select sum(value) from kpi_daily where metric='web_leads' and dim='' and on_date between '2026-12-07' and '2026-12-31'),
-  'tracker_no_day', (select count(*) from web_lead_tracker where lead_day is null),
-  'tracker_rows', (select json_build_object('n', count(*), 'max_row', max(sheet_row), 'distinct_rows', count(distinct sheet_row), 'last_seen_old', count(*) filter (where last_seen < now() - interval '1 day')) from web_lead_tracker),
-  'dec_rows', (select json_agg(x order by x.sheet_row) from (select sheet_row, lead_day, to_char(received_at at time zone 'America/Toronto','YYYY-MM-DD HH24:MI') toronto, left(coalesce(name, first_name||' '||last_name, ''),1) initial, last_seen from web_lead_tracker where lead_day >= '2026-11-28' or sheet_row >= (select min(sheet_row) from web_lead_tracker where lead_day >= '2026-12-01')) x),
-  'month_periods', (select json_agg(p) from (select distinct name, bucket_start, bucket_end from kpi_values where grain='month' and bucket_start >= '2026-10-01' and metric='web_leads') p)
+  'views', (select json_agg(json_build_object('name', c.relname, 'kind', c.relkind, 'def', case when c.relkind in ('v','m') then pg_get_viewdef(c.oid) end)) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'kpi%'),
+  'funcs', (select json_agg(json_build_object('name', p.proname, 'def', left(pg_get_functiondef(p.oid), 6000))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and (p.proname like 'kpi%' or p.proname like '%period%')),
+  'metrics', (select json_agg(m) from (select * from kpi_metrics where active order by section, sort) m),
+  'targets_sample', (select json_agg(t) from (select * from kpi_targets order by period_start desc limit 8) t),
+  'daily_sources', (select json_agg(s) from (select metric, source, entered_by, count(*) n, min(on_date) first, max(on_date) last from kpi_daily group by 1,2,3 order by 1) s)
 ) as result;
