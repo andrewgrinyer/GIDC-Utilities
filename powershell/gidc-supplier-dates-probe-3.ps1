@@ -4,7 +4,7 @@
 # sheet P.O.s. Same status rule as gidc-ordered-sync.ps1. Mode=Read. Prints
 # P.O.s (last name + number, as on the sheet), order numbers, statuses, dates,
 # and the door lines of one sample order.
-param([string] $Database = "\\SVR-GDDC\GIDC Database\Grinyer_be.accdb", [string] $Sample = "DRAKE 39")
+param([string] $Database = "\\SVR-GDDC\GIDC Database\Grinyer_be.accdb", [string] $Sample = "CDC JACOBS 9405")
 $ErrorActionPreference = "Stop"
 $sheet = @("LAFLEUR 1673","SFD KELLY 611","GILL 98","SFD ROACH 7615","CDC HANSON 1825","CDC LEBOYER 1492","CDC MIMMS REMAKE3 1614","CDC SUPERFINE 744","CDC MINETOS 1804","CDC BLAKEY 179","CDC SWASEY 1842","CDC BRUTZKUS 8704","CDC SHEFFIELD 3144","TURNER 556","MCIVER 1143","SFD ERDMAN 8764","CDC SILVER 985","CDC BINSFELD 1713","CDC KIDD 115","CDC OSHEA 225","CDC WALLS 513","CIN WINKELBACH 3663","CIN CARON 7060","OZDEMIR 17","LAROCHE 13","TITTEL 2111","STEFFAN 410","LAMACA 64","SHP00001","CIN BROOKBANK 1219","CDC MCDEVITT 333","DEL BONO 1701","THOMPSON 3600","MACDONALD 364","GUERTIN","CDC KELLER 144","CIN FRONCZEK 3044","CIN KIRCHGESSNER 7240","KENDALL 15","CDC NAYAK 57","CDC SIEGEL 1114","DRAKE 39","DRAKE 39","SITAL 716","STARRS 374","CDC PULVIRENTI 550","CDC PASAYE 1466","ASHNAEI 51","ASHNAEI 51","HECTOR 1425","CDC PEARSON 2524","ROY 587","TAWS 17378","CIN MAYER 9996","CIN HOSKINS 833","CIN WOO 250","CDC BIGUS 1850","CIN GLOSSNER 7858","COLQUHOUN 20","CASTONGUAY 2167","MCTAVISH 232","APPLEBY 329","APPLEBY 329","SUPPA 21")
 $cn = New-Object -ComObject ADODB.Connection
@@ -64,7 +64,8 @@ if ($so) {
   $ty = @{}; foreach ($r in (Rows "select DoorTypeID, DoorType from def_DoorTypes")) { $ty[[int]$r.DoorTypeID] = S $r.DoorType }
   foreach ($l in (Rows "select * from DoorOrders where OrderID = $($so.OrderID) and DoorProductTypeID = 1 order by DoorOpeningNumber")) {
     $p = Rows "select DoorStyleID, DoorPosition from DoorOrderPanels where DoorOrderID = $($l.DoorOrderID)"
-    "  opening {0} | {1} | order {2} x {3} | thick {4} | core {5} | qty {6} | panels {7} | style {8} | status {9}" -f (S $l.DoorOpeningNumber), $ty[[int]("0"+(S $l.DoorTypeID))], (S $l.DoorOrderWidth), (S $l.DoorOrderHeight), (S $l.DoorOrderThickness), (S $l.DoorCore), (S $l.DoorQuantity), $p.Count, ($(foreach ($q in $p) { $sty[[int]("0"+(S $q.DoorStyleID))] }) | Select-Object -Unique) -join " / ", $ps[[int]("0"+(S $l.DoorProductionStatusID))]
+    $sn = (@($p | ForEach-Object { $sty[[int]("0"+(S $_.DoorStyleID))] }) | Select-Object -Unique) -join " / "
+    "  opening " + (S $l.DoorOpeningNumber) + " | " + $ty[[int]("0"+(S $l.DoorTypeID))] + " | order " + (S $l.DoorOrderWidth) + " x " + (S $l.DoorOrderHeight) + " | opening " + (S $l.DoorOpeningWidth) + " x " + (S $l.DoorOpeningHeight) + " | thick " + (S $l.DoorOrderThickness) + " | core " + (S $l.DoorCore) + " | qty " + (S $l.DoorQuantity) + " | panels " + $p.Count + " | cut " + (S $l.DoorPanelCutWidth) + " x " + (S $l.DoorPanelCutHeight) + " | style " + $sn + " | status " + $ps[[int]("0"+(S $l.DoorProductionStatusID))]
   }
 }
 $cn.Close()
