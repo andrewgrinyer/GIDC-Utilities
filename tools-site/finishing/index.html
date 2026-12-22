@@ -54,8 +54,8 @@ body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab
 .tabs button[data-tab="passed"].on{background:#dcfce7}
 /* Tools 3.96 Passed tab: a search typed on the page's own keys (a paired scanner hides the iPad keyboard) */
 .find{display:flex;align-items:center;gap:8px}
-.find .q{flex:1;height:46px;border:2px solid #2563eb;border-radius:10px;background:#fff;font-size:19px;font-weight:700;padding:0 12px;display:flex;align-items:center;overflow:hidden;white-space:nowrap}
-.find .q:empty::before{content:'Search: customer, job, door or sticker';color:#94a3b8;font-weight:400}
+.find .q{flex:1;min-width:0;height:46px;border:2px solid #2563eb;border-radius:10px;background:#fff;font-size:19px;font-weight:700;padding:0 12px;font-family:inherit;outline:none;-webkit-appearance:none}
+.find .q::placeholder{color:#94a3b8;font-weight:400}
 .find button,.keys button{border:0;border-radius:9px;background:#e2e8f0;font-weight:800;font-size:17px;height:46px;padding:0 14px;cursor:pointer;font-family:inherit;color:#111}
 .keys{display:flex;flex-direction:column;gap:5px;margin-top:8px}
 .keys div{display:flex;gap:5px;justify-content:center}
@@ -154,7 +154,7 @@ var D = window.GidcDrawings || null;
 function F(v){ return D ? D.frac(v) : String(Math.round((v || 0) * 1000) / 1000); }
 
 var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], PIVOT = [9, 10];
-var state = { tab: 'sand', orders: [], scans: [], marks: [], sched: {}, open: { sand: null, final: null, qc: null }, q: '', pq: '', keys: true,
+var state = { tab: 'sand', orders: [], scans: [], marks: [], sched: {}, open: { sand: null, final: null, qc: null }, q: '', pq: '',
               rev: null, lastSeen: null, just: null, busy: false };
 try { var saved = JSON.parse(localStorage.getItem('gidc:finishing') || '{}'); if (saved.tab) state.tab = saved.tab; if (saved.open) for (var k in saved.open) state.open[k] = saved.open[k]; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:finishing', JSON.stringify({ tab: state.tab, open: state.open })); } catch (e) {} }
@@ -331,7 +331,7 @@ function render(){
   if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
   else if (state.tab === 'final') M.innerHTML = doorTab('final', L.fin);
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
-  else if (state.tab === 'passed') M.innerHTML = passedTab();
+  else if (state.tab === 'passed') passedRender(M);
   else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
 }
@@ -443,7 +443,6 @@ function paintTab(L, only){
    scanner hides the iPad keyboard), a computer keyboard, or by scanning the
    sticker. Move Back sends it back to QC, to Repaint or to Quality Hold, with why;
    the pass stays in the history. If the door is on an open pallet it comes off. */
-var KEYROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 function passedDoors(){
   var out = [];
   state.orders.forEach(function(o){
@@ -469,14 +468,7 @@ function passedMatch(d, words){
 function passedTab(){
   var all = passedDoors(), words = state.pq.toLowerCase().split(/\s+/).filter(Boolean);
   var list = words.length ? all.filter(function(d){ return passedMatch(d, words); }) : all, shown = list.slice(0, 80);
-  var h = '<div class="wrap"><div class="sec"><div class="find"><div class="q" id="pq">' + esc(state.pq) + '</div>' +
-          '<button data-key="clear">Clear</button><button data-key="toggle">' + (state.keys ? 'Hide Keys' : 'Show Keys') + '</button></div>';
-  if (state.keys) {
-    h += '<div class="keys">' + KEYROWS.map(function(r){ return '<div>' + r.split('').map(function(c){ return '<button data-key="' + c + '">' + c + '</button>'; }).join('') +
-         (r === 'ZXCVBNM' ? '<button class="w" data-key="back">&#9003; Back</button>' : '') + '</div>'; }).join('') +
-         '<div><button class="w" data-key="space" style="flex-basis:360px">Space</button></div></div>';
-  }
-  h += '</div><div class="sec"><h2>' + (words.length ? plural(list.length, 'Passed Door') + ' Found' : 'Passed QC, Newest First') + '</h2>';
+  var h = '<div class="sec"><h2>' + (words.length ? plural(list.length, 'Passed Door') + ' Found' : 'Passed QC, Newest First') + '</h2>';
   if (!shown.length) h += '<div class="empty">' + (words.length ? 'No passed door matches. Try the customer name, the job number, or scan the sticker.' : 'No doors have passed QC yet.') + '</div>';
   shown.forEach(function(d){
     var when = d._at ? 'Passed ' + nice(d._at) + ' ' + clock(d._at) + (d.last.by_name ? ' by ' + String(d.last.by_name).split(' ')[0] : '') : 'Passed (in Access)';
@@ -486,15 +478,27 @@ function passedTab(){
          '<button data-back="' + d.panel.id + '">Move Back</button></div>';
   });
   if (list.length > shown.length) h += '<div class="foot">Showing ' + shown.length + ' of ' + list.length + '. Search to find the door.</div>';
-  h += '</div><div class="foot">Move Back keeps the QC pass in the door history and adds the send back, with who and why. A door on a pallet comes off it. Access moves a few seconds later.</div></div>';
+  h += '</div><div class="foot">Move Back keeps the QC pass in the door history and adds the send back, with who and why. A door on a pallet comes off it. Access moves a few seconds later.</div>';
   return h;
 }
+/* Tools 3.107 (Andrew 22 Dec): the search uses the iPad's own keyboard, not keys
+   drawn on the page. The box is built once; typing only redraws the list under it,
+   so the keyboard stays up. */
+function passedRender(M){
+  var f = document.getElementById('pfind');
+  if (!f || !M.contains(f)) {
+    M.innerHTML = '<div class="wrap"><div class="sec"><div class="find">' +
+      '<input class="q" id="pfind" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search: customer, job, door or sticker">' +
+      '<button data-key="clear">Clear</button></div></div><div id="plist"></div></div>';
+    f = document.getElementById('pfind');
+    f.value = state.pq;
+    f.addEventListener('input', function(){ state.pq = f.value; document.getElementById('plist').innerHTML = passedTab(); });
+    f.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); f.blur(); } });
+  } else if (f.value !== state.pq && document.activeElement !== f) f.value = state.pq;
+  document.getElementById('plist').innerHTML = passedTab();
+}
 function passedKey(k){
-  if (k === 'clear') state.pq = '';
-  else if (k === 'toggle') state.keys = !state.keys;
-  else if (k === 'back') state.pq = state.pq.slice(0, -1);
-  else if (k === 'space') state.pq += state.pq && !/ $/.test(state.pq) ? ' ' : '';
-  else state.pq += k;
+  if (k === 'clear') { state.pq = ''; var f = document.getElementById('pfind'); if (f) f.value = ''; }
   render();
 }
 function backCard(id){
@@ -632,8 +636,9 @@ function finish(){
   var v = buf.trim(); buf = ''; box.textContent = ''; fast = 0;
   if (v) scan(v);
 }
+function inFind(){ var a = document.activeElement; return !!(a && a.id === 'pfind'); }
 document.addEventListener('keydown', function(e){
-  if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (modal || inFind() || e.ctrlKey || e.metaKey || e.altKey) return;
   var k = e.key, now = Date.now();
   if (isEnd(k)) { e.preventDefault(); e.stopPropagation(); finish(); box.focus(); return; }
   if (!/^[0-9A-Za-z*]$/.test(k)) return;
@@ -649,7 +654,7 @@ document.addEventListener('keydown', function(e){
 // a key typed slowly by hand stays in the box until Enter or Tab
 function keepFocus(){
   var a = document.activeElement;
-  if (!modal && a !== box) box.focus({ preventScroll: true });
+  if (!modal && a !== box && !inFind()) box.focus({ preventScroll: true });
   box.classList.toggle('lost', !document.hasFocus());
 }
 setInterval(keepFocus, 700);
@@ -660,11 +665,11 @@ setInterval(keepFocus, 700);
 /* Tools 3.49.4 (Andrew 20 Dec): the cursor sits in Ready to scan by itself. An iPad only lets
    a page move the cursor during a touch, so every touch or click anywhere puts it back in the
    box (except the fail card's note box). */
-function focusBox(){ if (!modal && document.activeElement !== box) box.focus({ preventScroll: true }); }
+function focusBox(touch){ if (!modal && document.activeElement !== box && (touch === true || !inFind())) box.focus({ preventScroll: true }); }
 ['pointerup', 'touchend', 'click'].forEach(function(ev){
   document.addEventListener(ev, function(e){
-    if (modal || (e.target && e.target.closest && e.target.closest('.tip'))) return;
-    focusBox();
+    if (modal || (e.target && e.target.closest && e.target.closest('.tip,#pfind'))) return;
+    focusBox(true);
   }, true);
 });
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) focusBox(); });
