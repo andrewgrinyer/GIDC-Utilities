@@ -8,7 +8,7 @@ $cn.Open("Provider=Microsoft.ACE.OLEDB.12.0;Data Source=$Database;Mode=Read;")
 $rs = New-Object -ComObject ADODB.Recordset; $rs.Open("select top 1 * from ProductsSelectedDetails", $cn, 0, 1)
 foreach ($f in $rs.Fields) { "  column {0} type {1} size {2}" -f $f.Name, $f.Type, $f.DefinedSize }; $rs.Close()
 $rs = New-Object -ComObject ADODB.Recordset
-$rs.Open("select o.OrderNo, d.ProductSelectedDetailID, d.ProductTypeDetailID, d.ProductTypeDetailValue_Text, d.ProductTypeDetailValue_DateTime, d.DateTimeCreated, d.CreatedBy from (ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = ps.EstimateID where ps.ProductTypeID = 1 and o.OrderNo in ('5288','5295','5247','5291') and d.ProductTypeDetailID between 28 and 33 order by o.OrderNo, d.ProductTypeDetailID", $cn, 0, 1)
+$rs.Open("select o.OrderNo, d.ProductSelectedDetailID, d.ProductTypeDetailID, d.ProductTypeDetailValue_Text, d.ProductTypeDetailValue_DateTime, d.DateTimeCreated, d.CreatedBy from (ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID) inner join Orders o on o.EstimateID = ps.EstimateID where ps.ProductTypeID = 1 and o.OrderNo in (5288,5295,5247,5291) and d.ProductTypeDetailID between 28 and 33 order by o.OrderNo, d.ProductTypeDetailID", $cn, 0, 1)
 while (-not $rs.EOF) { "  order {0} row {1} detail {2} | text [{3}] | datetime [{4}] | created {5} by {6}" -f $rs.Fields.Item(0).Value, $rs.Fields.Item(1).Value, $rs.Fields.Item(2).Value, $rs.Fields.Item(3).Value, $rs.Fields.Item(4).Value, $rs.Fields.Item(5).Value, $rs.Fields.Item(6).Value; $rs.MoveNext() }
 $rs.Close()
 "== product type 1 rows per order (should be 1)"
