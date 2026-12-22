@@ -217,11 +217,14 @@ function rest(url, body) {
   await page.click('[data-tab="passed"]'); await page.waitForTimeout(400);
   ok((await page.textContent('#n-passed')) === '1', 'Passed tab counts 1 door passed today');
   ok((await page.$$(`[data-back="${w[0]}"]`)).length === 1, 'the passed 12028 door is listed with Move Back');
-  for (const k of 'WONG') await page.click(`[data-key="${k}"]`);
-  ok((await page.textContent('#pq')) === 'WONG', 'the page keys type the search');
+  ok(!(await page.$('[data-key="Q"]')), 'no keys drawn on the page (Andrew: use the iPad keyboard)');
+  ok(await page.$eval('#pfind', e => e.tagName === 'INPUT' && e.type === 'search'), 'the search is a normal search box');
+  await page.tap('#pfind'); await page.keyboard.type('wong'); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => document.activeElement.id === 'pfind'), 'typing stays in the search box');
+  ok(/^\s*$/.test(await page.textContent('#scanbox')), 'typed search letters do not go to the scan box');
   ok(/1 Passed Door Found/.test(await page.textContent('.wrap')), 'search WONG finds the door');
-  await page.click('[data-key="clear"]');
-  for (const k of 'SMITH') await page.click(`[data-key="${k}"]`);
+  await page.fill('#pfind', ''); await page.keyboard.type('smith'); await page.waitForTimeout(5000);
+  ok(await page.evaluate(() => document.activeElement.id === 'pfind'), 'the search keeps the cursor through a reload');
   ok(/No passed door matches/.test(await page.textContent('.wrap')), 'search SMITH finds no passed door');
   await page.click('[data-key="clear"]'); await page.waitForTimeout(100);
   await shot('10-passed-tab.png');
