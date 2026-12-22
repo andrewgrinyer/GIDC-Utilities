@@ -202,7 +202,7 @@ function mk(o, a, dates, confs, moves){
   var appr = dates.filter(function(d){ return d.status === 'approved'; });
   var pend = dates.filter(function(d){ return d.status === 'pending'; });
   /* dates for some doors (Andrew 22 Dec): the order's date is the latest door date */
-  var groups = a && a.lines && a.lines.length ? S.groupLines(a.lines) : [];
+  var groups = a && a.lines && a.lines.length ? S.doorsOf(a.lines) : [];
   var confirmed = appr[0] || null, revised = appr.length > 1 ? S.doorDates(appr, groups).date : null;
   if(revised && dval(revised) === dval(confirmed)) revised = null;
   var promised = revised || confirmed;
@@ -331,12 +331,12 @@ function drawList(){
 /* ---------- dates for some doors (Andrew 22 Dec) ----------
    The latest door date is the order's date. An order on one date keeps one Save with a small way in to
    date only some doors; an order already on different dates must say all doors or which ones. */
-function doorsSaid(keys){ return keys ? keys.length + ' door line' + (keys.length === 1 ? '' : 's') : ''; }
+function doorsSaid(keys){ return keys ? keys.length + ' door' + (keys.length === 1 ? '' : 's') : ''; }
 function liveOf(r){ return r.dates.filter(function(d){ return d.status !== 'turned_down'; }); }
 function doorChecks(r, cls){
   var per = S.doorDates(liveOf(r), r.groups).per;
-  return '<table class="dd"><tr><th></th><th>Door</th><th>Size</th><th>Qty</th><th>Its Date Now</th></tr>' + r.groups.map(function(x){
-    return '<tr><td><input type="checkbox" class="' + cls + '" value="' + esc(x.key) + '"></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (per[x.key] ? fmt(dval(per[x.key])) : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') + '</table>';
+  return '<table class="dd"><tr><th></th><th>Door</th><th>Style</th><th>Size</th><th>Its Date Now</th></tr>' + r.groups.map(function(x){
+    return '<tr><td><input type="checkbox" class="' + cls + '" value="' + esc(x.key) + '"></td><td><b>' + esc(x.label) + '</b></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td>' + (per[x.key] ? fmt(dval(per[x.key])) : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') + '</table>';
 }
 function ndDoors(r){
   if(!r.groups || r.groups.length < 2) return '';
@@ -354,9 +354,9 @@ function ndDoorsPicked(){
 }
 function doorDatesTable(r){
   var dd = S.doorDates(liveOf(r), r.groups);
-  return '<h4 style="margin-top:14px">Each Door\u2019s Date</h4><table><tr><th>Door</th><th>Size</th><th>Qty</th><th>Date</th></tr>' + r.groups.map(function(x){ var d = dd.per[x.key];
-    return '<tr><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (d ? '<b' + (d === dd.date ? ' class="no"' : '') + '>' + fmt(dval(d)) + '</b>' + (d.status === 'pending' ? ' <span class="nd">WAITING</span>' : '') : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') +
-    '</table><p class="note">The latest door date is the order\u2019s date, and the one that goes into Access.</p>';
+  return '<h4 style="margin-top:14px">Each Door\u2019s Date</h4><table><tr><th>Door</th><th>Style</th><th>Size</th><th>Date</th></tr>' + r.groups.map(function(x){ var d = dd.per[x.key];
+    return '<tr><td><b>' + esc(x.label) + '</b></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td>' + (d ? '<b' + (d === dd.date ? ' class="no"' : '') + '>' + fmt(dval(d)) + '</b>' + (d.status === 'pending' ? ' <span class="nd">WAITING</span>' : '') : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') +
+    '</table><p class="note">The latest door date is the order\u2019s date, and the one that goes into Access. The cut date stays one date for the whole order (Access has one).</p>';
 }
 function orderedCell(o, a){
   var sheet = o && o.date_ordered, note = a && a.ordered_on;
@@ -564,8 +564,8 @@ function openMove(r, d){
   /* a date for some doors: Access gets the order's date, the latest door date once this one is approved */
   var after = r.groups && r.groups.length && d.doors && d.doors.length ? S.doorDates(r.dates.filter(function(x){ return x.status === 'approved' || x === d; }), r.groups).date : d;
   var a = r.a, nv = dval(after || d), arr = S.arrivalOf(nv, SET);
-  var forDoors = d.doors && d.doors.length ? '<p><b>This date is for ' + doorsSaid(d.doors) + ':</b> ' + esc(r.groups.filter(function(g){ return d.doors.indexOf(g.key) >= 0; }).map(function(g){ return g.qty + ' x ' + [g.style, g.w && g.h ? g.w + ' x ' + g.h : ''].filter(Boolean).join(' '); }).join('; ')) +
-    '. The order\u2019s date (its latest door) becomes <b>' + fmt(nv) + '</b>' + (nv !== dval(d) ? ', not ' + fmt(dval(d)) : '') + ', and that is what goes into Access.</p>' : '';
+  var forDoors = d.doors && d.doors.length ? '<p><b>This date is for ' + doorsSaid(d.doors) + ':</b> ' + esc(r.groups.filter(function(g){ return d.doors.indexOf(g.key) >= 0; }).map(function(g){ return g.label + ' ' + [g.style, g.w && g.h ? g.w + ' x ' + g.h : ''].filter(Boolean).join(' '); }).join('; ')) +
+    '. The order\u2019s date (its latest door) becomes <b>' + fmt(nv) + '</b>' + (nv !== dval(d) ? ', not ' + fmt(dval(d)) : '') + ', and that is what goes into Access as the arrival. The cut date stays one date for the whole order.</p>' : '';
   if(!a || !arr){
     overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' + forDoors +
       '<p><b>' + fmt(nv) + '</b> from ' + esc(d.entered_name || d.entered_as) + '.</p><p class="mu">' + (!a ? 'No Access order has this P.O., so nothing goes into Access.' : 'Not a date, so nothing goes into Access.') + ' Approving saves it as the latest supplier date.</p>' +

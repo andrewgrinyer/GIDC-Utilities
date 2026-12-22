@@ -149,4 +149,12 @@ function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
   eq('no lines: the last date', S.doorDates([d1, d2], []).date.value, '2027-02-10');
   eq('TBD on one door makes the order TBD', dval(S.doorDates([d1, {value_text: 'TBD', doors: ['A']}], g).date), 'TBD');
 }
+// every single door on its own (Andrew 22 Dec: "a field for each door")
+{
+  const ds = S.doorsOf([{opening: '3', style: 'Logan', w: 24, h: 80, qty: 1}, {opening: '4', style: 'Logan', w: 24, h: 80, qty: 3}]);
+  eq('identical doors are never merged: 4 doors', ds.map(d => d.key), ['D3-1', 'D4-1', 'D4-2', 'D4-3']);
+  eq('labels tell them apart', ds.map(d => d.label), ['Door 3', 'Door 4 (1 of 3)', 'Door 4 (2 of 3)', 'Door 4 (3 of 3)']);
+  const dd = S.doorDates([{value: '2027-01-20'}, {value: '2027-02-03', doors: ['D4-2']}], ds);
+  eq('one of three matching doors late: only it moves, the order takes its date', [dd.per['D4-1'].value, dd.per['D4-2'].value, dd.date.value, dd.split], ['2027-01-20', '2027-02-03', '2027-02-03', true]);
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

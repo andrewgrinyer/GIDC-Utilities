@@ -197,6 +197,19 @@
     });
     return groups;
   }
+  /* every single door on its own (Andrew 22 Dec: "the delivery date needs a field for each door"):
+     a line with qty 3 is three doors. key = D<opening>-<n>, the same on Grinyer's page and the supplier's
+     (both get the opening numbers); label = "Door 12" or "Door 12 (2 of 3)". Never grouped. */
+  function doorsOf(lines) {
+    var out = [], used = {};
+    (lines || []).forEach(function (l, i) {
+      var q = Math.max(1, +l.qty || 1), op = String(l.opening == null || l.opening === '' ? 'L' + (i + 1) : l.opening).trim();
+      var base = 'D' + op; if (used[base]) base += '.' + i; used[base] = 1;
+      for (var n = 1; n <= q; n++) out.push({ key: base + '-' + n, opening: op, n: n, of: q, label: 'Door ' + op + (q > 1 ? ' (' + n + ' of ' + q + ')' : ''),
+        style: l.style || '', type: l.type || '', core: String(l.core || '').toUpperCase(), w: +l.w || 0, h: +l.h || 0, thick: l.thick, rec: !!l.rec, qty: 1 });
+    });
+    return out;
+  }
   /* dates for some doors (Andrew 22 Dec: "an order might be on file except one door might be late.
      The longest lead time drives the overall order lead time"). A date entry with doors: [keys] covers
      only those grouped doors (groupLines keys); none = every door. Each door's date is the latest entry
@@ -281,6 +294,6 @@
 
   var api = { today: today_, iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
               settingsFor: settingsFor, arrivalOf: arrivalOf, needBy: needBy, statusOf: statusOf, suggestMove: suggestMove, needsMove: needsMove,
-              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, doorDates: doorDates, isSplit: isSplit, dateRank: dateRank, textLines: textLines };
+              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, doorDates: doorDates, doorsOf: doorsOf, isSplit: isSplit, dateRank: dateRank, textLines: textLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcSup = api;
 })(this);
