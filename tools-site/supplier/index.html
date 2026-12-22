@@ -32,6 +32,7 @@
 <script src="/cutting/pdfjs-3.11.174.min.js"></script>
 <script src="/receiving/match.js"></script>
 <script src="sup-core.js"></script>
+<script src="sup-done.js"></script>
 
 <style>
 :root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
@@ -376,6 +377,9 @@ function drawSettings(){
 }
 
 /* ---------- overlays ---------- */
+/* the confirming pop up, shown only after the save came back (Andrew 22 Dec, same as Elmira's page) */
+function done(head, ref, sub, note){ GidcDone.show({head: head, ref: ref, sub: sub, note: note, logo: 'grinyer-logo.png'}); }
+function refOf(po, so){ return [po, so ? 'Sales Order ' + so : ''].filter(Boolean).join(' \u00b7 '); }
 function overlay(html){
   $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
   $('ovbg').onclick = function(e){ if(e.target === this) close(); };
@@ -457,13 +461,14 @@ function openOrder(r){
   $('ov').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ openMove(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-ap'); })[0]); }; });
   $('ov').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ openTurnDown(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-td'); })[0]); }; });
   $('ov').querySelectorAll('[data-cancelmove]').forEach(function(b){ b.onclick = function(){
-    b.disabled = true; rpc('sup_move_cancel', {p_id: +b.getAttribute('data-cancelmove')}).then(reload).then(close).catch(function(e){ alertIn(b.parentNode, e.message); }); }; });
+    b.disabled = true; rpc('sup_move_cancel', {p_id: +b.getAttribute('data-cancelmove')}).then(reload).then(close).then(function(){ done('Access Move Cancelled', refOf(r.po), 'Nothing will be written into Access for it.'); }).catch(function(e){ alertIn(b.parentNode, e.message); }); }; });
   $('nd_save').onclick = function(){
     var dv = $('nd_date').value, tv = $('nd_text').value, sh = $('nd_ship').value;
     if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock, TBD or a shipping update.</div>'; return; }
     this.disabled = true;
     rpc('sup_enter_date', {p_po: r.po, p_sales_order: o && o.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
-      .then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close(); })
+      .then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close();
+        done('New Date Saved', refOf(r.po, o && o.sales_order), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '.' : (tv || sh) + '.', 'It waits for a Grinyer admin okay.'); })
       .catch(function(e){ $('nd_save').disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }
@@ -483,6 +488,7 @@ function movesHtml(r){
 /* ---------- approve: move the schedule with the new arrival ---------- */
 var KEYS = [['cut', 'Schedule Cut Date'], ['prime', 'Scheduled Prime Date'], ['paint', 'Scheduled Paint Date'], ['pack', 'Packaging Date']];
 function openMove(r, d){
+  d._row = {po: r.po, so: r.o && r.o.sales_order || ''};
   var a = r.a, nv = dval(d), arr = S.arrivalOf(nv, SET);
   if(!a || !arr){
     overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
@@ -528,6 +534,7 @@ function openMove(r, d){
   $('mv_noaccess').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
 }
 function openTurnDown(r, d){
+  d._row = {po: r.po, so: r.o && r.o.sales_order || ''};
   overlay('<div class="grp">Turn Down &middot; ' + esc(r.po) + ' &middot; ' + fmt(dval(d)) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
     '<p>Say why. Elmira sees this note beside the date.</p><input type="text" id="td_note" size="60" placeholder="Reason"> <button class="btn rd" id="td_go">Turn Down</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
   $('td_go').onclick = function(){
@@ -539,6 +546,9 @@ function decide(d, ok, note, dates, btn){
   btn.disabled = true;
   rpc('sup_decide', {p_date_id: d.id, p_approve: ok, p_note: note || null, p_dates: dates})
     .then(function(){ close(); return reload(); })
+    .then(function(){ var r = d._row || {};
+      if(ok) done('New Date Approved', refOf(r.po, r.so), 'Arrival at Grinyer: ' + fmt(dval(d)) + '.', dates ? 'The Access dates are queued; the server writes them within a minute or two.' : 'Access dates were not moved.');
+      else done('New Date Turned Down', refOf(r.po, r.so), 'Elmira sees your reason beside the date.'); })
     .catch(function(e){ btn.disabled = false; $('mv_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
 }
 
@@ -627,7 +637,7 @@ function openCompare(x){
       .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read,
               p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
       .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name)}) : null; })
-      .then(reload).then(function(){ close(); })
+      .then(reload).then(function(){ close(); done('Confirmation Saved', refOf(po, so), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '. It waits for a Grinyer admin okay.' : 'No arrival date yet: it shows Date Missing until one is entered.'); })
       .catch(function(e){ btn.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }

@@ -87,4 +87,13 @@ eq('shipped but not here by the cut = red hash', [sh('Shipped', '2026-12-21').c,
 eq('partial follows the back ordered date', [sh('Partial Shipped', '2027-01-11', {promised: '2027-01-12'}).c, sh('Partial Shipped', '2027-01-11', {promised: '2027-01-12'}).why], ['r', 'Partial Shipped, Misses Cut Date']);
 eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, doors: 15}).why, 'Partly Received 8 Of 15, On Track');
 
+// the confirming pop up file is shared: the tools copy and the portal copy must match
+{
+  const fs = require('fs'), path = require('path');
+  const a = fs.readFileSync(path.join(__dirname, '../tools-site/supplier/sup-done.js'), 'utf8');
+  const b = fs.readFileSync(path.join(__dirname, '../dealer-portal/supplier-done.js'), 'utf8');
+  if (a !== b) throw new Error('sup-done.js and supplier-done.js differ');
+  console.log('PASS pop up copies match');
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);
+
