@@ -28,7 +28,7 @@ foreach ($r in (Rows "select * from def_ProductTypes")) { "  " + (($r.Keys | Sor
 $dc = Cols "def_ProductTypeDetails"; "  columns: " + ($dc -join ", ")
 $detName = @{}
 foreach ($r in (Rows "select * from def_ProductTypeDetails")) { $detName[[int]$r.ProductTypeDetailID] = S $r.ProductTypeDetailName
-  "  {0} | {1} | {2} | {3}" -f (S $r.ProductTypeDetailID), (S $r.ProductTypeID), (S $r.ProductTypeDetailName), (S $r[($dc | Where-Object { $_ -match 'Type|Kind|Format' -and $_ -notmatch 'ProductType' } | Select-Object -First 1)]) }
+  "  {0} | {1} | {2} | {3}" -f (S $r.ProductTypeDetailID), (S $r.ProductTypeID), (S $r.ProductTypeDetailName), (S $r.ProductTypeDetailInputFormat) }
 "== def_DoorProductionStatus"
 foreach ($r in (Rows "select * from def_DoorProductionStatus order by SortOrder")) { "  {0} {1} sort {2}" -f (S $r.DoorProductionStatusID), (S $r.DoorProductionStatusName), (S $r.SortOrder) }
 "== def_OrderStatus"
