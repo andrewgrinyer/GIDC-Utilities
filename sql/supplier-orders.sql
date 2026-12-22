@@ -188,6 +188,8 @@ alter table public.sup_access add column if not exists kind text not null defaul
 alter table public.sup_access add column if not exists vendor text;
 -- handles: the order screen's Hardware Ordered radio button (Yes / No); sent = Yes
 alter table public.sup_access add column if not exists hw text;
+-- the day the doors were ordered, from the Access door product's Ordered note (detail 2, text like 21-Dec-26; Andrew 22 Dec)
+alter table public.sup_access add column if not exists ordered_on date;
 update public.sup_access set vendor = 'Elmira' where kind = 'doors' and vendor is null;
 do $$ begin
   if exists (select 1 from pg_constraint where conname = 'sup_access_pkey' and conrelid = 'public.sup_access'::regclass and array_length(conkey, 1) = 1) then
@@ -440,14 +442,14 @@ begin
   end if;
   if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
   delete from sup_access where kind = k;
-  insert into sup_access (kind, vendor, hw, order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
+  insert into sup_access (kind, vendor, hw, order_no, order_id, po, order_status, sent, received, sales_date, ordered_on, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
   select k,
          -- handles: the vendor an admin chose for the order (none yet = no supplier sees it)
          case when k = 'handles' then (select c.vendor from sup_choice c where c.kind = 'handles' and c.order_no = o->>'order_no')
               else coalesce(nullif(btrim(o->>'vendor'), ''), public.sup_vendor_for(k, '')) end,
          nullif(o->>'hw', ''), o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
          coalesce((o->>'sent')::boolean, false), coalesce((o->>'received')::boolean, false),
-         nullif(o->>'sales_date', '')::date, nullif(o->>'arrival', '')::date, nullif(o->>'cut', '')::date,
+         nullif(o->>'sales_date', '')::date, nullif(o->>'ordered_on', '')::date, nullif(o->>'arrival', '')::date, nullif(o->>'cut', '')::date,
          nullif(o->>'prime', '')::date, nullif(o->>'paint', '')::date, nullif(o->>'pack', '')::date, nullif(o->>'install', '')::date,
          -- on a door list GDL lines (product type 2 or 3) never count (Andrew 22 Dec), whatever the server sends
          case when k <> 'doors' then coalesce((o->>'doors')::int, 0)
@@ -899,13 +901,13 @@ begin
   if v is null then raise exception 'Not allowed'; end if;
   ok := k = any(public.my_supplier_kinds());
   with sent as (
-    select a.po, sum(a.doors)::int as doors, bool_and(a.received) as received, min(a.arrival) as arrival,
+    select a.po, sum(a.doors)::int as doors, bool_and(a.received) as received, min(a.arrival) as arrival, min(a.ordered_on) as ordered_on,
            (array_agg(a.lines order by a.order_no desc))[1] as lines
       from sup_access a where ok and a.kind = k and a.vendor = v and a.sent group by a.po
   ), mine as (
     select o.* from sup_orders o where ok and o.vendor = v and o.kind = k and not o.hidden
   ), rows_ as (
-    select m.id, m.sales_order, m.po, m.date_ordered, m.shipping,
+    select m.id, m.sales_order, m.po, coalesce(m.date_ordered, s.ordered_on) as date_ordered, m.shipping,
            coalesce(m.initial_want, public.sup_want(k, m.po)) as want,
            s.doors, coalesce(s.received, false) as received,
            public.sup_supplier_lines(k, s.lines) as lines,
@@ -919,7 +921,7 @@ begin
      where s.po is not null
     union all
     -- sent to the supplier, no sales order row yet
-    select null, null, s.po, null, null,
+    select null, null, s.po, s.ordered_on, null,
            public.sup_want(k, s.po),
            s.doors, s.received,
            public.sup_supplier_lines(k, s.lines),

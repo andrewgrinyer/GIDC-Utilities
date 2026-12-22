@@ -307,7 +307,7 @@ function drawList(){
                : (o && o.sales_order ? '<span class="mu">None</span>' : '<span class="no">None</span>');
       return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '">' +
         '<td>' + (o && o.sales_order ? esc(o.sales_order) : '<span class="mu">none yet</span>') + '</td>' +
-        '<td>' + (o && o.date_ordered ? fmt(o.date_ordered) : a && a.sales_date ? '<span class="mu">sold ' + fmt(a.sales_date) + '</span>' : '') + '</td>' +
+        '<td>' + orderedCell(o, a) + '</td>' +
         '<td class="po">' + esc(r.po) + '</td><td>' + (a ? esc(a.order_no) : '<span class="no">not found</span>') + '</td>' +
         '<td class="c">' + (a && a.doors || '') + '</td>' +
         '<td>' + fmt(r.want) + (r.want && r.wantAuto ? ' <span class="src">Access</span>' : '') + '</td>' +
@@ -320,6 +320,15 @@ function drawList(){
         '<td>' + conf + '</td></tr>';
     }).join('') + '</table></div></div>';
   L.querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
+}
+/* Date Ordered (Andrew 22 Dec): Elmira's own date (sheet or confirmation) first; else the Access door
+   Ordered note (the day the doors were ordered); only when neither exists, the day the job was sold.
+   When the sheet and the Access note disagree both show, so nothing is picked silently. */
+function orderedCell(o, a){
+  var sheet = o && o.date_ordered, note = a && a.ordered_on;
+  if(sheet) return fmt(sheet) + (note && String(note).slice(0, 10) !== String(sheet).slice(0, 10) ? ' <span class="src" title="The Access Ordered note says ' + fmt(note) + '">Access ' + fmt(note) + '</span>' : '');
+  if(note) return fmt(note) + ' <span class="src">Access</span>';
+  return a && a.sales_date ? '<span class="mu">sold ' + fmt(a.sales_date) + '</span>' : '';
 }
 function lvl(r){ var c = r.confs[r.confs.length - 1]; return c && c.result && c.result.level || 'warn'; }
 function moveTag(r){
@@ -459,7 +468,7 @@ function openOrder(r){
       '<tr><td>Want Date</td><td>' + fmt(r.want) + '</td><td class="mu">n/a</td></tr>' +
       dt('Arrival Date', 'arrival') + dt('Schedule Cut Date', 'cut') + dt('Scheduled Prime Date', 'prime') + dt('Scheduled Paint Date', 'paint') + dt('Packaging Date', 'pack') +
       '<tr><td>Install Booked</td><td></td><td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
-      '<tr><td>Date Ordered</td><td>' + fmt(o && o.date_ordered) + '</td><td></td></tr></table>' +
+      '<tr><td>Date Ordered</td><td>' + orderedCell(o, r.a) + '</td><td></td></tr></table>' +
       '<p class="note">Need By (doors here ' + SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's') + ' before the cut): <b>' + fmt(S.needBy(r.cut, SET)) + '</b></p>' + movesHtml(r) +
     '</div><div><h4>Confirmations</h4>' + (r.confs.length ? '<table>' + r.confs.map(function(c){
         var lv = c.result && c.result.level;
