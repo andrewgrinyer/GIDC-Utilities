@@ -313,7 +313,7 @@ function Write-Moves($moves) {
 
 # ---- run ---------------------------------------------------------------------------------
 if (-not $Key -and -not $dry -and -not $MoveFile) { throw "No GIDC_KPI_KEY on this machine" }
-$lastHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue
+$lastHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue; $told = @{}
 while ($true) {
   try {
     if ($MoveFile) {
@@ -341,7 +341,11 @@ while ($true) {
         [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date
       }
     }
-    if (-not $dry) {
+    if (-not $dry -and $NoWrite) {
+      # -NoWrite: approved moves stay waiting on the tools page; say so once each
+      $q = @(Api @{ action = "moves" } | ForEach-Object { $_ })
+      foreach ($m in $q) { if (-not $told.ContainsKey([string]$m.id)) { $told[[string]$m.id] = 1; Log ("waiting, not written (-NoWrite): move {0} order {1} {2}" -f $m.id, $m.order_no, ($m.dates | ConvertTo-Json -Compress)) } }
+    } elseif (-not $dry) {
       $q = @(Api @{ action = "moves" } | ForEach-Object { $_ })
       if ($q.Count) {
         $res = Write-Moves $q
