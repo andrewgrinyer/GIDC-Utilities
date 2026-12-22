@@ -193,6 +193,7 @@ a.tile:active{transform:translateY(0)}
 
 /* Tools 3.46, Andrew 20 Dec: pin apps to the top, Frequently Used below. */
 .cell{position:relative;min-height:100%}
+.tile .badge{position:absolute;top:-8px;right:-8px;background:#B00020;color:#fff;border-radius:999px;font-weight:800;padding:2px 9px;font-size:13px;line-height:1.3;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .cell .tile{height:100%}
 .cell .tile b{padding-right:34px}
 .pin{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:9px;
@@ -370,6 +371,19 @@ const APPS = [
     url:  './ordered/',
     icon: 'list',
     who:  ['admin', 'manufacturing']
+  },
+  {
+    /* Tools 3.83, Andrew 22 Dec: Elmira's door orders, linked to the Access
+       Cut and Arrival dates. Supplier dates wait for a Grinyer admin; the red
+       count on this tile is how many are waiting (sup_waiting_count()).
+       can_use_supplier_orders() in sql/supplier-orders.sql. */
+    name: 'Supplier Door Orders',
+    group: 'Production',
+    desc: 'Elmira door orders: confirmations checked against what we ordered, arrival dates against the cut date, and new dates waiting for an admin.',
+    url:  './supplier/',
+    icon: 'list',
+    who:  ['admin', 'manufacturing'],
+    badge: 'sup_waiting_count'
   },
   {
     name: 'Go Backs',
@@ -631,6 +645,7 @@ function drawGrid(me){
     return (head ? '<h2 class="grp">' + esc(head) + '</h2>' : '') +
       list.map(a => tileHtml(a, pins)).join('');
   }).join('');
+  drawBadges(mine);
   grid.querySelectorAll('[data-k]').forEach(function(el){
     const k = el.getAttribute('data-k');
     if(el.classList.contains('pin')){
@@ -641,6 +656,26 @@ function drawGrid(me){
       el.addEventListener('click', note);
       el.addEventListener('auxclick', function(e){ if(e.button === 1) note(); });
     }
+  });
+}
+/* Tools 3.83: a red count on a tile (Supplier Door Orders: new supplier
+   dates waiting for an admin). The number comes from the app's own RPC, which
+   answers 0 to anybody not allowed to see it. */
+const BADGES = {};
+function drawBadges(mine){
+  mine.filter(a => a.badge && a.url).forEach(function(a){
+    const put = function(n){
+      document.querySelectorAll('.tile[data-k="' + appKey(a) + '"]').forEach(function(t){
+        let b = t.querySelector('.badge');
+        if(!n){ if(b) b.remove(); return; }
+        if(!b){ b = document.createElement('span'); b.className = 'badge'; t.appendChild(b); }
+        b.textContent = n; b.title = n + (n === 1 ? ' new date needs' : ' new dates need') + ' an admin';
+      });
+    };
+    if(BADGES[a.badge] != null) put(BADGES[a.badge]);
+    GIDCAuth.api('/rest/v1/rpc/' + a.badge, {method: 'POST', body: '{}'})
+      .then(r => r.ok ? r.json() : 0).then(function(n){ BADGES[a.badge] = +n || 0; put(BADGES[a.badge]); })
+      .catch(function(){});
   });
 }
 const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
