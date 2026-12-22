@@ -347,7 +347,7 @@ while ($true) {
         $r = Api @{ action = "load"; orders = @($orders) }
         $lastHash = $hash; $lastBeat = Get-Date
         Log "sent $sum (read $read s, loaded $($r.loaded))"; Say "Sent $sum" "Green"
-      } elseif (((Get-Date) - $lastBeat).TotalMinutes -ge 15) {
+      } elseif (((Get-Date) - $lastBeat).TotalMinutes -ge 1.5) {   # every quiet read still says "read, nothing changed" (page shows the last read)
         [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date
       }
     }
