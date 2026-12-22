@@ -64,15 +64,21 @@ body.fs .sched{display:none}
 /* Andrew 22 Dec: the order header was too big and the Close button ran into the other pane.
    Two tidy rows that always stay inside their own pane: side tag, job and name (one line,
    cut short with ... and the whole name on hover), cut count; then colours and date, and the buttons. */
-.ph.oh{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"side title title" "side sub btns";column-gap:10px;row-gap:3px;align-items:center;min-width:0;overflow:hidden}
-.ph.oh .side{grid-area:side;align-self:stretch;display:flex;align-items:center}
-.ph.oh .t{grid-area:title;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ph.oh .s{grid-area:sub;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:13px}
-.ph.oh .p{margin:0 4px 0 0;font-size:16px;align-self:center}
-.ph.oh .btns{grid-area:btns;display:flex;gap:6px;justify-content:flex-end;flex-wrap:nowrap;min-width:0}
+.ph.oh{display:flex;align-items:stretch;gap:10px;min-width:0;overflow:hidden}
+.ph.oh .side{display:flex;align-items:center;flex:0 0 auto}
+/* Andrew 22 Dec: buttons on one row, order details spread out across the header; on a long
+   name the details flow on beside the buttons instead of being cut short */
+.ph.oh .ohr{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.ph.oh .r1,.ph.oh .r2l{display:flex;align-items:center;column-gap:16px;min-width:0;flex-wrap:nowrap}
+.ph.oh .r1{overflow:hidden}.ph.oh .r1.fit>*{flex-shrink:0}
+.ph.oh .r2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}.ph.oh .r2l{flex:1 1 240px;flex-wrap:wrap;row-gap:2px}
+.ph.oh .r2l:empty{flex-basis:0}
+.ph.oh .t{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.ph.oh .i{font-size:14px;color:#444;white-space:nowrap}
+.ph.oh .p{margin:0;font-size:16px;white-space:nowrap}
+.ph.oh .btns{margin-left:auto;display:flex;gap:6px;flex-wrap:nowrap;flex:0 0 auto}
 .ph.oh .x{height:28px;line-height:1;padding:0 10px;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center}
-@media (max-width:1700px){.ph.oh .x{padding:0 7px;font-size:12px}.ph.oh .side{font-size:12px;padding:4px 7px}}
-@media (max-width:1500px){.ph.oh{grid-template-areas:"side title title" "side btns btns"}.ph.oh .s{display:none}}
+@media (max-width:1700px){.ph.oh .x{padding:0 7px;font-size:12px}.ph.oh .side{font-size:12px;padding:4px 7px}.ph.oh .r1,.ph.oh .r2l{column-gap:12px}}
 .ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
 .ph .x.stkbtn{background:#166534;border-color:#166534;color:#fff;font-weight:800;white-space:nowrap}.ph .x.stkbtn.done{background:#e5e7eb;border-color:#d1d5db;color:#6b7280}
 .warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
@@ -465,14 +471,16 @@ function renderPane(side){
   // while the CNC door check is up, the CNC side keeps the checked door (already cut) on screen
   if (side === 'R' && CHK.want) { var cw = items.filter(function(it){ return it.key === CHK.want; })[0]; if (cw) { sel = cw; state.sel[side] = cw.key; } }
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
-  var title = o.order_no + ' ' + showName(o), sub = colours(o) + ' · Cut ' + nice(o.cut_date) + (o.order_status ? ' · ' + o.order_status : '');
-  var h = '<div class="ph oh"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span>' +
-          '<div class="t" title="' + esc(title) + '">' + esc(title) + '</div><div class="s" title="' + esc(sub) + '">' + esc(sub) + '</div>' +
-          '<div class="btns"><div class="p">' + p.n + ' / ' + p.of + ' cut</div>' +
+  var title = o.order_no + ' ' + showName(o);
+  var bits = [colours(o), 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
+  var h = '<div class="ph oh"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="ohr"><div class="r1">' +
+          '<div class="t" title="' + esc(title) + '">' + esc(title) + '</div>' +
+          bits.map(function(b){ return '<div class="i">' + esc(b) + '</div>'; }).join('') +
+          '<div class="p">' + p.n + ' / ' + p.of + ' cut</div></div><div class="r2"><div class="r2l"></div><div class="btns">' +
           (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
           '<button class="x stkbtn' + (stickersDone(o) ? ' done' : '') + '" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
           '<button class="x stkbtn' + (sheetDone(o) ? ' done' : '') + '" data-bs="' + side + '" title="Print the build sheet for this order">Build Sheet</button>' +
-          '<button class="x" data-close="' + side + '">Close</button></div></div>';
+          '<button class="x" data-close="' + side + '">Close</button></div></div></div></div>';
   warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '" title="' + esc(w[1]) + '">' + esc(w[1]) + '</div>'; });
   h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
        (cutN + misN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(' and ') : 'Show all (' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(', ') + ')') + '</button>' : '') + '</div>';
@@ -493,17 +501,28 @@ function renderPane(side){
   if (el._order !== o.access_order_id || !top) {
     el._order = o.access_order_id;
     el.innerHTML = '<div class="ptop" id="ptop' + side + '">' + h + '</div><div class="draw" id="draw' + side + '"></div>';
-    top = document.getElementById('ptop' + side); top._h = h; state.dsig[side] = null;
+    top = document.getElementById('ptop' + side); top._h = h; state.dsig[side] = null; fitHead(top);
     var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
   } else if (top._h !== h) {
     var keep = (top.querySelector('.list') || {}).scrollTop || 0;
-    top._h = h; top.innerHTML = h;
+    top._h = h; top.innerHTML = h; fitHead(top);
     var ls = top.querySelector('.list'); if (ls) ls.scrollTop = keep;
     var row2 = el.querySelector('tr.sel'); if (row2) row2.scrollIntoView({ block: 'nearest' });
   }
   if (sel) renderDrawing(side, o, sel); else { document.getElementById('draw' + side).innerHTML = ''; state.dsig[side] = null; }
 }
 
+// the order details that do not fit beside the name move down beside the buttons, last first,
+// so nothing is cut short; the name itself is only shortened if it alone is wider than the header
+function fitHead(top){
+  var r1 = top.querySelector('.ph.oh .r1'), r2 = top.querySelector('.ph.oh .r2l'); if (!r1 || !r2) return;
+  while (r2.firstChild) r1.appendChild(r2.firstChild);
+  r1.classList.add('fit');
+  var guard = 0;
+  while (r1.scrollWidth > r1.clientWidth + 1 && r1.children.length > 1 && guard++ < 10) r2.insertBefore(r1.lastElementChild, r2.firstChild);
+  r1.classList.remove('fit');
+}
+window.addEventListener('resize', function(){ ['L', 'R'].forEach(function(s){ var t = document.getElementById('ptop' + s); if (t) fitHead(t); }); });
 function banner(l, o){
   var bits = [String(l.type || 'DOOR').toUpperCase() + (l.qty > 1 && inList(BYPASS, l.type_id) ? ' ' + l.qty + ' DOORS' : ''), coreWord(l.core) + ' ' + thick(l.thick), styleOf(l).toUpperCase()];
   if (l.restile) bits.push('RE-STILE');
