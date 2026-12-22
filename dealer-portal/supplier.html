@@ -87,7 +87,18 @@ input.req{border:1.5px solid var(--r)}
 #list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
 #list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
 #list .in{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--rule);border-radius:7px;background:#fff;max-width:150px}
-#list .send{padding:4px 12px;margin-left:6px}#list .send:disabled{opacity:.35}
+#list .send{padding:4px 12px;margin:4px 0 0 0;display:block}#list .send:disabled{opacity:.35}
+#list .tag{white-space:normal;line-height:1.3}#list td{vertical-align:top}#list .in[data-f=d]{max-width:140px}
+@media (max-width:640px){
+  #list .tw{max-height:none!important;overflow:visible}
+  #list table,#list tbody,#list tr,#list td{display:block;width:100%}
+  #list tr:first-child{display:none}
+  #list tr.row{border-bottom:2px solid var(--rule);padding:8px 10px}
+  #list td{border:0;padding:3px 0;text-align:left!important;white-space:normal}
+  #list td::before{content:attr(data-l);display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  #list .rts{margin:4px 4px 0 0}
+  #list td:empty{display:none}
+}
 </style>
 </head>
 <body>
@@ -106,7 +117,15 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'supplier-pdf-work
 var $ = function(id){ return document.getElementById(id); };
 
 /* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+/* on a phone each order is a card: every cell carries its heading */
+function labelCells(){
+  document.querySelectorAll('#list table').forEach(function(t){
+    var hs = [].map.call(t.querySelectorAll('tr:first-child th'), function(h){ return h.textContent; });
+    t.querySelectorAll('tr').forEach(function(tr){ [].forEach.call(tr.children, function(td, i){ if(td.tagName === 'TD' && !td.hasAttribute('data-l')) td.setAttribute('data-l', hs[i] || ''); }); });
+  });
+}
 function tabsH(){
+  labelCells();
   var t = document.querySelector('.tabs'); if(!t) return;
   document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
   /* a card's own heading sits above its table, so the table is that much shorter */
@@ -249,8 +268,8 @@ function draw(){
     rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
         '<td><b>' + fmt(r.want) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
-        '<td>' + dateCell(last, cr, i) + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
-        '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span> ' + sendCell(i, last && last.status === 'pending') + '</td></tr>'; }).join('') +
+        '<td>' + dateCell(last, cr, i) + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
+        '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
     '</table></div></div><p class="note">Enter a new arrival date on the row and press Send; it waits for a Grinyer okay and the shipping update follows by itself. Press Ready To Ship when the order is ready. Tap an order to see what we ordered and every date you have entered.</p>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
   wireInline($('list'), function(k){ return rows[k]; });
@@ -262,8 +281,8 @@ function drawSupplies(kind){
     sup.map(function(s, i){ var so = s.sales_orders[0] || {dates: [], confirmations: 0}, r = {dates: so.dates, confirmations: so.confirmations, received: s.status === 'received'};
       var st = statusOf(r), cr = confirmedOf(r), last = so.dates[so.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td class="po">' + esc(s.po) + '</td><td>' + esc(s.sales_orders.map(function(x){ return x.sales_order; }).filter(Boolean).join(', ')) + '</td><td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td>' +
-        '<td><b>' + fmt(s.needed_by) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td><td>' + dateCell(last, cr, i) + '</td>' +
-        '<td>' + shipCell(so.shipping, i, null) + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span> ' + sendCell(i, last && last.status === 'pending') + '</td>' +
+        '<td><b>' + fmt(s.needed_by) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td><td>' + dateCell(last, cr, i) + sendCell(i, last && last.status === 'pending') + '</td>' +
+        '<td>' + shipCell(so.shipping, i, null) + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td>' +
         '<td style="white-space:normal">' + S.groupItems(s.lines).map(function(l){ return esc(l.qty + ' ' + l.unit + ' ' + l.item); }).join('<br>') + '</td></tr>'; }).join('') + '</table></div></div>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ var s = sup[+tr.getAttribute('data-i')], so = s.sales_orders[0] || {};
     tr.onclick = function(){ openRow({po: s.po, sales_order: so.sales_order, shipping: so.shipping, dates: so.dates || [], confirmations: so.confirmations || 0, lines: [], items: s.lines, want: s.needed_by}, 'supplies'); }; });
