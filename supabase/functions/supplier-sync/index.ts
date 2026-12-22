@@ -42,7 +42,9 @@ Deno.serve(async (req) => {
     else if (action === "load") {
       if (!Array.isArray(b.orders)) return json({ error: "orders must be a list" }, 400);
       if (b.orders.length > MAX_ORDERS) return json({ error: `At most ${MAX_ORDERS} orders` }, 413);
-      fn = "sup_access_load"; args = { p_orders: b.orders };
+      const kind = b.kind == null ? "doors" : String(b.kind);
+      if (!["doors", "gdl", "handles"].includes(kind)) return json({ error: "Unknown kind" }, 400);
+      fn = "sup_access_load"; args = { p_orders: b.orders, p_kind: kind };
     } else if (action === "moves") { fn = "sup_moves_queued"; }
     else if (action === "done") {
       const id = Number(b.id);

@@ -216,6 +216,9 @@ function Read-Orders {
   return , $out
 }
 
+# handle orders (Cedar Shoppe / Elmira), their own file so the door read stays as it is
+. (Join-Path $PSScriptRoot "gidc-supplier-handles.ps1")
+
 # ---- 2. write approved moves -------------------------------------------------------------
 function Backup-Hour {
   $dir = Join-Path $WorkDir "backups"
@@ -322,7 +325,7 @@ function Write-Moves($moves) {
 
 # ---- run ---------------------------------------------------------------------------------
 if (-not $Key -and -not $dry -and -not $MoveFile) { throw "No GIDC_KPI_KEY on this machine" }
-$lastHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue; $told = @{}
+$lastHash = ""; $lastBeat = [datetime]::MinValue; $lastRead = [datetime]::MinValue; $told = @{}; $lastHandleHash = ""
 while ($true) {
   try {
     if ($MoveFile) {
@@ -350,6 +353,18 @@ while ($true) {
       } elseif (((Get-Date) - $lastBeat).TotalMinutes -ge 1.5) {   # every quiet read still says "read, nothing changed" (page shows the last read)
         [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date
       }
+      # handles: read and sent on their own, so a handle problem never stops the door list
+      try {
+        $hs = Read-Handles
+        $hj = $hs | ConvertTo-Json -Depth 6 -Compress
+        $hh = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$hj))).Replace("-", "")
+        $hsum = "{0} handle orders, {1} ordered" -f $hs.Count, @($hs | Where-Object { $_.sent }).Count
+        if ($dry) { Say "Would send $hsum" "Cyan"; $hs | Select-Object -First 3 | ForEach-Object { Say ("  " + ($_ | ConvertTo-Json -Compress -Depth 5)) } }
+        elseif ($hh -ne $lastHandleHash) {
+          $r = Api @{ action = "load"; kind = "handles"; orders = @($hs) }
+          $lastHandleHash = $hh; Log "sent $hsum (loaded $($r.loaded))"
+        }
+      } catch { Log ("ERROR handles " + $_.Exception.Message); Say ("ERROR handles " + $_.Exception.Message) "Red" }
     }
     if (-not $dry -and $NoWrite) {
       # -NoWrite: approved moves stay waiting on the tools page; say so once each
