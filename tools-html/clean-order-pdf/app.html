@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clean an order PDF</title>
+<style>
+:root{--ink:#17171A;--mute:#5C5C66;--line:#D9D9DE;--bg:#F4F4F6;--red:#C80000}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px}
+header .brand{font-size:13px;font-weight:600;color:var(--red);letter-spacing:.02em}
+h1{font-size:24px;margin:2px 0 4px}h2{font-size:16px;margin:18px 0 8px}h2:first-child{margin-top:0}
+header p{margin:0;color:var(--mute);max-width:760px}
+main{padding:20px 24px 60px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px}
+.drop{max-width:620px;margin:30px auto;text-align:center;padding:48px 20px;border:2px dashed #B9B9C0}
+.drop.over{border-color:var(--red);background:#FFF6F6}
+.btn,button{font:inherit;font-weight:600;padding:10px 16px;border-radius:9px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer;display:inline-block}
+button.q{background:#fff;color:var(--ink);border-color:#B9B9C0}button.q.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.link{background:none;border:0;color:var(--red);padding:6px 0;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+#work{display:grid;grid-template-columns:320px 1fr;gap:20px;align-items:start}
+#work[hidden]{display:none}
+.side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.side label{display:block;font-size:14px;margin:10px 0 4px}
+.side .chk{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:15px}
+.side .chk input{margin-top:4px}
+.side textarea,.side input:not([type]){width:100%;font:inherit;font-size:15px;padding:9px;border:1px solid #B9B9C0;border-radius:8px}
+.side button{width:100%;margin-top:8px}
+.hint{color:var(--mute);font-size:14px;margin:6px 0}
+#status.bad{color:#B00000;font-weight:600}#status.good{color:#11703A;font-weight:600}
+#pages{display:flex;flex-direction:column;gap:18px;min-width:0}
+.pg{position:relative;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);width:100%;max-width:960px;margin:0 auto;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.pg.draw{cursor:crosshair;touch-action:none}
+.pg canvas{display:block;width:100%;height:auto}
+.pg .ov{position:absolute;inset:0}
+.pg .num{position:absolute;right:8px;top:-22px;font-size:13px;color:var(--mute)}
+.ov div{position:absolute}
+.ov .h{background:rgba(23,23,26,.72);outline:1.5px solid var(--red)}
+.ov .u{background:rgba(23,23,26,.72);outline:2px dashed var(--red)}
+.ov .t{outline:2px dashed #1A5FD0;background:rgba(26,95,208,.12)}
+.ov .k{outline:1px dotted rgba(17,112,58,.9)}
+.note{background:#FFF6DB;border:1px solid #E9D48A;border-radius:9px;padding:10px 12px;font-size:14px;margin:0 auto;max-width:960px;width:100%}
+@media (max-width:860px){#work{grid-template-columns:1fr}.side{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Grinyer Interior Doors &amp; Closets</div>
+  <h1>Clean an order PDF</h1>
+  <p>Blacks out prices and supplier details on an order, then saves a new PDF to upload to Grinyer. The PDF never leaves this computer.</p>
+</header>
+<main>
+  <section id="pick" class="card drop">
+    <p><b>Drop an order PDF here</b></p>
+    <label class="btn">Choose a PDF<input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <p class="hint" id="pickmsg"></p>
+  </section>
+  <section id="work" hidden>
+    <div class="side card">
+      <h2>What to hide</h2>
+      <label class="chk"><input type="checkbox" id="o-price" checked> Prices, totals and taxes</label>
+      <label class="chk"><input type="checkbox" id="o-contact" checked> Emails, phone numbers, web addresses and tax numbers</label>
+      <label class="chk"><input type="checkbox" id="o-img" checked> Logos and pictures</label>
+      <label for="names">Supplier names to hide, one per line</label>
+      <textarea id="names" rows="3" placeholder="For example: Acme Door Supply"></textarea>
+      <p class="hint">Hides the line with the name and the address under it. Remembered on this computer.</p>
+      <button id="rescan" class="q">Look again</button>
+      <h2>Check every page</h2>
+      <p class="hint">Dark boxes are blacked out in the saved PDF. Click a box to keep that text. Click any text to hide it. To hide an area, press Draw a box and drag over it.</p>
+      <button id="drawbtn" class="q">Draw a box</button>
+      <p id="count" class="hint"></p>
+      <label for="fname">Save as</label>
+      <input id="fname" autocomplete="off">
+      <button id="save">Save clean PDF</button>
+      <p id="status" class="hint" role="status"></p>
+      <button id="another" class="link">Start with another PDF</button>
+    </div>
+    <div id="pages"></div>
+  </section>
+</main>
+<script>/*PDFJS*/</script>
+<script>/*PDFLIB*/</script>
+<script type="text/plain" id="pdfjs-worker">/*PDFJS_WORKER*/</script>
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var U = pdfjsLib.Util;
+pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([$('pdfjs-worker').textContent], {type: 'text/javascript'}));
+/* isEvalSupported false: a PDF from somebody else cannot run code here */
+var OPEN = {isEvalSupported: false, enableXfa: false, stopAtErrors: false};
+
+var S = {file: null, bytes: null, doc: null, pages: [], drawing: false};
+var KEY = 'gidc-clean-pdf:v1';
+function store(){ try{ localStorage.setItem(KEY, JSON.stringify({names: $('names').value,
+  price: $('o-price').checked, contact: $('o-contact').checked, img: $('o-img').checked})); }catch(e){} }
+(function(){ try{ var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if(!s) return;
+  $('names').value = s.names || ''; $('o-price').checked = s.price !== false; $('o-contact').checked = s.contact !== false; $('o-img').checked = s.img !== false; }catch(e){} })();
+
+/* ---------- reading the PDF ---------- */
+function boxOf(m, w, h){
+  var a = Math.atan2(m[1], m[0]), ux = Math.cos(a), uy = Math.sin(a), nx = Math.sin(a), ny = -Math.cos(a);
+  var xs = [], ys = [];
+  [0, 1].forEach(function(i){ [-0.28, 1].forEach(function(j){ xs.push(m[4] + ux * w * i + nx * h * j); ys.push(m[5] + uy * w * i + ny * h * j); }); });
+  return [Math.min.apply(0, xs), Math.min.apply(0, ys), Math.max.apply(0, xs), Math.max.apply(0, ys)];
+}
+async function readPage(n){
+  var page = await S.doc.getPage(n), vp = page.getViewport({scale: 1}), W = vp.width, H = vp.height;
+  var P = {n: n, W: W, H: H, items: [], imgs: [], boxes: []};
+  var tc = await page.getTextContent();
+  tc.items.forEach(function(i){
+    if(!i.str || !i.str.trim()) return;
+    var m = U.transform(vp.transform, i.transform), h = Math.hypot(m[2], m[3]) || Math.abs(i.height) || 8;
+    var ang = Math.atan2(m[1], m[0]), w = i.width || h * i.str.length * 0.5;
+    P.items.push({s: i.str, m: m, h: h, ang: ang, b: boxOf(m, w, h), auto: '', user: null});
+  });
+  /* filled in form fields are not in the text above, but they are drawn */
+  try{
+    (await page.getAnnotations()).forEach(function(a){
+      var v = a.fieldValue != null ? a.fieldValue : a.contentsObj && a.contentsObj.str;
+      if(Array.isArray(v)) v = v.join(' ');
+      if(typeof v !== 'string' || !v.trim() || !a.rect) return;
+      var r = vp.convertToViewportRectangle(a.rect), x0 = Math.min(r[0], r[2]), x1 = Math.max(r[0], r[2]), y0 = Math.min(r[1], r[3]), y1 = Math.max(r[1], r[3]);
+      var h = Math.min(12, (y1 - y0) * 0.75) || 8;
+      P.items.push({s: v, m: [1, 0, 0, 1, x0 + 2, y1 - (y1 - y0 - h) / 2], h: h, ang: 0, b: [x0, y0, x1, y1], auto: '', user: null, field: true});
+    });
+  }catch(e){}
+  /* pictures: follow the drawing position to where each one lands */
+  try{
+    var ops = await page.getOperatorList(), O = pdfjsLib.OPS, ctm = [1, 0, 0, 1, 0, 0], st = [];
+    var paint = [O.paintImageXObject, O.paintInlineImageXObject, O.paintImageMaskXObject, O.paintImageXObjectRepeat, O.paintSolidColorImageMask];
+    for(var k = 0; k < ops.fnArray.length; k++){
+      var f = ops.fnArray[k], g = ops.argsArray[k];
+      if(f === O.save) st.push(ctm.slice());
+      else if(f === O.restore) ctm = st.pop() || ctm;
+      else if(f === O.transform) ctm = U.transform(ctm, g);
+      else if(f === O.paintFormXObjectBegin){ st.push(ctm.slice()); if(g && Array.isArray(g[0]) && g[0].length === 6) ctm = U.transform(ctm, g[0]); }
+      else if(f === O.paintFormXObjectEnd) ctm = st.pop() || ctm;
+      else if(paint.indexOf(f) >= 0){
+        var t = U.transform(vp.transform, ctm), pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(function(p){ return U.applyTransform(p, t); });
+        var b = [Math.min.apply(0, pts.map(function(p){ return p[0]; })), Math.min.apply(0, pts.map(function(p){ return p[1]; })),
+                 Math.max.apply(0, pts.map(function(p){ return p[0]; })), Math.max.apply(0, pts.map(function(p){ return p[1]; }))];
+        b = [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])];
+        var area = (b[2] - b[0]) * (b[3] - b[1]);
+        if(b[2] - b[0] < 4 || b[3] - b[1] < 4) continue;
+        P.imgs.push({b: b, big: area > 0.55 * W * H, user: null});
+      }
+    }
+  }catch(e){}
+  return P;
+}
+
+/* ---------- finding what to hide ---------- */
+var NUMISH = /^[\s$€£()\-−+.,%\dCADUS]*\d[\s$€£()\-−+.,%\dCADUS]*$/i;
+var MONEY = /^\(?[-−]?\s?(?:C\$|US\$|CA\$|[$€£])?\s?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?$|^\(?[-−]?\s?(?:C\$|US\$|CA\$|[$€£])\s?\d[\d,]*(?:\.\d+)?\)?$/i;
+var CUR = /(?:C\$|US\$|CA\$|[$€£])\s?[-−]?\d[\d,]*(?:\.\d+)?|[-−]?\d[\d,]*(?:\.\d+)?\s?(?:CAD|USD)\b|[-−]?\d[\d,]*\.\d{2}\$(?!\s?\d)|\b(?:CAD|USD)\s?[-−]?\d[\d,]*(?:\.\d+)?/gi;
+var HEAD = /^(?:unit\s*price|u\/?\s?price|price(?:\s*(?:each|ea\.?|per))?|list(?:\s*price)?|net(?:\s*(?:price|amount|amt))?|cost|unit\s*cost|amount|amt\.?|ext(?:\.|ended|end)?(?:\s*(?:price|amount|amt|cost))?|extension|line\s*total|total(?:\s*price)?|sub\s*total|subtotal|rate|value|disc(?:ount)?\.?\s*%?|%\s*disc(?:ount)?\.?|\$)$/i;
+var TABLEWORDS = /\b(?:qty|quantity|description|item|part|product|sku|model|size|ordered|shipped|uom|units?)\b/i;
+var TOTALS = /\b(?:sub\s*total|subtotal|total|tax(?:es)?|h\.?s\.?t|g\.?s\.?t|p\.?s\.?t|q\.?s\.?t|tps|tvq|vat|balance|amount\s*due|due|deposit|paid|payment|freight|shipping|delivery\s*charge|handling|surcharge|fuel|discount|savings|credit|price|cost|charge)\b/i;
+var EMAIL = /[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/gi;
+var URL_ = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:com|ca|net|org|biz|info|us|co|io)\b(?:\/\S*)?/gi;
+var PHONE = /(?:\+?1[\s.\-]?)?\(?\b\d{3}\)?[\s.\-]?\d{3}[\s.\-]\d{4}\b(?:\s*(?:x|ext\.?)\s*\d+)?/gi;
+var PHONELABEL = /\b(?:tel|telephone|phone|ph|fax|toll\s*free|cell|mobile)\b\.?\s*:?/i;
+var TAXNO = /\b(?:gst|hst|gst\/hst|qst|tps|tvq|bn|business\s*(?:no|number|#)|tax\s*(?:id|reg|registration)|registration\s*(?:no|#|number)|federal\s*id|ein)\b/i;
+var BANK = /\b(?:bank(?:ing)?|transit|institution\s*(?:no|#)?|account\s*(?:no|#|number)|acct\.?\s*#|swift|iban|routing|e\s*transfer|etransfer|interac|remit(?:tance)?|pay\s*to|payable\s*to|make\s*cheques?)\b/i;
+var SELLER = /^(?:sold\s*by|vendor|supplier|seller|remit\s*to|from|manufacturer|distributor|ship\s*from)\b\s*:?/i;
+
+function lines(P){
+  var flat = P.items.filter(function(i){ return Math.abs(i.ang) < 0.1; }).sort(function(a, b){ return a.m[5] - b.m[5] || a.b[0] - b.b[0]; });
+  var out = [];
+  flat.forEach(function(i){
+    var L = out.filter(function(l){ return Math.abs(l.y - i.m[5]) < 0.45 * Math.max(l.h, i.h); })[0];
+    if(!L){ L = {y: i.m[5], h: i.h, items: []}; out.push(L); }
+    L.items.push(i); L.h = Math.max(L.h, i.h);
+  });
+  P.items.filter(function(i){ return Math.abs(i.ang) >= 0.1; }).forEach(function(i){ out.push({y: i.m[5], h: i.h, items: [i]}); });
+  out.forEach(function(L){
+    L.items.sort(function(a, b){ return a.b[0] - b.b[0]; });
+    var t = '', off = [];
+    L.items.forEach(function(i, k){
+      if(k && i.b[0] - L.items[k - 1].b[2] > 0.15 * L.h && !/\s$/.test(t) && !/^\s/.test(i.s)) t += ' ';
+      off.push([t.length, t.length + i.s.length]); t += i.s;
+    });
+    L.text = t; L.off = off;
+    L.x0 = Math.min.apply(0, L.items.map(function(i){ return i.b[0]; })); L.x1 = Math.max.apply(0, L.items.map(function(i){ return i.b[2]; }));
+  });
+  out.sort(function(a, b){ return a.y - b.y; });
+  return out;
+}
+function mark(i, why){ if(!i.auto) i.auto = why; }
+function matchItems(L, re, why){
+  var hit = [], m; re.lastIndex = 0;
+  if(re.global){
+    while((m = re.exec(L.text))){ var a = m.index, z = a + m[0].length; if(!m[0].length){ re.lastIndex++; continue; }
+      L.items.forEach(function(i, k){ if(L.off[k][0] < z && L.off[k][1] > a){ mark(i, why); hit.push(i); } }); }
+  }else if((m = re.exec(L.text))){ var a2 = m.index, z2 = a2 + m[0].length;
+    L.items.forEach(function(i, k){ if(L.off[k][0] < z2 && L.off[k][1] > a2){ mark(i, why); hit.push(i); } }); }
+  return hit;
+}
+/* the rest of a line, from the end of what matched */
+function restOf(L, re, why, test){
+  var m = re.exec(L.text); if(!m) return false; var end = m.index + m[0].length, any = false;
+  L.items.forEach(function(i, k){ if(L.off[k][1] > end - 1 && (!test || test(i))){ mark(i, why); any = true; } });
+  return any;
+}
+/* an address block under a name */
+function block(ls, at, x0, why){
+  var x1 = x0 + 260, prev = ls[at];
+  for(var k = at + 1, n = 0; k < ls.length && n < 5; k++){
+    var L = ls[k]; if(L.y - prev.y > 2.1 * Math.max(L.h, prev.h)) break;
+    if(/\b(?:ship\s*to|bill\s*to|sold\s*to|deliver(?:y)?\s*to|customer|invoice\s*to)\b/i.test(L.text)) break;
+    var mine = L.items.filter(function(i){ return i.b[0] < x1 && i.b[2] > x0 - 12; });
+    if(!mine.length) break;
+    if(mine.some(function(i){ return HEAD.test(i.s.trim()); })) break;
+    mine.forEach(function(i){ mark(i, why); }); prev = L; n++;
+  }
+}
+function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function names(){ return $('names').value.split(/\n|;/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; }); }
+
+function detect(P){
+  P.items.forEach(function(i){ i.auto = ''; });
+  var ls = lines(P), oPrice = $('o-price').checked, oContact = $('o-contact').checked;
+  names().forEach(function(n){
+    var re = new RegExp(esc(n).replace(/\s+/g, '\\s*'), 'i');
+    ls.forEach(function(L, k){ var hit = matchItems(L, re, 'Supplier name'); if(hit.length){
+      var x0 = Math.min.apply(0, hit.map(function(i){ return i.b[0]; }));
+      L.items.forEach(function(i){ if(i.b[0] >= x0 - 12 && i.b[0] < x0 + 260) mark(i, 'Supplier name'); });
+      block(ls, k, x0, 'Supplier address'); } });
+  });
+  if(oContact) ls.forEach(function(L, k){
+    matchItems(L, EMAIL, 'Email'); matchItems(L, URL_, 'Web address'); matchItems(L, PHONE, 'Phone number');
+    if(PHONELABEL.test(L.text)) restOf(L, PHONELABEL, 'Phone number', function(i){ return /\d/.test(i.s); });
+    if(TAXNO.test(L.text) && /\d{9}/.test(L.text.replace(/[\s\-]/g, ''))) L.items.forEach(function(i){ mark(i, 'Tax number'); });
+    if(BANK.test(L.text)){ L.items.forEach(function(i){ mark(i, 'Payment details'); }); block(ls, k, L.x0, 'Payment details'); }
+    var s = SELLER.exec(L.text);
+    if(s){ restOf(L, SELLER, 'Supplier details'); block(ls, k, L.x0, 'Supplier details'); }
+  });
+  if(oPrice){
+    ls.forEach(function(L, k){
+      matchItems(L, CUR, 'Price');
+      L.items.forEach(function(i){ if(MONEY.test(i.s.trim())) mark(i, 'Price'); });
+      /* a price column: everything numeric under its heading */
+      var heads = L.items.filter(function(i){ return HEAD.test(i.s.trim()); });
+      if(heads.length && (TABLEWORDS.test(L.text) || L.items.length >= 3)) heads.forEach(function(hd){
+        hd.head = true;
+        for(var j = k + 1; j < ls.length; j++) ls[j].items.forEach(function(i){
+          var cx = (i.b[0] + i.b[2]) / 2, t = i.s.trim();
+          if(!NUMISH.test(t)) return;
+          if((cx > hd.b[0] - 14 && cx < hd.b[2] + 14) || (i.b[2] > hd.b[0] - 6 && i.b[2] < hd.b[2] + 30 && /[.,$%]/.test(t))) mark(i, 'Price');
+        });
+      });
+      /* totals and taxes */
+      if(TOTALS.test(L.text)) restOf(L, TOTALS, 'Price', function(i){ var t = i.s.trim(); return MONEY.test(t) || /[$€£]/.test(t) || /\d\s?%/.test(t) || (/\d[.,]\d/.test(t) && NUMISH.test(t)); });
+    });
+  }
+  P.imgs.forEach(function(g){ g.auto = $('o-img').checked && !g.big ? 'Logo or picture' : ''; });
+}
+function hid(x){ return x.user != null ? x.user : !!x.auto; }
+function inter(a, b){ return Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); }
+function area(b){ return Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]); }
+/* every black box on a page */
+function blacks(P){
+  return P.items.filter(hid).map(function(i){ return i.b; })
+    .concat(P.imgs.filter(hid).map(function(g){ return g.b; })).concat(P.boxes);
+}
+/* text under any black box is gone too */
+function gone(P, i){ if(hid(i)) return true; var a = area(i.b) || 1;
+  return P.imgs.filter(hid).map(function(g){ return g.b; }).concat(P.boxes).some(function(b){ return inter(b, i.b) > 0.35 * a; }); }
+
+/* ---------- showing it ---------- */
+function pct(v, of){ return (100 * v / of).toFixed(3) + '%'; }
+function paint(P){
+  var h = '';
+  function d(b, c, t){ h += '<div class="' + c + '" title="' + (t || '') + '" style="left:' + pct(b[0] - 1, P.W) + ';top:' + pct(b[1] - 1, P.H) +
+    ';width:' + pct(b[2] - b[0] + 2, P.W) + ';height:' + pct(b[3] - b[1] + 2, P.H) + '"></div>'; }
+  P.imgs.forEach(function(g){ if(hid(g)) d(g.b, 'h', g.user ? 'You hid this' : g.auto); });
+  P.items.forEach(function(i){ if(hid(i)) d(i.b, 'h', i.user ? 'You hid this' : i.auto); else if(i.user === false) d(i.b, 'k', 'You kept this'); });
+  P.boxes.forEach(function(b){ d(b, 'u', 'Your box. Click to remove it.'); });
+  if(P.temp) d(P.temp, 't');
+  P.ov.innerHTML = h;
+}
+function count(){
+  var n = 0, noText = 0; S.pages.forEach(function(P){ n += blacks(P).length; if(!P.items.length) noText++; });
+  $('count').textContent = n + (n === 1 ? ' area' : ' areas') + ' will be blacked out on ' + S.pages.length + (S.pages.length === 1 ? ' page.' : ' pages.');
+  return noText;
+}
+async function show(){
+  var box = $('pages'); box.innerHTML = '';
+  var noText = S.pages.filter(function(P){ return !P.items.length; }).length;
+  if(noText) box.insertAdjacentHTML('beforeend', '<div class="note"><b>' + (noText === S.pages.length ? 'This PDF is a scan.' : noText + ' page' + (noText > 1 ? 's are' : ' is') + ' a scan.') +
+    '</b> Nothing can be found on a scanned page by itself, so press Draw a box and cover every price and supplier detail on it.</div>');
+  for(var k = 0; k < S.pages.length; k++){
+    var P = S.pages[k], el = document.createElement('div'); el.className = 'pg'; el.innerHTML = '<span class="num">Page ' + P.n + ' of ' + S.pages.length + '</span>';
+    var page = await S.doc.getPage(P.n), sc = Math.min(2.4, Math.max(1.2, 1500 / P.W)), vp = page.getViewport({scale: sc});
+    var cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); el.appendChild(cv);
+    var ov = document.createElement('div'); ov.className = 'ov'; el.appendChild(ov);
+    P.el = el; P.ov = ov; box.appendChild(el); hook(P);
+    await page.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise;
+    paint(P);
+  }
+  draw(S.drawing); count();
+}
+function at(P, e){ var r = P.el.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * P.W, (e.clientY - r.top) / r.height * P.H]; }
+function inside(b, p){ return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
+function hook(P){
+  var start = null;
+  P.el.addEventListener('pointerdown', function(e){ if(e.button) return; start = at(P, e); if(S.drawing){ P.el.setPointerCapture(e.pointerId); e.preventDefault(); } });
+  P.el.addEventListener('pointermove', function(e){ if(!start || !S.drawing) return; var p = at(P, e);
+    P.temp = [Math.min(start[0], p[0]), Math.min(start[1], p[1]), Math.max(start[0], p[0]), Math.max(start[1], p[1])]; paint(P); });
+  P.el.addEventListener('pointerup', function(e){
+    if(!start) return; var p = at(P, e), s = start; start = null; var t = P.temp; P.temp = null;
+    if(S.drawing && t && t[2] - t[0] > 3 && t[3] - t[1] > 3){ P.boxes.push(t); paint(P); count(); return; }
+    if(Math.hypot(p[0] - s[0], p[1] - s[1]) > 6 / (P.el.getBoundingClientRect().width / P.W)){ paint(P); return; }
+    for(var k = P.boxes.length - 1; k >= 0; k--) if(inside(P.boxes[k], p)){ P.boxes.splice(k, 1); paint(P); count(); return; }
+    var hits = P.items.filter(function(i){ return inside([i.b[0] - 1, i.b[1] - 1, i.b[2] + 1, i.b[3] + 1], p); }).sort(function(a, b){ return area(a.b) - area(b.b); });
+    if(hits.length){ hits[0].user = !hid(hits[0]); paint(P); count(); return; }
+    var g = P.imgs.filter(function(g){ return inside(g.b, p); }).sort(function(a, b){ return area(a.b) - area(b.b); })[0];
+    if(g){ g.user = !hid(g); paint(P); count(); }
+  });
+  P.el.addEventListener('pointercancel', function(){ start = null; P.temp = null; paint(P); });
+}
+function draw(on){ S.drawing = on; $('drawbtn').classList.toggle('on', on); $('drawbtn').textContent = on ? 'Drawing: drag over an area (press to stop)' : 'Draw a box';
+  S.pages.forEach(function(P){ if(P.el) P.el.classList.toggle('draw', on); }); }
+
+function cleanName(){
+  var b = (S.file && S.file.name || 'Order').replace(/\.pdf$/i, '');
+  names().forEach(function(n){ b = b.replace(new RegExp(esc(n).replace(/\s+/g, '[\\s_\\-]*'), 'gi'), ' '); });
+  b = b.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (b || 'Order') + ' clean.pdf';
+}
+function status(t, c){ var s = $('status'); s.textContent = t; s.className = 'hint' + (c ? ' ' + c : ''); }
+
+async function open(file){
+  $('pickmsg').textContent = 'Opening ' + file.name + '...';
+  try{
+    S.file = file; S.bytes = new Uint8Array(await file.arrayBuffer());
+    if(S.doc) S.doc.destroy();
+    S.doc = await pdfjsLib.getDocument(Object.assign({data: S.bytes.slice()}, OPEN)).promise;
+  }catch(e){
+    $('pickmsg').textContent = /password/i.test(e && e.name + e.message) ? 'That PDF has a password. Save a copy without the password and try again.' : 'That file could not be opened as a PDF.';
+    return;
+  }
+  S.pages = [];
+  for(var n = 1; n <= S.doc.numPages; n++) S.pages.push(await readPage(n));
+  S.pages.forEach(detect);
+  $('fname').value = cleanName(); status('');
+  $('pick').hidden = true; $('work').hidden = false; $('pickmsg').textContent = '';
+  await show();
+}
+
+/* ---------- saving ---------- */
+var okChar = {};
+function fit(font, s){ var o = ''; for(var c of s.replace(/\s+/g, ' ')){ if(okChar[c] == null){ try{ font.encodeText(c); okChar[c] = true; }catch(e){ okChar[c] = false; } } o += okChar[c] ? c : ' '; } return o; }
+function bytesOf(c){ return new Promise(function(ok){ c.toBlob(function(b){ b.arrayBuffer().then(function(a){ ok(new Uint8Array(a)); }); }, 'image/jpeg', 0.9); }); }
+async function save(){
+  var name = $('fname').value.trim() || cleanName(); if(!/\.pdf$/i.test(name)) name += '.pdf';
+  $('save').disabled = true; status('Making the clean PDF...');
+  try{
+    var out = await PDFLib.PDFDocument.create(), font = await out.embedFont(PDFLib.StandardFonts.Helvetica), kept = [];
+    for(var k = 0; k < S.pages.length; k++){
+      var P = S.pages[k]; status('Making page ' + (k + 1) + ' of ' + S.pages.length + '...');
+      var page = await S.doc.getPage(P.n), sc = Math.min(2.5, 5000 / Math.max(P.W, P.H)), vp = page.getViewport({scale: sc});
+      var c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      await page.render({canvasContext: x, viewport: vp}).promise;
+      /* the page is now only a picture: the black goes on the picture itself */
+      x.fillStyle = '#000';
+      blacks(P).forEach(function(b){ x.fillRect((b[0] - 1.5) * sc, (b[1] - 1.5) * sc, (b[2] - b[0] + 3) * sc, (b[3] - b[1] + 3) * sc); });
+      var img = await out.embedJpg(await bytesOf(c)); c.width = c.height = 1;
+      var pg = out.addPage([P.W, P.H]); pg.drawImage(img, {x: 0, y: 0, width: P.W, height: P.H});
+      /* the text that stays, invisible on top, so the PDF can still be read by a computer */
+      P.items.forEach(function(i){
+        if(gone(P, i)) return; var t = fit(font, i.s); if(!t.trim() || i.h < 1) return; kept.push(i.s);
+        try{ pg.drawText(t, {x: i.m[4], y: P.H - i.m[5], size: i.h, font: font, opacity: 0, rotate: PDFLib.degrees(-i.ang * 180 / Math.PI)}); }catch(e){}
+      });
+    }
+    out.setTitle(name.replace(/\.pdf$/i, '')); out.setAuthor(''); out.setSubject(''); out.setKeywords([]);
+    out.setCreator('Grinyer clean PDF'); out.setProducer('Grinyer clean PDF');
+    var bytes = await out.save();
+    /* look in the saved file for anything that was meant to go */
+    status('Checking the saved file...');
+    var chk = await pdfjsLib.getDocument(Object.assign({data: bytes.slice()}, OPEN)).promise, all = '';
+    for(var n = 1; n <= chk.numPages; n++) all += ' ' + (await (await chk.getPage(n)).getTextContent()).items.map(function(i){ return i.str; }).join(' ');
+    chk.destroy();
+    var norm = function(s){ return s.toLowerCase().replace(/\s+/g, ' ').trim(); }, low = norm(all), keep = kept.map(norm);
+    var leak = [];
+    S.pages.forEach(function(P){ P.items.forEach(function(i){ var t = norm(i.s); if(t.length >= 3 && gone(P, i) && keep.indexOf(t) < 0 && low.indexOf(t) >= 0) leak.push(i.s); }); });
+    names().forEach(function(nm){ if(low.indexOf(norm(nm)) >= 0 || norm(name).indexOf(norm(nm)) >= 0) leak.push(nm); });
+    if(leak.length){ status('Not saved: "' + leak[0] + '" would still be in the file. Hide it on the page, or take it out of the file name, and save again.', 'bad'); return; }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'})); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 60000);
+    status('Saved ' + name + '. Checked: none of the hidden text is in it. Upload this file to Grinyer.', 'good');
+  }catch(e){ status('Could not make the PDF: ' + (e && e.message || e), 'bad'); }
+  finally{ $('save').disabled = false; }
+}
+
+/* ---------- wiring ---------- */
+$('file').addEventListener('change', function(){ if(this.files[0]) open(this.files[0]); this.value = ''; });
+var dz = $('pick');
+['dragenter', 'dragover'].forEach(function(t){ document.addEventListener(t, function(e){ e.preventDefault(); if(!$('pick').hidden) dz.classList.add('over'); }); });
+['dragleave', 'drop'].forEach(function(t){ document.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+document.addEventListener('drop', function(e){ var f = e.dataTransfer && e.dataTransfer.files[0]; if(f && $('work').hidden) open(f); });
+$('rescan').addEventListener('click', function(){ store(); S.pages.forEach(function(P){ detect(P); paint(P); }); $('fname').value = cleanName(); count(); });
+['o-price', 'o-contact', 'o-img'].forEach(function(id){ $(id).addEventListener('change', function(){ $('rescan').click(); }); });
+$('names').addEventListener('change', store);
+$('drawbtn').addEventListener('click', function(){ draw(!S.drawing); });
+$('save').addEventListener('click', save);
+$('another').addEventListener('click', function(){ if(S.doc) S.doc.destroy(); S.doc = null; S.pages = []; $('pages').innerHTML = ''; draw(false); $('work').hidden = true; $('pick').hidden = false; });
+window.GIDCClean = {S: S, open: open, save: save};
+})();
+</script>
+</body>
+</html>
