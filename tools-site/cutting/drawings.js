@@ -88,7 +88,7 @@
     else h += '<text transform="translate(' + (x1 - 8) + ',' + ((y1 + y2) / 2) + ') rotate(-90)" font-size="' + fs + '" fill="' + col + '" text-anchor="middle" font-weight="' + (opts.bold ? 700 : 400) + '">' + esc(label) + '</text>';
     return h;
   }
-  var DEFS = '<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#d00000"/></marker>' +
+  var DEFS = '<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#d00000"/></marker><marker id="b" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#0050c8"/></marker>' +
              '<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ffe0e0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#d00000" stroke-width="2"/></pattern></defs>';
 
   // Lay panels out to scale inside the drawing box (x 70..800, y 330..980)
@@ -104,23 +104,26 @@
     return { k: k, boxes: boxes };
   }
 
-  /* Andrew 22 Dec: the saw does not cut "so much off each side", it cuts TO a width.
-     So what comes off goes to the top of the panel, and under the panel the saw
-     settings: one edge cut = CUT TO the finished width; both edges cut = 1ST PASS
-     (the panel less the first edge) then 2ND PASS to the finished width. */
-  function offTop(bx, c) {
+  /* Andrew 22 Dec (his sketch): across the top of a cut panel, what comes off each
+     edge and the finished width between them; when both edges are cut, under the
+     panel the FIRST CUT, from the first cut line to the edge that is still uncut.
+     One edge cut: no first cut, the finished width on top is the cut. */
+  function offTop(bx, c, fx, fw) {
     if (!(c.left > 0 || c.right > 0)) return '';
-    var t = c.left > 0 && c.right > 0 ? frac(c.left) + ' off each edge' : frac(c.left > 0 ? c.left : c.right) + ' off ' + (c.left > 0 ? 'LEFT' : 'RIGHT');
-    return '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y - 58) + '" font-size="19" font-weight="700" fill="#d00000" text-anchor="middle"' + fitW(t, 19, bx.w + 4) + '>' + esc(t) + '</text>';
+    // left amount on a higher row than the right one, so neighbouring panels never run into each other
+    var h = '', yl = bx.y - 76, yr = bx.y - 56;
+    var tick = function (x, y) { return '<line x1="' + x + '" y1="' + (y + 4) + '" x2="' + x + '" y2="' + (bx.y - 2) + '" stroke="#d00000" stroke-width="1"/>'; };
+    if (c.left > 0) h += tick(bx.x, yl) + tick(fx, yl) + '<text x="' + (fx + 1) + '" y="' + yl + '" font-size="19" font-weight="800" fill="#d00000" text-anchor="end">' + esc(frac(c.left)) + ' &#8594;</text>';
+    if (c.right > 0) h += tick(fx + fw, yr) + tick(bx.x + bx.w, yr) + '<text x="' + (fx + fw - 1) + '" y="' + yr + '" font-size="19" font-weight="800" fill="#d00000">&#8592; ' + esc(frac(c.right)) + '</text>';
+    return h;
   }
-  function passes(bx, c, startW) {
-    if (!(c.left > 0 || c.right > 0)) return '';
-    var lines = c.left > 0 && c.right > 0
-      ? ['1ST PASS ' + frac(startW - c.left), '2ND PASS ' + frac(startW - c.left - c.right)]
-      : ['CUT TO ' + frac(startW - c.left - c.right)];
-    return lines.map(function (t, j) {
-      return '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y + bx.h + 25 + j * 24) + '" font-size="21" font-weight="800" fill="#0050c8" text-anchor="middle"' + fitW(t, 21, bx.w + 6) + '>' + esc(t) + '</text>';
-    }).join('');
+  function firstCut(bx, c, fx, startW) {
+    if (!(c.left > 0 && c.right > 0)) return '';
+    var y = bx.y + bx.h + 16, x2 = bx.x + bx.w, mid = (fx + x2) / 2, t = frac(startW - c.left);
+    return '<line x1="' + fx + '" y1="' + (bx.y + bx.h) + '" x2="' + fx + '" y2="' + (y + 8) + '" stroke="#0050c8"/><line x1="' + x2 + '" y1="' + (bx.y + bx.h) + '" x2="' + x2 + '" y2="' + (y + 8) + '" stroke="#0050c8"/>' +
+      '<line x1="' + fx + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="#0050c8" stroke-width="1.5" marker-start="url(#b)" marker-end="url(#b)"/>' +
+      '<text x="' + mid + '" y="' + (y + 25) + '" font-size="22" font-weight="800" fill="#0050c8" text-anchor="middle"' + fitW(t, 22, bx.w + 4) + '>' + esc(t) + '</text>' +
+      '<text x="' + mid + '" y="' + (y + 46) + '" font-size="18" font-weight="800" fill="#0050c8" text-anchor="middle"' + fitW('FIRST CUT', 18, bx.w + 4) + '>FIRST CUT</text>';
   }
 
   // Andrew 22 Dec: the finished width drives the cut, so the panel must really be the width the math starts from
@@ -141,27 +144,27 @@
     var fin = r.cuts.map(function (c) { return facP - c.left - c.right; });
     var finalW = o.factoryW - r.off;
     var T = trimOf(o);
-    var L = layout(fin.map(function () { return facP; }), o.height, n === 4 ? 2.5 : 3, T ? { w: 720, h: 305, y: 517 } : { w: 720, h: 445, y: 375 });
+    var L = layout(fin.map(function () { return facP; }), o.height, n === 4 ? 2.5 : 3, T ? { w: 720, h: 293, y: 517 } : { w: 720, h: 433, y: 375 });
     var b = DEFS;
     if (T) b += trimViews(o, T, L);
     L.boxes.forEach(function (bx, i) {
       var c = r.cuts[i], k = L.k;
       b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + bx.w + '" height="' + bx.h + '" fill="none" stroke="#999" stroke-dasharray="5 4"/>';
-      if (c.left > 0) b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + Math.max(c.left * k, 3) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
-      if (c.right > 0) b += '<rect x="' + (bx.x + bx.w - Math.max(c.right * k, 3)) + '" y="' + bx.y + '" width="' + Math.max(c.right * k, 3) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
-      var fx = bx.x + Math.max(c.left * k, c.left ? 3 : 0), fw = bx.w - Math.max(c.left * k, c.left ? 3 : 0) - Math.max(c.right * k, c.right ? 3 : 0);
+      if (c.left > 0) b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + Math.max(c.left * k, 6) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
+      if (c.right > 0) b += '<rect x="' + (bx.x + bx.w - Math.max(c.right * k, 6)) + '" y="' + bx.y + '" width="' + Math.max(c.right * k, 6) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
+      var fx = bx.x + Math.max(c.left * k, c.left ? 6 : 0), fw = bx.w - Math.max(c.left * k, c.left ? 6 : 0) - Math.max(c.right * k, c.right ? 6 : 0);
       b += '<rect x="' + fx + '" y="' + bx.y + '" width="' + fw + '" height="' + bx.h + '" fill="#f4f7fb" stroke="#000" stroke-width="2"/>';
       b += '<text x="' + (fx + fw / 2) + '" y="' + (bx.y + bx.h / 2) + '" font-size="64" font-weight="800" fill="#c9d3e0" text-anchor="middle" dominant-baseline="middle">' + letters[i] + '</text>';
       if (o.pins && o.pins.indexOf(letters[i]) >= 0) b += '<text x="' + (fx + fw / 2) + '" y="' + (bx.y + 26) + '" font-size="18" font-weight="700" text-anchor="middle" fill="#333">PIN</text>';
-      b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y - (c.left > 0 || c.right > 0 ? 82 : 56)) + '" font-size="18" fill="#555" text-anchor="middle"' + fitW('factory ' + frac(facP), 18, bx.w + 4) + '>factory ' + frac(facP) + '</text>';
-      b += offTop(bx, c);
+      if (!(c.left > 0 || c.right > 0)) b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y - 56) + '" font-size="18" fill="#555" text-anchor="middle"' + fitW('factory ' + frac(facP), 18, bx.w + 4) + '>factory ' + frac(facP) + '</text>';
+      b += offTop(bx, c, fx, fw);
       b += dim(fx, bx.y - 18, fx + fw, bx.y - 18, frac(fin[i]), { bold: true, size: 16 });
-      b += passes(bx, c, facP);
+      b += firstCut(bx, c, fx, facP);
     });
     var first = L.boxes[0], last = L.boxes[L.boxes.length - 1];
     b += dim(first.x - 26, first.y, first.x - 26, first.y + first.h, frac(o.height) + ' finished height', { bold: true, size: 16 });
     // the final bifold width, big, under the panels (nothing else sits there)
-    var y = first.y + first.h + (r.off > 0 && !r.outsideOnly ? 68 : 52);
+    var y = first.y + first.h + (r.off > 0 && !r.outsideOnly ? 80 : 30);
     b += '<rect x="40" y="' + y + '" width="770" height="44" rx="6" fill="#e8f1ff" stroke="#0050c8"/>';
     b += '<text x="425" y="' + (y + 29) + '" font-size="21" font-weight="800" fill="#0050c8" text-anchor="middle">FINAL BIFOLD WIDTH ' + frac(finalW) + '   (' + n + ' panels at ' + frac(fin[0]) + ')</text>';
     var how = r.off <= 0 ? 'Opening ' + frac(o.openingW) + ' fits the factory ' + frac(o.nominalW) + ' bifold. Nothing comes off the width.' :
@@ -346,11 +349,10 @@
              valanceName: 'Door stop 11 mm x 1 1/4"', valanceNote: 'top mini valance, narrow part down' };
   }
 
-  // Pivot cut down from a blank (o.blankW): same edge rule as a bifold pair, per door:
-  // up to 1" off one edge (left of A, right of B), more than that half off each edge.
+  // Pivot (and barn) cut down from a blank (o.blankW): half off each edge.
   function pivotCuts(n, blankW, finW) {
     var off = Math.max(0, blankW - finW), cuts = [];
-    for (var i = 0; i < n; i++) cuts.push(off <= 1 + 1e-9 ? (i % 2 === 0 ? { left: off, right: 0 } : { left: 0, right: off }) : { left: off / 2, right: off / 2 });
+    for (var i = 0; i < n; i++) cuts.push({ left: off / 2, right: off / 2 });   // Andrew 22 Dec: pivots are always trimmed on both edges
     return cuts;
   }
   function pivot(o) {
@@ -362,22 +364,21 @@
     var b = DEFS;
     L.boxes.forEach(function (bx, i) {
       var k = L.k, c = cuts ? cuts[i] : { left: 0, right: 0 };
-      var fx = bx.x + (c.left > 0 ? Math.max(c.left * k, 3) : 0), fw = bx.w - (c.left > 0 ? Math.max(c.left * k, 3) : 0) - (c.right > 0 ? Math.max(c.right * k, 3) : 0);
+      var fx = bx.x + (c.left > 0 ? Math.max(c.left * k, 6) : 0), fw = bx.w - (c.left > 0 ? Math.max(c.left * k, 6) : 0) - (c.right > 0 ? Math.max(c.right * k, 6) : 0);
       if (cut) b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + bx.w + '" height="' + bx.h + '" fill="none" stroke="#999" stroke-dasharray="5 4"/>';
       if (c.left > 0) b += '<rect x="' + bx.x + '" y="' + bx.y + '" width="' + (fx - bx.x) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
       if (c.right > 0) b += '<rect x="' + (fx + fw) + '" y="' + bx.y + '" width="' + (bx.x + bx.w - fx - fw) + '" height="' + bx.h + '" fill="url(#hatch)" stroke="#d00000"/>';
       b += '<rect x="' + fx + '" y="' + bx.y + '" width="' + fw + '" height="' + bx.h + '" fill="#f4f7fb" stroke="#000" stroke-width="2"/>';
       b += '<text x="' + (fx + fw / 2) + '" y="' + (bx.y + bx.h / 2) + '" font-size="64" font-weight="800" fill="#c9d3e0" text-anchor="middle">' + letters[i] + '</text>';
       if (cut) {
-        b += '<text x="' + (bx.x + bx.w / 2) + '" y="' + (bx.y - 82) + '" font-size="18" fill="#555" text-anchor="middle"' + fitW('blank ' + frac(o.blankW), 18, bx.w + 4) + '>blank ' + frac(o.blankW) + '</text>';
-        b += offTop(bx, c);
+        b += offTop(bx, c, fx, fw);
       }
       b += dim(fx, bx.y - 18, fx + fw, bx.y - 18, frac(o.panelW), { bold: true, size: 16 });
-      if (cut) b += passes(bx, c, o.blankW);
+      if (cut) b += firstCut(bx, c, fx, o.blankW);
     });
     var first = L.boxes[0];
     b += dim(first.x - 26, first.y, first.x - 26, first.y + first.h, frac(o.height) + ' finished height', { bold: true, size: 16 });
-    if (cut) b += checkNote(first.y + first.h + 80, o.blankW);
+    if (cut) b += checkNote(first.y + first.h + 84, o.blankW);
     b += '<text x="40" y="1010" font-size="21" font-weight="700">' + esc(o.footer || 'No holes.') + '</text>';
     return sheet(o, b);
   }
