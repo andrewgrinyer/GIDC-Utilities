@@ -24,27 +24,29 @@ $since = "#" + (Get-Date).Date.AddDays(-$DaysBack).ToString("MM/dd/yyyy") + "#"
 
 "== def_ProductTypes"
 foreach ($r in (Rows "select * from def_ProductTypes")) { "  " + (($r.Keys | Sort-Object | ForEach-Object { "$_=" + (S $r[$_]) }) -join "  ") }
-"== def_ProductTypeDetails (id | product type | name | kind)"
+"== def_ProductTypeDetails (names kept, printed in the first run)"
 $dc = Cols "def_ProductTypeDetails"; "  columns: " + ($dc -join ", ")
 $detName = @{}
 foreach ($r in (Rows "select * from def_ProductTypeDetails")) { $detName[[int]$r.ProductTypeDetailID] = S $r.ProductTypeDetailName
-  "  {0} | {1} | {2} | {3}" -f (S $r.ProductTypeDetailID), (S $r.ProductTypeID), (S $r.ProductTypeDetailName), (S $r.ProductTypeDetailInputFormat) }
+  if ($false) { "  {0} | {1} | {2} | {3}" -f (S $r.ProductTypeDetailID), (S $r.ProductTypeID), (S $r.ProductTypeDetailName), (S $r.ProductTypeDetailInputFormat) } }
+if ($false) {
 "== def_DoorProductionStatus"
 foreach ($r in (Rows "select * from def_DoorProductionStatus order by SortOrder")) { "  {0} {1} sort {2}" -f (S $r.DoorProductionStatusID), (S $r.DoorProductionStatusName), (S $r.SortOrder) }
 "== def_OrderStatus"
 foreach ($r in (Rows "select * from def_OrderStatus")) { "  {0} {1}" -f (S $r.OrderStatusID), (S $r.OrderStatusName) }
+}
 "== tables whose name mentions supplier, vendor or GDL"
 $sch = $cn.OpenSchema(20); while (-not $sch.EOF) { $t = S $sch.Fields.Item("TABLE_NAME").Value; if ($sch.Fields.Item("TABLE_TYPE").Value -eq "TABLE" -and $t -match 'suppl|vendor|gdl|glis|sga|concept') { "  $t : " + ((Cols $t) -join ", ") }; $sch.MoveNext() }; $sch.Close()
 "== Orders columns (supplier / order / eta / gdl)"
 "  " + ((Cols "Orders" | Where-Object { $_ -match 'suppl|order|eta|gdl|glis|arriv|ship|po' }) -join ", ")
 "== DoorOrders columns (supplier / order / eta / gdl / date)"
 "  " + ((Cols "DoorOrders" | Where-Object { $_ -match 'suppl|eta|gdl|glis|arriv|ship|po|date|recei|status|frame|insert|colou?r' }) -join ", ")
-"== def_DoorStyles GDL styles (product type 2 or 3)"
+"== def_DoorStyles GDL styles (product type 2 or 3), quiet"
 $sc = Cols "def_DoorStyles"; "  columns: " + ($sc -join ", ")
 $gdlStyle = @{}
 foreach ($r in (Rows "select * from def_DoorStyles")) { $pt = N0 $r.DoorProductTypeID
   if ($pt -in @(2, 3)) { $gdlStyle[[int]$r.DoorStyleID] = $true
-    ("  {0} {1} [{2}] pt={3} " -f (S $r.DoorStyleID), (S $r.DoorStyleMktgName), (S $r.DoorStyleMfgName), $pt) + (($sc | Where-Object { $_ -match 'suppl|mfg|vendor' } | ForEach-Object { "$_=" + (S $r[$_]) }) -join " ") } }
+    if ($false) { ("  {0} {1} [{2}] pt={3} " -f (S $r.DoorStyleID), (S $r.DoorStyleMktgName), (S $r.DoorStyleMfgName), $pt) + (($sc | Where-Object { $_ -match 'suppl|mfg|vendor' } | ForEach-Object { "$_=" + (S $r[$_]) }) -join " ") } } }
 
 # GDL lines of open orders
 $os = @{}; foreach ($r in (Rows "select * from def_OrderStatus")) { $os[[int]$r.OrderStatusID] = S $r.OrderStatusName }
@@ -60,7 +62,7 @@ $lines = Rows "select $sel, d.DoorOrderID, d.DoorOpeningNumber, d.DoorProductTyp
 $byOrder = [ordered]@{}
 foreach ($l in $lines) {
   $g = ((N0 $l.PT) -in @(2, 3)) -or (@($pan[(N0 $l.DoorOrderID)] | Where-Object { $gdlStyle[[int]$_] }).Count -gt 0)
-  $k = N0 $l.OrderID
+  $k = [string](N0 $l.OrderID)
   if (-not $byOrder.Contains($k)) { $byOrder[$k] = @{ o = $l; gdl = @(); door = 0 } }
   if ($g) { $byOrder[$k].gdl += $l } else { $byOrder[$k].door++ }
 }
@@ -72,8 +74,9 @@ foreach ($x in $gdlOrders) {
   $psel = Rows ("select ps.ProductSelectedID, ps.ProductTypeID from ProductsSelected ps where ps.EstimateID = " + (N0 $o.EstimateID))
   $dates = @()
   foreach ($p in $psel) {
-    foreach ($d in (Rows ("select ProductTypeDetailID as I, ProductTypeDetailValue_DateTime as V, ProductTypeDetailValue_Checkbox as C from ProductsSelectedDetails where ProductSelectedID = " + (N0 $p.ProductSelectedID)))) {
+    foreach ($d in (Rows ("select ProductTypeDetailID as I, ProductTypeDetailValue_DateTime as V, ProductTypeDetailValue_Checkbox as C, ProductTypeDetailValue_Text as T from ProductsSelectedDetails where ProductSelectedID = " + (N0 $p.ProductSelectedID)))) {
       $v = D $d.V
+      if ((N0 $p.ProductTypeID) -eq 3 -and -not $v) { $t = S $d.T; $c = S $d.C; if ($t -or $c) { $key = "pt3:" + (S $d.I) + " " + $detName[(N0 $d.I)]; $fill[$key + " (text/tick)"] = 1 + [int]$fill[$key + " (text/tick)"]; $dates += "{0}=[{1}|{2}]" -f $key, $t, $c } }
       if ($v) { $key = "pt" + (S $p.ProductTypeID) + ":" + (S $d.I) + " " + $detName[(N0 $d.I)]; $fill[$key] = 1 + [int]$fill[$key]; $dates += "{0}={1}" -f $key, $v } } }
   if ($st -match 'complet|cancel|invoic') { continue }
   $open++
@@ -81,7 +84,7 @@ foreach ($x in $gdlOrders) {
   $num = if ((S $o.Address1) -match '^\s*(\d+)') { $Matches[1] } else { "" }
   ""
   "ORDER {0} ({1} {2}) status {3}; sold {4}; install {5}; other door lines {6}; ticks {7}" -f (S $o.OrderNo), $name, $num, $st, (D $o.SalesDate), (D $o.InstallBookedDate), $x.door, (($tickCols | ForEach-Object { "$_=" + (S $o[$_]) }) -join " ")
-  "  products: " + (($psel | ForEach-Object { "pt" + (S $_.ProductTypeID) }) -join ", ")
+  "  SGA tick " + (S $o.SupplierOrderSGA) + "; products: " + (($psel | ForEach-Object { "pt" + (S $_.ProductTypeID) }) -join ", ")
   "  dates: " + ($dates -join "; ")
   foreach ($l in $x.gdl) { "  GDL line {0}: pt {1} type {2} qty {3} status {4} styles {5}" -f (S $l.DoorOpeningNumber), (S $l.PT), (S $l.DoorTypeID), (S $l.DoorQuantity), $ps[(N0 $l.DoorProductionStatusID)], (S $l.DoorStyleModelList) }
 }
