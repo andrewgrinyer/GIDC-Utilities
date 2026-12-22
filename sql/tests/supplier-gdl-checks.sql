@@ -60,3 +60,36 @@ exception when others then raise notice 'PASS Elmira refused the GDL list: %', s
 select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
 select case when jsonb_array_length(sup_staff_list('gdl')->'access') = 4 then 'PASS staff list for GDL has the four GDL orders' else 'FAIL staff gdl ' || (sup_staff_list('gdl')->'access')::text end;
 reset role;
+
+\echo -- typed Need By (GDL only order, no install)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('sga')::uuid::text, false);
+do $$ begin perform sup_set_need_by('5196', current_date + 20); raise notice 'FAIL a supplier set a Need By';
+exception when others then raise notice 'PASS a supplier cannot set a Need By: %', sqlerrm; end $$;
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select sup_set_need_by('5196', current_date + 20);
+select case when (sup_gdl_extra()->'need_by'->'5196'->>'date')::date = current_date + 20
+  then 'PASS staff type a Need By and the page reads it' else 'FAIL need by' end;
+select sup_set_need_by('5196', null);
+select case when sup_gdl_extra()->'need_by' = '{}'::jsonb then 'PASS staff clear it' else 'FAIL clear' end;
+
+\echo -- admin approves the SGA date: only the GDL Delivery Date goes to Access
+select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
+do $$ declare did bigint; begin
+  select d.id into did from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'STEFFAN 410' and o.kind = 'gdl' and d.status = 'pending';
+  begin perform sup_decide(did, true, null, jsonb_build_object('arrival', (current_date + 10)::text, 'cut', (current_date + 12)::text));
+        raise notice 'FAIL a GDL cut date was queued';
+  exception when others then raise notice 'PASS a GDL approval refuses to move the cut: %', sqlerrm; end;
+  perform sup_decide(did, true, null, jsonb_build_object('arrival', (current_date + 10)::text));
+end $$;
+reset role;
+select case when (select kind from sup_moves order by id desc limit 1) = 'gdl' and (select order_no from sup_moves order by id desc limit 1) = '5176'
+             and (select dates from sup_moves order by id desc limit 1) = jsonb_build_object('arrival', (current_date + 10)::text)
+  then 'PASS the move is queued as GDL, Delivery Date only, for Access order 5176' else 'FAIL gdl move' end;
+set role service_role;
+select case when (sup_moves_queued()->-1->>'kind') = 'gdl' then 'PASS the server sees the move kind' else 'FAIL queued kind' end;
+select sup_move_done((select max(id) from sup_moves), true, '{"arrival":"2026-12-15"}'::jsonb, null);
+reset role;
+select case when (select arrival from sup_access where kind = 'gdl' and order_no = '5176') = current_date + 10
+             and (select arrival from sup_access where kind = 'doors' and order_no = '5176') is distinct from current_date + 10
+  then 'PASS written: the GDL row shows the new date, a door row of the same order number is untouched' else 'FAIL move done' end;

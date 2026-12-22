@@ -335,15 +335,21 @@ function Backup-Hour {
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 }
 # the order's door product row and its five date rows; refuses anything unusual
-function Date-Rows($cn, [string] $orderNo) {
+# GDL (kind gdl, Concept SGA, 22 Dec 2026): only the Grinyer Door Line
+# product's Delivery Date (product type 3, detail 14) is ever written (Andrew:
+# "Yes", only the GDL Delivery Date changes; cut, prime, paint, packaging stay).
+$GDL_DETAIL = [ordered]@{ arrival = 14 }
+function Date-Rows($cn, [string] $orderNo, [string] $kind = "doors") {
   if ($orderNo -notmatch '^\d+$') { throw "Order number $orderNo is not a number" }
   $o = Rows $cn "select OrderID, EstimateID from Orders where OrderNo = $orderNo"
   if ($o.Count -ne 1) { throw "Access has $($o.Count) orders numbered $orderNo" }
-  $p = Rows $cn "select ProductSelectedID as P from ProductsSelected where EstimateID = $(Int0 $o[0]['EstimateID']) and ProductTypeID = 1"
-  if ($p.Count -ne 1) { throw "Order $orderNo has $($p.Count) door product rows, expected 1" }
+  $pt = if ($kind -eq "gdl") { 3 } else { 1 }
+  $span = if ($kind -eq "gdl") { "ProductTypeDetailID = 14" } else { "ProductTypeDetailID between 29 and 33" }
+  $p = Rows $cn "select ProductSelectedID as P from ProductsSelected where EstimateID = $(Int0 $o[0]['EstimateID']) and ProductTypeID = $pt"
+  if ($p.Count -ne 1) { throw "Order $orderNo has $($p.Count) $(if ($kind -eq 'gdl') { 'Grinyer Door Line' } else { 'door' }) product rows, expected 1" }
   $rows = @{}
   foreach ($r in (Rows $cn "select ProductSelectedDetailID as I, ProductTypeDetailID as D, ProductTypeDetailValue_DateTime as V, ProductTypeDetailValue_Text as T
-                             from ProductsSelectedDetails where ProductSelectedID = $(Int0 $p[0]['P']) and ProductTypeDetailID between 29 and 33")) {
+                             from ProductsSelectedDetails where ProductSelectedID = $(Int0 $p[0]['P']) and $span")) {
     $d = Int0 $r["D"]
     if ($rows.ContainsKey($d)) { throw "Order $orderNo has two rows for date $d" }
     $rows[$d] = @{ id = Int0 $r["I"]; value = Day $r["V"]; text = Str $r["T"] }
@@ -374,8 +380,10 @@ function Write-Moves($moves) {
   foreach ($m in $moves) {
     $res = @{ id = [long]$m.id; ok = $false; before = $null; error = $null }
     try {
+      $kind = if ([string]$m.kind -eq "gdl") { "gdl" } else { "doors" }
+      $map = if ($kind -eq "gdl") { $GDL_DETAIL } else { $DETAIL }
       $want = [ordered]@{}
-      foreach ($k in $DETAIL.Keys) {
+      foreach ($k in $map.Keys) {
         $v = $m.dates.$k
         if (-not (Blank $v)) {
           $d = [datetime]::ParseExact([string]$v, "yyyy-MM-dd", $inv)
@@ -387,10 +395,10 @@ function Write-Moves($moves) {
       $cn = Open-Db $WriteDatabase -Write
       $logRows = @()
       try {
-        $rows = Date-Rows $cn ([string]$m.order_no)
+        $rows = Date-Rows $cn ([string]$m.order_no) $kind
         $before = [ordered]@{}
         foreach ($k in $want.Keys) {
-          $d = $DETAIL[$k]
+          $d = $map[$k]
           if (-not $rows.ContainsKey($d)) { throw "Order $($m.order_no) has no $k row in Access (nothing added)" }
           $before[$k] = $rows[$d].value
         }
@@ -398,11 +406,11 @@ function Write-Moves($moves) {
         $cn.BeginTrans() | Out-Null
         try {
           foreach ($k in $want.Keys) {
-            $r = $rows[$DETAIL[$k]]; $d = $want[$k]
+            $r = $rows[$map[$k]]; $d = $want[$k]
             [void]$cn.Execute(("update ProductsSelectedDetails set ProductTypeDetailValue_DateTime = {0}, ProductTypeDetailValue_Text = '{1}' where ProductSelectedDetailID = {2}" -f (Lit $d), (FrontText $d), $r.id))
             $chk = Rows $cn "select ProductTypeDetailValue_DateTime as V, ProductTypeDetailValue_Text as T from ProductsSelectedDetails where ProductSelectedDetailID = $($r.id)"
             if ($chk.Count -ne 1 -or (Day $chk[0]["V"]) -ne $d.ToString("yyyy-MM-dd") -or (Str $chk[0]["T"]) -ne (FrontText $d)) { throw "Read back failed on the $k date of order $($m.order_no)" }
-            $logRows += ('{0},{1},{2},{3},{4},{5}' -f (Get-Date).ToString("s"), $m.id, $m.order_no, $k, $r.value, $d.ToString("yyyy-MM-dd"))
+            $logRows += ('{0},{1},{2},{3},{4},{5}' -f (Get-Date).ToString("s"), $m.id, $m.order_no, $(if ($kind -eq 'gdl') { "gdl $k" } else { $k }), $r.value, $d.ToString("yyyy-MM-dd"))
           }
           $cn.CommitTrans() | Out-Null
         } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; throw }
@@ -410,8 +418,8 @@ function Write-Moves($moves) {
       # 3. read again with Access opened fresh, read only, before reporting Written
       $ro = Open-Db $WriteDatabase
       try {
-        $rows2 = Date-Rows $ro ([string]$m.order_no)
-        foreach ($k in $want.Keys) { if ($rows2[$DETAIL[$k]].value -ne $want[$k].ToString("yyyy-MM-dd")) { throw "Second read back failed on the $k date of order $($m.order_no)" } }
+        $rows2 = Date-Rows $ro ([string]$m.order_no) $kind
+        foreach ($k in $want.Keys) { if ($rows2[$map[$k]].value -ne $want[$k].ToString("yyyy-MM-dd")) { throw "Second read back failed on the $k date of order $($m.order_no)" } }
       } finally { $ro.Close() }
       if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,move,order,date,old,new" }
       Add-Content -LiteralPath $csv -Value $logRows

@@ -311,6 +311,9 @@ create table if not exists public.sup_moves (
   error         text
 );
 create index if not exists sup_moves_queued on public.sup_moves (status) where status = 'queued';
+-- which kind of order the move writes (22 Dec 2026): doors = the door dates
+-- 29 to 33; gdl = only the Grinyer Door Line Delivery Date (Andrew: "Yes")
+alter table public.sup_moves add column if not exists kind text not null default 'doors';
 alter table public.sup_moves enable row level security;
 drop policy if exists sup_moves_read on public.sup_moves;
 create policy sup_moves_read on public.sup_moves for select to authenticated using (public.can_use_supplier_orders());
@@ -485,7 +488,7 @@ revoke all on function public.sup_initial_fill(text) from public, anon, authenti
 -- ---------- server: moves to write into Access ----------------------------
 create or replace function public.sup_moves_queued()
 returns jsonb language sql security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'order_no', m.order_no, 'dates', m.dates,
+  select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'order_no', m.order_no, 'dates', m.dates,
                                                'by', m.requested_name, 'at', m.requested_at) order by m.id), '[]'::jsonb)
     from sup_moves m where m.status = 'queued';
 $$;
@@ -505,7 +508,7 @@ begin
                             prime = coalesce(nullif(m.dates->>'prime', '')::date, a.prime),
                             paint = coalesce(nullif(m.dates->>'paint', '')::date, a.paint),
                             pack = coalesce(nullif(m.dates->>'pack', '')::date, a.pack)
-      from sup_moves m where m.id = p_id and a.kind = 'doors' and a.order_no = m.order_no;
+      from sup_moves m where m.id = p_id and a.kind = m.kind and a.order_no = m.order_no;
   end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -610,14 +613,18 @@ begin
   end if;
   if clean <> '{}'::jsonb then
     select * into o from sup_orders where id = d.sup_order;
-    if o.kind <> 'doors' then raise exception 'Only door dates go into Access. Approve this date without moving any Access date.'; end if;
-    select * into a from sup_access where kind = 'doors' and upper(po) = upper(o.po) order by received, order_no desc limit 1;
+    if o.kind not in ('doors', 'gdl') then raise exception 'Only door and GDL dates go into Access. Approve this date without moving any Access date.'; end if;
+    -- GDL (Andrew 22 Dec): only the GDL Delivery Date moves, never cut, prime, paint or packaging
+    if o.kind = 'gdl' and exists (select 1 from jsonb_object_keys(clean) x where x <> 'arrival') then
+      raise exception 'For GDL only the Delivery Date goes into Access';
+    end if;
+    select * into a from sup_access where kind = o.kind and upper(po) = upper(o.po) order by received, order_no desc limit 1;
     if a.order_no is null then raise exception 'No Access order has the P.O. %', o.po; end if;
     if exists (select 1 from sup_moves where order_no = a.order_no and status = 'queued') then
       raise exception 'Order % already has dates waiting to go into Access. Wait a minute and try again.', a.order_no;
     end if;
-    insert into sup_moves (date_id, order_no, dates, requested_by, requested_name)
-    values (d.id, a.order_no, clean, auth.uid(), public.sup_who()) returning id into mid;
+    insert into sup_moves (date_id, order_no, dates, requested_by, requested_name, kind)
+    values (d.id, a.order_no, clean, auth.uid(), public.sup_who(), o.kind) returning id into mid;
   end if;
   update sup_dates set status = 'approved', decided_by = auth.uid(), decided_name = public.sup_who(), decided_at = now(),
                        decision_note = left(nullif(btrim(coalesce(p_note, '')), ''), 300), move = mid where id = d.id;
