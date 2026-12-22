@@ -21,7 +21,7 @@ function PoOf($last, $first, $addr) {
 }
 $os = @{}; foreach ($r in (Rows "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $os[[int]$r.OrderStatusID] = S $r.OrderStatusName }
 $det = @{}
-foreach ($r in (Rows "select ps.EstimateID as E, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V from ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID where ps.ProductTypeID = 1 and d.ProductTypeDetailID in (28,29,30,33) and d.ProductTypeDetailValue_DateTime is not null")) {
+foreach ($r in (Rows "select ps.EstimateID as E, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V from ProductsSelectedDetails d inner join ProductsSelected ps on ps.ProductSelectedID = d.ProductSelectedID where ps.ProductTypeID = 1 and d.ProductTypeDetailID in (28,29,30,31,32,33) and d.ProductTypeDetailValue_DateTime is not null")) {
   $e = [int]$r.E; if (-not $det.ContainsKey($e)) { $det[$e] = @{} }; $det[$e][[int]$r.D] = $r.V }
 $doors = @{}; foreach ($r in (Rows "select d.OrderID as O, count(*) as N from DoorOrderPanels p inner join DoorOrders d on d.DoorOrderID = p.DoorOrderID where d.DoorProductTypeID = 1 group by d.OrderID")) { $doors[[int]$r.O] = [int]$r.N }
 $found = @{}
@@ -30,7 +30,7 @@ foreach ($r in (Rows "select o.OrderID, o.OrderNo, o.EstimateID, o.SalesDate, o.
   $hit = $pos | Where-Object { $_ -eq $po -or ($_ -eq "GUERTIN" -and $po -like "GUERTIN*") }
   if (-not $hit) { continue }
   $x = $det[[int]$r.EstimateID]; if (-not $x) { $x = @{} }
-  $line = "{0}|{1}|{2}|{3}|eta {4}|arrival {5}|cut {6}|pack {7}|install {8}|doors {9}" -f $hit, $po, (S $r.OrderNo), $os[[int]$r.OrderStatusID], (D $x[28]), (D $x[29]), (D $x[30]), (D $x[33]), (D $r.InstallBookedDate), $doors[[int]$r.OrderID]
+  $line = "{0}|{1}|{2}|{3}|eta {4}|arrival {5}|cut {6}|prime {10}|paint {11}|pack {7}|install {8}|doors {9}" -f $hit, $po, (S $r.OrderNo), $os[[int]$r.OrderStatusID], (D $x[28]), (D $x[29]), (D $x[30]), (D $x[33]), (D $r.InstallBookedDate), $doors[[int]$r.OrderID], (D $x[31]), (D $x[32])
   $found[$hit] = 1; $line
 }
 "NOT FOUND: " + (($pos | Where-Object { -not $found[$_] }) -join ", ")
