@@ -185,6 +185,8 @@ create index if not exists sup_access_po on public.sup_access (po);
 -- chosen, and a null vendor is seen by no supplier.
 alter table public.sup_access add column if not exists kind text not null default 'doors';
 alter table public.sup_access add column if not exists vendor text;
+-- handles: the order screen's Hardware Ordered radio button (Yes / No); sent = Yes
+alter table public.sup_access add column if not exists hw text;
 update public.sup_access set vendor = 'Elmira' where kind = 'doors' and vendor is null;
 do $$ begin
   if exists (select 1 from pg_constraint where conname = 'sup_access_pkey' and conrelid = 'public.sup_access'::regclass and array_length(conkey, 1) = 1) then
@@ -427,15 +429,19 @@ create or replace function public.sup_access_load(p_orders jsonb, p_kind text de
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare n integer; k text := coalesce(p_kind, 'doors');
 begin
-  if k not in ('doors','gdl') then raise exception 'Unknown kind %', k; end if;   -- handles come from Ordered Items (sup_handles_refresh)
+  if k not in ('doors','gdl','handles') then raise exception 'Unknown kind %', k; end if;
   if p_orders is null then
     if k = 'doors' then update sup_state set last_seen = now() where id = 1; end if;
     return jsonb_build_object('ok', true, 'heartbeat', true);
   end if;
   if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
   delete from sup_access where kind = k;
-  insert into sup_access (kind, vendor, order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
-  select k, coalesce(nullif(btrim(o->>'vendor'), ''), public.sup_vendor_for(k, '')), o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
+  insert into sup_access (kind, vendor, hw, order_no, order_id, po, order_status, sent, received, sales_date, arrival, cut, prime, paint, pack, install, doors, lines, seen_at)
+  select k,
+         -- handles: the vendor an admin chose for the order (none yet = no supplier sees it)
+         case when k = 'handles' then (select c.vendor from sup_choice c where c.kind = 'handles' and c.order_no = o->>'order_no')
+              else coalesce(nullif(btrim(o->>'vendor'), ''), public.sup_vendor_for(k, '')) end,
+         nullif(o->>'hw', ''), o->>'order_no', nullif(o->>'order_id', '')::int, upper(btrim(coalesce(o->>'po', ''))), o->>'order_status',
          coalesce((o->>'sent')::boolean, false), coalesce((o->>'received')::boolean, false),
          nullif(o->>'sales_date', '')::date, nullif(o->>'arrival', '')::date, nullif(o->>'cut', '')::date,
          nullif(o->>'prime', '')::date, nullif(o->>'paint', '')::date, nullif(o->>'pack', '')::date, nullif(o->>'install', '')::date,
@@ -731,6 +737,7 @@ end $$;
 revoke all on function public.sup_portal_links() from public, anon, authenticated;
 
 -- p_kind: doors (default, what the live door page asks for), handles or gdl.
+-- The same server job reads every kind, so sup_state tells for all of them.
 -- Handles add 'choices' (the vendor chosen for each order) and 'vendors'.
 drop function if exists public.sup_staff_list();
 create or replace function public.sup_staff_list(p_kind text default 'doors')
@@ -741,7 +748,7 @@ begin
   select jsonb_build_object(
     'role', public.sup_role(),
     'kind', k,
-    'state', case when k = 'handles' then (select to_jsonb(s) from ordered_state s where id = 1) else (select to_jsonb(s) from sup_state s where id = 1) end,
+    'state', (select to_jsonb(s) from sup_state s where id = 1),
     'settings', (select coalesce(jsonb_agg(to_jsonb(v) order by v.vendor), '[]'::jsonb) from sup_settings v where v.kind = k),
     'access', (select coalesce(jsonb_agg(to_jsonb(a) || jsonb_build_object('initial', to_jsonb(i))), '[]'::jsonb)
                  from sup_access a left join sup_initial i on i.kind = a.kind and i.order_no = a.order_no where a.kind = k),
@@ -946,59 +953,13 @@ alter table public.sup_choice enable row level security;
 drop policy if exists sup_choice_read on public.sup_choice;
 create policy sup_choice_read on public.sup_choice for select to authenticated using (public.can_use_supplier_orders());
 
--- Handle orders from Ordered Items (ordered_lines kind 'hardware', which the
--- server's ordered sync fills from Access every few minutes), one row per
--- Access order. sent = a handle line Ordered (the Hardware Ordered tick);
--- received = every handle line Complete. Cut and Packaging dates come from
--- the order's door row. Lines read "Opening 3, Privacy, Andover, Matte Black".
-create or replace function public.sup_handles_refresh()
-returns integer language plpgsql security definer set search_path = public as $$
-declare n integer;
-begin
-  delete from sup_access where kind = 'handles';
-  insert into sup_access (kind, vendor, order_no, order_id, po, order_status, sent, received, sales_date, install, cut, pack, doors, lines, seen_at)
-  select 'handles', c.vendor, h.order_no, h.order_id, h.po, h.order_status, h.sent, h.received, h.sales_date, h.install,
-         d.cut, d.pack, h.qty, h.lines, now()
-    from (select l.order_no, min(l.access_order_id) as order_id, upper(btrim(max(l.po))) as po, max(l.order_status) as order_status,
-                 bool_or(l.status in ('ordered','received','reordered')) as sent, bool_and(l.status = 'received') as received,
-                 max(l.sales_date) as sales_date, max(l.install_date) as install, sum(l.qty)::int as qty,
-                 jsonb_agg(public.sup_handle_line(l.item, l.qty, l.status) order by l.line_id) as lines
-            from ordered_lines l
-           where l.kind = 'hardware' and coalesce(l.order_no, '') <> '' and coalesce(btrim(l.po), '') <> ''
-           group by l.order_no) h
-    left join sup_choice c on c.kind = 'handles' and c.order_no = h.order_no
-    left join sup_access d on d.kind = 'doors' and d.order_no = h.order_no
-  on conflict (kind, order_no) do nothing;
-  get diagnostics n = row_count;
-  perform public.sup_initial_fill('handles');
-  return n;
-end $$;
-revoke all on function public.sup_handles_refresh() from public, anon, authenticated;
-
-create or replace function public.sup_handle_line(p_item text, p_qty numeric, p_status text)
-returns jsonb language plpgsql immutable as $$
-declare p text[] := string_to_array(coalesce(p_item, ''), ', '); t text; h text; f text; o text;
-begin
-  o := regexp_replace(coalesce(p[1], ''), '^Opening\s*', '');
-  p := p[2:];
-  if coalesce(p[1], '') ~* '(passage|privacy|dummy|latch|lever|knob|pull|entry|single|double)' and coalesce(array_length(p, 1), 0) >= 2 then
-    t := p[1]; p := p[2:];
-  end if;
-  h := p[1]; f := array_to_string(p[2:], ', ');
-  return jsonb_build_object('opening', o, 'type', t, 'handle', h, 'finish', nullif(f, ''), 'qty', coalesce(p_qty, 1)::int,
-                            'rec', p_status = 'received', 'status', p_status);
-end $$;
-
--- after every Ordered Items load (one statement), rebuild the handle rows
-create or replace function public.sup_handles_after_load()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  perform public.sup_handles_refresh();
-  return null;
-end $$;
+-- Handle orders come from the server (gidc-supplier-handles.ps1) through
+-- sup_access_load(orders, 'handles'). An earlier draft built them from
+-- Ordered Items; Andrew 22 Dec: use the Hardware Ordered radio button.
 drop trigger if exists sup_handles_after_load on public.ordered_lines;
-create trigger sup_handles_after_load after insert on public.ordered_lines
-  for each statement execute function public.sup_handles_after_load();
+drop function if exists public.sup_handles_after_load();
+drop function if exists public.sup_handles_refresh();
+drop function if exists public.sup_handle_line(text, numeric, text);
 
 -- admin: choose the vendor for orders. p_rows: [{"order_no":"5294","vendor":"Cedar Shoppe"}],
 -- vendor null or "" = not chosen. Only vendors set up for the kind.
@@ -1024,9 +985,6 @@ begin
 end $$;
 revoke all on function public.sup_choose_vendor(text, jsonb) from public, anon;
 grant execute on function public.sup_choose_vendor(text, jsonb) to authenticated;
-
--- fill the handle rows now (later loads keep them up to date)
-select public.sup_handles_refresh();
 
 -- ---------- the red count on the tools landing tile ------------------------
 create or replace function public.sup_waiting_count()

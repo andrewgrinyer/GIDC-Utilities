@@ -6,22 +6,19 @@
 insert into auth.users(id, email) values (md5('cedar')::uuid, 'orders@cedar.ca') on conflict do nothing;
 update profiles set name = 'Cedar Orders', role = null, supplier_name = 'Cedar  Shoppe' where id = md5('cedar')::uuid;
 
-\echo -- Ordered Items loads the handle orders (the ordered sync on the server)
-select ordered_load('[
- {"kind":"hardware","line_id":1,"order_id":5294,"order_no":"5294","po":"TENNANT 13","client":"Tennant, John","order_status":"Order Sent","sales_date":"2026-12-11","vendor":"JRD","item":"Opening 3, Privacy, Andover, Matte Black","qty":1,"status":"ordered"},
- {"kind":"hardware","line_id":2,"order_id":5294,"order_no":"5294","po":"TENNANT 13","client":"Tennant, John","order_status":"Order Sent","sales_date":"2026-12-11","vendor":"JRD","item":"Opening 1, Passage, Andover, Matte Black","qty":1,"status":"ordered"},
- {"kind":"hardware","line_id":3,"order_id":5260,"order_no":"5260","po":"JOOSUB 3366","client":"Joosub, Wahida","order_status":"Order Sent","sales_date":"2026-12-04","vendor":"JRD","item":"Opening 11, Dummy, Latitude, Matte Black","qty":2,"status":"ordered"},
- {"kind":"hardware","line_id":4,"order_id":5247,"order_no":"5247","po":"MORETTA 1905","client":"Moretta, Nick","order_status":"To Be Ordered","sales_date":"2026-11-28","vendor":"JRD","item":"Opening 2, Latitude, Aged Bronze","qty":1,"status":"to_order"},
- {"kind":"hardware","line_id":5,"order_id":5288,"order_no":"5288","po":"CDC BIGUS 1850","client":"Bigus","order_status":"Order Sent","sales_date":"2026-12-01","vendor":"JRD","item":"Opening 1, Passage, Latitude, Satin Nickel","qty":1,"status":"ordered"}]'::jsonb) is not null as loaded;
+\echo -- the server loads four handle orders (Hardware Ordered Yes, one No)
+set role service_role;
+select sup_access_load('[
+ {"order_no":"5294","order_id":5294,"po":"TENNANT 13","order_status":"Order Sent","sent":true,"hw":"Yes","sales_date":"2026-12-11","doors":2,
+  "lines":[{"opening":"3","type":"Privacy","handle":"Andover","finish":"Matte Black","qty":1},{"opening":"1","type":"Passage","handle":"Andover","finish":"Matte Black","qty":1}]},
+ {"order_no":"5260","order_id":5260,"po":"JOOSUB 3366","order_status":"Order Sent","sent":true,"hw":"Yes","doors":2,"lines":[{"opening":"11","type":"Dummy","handle":"Latitude","finish":"Matte Black","qty":2}]},
+ {"order_no":"5247","order_id":5247,"po":"MORETTA 1905","order_status":"To Be Ordered","sent":false,"hw":"","doors":1,"lines":[{"opening":"2","type":"Passage","handle":"Latitude","finish":"Aged Bronze","qty":1}]},
+ {"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","order_status":"Order Sent","sent":true,"hw":"Yes","cut":"2027-01-18","pack":"2027-01-20","doors":1,"lines":[{"opening":"1","type":"Passage","handle":"Latitude","finish":"Satin Nickel","qty":1}]}]'::jsonb, 'handles')->>'loaded' as loaded;
+reset role;
 select case when (select count(*) from sup_access where kind = 'handles') = 4 and (select count(*) from sup_access where kind = 'doors') >= 2
   then 'PASS the handle rows build from Ordered Items, door rows untouched' else 'FAIL handle rows ' || (select count(*) from sup_access where kind = 'handles') end;
-select case when (select lines->0->>'handle' from sup_access where kind = 'handles' and order_no = '5294') = 'Andover'
-             and (select lines->0->>'type' from sup_access where kind = 'handles' and order_no = '5294') = 'Privacy'
-             and (select lines->0->>'handle' from sup_access where kind = 'handles' and order_no = '5247') = 'Latitude'
-             and (select lines->0->>'type' from sup_access where kind = 'handles' and order_no = '5247') is null
-  then 'PASS handle lines read type, handle and finish' else 'FAIL handle line ' || (select lines::text from sup_access where kind = 'handles' and order_no = '5247') end;
-select case when (select cut from sup_access where kind = 'handles' and order_no = '5288') = (select cut from sup_access where kind = 'doors' and order_no = '5288')
-  then 'PASS a handle order carries the door Cut date' else 'FAIL handle cut' end;
+select case when (select hw from sup_access where kind = 'handles' and order_no = '5294') = 'Yes' and (select sent from sup_access where kind = 'handles' and order_no = '5247') = false
+  then 'PASS Hardware Ordered kept, No is not sent' else 'FAIL hw' end;
 select case when (select count(*) from sup_access where kind = 'handles' and vendor is not null) = 0 then 'PASS no handle order has a vendor until chosen' else 'FAIL vendor set' end;
 
 set role authenticated;
@@ -86,6 +83,21 @@ select sup_decide((select d.id from sup_dates d join sup_orders o on o.id = d.su
 select case when jsonb_array_length(sup_staff_list('handles')->'dates') = 2 and jsonb_array_length(sup_staff_list('handles')->'shipments') = 1
              and not exists (select 1 from jsonb_array_elements(sup_staff_list()->'dates') d where d->>'note' is not distinct from null and (d->>'sup_order')::bigint in (select id from sup_orders where kind = 'handles'))
   then 'PASS handle dates and shipments show on the handles list only' else 'FAIL staff handle dates' end;
+\echo -- a door reload leaves handles alone, a handle reload keeps the choices
+set role service_role;
+select sup_access_load('[{"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","order_status":"Order Sent","sent":true,"doors":18,"lines":[]}]'::jsonb)->>'loaded' as doors_reloaded;
+select sup_access_load('[{"order_no":"5260","order_id":5260,"po":"JOOSUB 3366","sent":true,"hw":"Yes","doors":2,"lines":[]}]'::jsonb, 'handles')->>'loaded' as handles_reloaded;
+reset role;
+select case when (select vendor from sup_access where kind = 'handles' and order_no = '5260') = 'Elmira' and (select count(*) from sup_access where kind = 'doors') = 1
+  then 'PASS each kind reloads on its own and the vendor choice stays' else 'FAIL reload' end;
+set role service_role;
+select sup_access_load('[
+ {"order_no":"5294","order_id":5294,"po":"TENNANT 13","sent":true,"hw":"Yes","doors":2,"lines":[]},
+ {"order_no":"5260","order_id":5260,"po":"JOOSUB 3366","sent":true,"hw":"Yes","doors":2,"lines":[]},
+ {"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","sent":true,"hw":"Yes","doors":1,"lines":[]}]'::jsonb, 'handles')->>'loaded' as handles_back;
+reset role;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
 \echo -- switching an order away hides it from the old vendor
 select sup_choose_vendor('handles', '[{"order_no":"5294","vendor":""}]')->>'chosen' as unchosen;
 select set_config('request.jwt.claim.sub', md5('cedar')::uuid::text, false);

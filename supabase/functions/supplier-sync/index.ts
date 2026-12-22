@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
     const action = String(b.action ?? "");
     let fn = "", args: Record<string, unknown> = {};
     const kind = b.kind == null ? "doors" : String(b.kind);
-    if (kind !== "doors" && kind !== "gdl") return json({ error: "Unknown kind" }, 400);
+    if (!["doors", "gdl", "handles"].includes(kind)) return json({ error: "Unknown kind" }, 400);
     if (action === "heartbeat") { fn = "sup_access_load"; args = { p_orders: null, p_kind: kind }; }
     else if (action === "load") {
       if (!Array.isArray(b.orders)) return json({ error: "orders must be a list" }, 400);
