@@ -113,9 +113,6 @@ input.req{border:1.5px solid var(--r)}
 <body>
 <div class="wrap">
   <h1>Supplier Door Orders &middot; Elmira</h1>
-  <p class="sub">Elmira orders: doors (no GDL), shop supplies and hardware. Every Elmira sales order, plus every door order Access has as sent. Elmira's dates are the day the doors arrive at the shop;
-    they are wanted <span id="needtxt">1 working day</span> before the Cut Date. Green arrives in time, yellow is behind, red misses the cut.
-    New dates from Elmira or staff wait in the red box: only a Grinyer admin can approve them, and nothing goes into Access before that.</p>
   <div id="state" class="sub">Reading&hellip;</div>
   <div id="okay"></div>
   <div class="top">
@@ -666,7 +663,7 @@ function reload(){
     var old = !last || Date.now() - last > 15 * 60e3;
     $('state').innerHTML = (old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access dates may be out of date.</span>'
       : 'Access read ' + when(st.loaded_at || st.last_seen) + ' (' + (st.orders || 0) + ' orders).');
-    $('needtxt').textContent = SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's');
+    if($('needtxt')) $('needtxt').textContent = SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's');
   });
 }
 GIDCAuth.load();
