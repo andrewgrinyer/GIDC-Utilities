@@ -60,7 +60,7 @@ tr.flag td:first-child{box-shadow:inset 6px 0 #000}
 <tr><td>Today 9:14 AM<br>Elmira</td><td class="po">CDC BIGUS 1850</td><td>35796</td><td>1/14/2027</td><td class="mu">none</td><td class="no">1/27/2027</td><td class="no">+13 Days</td><td>1/18/2027</td><td><input value="1/29/2027" size="9" style="font:inherit;font-weight:700;border:1.5px solid var(--r);border-radius:6px;padding:2px 6px"><br><span class="mu" style="font-size:11.5px">suggested: same 2 working days after arrival</span></td><td><span class="no">Packaging 1/20/2027 is before the new cut</span><br><span class="mu">Install: not booked</span></td><td class="mu">Glass back ordered</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
 <tr><td>Today 8:52 AM<br>Elmira</td><td class="po">CDC LEBOYER 1492</td><td>35042</td><td>1/4/2027</td><td class="mu">none</td><td class="wa">12/30/2026</td><td class="mu">5 Days Early</td><td>1/4/2027</td><td><b>1/4/2027</b><br><span class="mu" style="font-size:11.5px">no change needed, arrives before the cut</span></td><td class="mu">Packaging, Install: no clash</td><td class="mu">Delayed from 12/23</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
 </table>
-<p style="margin:0;padding:8px 14px;font-size:13px;border-top:1px solid var(--rule)">Approve saves the new date as its own entry (never overwrites), sets the Revised Delivery Date and Revised Cut Date, and the server writes them into Access Arrival Date and Schedule Cut Date. The Initial dates never change. <b>Question for you:</b> move the cut date only when the doors would arrive too late for it (as shown), or every time the delivery date moves?</p></div>
+<p style="margin:0;padding:8px 14px;font-size:13px;border-top:1px solid var(--rule)">Approve saves the new date as its own entry (never overwrites) and opens the move screen below, where you tick which of Cut, Prime, Paint and Packaging move with it. The Initial dates never change.</p></div>
 
 <div class="top">
  <div class="drop"><b>Drop Order Confirmation Here</b><span class="mu">PDF. Read on this device, no AI. Finds the P.O. and Sales Order #, then opens it side by side with what we ordered.</span></div>
@@ -83,14 +83,14 @@ tr.flag td:first-child{box-shadow:inset 6px 0 #000}
   <table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>Check</th></tr>
   <tr><td>1, 3</td><td>Rosario, Single Swing, Hollow Core, 1 3/8</td><td>28 x 80</td><td class="c">2</td><td class="ok">Match</td></tr>
   <tr><td>2, 4, 5, 6</td><td>Rosario, Single Swing, Hollow Core, 1 3/8</td><td>30 x 80</td><td class="c">4</td><td class="ok">Match</td></tr>
-  <tr><td>7</td><td>3 Lite Privacy (3 Lite DWL), ByPass, Solid Core, 1 3/8</td><td>26 x 80</td><td class="c">4</td><td class="wa">Match, Style Name Differs</td></tr>
+  <tr><td>7</td><td>3 Lite Privacy (3 Lite DWL), ByPass, Solid Core, 1 3/8</td><td>26 x 80</td><td class="c">4</td><td class="wa">Size + Qty Match<br>Style Name Differs<br>Core Not Stated (Access: Solid)</td></tr>
   </table>
-  <p style="margin:10px 0 0"><b>10 of 10 doors found.</b> Sizes read both ways: 28" x 80" and 2/2 x 6/8 (= 26 x 80).</p>
-  <p class="mu" style="margin:6px 0 0">Line 7: Access calls it "3 Lite Privacy / 3 Lite DWL", Elmira calls it "3-Panel Equal Primed Shaker #8433 Diffused White Laminate Glass". Tick once to remember they are the same door; next time it is a plain Match. Prices are not checked.</p>
+  <p style="margin:10px 0 0"><b>10 of 10 doors found, sizes and quantities match.</b> Sizes read both ways: 28" x 80" and 2/2 x 6/8 (= 26 x 80).</p>
+  <p class="mu" style="margin:6px 0 0">Line 7: Access calls it "3 Lite Privacy / 3 Lite DWL", Elmira calls it "3-Panel Equal Primed Shaker #8433 Diffused White Laminate Glass". Tick once to remember they are the same door. The confirmation does not say Solid or Hollow for this line, so it stays flagged until someone checks it. Prices are not checked.</p>
  </div>
  <div><h4>Order Confirmation (Elmira 36033)</h4><img class="shot" src="conf-36033.png"></div>
 </div>
-<div class="field"><b class="no">This confirmation has no ship date.</b> Supplier Confirmed Date (required) <input type="text" value="mm/dd/yyyy" size="11"> <span class="btn k">Save Confirmation</span> <span class="mu">Saved dates from staff are already okayed; dates the supplier types wait for an admin.</span></div>
+<div class="field"><b class="no">This confirmation has no ship date.</b> Supplier Confirmed Date (required) <input type="text" value="mm/dd/yyyy" size="11"> <span class="btn k">Save Confirmation</span> <span class="mu">Typed by an admin, it is approved as it is saved. Typed by Elmira or by staff who are not admins, it waits in the red box for an admin.</span></div>
 </div>
 
 <div class="sec">Click any order: what was ordered + its confirmations</div>
@@ -110,6 +110,24 @@ tr.flag td:first-child{box-shadow:inset 6px 0 #000}
  <tr><td>1</td><td>12/15/2026</td><td>From your sheet</td><td>1/20/2027</td><td class="ok">Approved on load</td></tr>
  <tr><td>2</td><td>Today 9:14 AM</td><td>Elmira</td><td class="no">1/27/2027</td><td><span class="nd">NEEDS UPDATING</span></td></tr></table></div></div>
 </div>
+</div>
+<div id="movewrap">
+<div class="sec">Approve opens this: move the schedule with the new arrival date</div>
+<div class="card" id="move" style="max-width:1100px">
+<div class="grp">Approve New Date · CDC BIGUS 1850 · Access Order 5288 · Elmira 35796 <span class="mu">real Access dates</span></div>
+<div style="padding:10px 14px"><table>
+<tr><th>Move</th><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New (suggested, change if needed)</th><th>Why</th></tr>
+<tr><td class="c"><b>Always</b></td><td><b>Arrival Date</b></td><td>1/14/2027</td><td>1/14/2027</td><td><input value="1/27/2027" size="9" style="font:inherit;font-weight:700;border:1.5px solid var(--r);border-radius:6px;padding:2px 6px"></td><td class="mu">Elmira's new date, +13 days</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Schedule Cut Date</b></td><td>1/18/2027</td><td>1/18/2027</td><td><input value="1/29/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">2 working days after arrival, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Scheduled Prime Date</b></td><td>1/19/2027</td><td>1/19/2027</td><td><input value="2/1/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">1 working day after cut, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Scheduled Paint Date</b></td><td>1/19/2027</td><td>1/19/2027</td><td><input value="2/1/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">same day as prime, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Packaging Date</b></td><td>1/20/2027</td><td>1/20/2027</td><td><input value="2/2/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">1 working day after paint, as planned</td></tr>
+<tr><td class="c mu">never</td><td>Install Booked</td><td colspan="3" class="mu">not booked</td><td class="mu">Not moved here. A warning shows if Packaging lands on or after it.</td></tr>
+</table>
+<p style="margin:10px 0 6px">Untick any date to leave it where it is. Weekends are skipped. The Initial column never changes.</p>
+<span class="btn k">Approve And Write To Access</span> <span class="btn o">Cancel</span>
+<p class="mu" style="margin:8px 0 0">Arrival and every ticked date go to the server together as one change and are written into Access locally with a backup and read back: all of them or none. Saved with who approved and when.</p>
+</div></div>
 </div>
 
 <!-- ================= SUPPLIER VIEW ================= -->
@@ -147,7 +165,7 @@ for(const x of ROWS){ if(x.src==='notsent')continue;
  if(x.src==='access'){want=need}
  const prom=isD(rev)?rev:conf;let c,why;
  if(x.rec){c='b';why='Received'}
- else if(x.src==='access'&&!x.so){c=(need&&need<=add(TODAY,7))?'r':'y';why='No Confirmation Yet'}
+ else if(x.src==='access'&&!x.so){const dl=cut?Math.round((new Date(cut)-new Date(TODAY))/864e5):99;if(dl<=21){c='r';why='No Confirmation, Cut In '+dl+' Days'}else{c='y';why='No Confirmation Yet'}}
  else if(ship==='Ready To Ship'||prom==='In Stock'){why=ship||'In Stock';if(cut&&cut<=TODAY){c='r';why+=', Not Received, Cut '+(cut===TODAY?'Today':'Passed')}else if(need&&need<TODAY){c='y';why+=', Not Received'}else c='g'}
  else if(!isD(prom)){c=(need&&need<=TODAY)?'r':'y';why='Date TBD'}
  else if(!cut){c='y';why='No Cut Date'}
