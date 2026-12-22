@@ -1096,7 +1096,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.53 · 21 Dec 2026";
+const BUILD  = "Dealer portal 2.54 · 22 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -12958,6 +12958,15 @@ async function afterSignin(){
   }
   state.view = "list";
   render();
+  /* 2.54: a link straight to one order (dealers.gidc.ca/#order=<id>), used by
+     the tools Supplier Door Orders page. Opened once, then the address is
+     cleared so Back and a reload behave as usual. The database still
+     decides whether this sign in may see the order. */
+  const want = /^#order=([0-9a-f-]{36})$/i.exec(location.hash || "");
+  if(want){
+    history.replaceState(history.state, "", location.pathname + location.search);
+    try{ await openOrder(want[1]); }catch(err){ toast("That order could not be opened."); }
+  }
 }
 /* ORDERS IN THE TEST COPY OF ACCESS ONLY (Andrew 19 Dec: "making sure we're
    not going to miss sending real orders to real access"). Admins only, and

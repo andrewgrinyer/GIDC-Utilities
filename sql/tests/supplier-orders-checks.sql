@@ -128,3 +128,17 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
 select case when sup_supplier_list()::text like '%Elmira already gave us 1/27%' then 'PASS Elmira sees why a date was turned down' else 'FAIL turned down note' end;
 reset role;
+
+\echo -- the staff list links an Access order to its dealer portal order by the Access link, never by name
+insert into dealer_orders (id, order_ref, customer_name, access_order_id, created_by)
+  values (md5('portal5288')::uuid, 'Someone Else', 'CDC BIGUS 1850', 5288, md5('admin')::uuid),
+         (md5('portalname')::uuid, 'MORETTA 1905', 'MORETTA 1905', null, md5('admin')::uuid) on conflict do nothing;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('admin')::uuid::text, false);
+select case when sup_staff_list()->'portal'->>'5288' = md5('portal5288')::uuid::text and sup_staff_list()->'portal'->>'5247' is null
+  then 'PASS portal link by Access order id only' else 'FAIL portal link ' || (sup_staff_list()->'portal')::text end;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select case when sup_supplier_list()::text not like '%' || md5('portal5288')::uuid::text || '%' then 'PASS Elmira never gets the portal link' else 'FAIL Elmira sees portal link' end;
+do $$ begin perform sup_portal_links(); raise notice 'FAIL anyone can call sup_portal_links';
+exception when insufficient_privilege then raise notice 'PASS sup_portal_links is not callable directly'; end $$;
+reset role;

@@ -572,6 +572,30 @@ revoke all on function public.sup_save_settings(text, text, integer, integer) fr
 grant execute on function public.sup_save_settings(text, text, integer, integer) to authenticated;
 
 -- ---------- the staff page ---------------------------------------------------
+-- The dealer portal order for each Access order, matched by the Access link
+-- the portal keeps (access_order_id, else access_order_no), never by name.
+-- A split order opens its first part. Empty when the portal table is not here.
+create or replace function public.sup_portal_links()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare out jsonb; has_no boolean; has_split boolean;
+begin
+  if to_regclass('public.dealer_orders') is null then return '{}'::jsonb; end if;
+  select bool_or(column_name = 'access_order_no'), bool_or(column_name = 'split_of') into has_no, has_split
+    from information_schema.columns where table_schema = 'public' and table_name = 'dealer_orders';
+  execute format($q$
+    select coalesce(jsonb_object_agg(order_no, id), '{}'::jsonb) from (
+      select distinct on (a.order_no) a.order_no, d.id
+        from public.sup_access a
+        join public.dealer_orders d
+          on (d.access_order_id is not null and d.access_order_id::text = a.order_id::text) %s
+       order by a.order_no, %s d.created_at
+    ) x $q$,
+    case when has_no then 'or (coalesce(d.access_order_no, ) <>  and btrim(d.access_order_no) = a.order_no)' else '' end,
+    case when has_split then '(d.split_of is null) desc,' else '' end) into out;
+  return out;
+end $$;
+revoke all on function public.sup_portal_links() from public, anon, authenticated;
+
 create or replace function public.sup_staff_list()
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare out jsonb;
@@ -588,7 +612,8 @@ begin
     'confirmations', (select coalesce(jsonb_agg(to_jsonb(c) order by c.uploaded_at), '[]'::jsonb) from sup_confirmations c),
     'moves', (select coalesce(jsonb_agg(to_jsonb(m) order by m.id), '[]'::jsonb) from sup_moves m
                where m.status = 'queued' or m.requested_at > now() - interval '30 days'),
-    'supplies', public.sup_supply_rows('Elmira')
+    'supplies', public.sup_supply_rows('Elmira'),
+    'portal', public.sup_portal_links()
   ) into out;
   return out;
 end $$;

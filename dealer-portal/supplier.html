@@ -197,19 +197,21 @@ function overlay(html){ $('ov').innerHTML = '<div class="ov" id="ovbg"><div clas
   $('ovbg').onclick = function(e){ if(e.target === this) close(); }; $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; }); }
 function close(){ $('ov').innerHTML = ''; }
 document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+/* Andrew 22 Dec: the same doors are one line (size, core, style, thickness) */
+function doorCell(g){ return esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')); }
 function linesTable(lines, cmp){
-  if(cmp) return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>On Your Confirmation</th><th>Check</th></tr>' +
-    cmp.rows.map(function(x){ var g = x.group; return '<tr><td>' + esc(g.openings.join(', ')) + '</td><td style="white-space:normal">' + esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')) + '</td><td>' + g.w + ' x ' + g.h + '</td><td class="c">' + g.qty + '</td>' +
+  if(cmp) return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th><th>On Your Confirmation</th><th>Check</th></tr>' +
+    cmp.rows.map(function(x){ var g = x.group; return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + g.w + ' x ' + g.h + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td>' +
       '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td><td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>'; }).join('') +
     cmp.extra.map(function(e){ return '<tr><td colspan="4" class="no">Not on our order</td><td style="white-space:normal">' + esc(e.extra + ' x ' + e.line.desc) + '</td><td class="no">Extra</td></tr>'; }).join('') + '</table>' +
     '<p><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found.</b> <span class="mu">Sizes like 2/2 x 6/8 are feet and inches (26 x 80).</span></p>';
   if(!lines || !lines.length) return '<p class="mu">No door lines.</p>';
-  return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + lines.map(function(l){
-    return '<tr><td>' + esc(l.opening) + '</td><td style="white-space:normal">' + esc([l.style, l.type, core(l.core)].filter(Boolean).join(', ')) + '</td><td>' + esc(l.w) + ' x ' + esc(l.h) + '</td><td>' + thick(l.thick) + '</td><td class="c">' + esc(l.qty) + '</td></tr>'; }).join('') + '</table>';
+  return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + S.groupLines(lines).map(function(g){
+    return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + (g.w && g.h ? g.w + ' x ' + g.h : '<span class="mu">no size</span>') + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td></tr>'; }).join('') + '</table>';
 }
 function openRow(r, kind){
   overlay('<div class="grp">' + esc(r.po) + (r.sales_order ? ' &middot; Sales Order ' + esc(r.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
-    '<div class="side"><div><h4>What We Ordered</h4>' + (kind === 'supplies' ? '<table><tr><th>Item</th><th>Qty</th></tr>' + (r.items || []).map(function(l){ return '<tr><td>' + esc(l.supplier_item || l.item) + '</td><td>' + esc(l.qty + ' ' + (l.unit || '')) + '</td></tr>'; }).join('') + '</table>' : linesTable(r.lines)) +
+    '<div class="side"><div><h4>What We Ordered</h4>' + (kind === 'supplies' ? '<table><tr><th>Item</th><th>Qty</th></tr>' + S.groupItems(r.items).map(function(l){ return '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.qty + ' ' + l.unit) + '</td></tr>'; }).join('') + '</table>' : linesTable(r.lines)) +
       '<p>' + (kind === 'supplies' ? 'Needed by' : 'Wanted at our shop by') + ' <b>' + fmt(r.want) + '</b></p></div>' +
     '<div><h4>Your Dates (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>Date</th><th>Note</th><th>Grinyer</th></tr>' + r.dates.map(function(d, k){
         return '<tr><td>' + (k + 1) + '</td><td>' + when(d.at) + '</td><td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal">' + esc(d.note || '') + '</td><td style="white-space:normal">' +

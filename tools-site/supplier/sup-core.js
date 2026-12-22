@@ -153,15 +153,37 @@
   /* ---------- checking it against the Access door lines ----------
      access lines: [{opening, type, style, w, h, thick, core, qty}] */
   function words(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length > 2 && !/^(DOOR|LITE|PANEL|THE|AND|WITH)$/.test(w); }); }
-  function compare(access, conf) {
+  /* identical doors become one line: same size, core, style (glass is part of the style), thickness.
+     How we hang them (swing, bypass, pocket) does not matter to the supplier, so types are listed on the line.
+     A line with no size is never merged. Openings keep their numbers. */
+  function thickKey(t) { return String(t == null ? '' : t).replace(/["\s]+/g, ''); }
+  function groupLines(access) {
     var groups = [];
     (access || []).forEach(function (l) {
-      var key = [+l.w || 0, +l.h || 0, String(l.core || '').toUpperCase(), String(l.style || '').toUpperCase()].join('|');
+      var w = +l.w || 0, h = +l.h || 0;
+      var key = w && h ? [w, h, String(l.core || '').toUpperCase(), String(l.style || '').trim().toUpperCase(), thickKey(l.thick)].join('|') : 'one|' + groups.length;
       var g = groups.filter(function (x) { return x.key === key; })[0];
-      if (!g) { g = { key: key, w: +l.w || 0, h: +l.h || 0, core: String(l.core || '').toUpperCase(), style: l.style || '', type: l.type || '', openings: [], qty: 0 }; groups.push(g); }
+      if (!g) { g = { key: key, w: w, h: h, core: String(l.core || '').toUpperCase(), style: l.style || '', thick: l.thick, type: '', types: [], statuses: [], openings: [], qty: 0 }; groups.push(g); }
       g.openings.push(l.opening); g.qty += +l.qty || 0;
-      if (g.type.indexOf(l.type) < 0 && l.type) g.type += (g.type ? ', ' : '') + l.type;
+      if (l.type && g.types.indexOf(l.type) < 0) g.types.push(l.type);
+      if (l.status && g.statuses.indexOf(l.status) < 0) g.statuses.push(l.status);
+      g.type = g.types.join(', ');
     });
+    return groups;
+  }
+  /* supplies and hardware: the same item and unit becomes one line */
+  function groupItems(items) {
+    var out = [];
+    (items || []).forEach(function (l) {
+      var name = l.supplier_item || l.item || '', key = (String(name).trim().toUpperCase()) + '|' + String(l.unit || '').toUpperCase();
+      var g = out.filter(function (x) { return x.key === key; })[0];
+      if (!g) { g = { key: key, item: name, unit: l.unit || '', qty: 0, lines: 0 }; out.push(g); }
+      g.qty += +l.qty || 0; g.lines++;
+    });
+    return out;
+  }
+  function compare(access, conf) {
+    var groups = groupLines(access);
     var cl = (conf || []).filter(function (l) { return l.door || (l.w && l.h); }).map(function (l) { return { line: l, left: l.qty }; });
     var rows = [];
     groups.forEach(function (g) {
@@ -208,6 +230,6 @@
 
   var api = { today: today_, iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
               settingsFor: settingsFor, arrivalOf: arrivalOf, needBy: needBy, statusOf: statusOf, suggestMove: suggestMove, needsMove: needsMove,
-              parseConfirmation: parseConfirmation, compare: compare, textLines: textLines };
+              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, textLines: textLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcSup = api;
 })(this);
