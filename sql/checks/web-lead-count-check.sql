@@ -1,8 +1,13 @@
--- Read only check: how dashboard periods and targets are built (22 Dec 2026). Safe to run twice; changes nothing.
+-- Read only check: company periods vs calendar months, Oct to Dec 2026 (22 Dec 2026). Safe to run twice; changes nothing.
+with p as (select * from kpi_periods where period_start >= '2026-09-01' and period_start < '2027-01-01'),
+flows as (select key from kpi_metrics where active and kind='flow'),
+cal as (select generate_series('2026-10-01'::date,'2026-12-01'::date,'1 month')::date ms)
 select json_build_object(
-  'views', (select json_agg(json_build_object('name', c.relname, 'kind', c.relkind, 'def', case when c.relkind in ('v','m') then pg_get_viewdef(c.oid) end)) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'kpi%'),
-  'funcs', (select json_agg(json_build_object('name', p.proname, 'def', left(pg_get_functiondef(p.oid), 6000))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and (p.proname like 'kpi%' or p.proname like '%period%')),
-  'metrics', (select json_agg(m) from (select * from kpi_metrics where active order by section, sort) m),
-  'targets_sample', (select json_agg(t) from (select * from kpi_targets order by period_start desc limit 8) t),
-  'daily_sources', (select json_agg(s) from (select metric, source, entered_by, count(*) n, min(on_date) first, max(on_date) last from kpi_daily group by 1,2,3 order by 1) s)
+  'periods_2026', (select json_agg(x order by x.period_start) from (select period_start, period_end, name, weeks from kpi_periods where extract(year from period_start) in (2026, 2027)) x),
+  'compare', (select json_agg(r order by r.metric, r.month) from (
+     select f.key metric, to_char(c.ms,'Mon') as month,
+       (select sum(value) from kpi_daily d, p where d.metric=f.key and d.dim='' and to_char(p.period_start,'Mon')=to_char(c.ms,'Mon') and d.on_date between p.period_start and p.period_end) as company_dimless,
+       (select sum(value) from kpi_daily d, p where d.metric=f.key and to_char(p.period_start,'Mon')=to_char(c.ms,'Mon') and d.on_date between p.period_start and p.period_end) as company_all,
+       (select sum(value) from kpi_daily d where d.metric=f.key and d.on_date >= c.ms and d.on_date < (c.ms + interval '1 month')::date) as calendar_all
+     from flows f cross join cal c) r)
 ) as result;
