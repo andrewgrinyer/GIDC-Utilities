@@ -52,7 +52,7 @@
   function needBy(cut, set) { return cut ? addWork(cut, -(set.need_days == null ? 1 : set.need_days)) : null; }
 
   /* the colour of one order.
-     o = { promised: 'YYYY-MM-DD' | 'In Stock' | 'TBD' | null, shipping, cut, received, today, hasSalesOrder }
+     o = { promised: 'YYYY-MM-DD' | 'In Stock' | 'TBD' | null, shipping, cut, received, today, hasSalesOrder, dateMissing }
      returns { c: 'g'|'y'|'r'|'b', why } */
   function statusOf(o, set) {
     var today = o.today || today_();
@@ -61,6 +61,13 @@
     var ready = /ready/i.test(o.shipping || '') || p === 'In Stock';
     var arr = arrivalOf(p, set);
     var tag = ready ? (/ready/i.test(o.shipping || '') ? 'Ready To Ship' : 'In Stock') : '';
+    /* Andrew 22 Dec: a confirmation saved with no date is never on time; it follows the cut like any order with no date */
+    if (o.dateMissing && !p && !ready) {
+      var dm = cut ? daysBetween(today, cut) : null;
+      if (cut && cut <= today) return { c: 'r', miss: true, why: 'Date Missing, Cut ' + (cut === today ? 'Today' : 'Passed') };
+      if (dm != null && dm <= 21) return { c: 'r', why: 'Date Missing, Cut In ' + dm + ' Days' };
+      return { c: 'y', why: 'Date Missing' };
+    }
     if (!o.hasSalesOrder && !p) {
       var dl = cut ? daysBetween(today, cut) : null;
       if (dl != null && dl <= 21) return { c: 'r', why: 'No Confirmation, Cut In ' + Math.max(dl, 0) + ' Days' };

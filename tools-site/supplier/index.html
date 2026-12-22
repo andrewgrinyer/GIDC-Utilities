@@ -74,7 +74,8 @@ button{font:inherit}
 @media(max-width:900px){.top{grid-template-columns:1fr}}
 .drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center;cursor:pointer}
 .drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
-.sum{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.sum{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:700px){.sum{grid-template-columns:repeat(3,1fr)}}
+.k.on{outline:2px solid var(--ink)}
 .k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
 .k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}
 .k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
@@ -127,7 +128,7 @@ input.req{border:1.5px solid var(--r)}
   <div id="list"></div>
 </div>
 <div id="ov"></div>
-<div class="gidc-build">Tools 3.86 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Tools 3.87 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -211,8 +212,10 @@ function mk(o, a, dates, confs, moves){
            wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
   /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
   var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
+  /* a confirmation kept with no arrival date yet (Andrew 22 Dec): red Date Missing flag until one is entered */
+  r.dateMissing = confs.length > 0 && !dates.some(function(d){ return d.status !== 'turned_down' && (d.value || d.value_text); });
   r.st = S.statusOf({promised: dval(forStatus) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
-                     today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised}, SET);
+                     today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised || r.dateMissing, dateMissing: r.dateMissing}, SET);
   return r;
 }
 
@@ -228,6 +231,7 @@ function draw(){
   var cnt = {g: 0, y: 0, r: 0, b: 0};
   open.forEach(function(r){ cnt[r.st.c]++; });
   $('sum').innerHTML = '<div class="k nd2"><div class="n">' + waiting.length + '</div><div class="l">New Dates Need An Admin</div></div>' +
+    '<div class="k nd2' + (DM_ONLY ? ' on' : '') + '" id="dmk" style="cursor:pointer" title="Show only these (tap again for all)"><div class="n">' + open.filter(function(r){ return r.dateMissing; }).length + '</div><div class="l">Date Missing</div></div>' +
     '<div class="k r"><div class="n">' + cnt.r + '</div><div class="l">Will Miss Cut Date</div></div>' +
     '<div class="k y"><div class="n">' + cnt.y + '</div><div class="l">Behind Or No Date</div></div>' +
     '<div class="k g"><div class="n">' + cnt.g + '</div><div class="l">On Track</div></div>' +
@@ -243,9 +247,12 @@ function draw(){
   $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
   $('showrec').onchange = function(){ SHOW_REC = this.checked; draw(); };
   $('find').oninput = function(){ FIND = this.value; drawList(); };
+  $('dmk').onclick = function(){ DM_ONLY = !DM_ONLY; if(DM_ONLY) TAB = 'doors'; draw(); };
   drawList();
 }
+var DM_ONLY = false;   // the Date Missing count at the top shows only those orders
 function hit(r){
+  if(DM_ONLY && !r.dateMissing) return false;
   if(!FIND) return true;
   var f = FIND.toUpperCase();
   return String(r.po || '').toUpperCase().indexOf(f) >= 0 || String(r.o && r.o.sales_order || '').indexOf(f) >= 0 || String(r.a && r.a.order_no || '').indexOf(f) >= 0;
@@ -278,7 +285,7 @@ function drawList(){
         '<td>' + fmt(dval(r.confirmed)) + '</td>' +
         '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
         '<td>' + esc(o && o.shipping || '') + '</td>' +
-        '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') +
+        '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
           (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
         '<td>' + conf + '</td></tr>';
     }).join('') + '</table></div></div>';
@@ -584,7 +591,7 @@ function openCompare(x){
       ' <span class="mu">' + (x.stored ? 'saved ' + when(x.stored.uploaded_at) : 'just dropped, not saved yet') + '</span><button class="btn x" data-close>Close</button></div>' +
     (x.stored ? '' : '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + opts.map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
       ' <b>Sales Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
-      ' <b' + (hasDate ? '' : ' class="no"') + '>Arrival Date At Our Shop' + (hasDate ? '' : ' (required)') + '</b> <input type="date" id="cf_date"' + (hasDate ? '' : ' class="req"') + '>' +
+      ' <b>Arrival Date At Our Shop</b> <input type="date" id="cf_date"> <span class="mu">' + (hasDate ? '' : 'leave blank if not known: it is flagged Date Missing') + '</span>' +
       ' <button class="btn k" id="cf_save">Save Confirmation</button>' +
       '<span class="note">The new date waits in the red box for an admin. The PDF is kept with the order.</span><div id="cf_err" style="width:100%"></div></div>') +
     '<div class="side"><div><h4>What We Ordered (Access) Against The Confirmation</h4>' +
@@ -599,7 +606,6 @@ function openCompare(x){
     var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, btn = this;
     var rr = rowForPo(po, so), need = !(rr && (rr.confirmed || rr.pend.length));
     if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
-    if(need && !dv){ $('cf_err').innerHTML = '<div class="err">The confirmation has no delivery date. Enter the day the doors arrive at our shop.</div>'; return; }
     btn.disabled = true;
     var path = 'elmira/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
     var h = GIDCAuth.headers(false); h['Content-Type'] = 'application/pdf';

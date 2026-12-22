@@ -73,4 +73,11 @@ eq('different thickness never merges', S.groupLines([{w: 30, h: 80, core: 'SC', 
 eq('lines with no size never merge', S.groupLines([{w: 0, h: 0, core: 'SC', qty: 1}, {w: 0, h: 0, core: 'SC', qty: 1}]).length, 2);
 eq('supplies: same item and unit add up', S.groupItems([{supplier_item: 'DS11', unit: 'piece', qty: 40}, {supplier_item: 'ds11 ', unit: 'piece', qty: 10}, {supplier_item: 'DS11', unit: 'box', qty: 1}]).map(g => [g.qty, g.unit]), [[50, 'piece'], [1, 'box']]);
 
+// Andrew 22 Dec: a confirmation saved with no date is flagged Date Missing, never green
+const dm = cut => S.statusOf({promised: null, cut, today: T, hasSalesOrder: true, dateMissing: true}, SET);
+eq('date missing, cut far off = yellow Date Missing', [dm('2027-02-15').c, dm('2027-02-15').why], ['y', 'Date Missing']);
+eq('date missing, cut in 14 days = red', [dm('2027-01-05').c, !!dm('2027-01-05').miss], ['r', false]);
+eq('date missing, cut passed = red hash', [dm('2026-12-21').c, !!dm('2026-12-21').miss], ['r', true]);
+eq('a date entered clears Date Missing', S.statusOf({promised: '2027-01-07', cut: '2027-01-11', today: T, hasSalesOrder: true, dateMissing: false}, SET).why, 'On Track');
+
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

@@ -173,7 +173,7 @@ function statusOf(r){
   if(r.received) return {c: 'b', why: 'Received'};
   if(last && last.status === 'pending') return {c: 'y', why: 'Waiting For Grinyer Okay'};
   if(last && last.status === 'turned_down') return {c: 'r', why: 'Not Accepted' + (last.decision_note ? ': ' + last.decision_note : '')};
-  if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: 'Please Enter Arrival Date'};
+  if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: r.confirmations ? 'Date Missing, Please Enter Arrival Date' : 'Please Enter Arrival Date'};
   return {c: 'g', why: 'Accepted'};
 }
 function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }); return {c: a[0], r: a.length > 1 && dval(a[a.length-1]) !== dval(a[0]) ? a[a.length-1] : null}; }
@@ -322,7 +322,7 @@ function compare(x){
   overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (x.read.sales_order ? ' &middot; Sales Order ' + esc(x.read.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
     '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + allPos().map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
       ' <b>Your Sales Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
-      ' <b' + (has ? '' : ' class="no"') + '>Arrival Date At Grinyer' + (has ? '' : ' (required)') + '</b> <input type="date" id="cf_date"' + (has ? '' : ' class="req"') + '>' +
+      ' <b>Arrival Date At Grinyer</b> <input type="date" id="cf_date"> <span class="mu">' + (has ? '' : 'if you do not know it yet, send without it and enter it when you do') + '</span>' +
       ' <button class="btn k" id="cf_save">Send To Grinyer</button><div id="cf_err" style="width:100%"></div></div>' +
     '<div class="side"><div><h4>What We Ordered Against Your Confirmation</h4>' + (r ? linesTable(r.lines, cmp) : '<p class="no">' + (x.read.po ? 'We have no open order with the P.O. \u201c' + esc(x.read.po) + '\u201d.' : 'The P.O. could not be read.') + ' Pick it above.</p>') +
       '</div><div><h4>Your Confirmation</h4><div class="pages" id="pages"></div></div></div>');
@@ -335,7 +335,6 @@ function compare(x){
     var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, b = this, rr = rowFor(po);
     var need = !(rr && rr.dates.some(function(d){ return d.status !== 'turned_down'; }));
     if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
-    if(need && !dv){ $('cf_err').innerHTML = '<div class="err">Enter the day the doors arrive at Grinyer\u2019s shop.</div>'; return; }
     b.disabled = true;
     var res = rr ? S.compare(rr.lines, x.read.lines) : {level: 'bad', rows: []};
     var path = String(D.vendor).toLowerCase() + '/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
