@@ -33,6 +33,7 @@
 <script src="/receiving/match.js"></script>
 <script src="sup-core.js"></script>
 <script src="sup-done.js"></script>
+<script src="sup-filter.js"></script>
 
 <style>
 :root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
@@ -149,7 +150,7 @@ function tabsH(){
 }
 window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
 new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
-var SHIPS = {}, D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
+var SHIPS = {}, D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, F = GidcFilter.state(), CODES = [], SET = null, ADMIN = false;
 var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -233,7 +234,7 @@ function draw(){
   var cnt = {g: 0, y: 0, r: 0, b: 0};
   open.forEach(function(r){ cnt[r.st.c]++; });
   $('sum').innerHTML = '<div class="k nd2"><div class="n">' + waiting.length + '</div><div class="l">New Dates Need An Admin</div></div>' +
-    '<div class="k nd2' + (DM_ONLY ? ' on' : '') + '" id="dmk" style="cursor:pointer" title="Show only these (tap again for all)"><div class="n">' + open.filter(function(r){ return r.dateMissing; }).length + '</div><div class="l">Date Missing</div></div>' +
+    '<div class="k nd2' + (F.st.missing ? ' on' : '') + '" id="dmk" style="cursor:pointer" title="Show only these (tap again for all)"><div class="n">' + open.filter(function(r){ return r.dateMissing; }).length + '</div><div class="l">Date Missing</div></div>' +
     '<div class="k r"><div class="n">' + cnt.r + '</div><div class="l">Will Miss Cut Date</div></div>' +
     '<div class="k y"><div class="n">' + cnt.y + '</div><div class="l">Behind Or No Date</div></div>' +
     '<div class="k g"><div class="n">' + cnt.g + '</div><div class="l">On Track</div></div>' +
@@ -245,26 +246,53 @@ function draw(){
   if(ADMIN) tabs.push(['settings', 'Settings']);
   $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
     '<label class="mu"><input type="checkbox" id="showrec"' + (SHOW_REC ? ' checked' : '') + '> Show received</label>' +
-    '<input type="search" id="find" placeholder="Find a P.O. or sales order" value="' + esc(FIND) + '">';
+    '<div id="fbar" style="flex-basis:100%"></div>';
   $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
   $('showrec').onchange = function(){ SHOW_REC = this.checked; draw(); };
-  $('find').oninput = function(){ FIND = this.value; drawList(); };
-  $('dmk').onclick = function(){ DM_ONLY = !DM_ONLY; if(DM_ONLY) TAB = 'doors'; draw(); };
+  drawFilter();
+  $('dmk').onclick = function(){ F.st.missing = !F.st.missing; if(F.st.missing) TAB = 'doors'; draw(); };
   drawList();
 }
-var DM_ONLY = false;   // the Date Missing count at the top shows only those orders
+/* search bar and filters (Andrew 22 Dec), shared with the other supplier pages: supplier/sup-filter.js.
+   The red New Dates box above is never filtered, so a waiting approval can't be hidden. */
+var STATUSES = [['newdate', 'New Date Waiting'], ['missing', 'Date Missing'], ['miss', 'Misses Cut Date'], ['behind', 'Behind'], ['track', 'On Track'],
+                ['ready', 'Ready To Ship'], ['shipped', 'Shipped'], ['partial', 'Partial Shipped'], ['received', 'Received']];
+function keysOf(r){
+  var k = [], sh = r.o && r.o.shipping || '';
+  if(r.pend.length) k.push('newdate');
+  if(r.dateMissing) k.push('missing');
+  if(r.received) k.push('received');
+  else if(r.st) k.push({r: 'miss', y: 'behind', g: 'track'}[r.st.c] || '');
+  if(sh === 'Ready To Ship') k.push('ready'); else if(sh === 'Shipped') k.push('shipped'); else if(sh === 'Partial Shipped') k.push('partial');
+  return k;
+}
+function infoOf(r){
+  return {text: [r.po, r.o && r.o.sales_order, r.a && r.a.order_no, r.st && r.st.why, r.o && r.o.shipping], keys: keysOf(r), date: r.cut, group: GidcFilter.groupOf(r.po, CODES)};
+}
+function drawFilter(){
+  var el = $('fbar'); if(!el) return;
+  var doorsTab = TAB === 'doors' || TAB === 'check';
+  CODES = GidcFilter.dealerCodes(ROWS.map(function(r){ return r.po; }));
+  var counts = {};
+  if(doorsTab) ROWS.filter(function(r){ return r.group === TAB; }).forEach(function(r){ keysOf(r).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; }); });
+  var opts = doorsTab ? {placeholder: 'Search P.O., customer, dealer, Access order or sales order', statuses: STATUSES, counts: counts, dates: true, dateLabel: 'Cut',
+                         groups: [['GRINYER', 'Grinyer Orders']].concat(CODES.map(function(c){ return [c, c + ' Orders']; }))}
+                       : {placeholder: 'Search P.O. or sales order'};
+  el.innerHTML = GidcFilter.html(F, opts);
+  GidcFilter.wire(el, F, opts, function(){ var dm = $('dmk'); if(dm) dm.classList.toggle('on', !!F.st.missing); drawList(); });
+}
 function hit(r){
-  if(DM_ONLY && !r.dateMissing) return false;
-  if(!FIND) return true;
-  var f = FIND.toUpperCase();
-  return String(r.po || '').toUpperCase().indexOf(f) >= 0 || String(r.o && r.o.sales_order || '').indexOf(f) >= 0 || String(r.a && r.a.order_no || '').indexOf(f) >= 0;
+  if(r.group === 'doors' || r.group === 'check') return GidcFilter.match(F, infoOf(r));
+  return GidcFilter.match({q: F.q, st: {}}, {text: [r.po, r.o && r.o.sales_order]});
 }
 var ORD = {f: 0, r: 1, y: 2, g: 3, b: 4};
 function drawList(){
   var L = $('list');
   if(TAB === 'settings') return drawSettings();
   if(TAB === 'supplies' || TAB === 'hardware') return drawSupplies(TAB);
-  var rows = ROWS.filter(function(r){ return r.group === TAB && (SHOW_REC || !r.received || r.pend.length) && hit(r); });
+  var all = ROWS.filter(function(r){ return r.group === TAB && (SHOW_REC || F.st.received || !r.received || r.pend.length); });
+  var rows = all.filter(hit);
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
   rows.sort(function(x, y){ var a = x.pend.length ? 'f' : x.st.c, b = y.pend.length ? 'f' : y.st.c;
     return (ORD[a] - ORD[b]) || String(x.cut || '9').localeCompare(String(y.cut || '9')); });
   var head = TAB === 'notsent' ? '<div class="grp" style="color:var(--n)">Not Sent Yet <span class="mu">In Access, doors not ordered from Elmira yet. Staff only, Elmira never sees this group.</span></div>'
@@ -328,7 +356,7 @@ function drawOkay(waiting){
 function kindOf(po){ return /^HDW/i.test(po || '') ? 'hardware' : 'supplies'; }
 function drawSupplies(kind){
   var shp = ROWS.filter(function(r){ return r.group === kind && hit(r); });
-  var sup = D.supplies.filter(function(s){ return kindOf(s.po) === kind && (!FIND || String(s.po).indexOf(FIND.toUpperCase()) >= 0); });
+  var sup = D.supplies.filter(function(s){ return kindOf(s.po) === kind && GidcFilter.match({q: F.q, st: {}}, {text: [s.po]}); });
   var by = {}; shp.forEach(function(r){ (by[String(r.po).toUpperCase()] = by[String(r.po).toUpperCase()] || []).push(r); });
   var html = '<div class="card"><div class="grp">' + (kind === 'hardware' ? 'Hardware <span class="mu">Bypass tracks and roller sets ordered from Elmira in Order Supplies (HDW P.O.s), by the needed by date. Elmira sees this tab. Mag catches and door handles have no Elmira order record yet; handles ordered from JRD are never shown.</span>'
     : 'Supplies <span class="mu">Shop stock ordered from Elmira in Order Supplies (SHP P.O.s), by the needed by date. There is no cut date. Elmira sees this tab.</span>') + '</div><div class="tw"><table>' +

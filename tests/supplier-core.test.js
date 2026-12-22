@@ -119,4 +119,23 @@ eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, do
   eq('handles: grouped lines', Hd.summary([{type: 'Passage', handle: 'Andover', finish: 'Matte Black', qty: 1, opening: '1'}, {type: 'Passage', handle: 'Andover', finish: 'Matte Black', qty: 1, opening: '2'}, {type: 'Privacy', handle: 'Andover', finish: 'Matte Black', qty: 1}]),
      ['2 x Passage Andover Matte Black', '1 x Privacy Andover Matte Black']);
 }
+// search bar and filters (shared file, two copies must match)
+{
+  const fs = require('fs'), path = require('path');
+  const a = fs.readFileSync(path.join(__dirname, '../tools-site/supplier/sup-filter.js'), 'utf8');
+  eq('filter copies match', a, fs.readFileSync(path.join(__dirname, '../dealer-portal/supplier-filter.js'), 'utf8'));
+  const G = require('../tools-site/supplier/sup-filter.js');
+  const F = G.state(), row = {text: ['CDC JACOBS 9405', '36033', '5295'], keys: ['track', 'ready'], date: '2027-01-05', group: 'CDC'};
+  eq('empty filter shows all', G.match(F, row), true);
+  F.q = 'jacobs 9405'; eq('words in any field', G.match(F, row), true);
+  F.q = 'jacobs 12'; eq('every word must be found', G.match(F, row), false);
+  F.q = ''; F.st = {miss: true}; eq('status not picked hides', G.match(F, row), false);
+  F.st = {miss: true, ready: true}; eq('any picked status shows', G.match(F, row), true);
+  F.st = {}; F.from = '2027-01-06'; eq('cut before the range hides', G.match(F, row), false);
+  F.from = ''; F.to = '2027-01-05'; eq('cut on the last day shows', G.match(F, row), true);
+  F.to = ''; F.group = 'GRINYER'; eq('dealer order hidden under Grinyer', G.match(F, row), false);
+  const codes = G.dealerCodes(['CDC A 1', 'CDC B 2', 'SFD C 3', 'SFD D 4', 'DEL BONO 12', 'LAFLEUR 1673']);
+  eq('dealer codes need two P.O.s', codes, ['CDC', 'SFD']);
+  eq('Grinyer order has no code', [G.groupOf('LAFLEUR 1673', codes), G.groupOf('DEL BONO 12', codes), G.groupOf('CDC JACOBS 9405', codes)], ['GRINYER', 'GRINYER', 'CDC']);
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);
