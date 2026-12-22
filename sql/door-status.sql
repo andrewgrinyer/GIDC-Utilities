@@ -13,6 +13,9 @@
 --               qc_pass     -> Final QC Completed
 --               qc_repaint  -> Repaint (Doors Rejected)
 --               qc_hold     -> Quality Hold
+--               qc_back     -> Painted (Tools 3.96: sent back from the Passed tab;
+--                              the server moves it back because Access still
+--                              shows the Final QC Completed it wrote)
 --    Packing    a dealer pallet fully checked (pallets.packed_at) -> Ready for Install
 --  A door line moves only once every door on it has reached the step
 --  (Repaint and Hold: any door). Forward only, except Undo, Repaint, Hold.
@@ -63,7 +66,8 @@ returns jsonb language sql stable security definer set search_path = public as $
            bool_or(m.step = 'qc_hold') as hold,
            bool_or(m.step = 'qc_repaint') as repaint,
            min(case m.step when 'sand' then 1 when 'prime' then 2 when 'final_sand' then 3
-                           when 'paint' then 4 when 'qc_pass' then 5 when 'qc_repaint' then 2 end) as low
+                           when 'paint' then 4 when 'qc_pass' then 5 when 'qc_repaint' then 2
+                           when 'qc_back' then 4 end) as low
       from lines ln left join last_mark m on m.panel_id = any (ln.panels)
      group by ln.access_order_id, ln.line, ln.panels
   ),

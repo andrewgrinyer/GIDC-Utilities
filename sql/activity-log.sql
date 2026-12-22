@@ -90,6 +90,7 @@ returns text language sql immutable as $$
     when 'qc_pass'       then 'QC Passed'
     when 'qc_repaint'    then 'QC Failed, Repaint'
     when 'qc_hold'       then 'Quality Hold'
+    when 'qc_back'       then 'Sent Back To QC'
     when 'pack_on'       then 'On The Pallet'
     when 'pack_check'    then 'Pallet Check Scan'
     when 'pallet_packed' then 'Pallet Packed'
