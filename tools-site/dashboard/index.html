@@ -816,8 +816,8 @@ function load(){
       $('filters').innerHTML = '';
       return;
     }
-    VALUES  = got[1] || [];
-    SPLITS  = got[2] || [];
+    VALUES  = realWeeks(got[1] || []);
+    SPLITS  = realWeeks(got[2] || []);
     ALLT    = got[4] || [];
     YESTERDAY = {};
     (got[3] || []).forEach(function(r){ YESTERDAY[r.metric] = Number(r.total); });
@@ -1041,6 +1041,31 @@ function ratioAt(m, periodStart){
    A rate is scaled by the weeks in the bucket. A level is a reading
    rather than something that piles up, so its target is the same number
    whatever stretch is being looked at. */
+/* CALENDAR MONTHS. Andrew, 22 December: a month runs from the 1st to its
+   last day, for everything (Tools 3.104). The database keeps a whole
+   number of weeks on each month for its own views; the page works out
+   the real length from the dates, so 31 days is 4.43 weeks and a year
+   is 52.14, not 48.
+
+   MONTH_TARGET says what a monthly target means now that months are
+   28 to 31 days. 'days' (the default, my recommendation): the weekly
+   target times the days in the month over seven, so a longer month asks
+   for a little more. 'fixed': the monthly figure typed in, whatever the
+   month's length. Change the one word to switch. */
+var MONTH_TARGET = 'days';
+function daysIn(a, b){
+  var x = String(a).split('-'), y = String(b).split('-');
+  return Math.round((new Date(+y[0], +y[1] - 1, +y[2]) -
+                     new Date(+x[0], +x[1] - 1, +x[2])) / 86400000) + 1;
+}
+function realWeeks(rows){
+  (rows || []).forEach(function(r){
+    if((r.grain === 'month' || r.grain === 'year') && r.bucket_start && r.bucket_end)
+      r.weeks = daysIn(r.bucket_start, r.bucket_end) / 7;
+  });
+  return rows;
+}
+
 function targetFor(m, row){
   if(!row) return null;
   var wk = row.target_weekly  == null ? null : Number(row.target_weekly);
@@ -1054,11 +1079,12 @@ function targetFor(m, row){
 
   var weeks = Number(row.weeks) || 1;
   var grain = row.grain || grainOf();
-  /* A period target is what it says on a period, no arithmetic needed. */
-  if(grain === 'month' && mo != null) return mo;
+  /* A month: the typed monthly figure when MONTH_TARGET is 'fixed' (or
+     there is no weekly one to work from), otherwise the weekly target
+     over the month's real days. */
+  if(grain === 'month' && mo != null && (MONTH_TARGET === 'fixed' || wk == null)) return mo;
   /* Otherwise work in weeks. A period with no weekly figure is turned
-     into one at the average period length, which is 52 weeks over 12
-     periods rather than four, because four of ours are five weeks. */
+     into one at the average month length, 52 weeks over 12 months. */
   var rate = wk != null ? wk : mo / (52 / 12);
   return rate * weeks;
 }
@@ -1391,7 +1417,7 @@ function drawNow(){
   var sub = $('sub');
   if(sub) sub.textContent = 'Leads, sales, production and installation, ' +
     (isRange() ? 'for the dates you pick' :
-     'by ' + (grainOf() === 'year' ? 'year' : grainOf() === 'week' ? 'week' : 'GIDC month'));
+     'by ' + (grainOf() === 'year' ? 'year' : grainOf() === 'week' ? 'week' : 'month'));
 
   var p = periodOf(at);
   if(isRange() && p){
@@ -1411,7 +1437,9 @@ function drawNow(){
   var sub = p.start === p.end
           ? esc(d(p.start))
           : esc(d(p.start)) + ' to ' + esc(d(p.end)) +
-            (p.weeks ? ' · ' + p.weeks + (Number(p.weeks) === 1 ? ' week' : ' weeks') : '');
+            (grainOf() === 'month' || grainOf() === 'year'
+              ? ' · ' + daysIn(p.start, p.end) + ' days'
+              : (p.weeks ? ' · ' + p.weeks + (Number(p.weeks) === 1 ? ' week' : ' weeks') : ''));
   $('now').innerHTML = '<b>' + esc(p.name) + '</b><span>' + sub + '</span>';
 }
 
@@ -1642,9 +1670,8 @@ function draw(){
 
   var manual = METRICS.filter(function(m){ return m.source === 'manual'; })
     .map(function(m){ return m.label; });
-  $('foot').innerHTML = 'A GIDC month runs from the first Monday of the month to the ' +
-    'day before the next one starts, so it is four or five whole weeks and every day ' +
-    'belongs to one. Flows are added up; a level shows its latest reading, because ' +
+  $('foot').innerHTML = 'A month runs from the 1st to its last day, and a week from ' +
+    'Monday to Sunday. Monthly targets follow the days in the month. Flows are added up; a level shows its latest reading, because ' +
     'adding four weeks of backlog readings together would mean nothing. Ratios are ' +
     'worked out here and never stored.' +
     (manual.length ? '<br>Still typed in by hand: ' + esc(manual.join(', ')) + '.' : '');
@@ -1692,7 +1719,8 @@ function loadMonths(){
     .then(function(r){ return r.ok ? r.json() : []; })
     .then(function(rows){
       MONTHS = (rows || []).map(function(p){
-        return {start: p.period_start, end: p.period_end, name: p.name, weeks: p.weeks};
+        return {start: p.period_start, end: p.period_end, name: p.name,
+                weeks: daysIn(p.period_start, p.period_end) / 7};
       });
       return MONTHS;
     })
