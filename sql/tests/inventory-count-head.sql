@@ -12,7 +12,7 @@
 --
 --    style   put under the price list's own name where the reading is
 --            clear: "1 Side Mirror" is 1-sided Mirror, "Demen" is
---            Deman, "Rasio?" is Rasario (the sheet says so too). A style
+--            Deman, "Rasio?" is Rosario (the sheet said Rasario, a typo: Andrew 20 Dec). A style
 --            the price list does not have is Other, with the name from
 --            the sheet first in its notes ("Style: Boston."), as Andrew
 --            asked on 12 November.
