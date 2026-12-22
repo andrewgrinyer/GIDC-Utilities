@@ -386,6 +386,17 @@ const APPS = [
     badge: 'sup_waiting_count'
   },
   {
+    /* Tools 3.92, Andrew 22 Dec: handle orders split per order between Cedar
+       Shoppe and Elmira; admin taps the vendor on each order. Status from the
+       Access Hardware Ordered radio; due by the Cut Date. */
+    name: 'Supplier Handle Orders',
+    group: 'Production',
+    desc: 'Handle orders for Cedar Shoppe and Elmira: pick the vendor for each order, dates against the cut date, and new dates waiting for an admin.',
+    url:  './supplier/handles.html',
+    icon: 'list',
+    who:  ['admin', 'manufacturing']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1437,6 +1448,7 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.89, Andrew 22 Dec: supplier Shipped, Partial Shipped, Received By GIDC. -->
 <!-- Tools 3.90, Andrew 22 Dec: supplier pop up window confirming each saved change (supplier/sup-done.js, shared). -->
 <!-- Tools 3.91, Andrew 22 Dec: big explanation note removed from the top of Supplier Door Orders. -->
-<div class="gidc-build">Tools 3.91 · 22 Dec 2026</div>
+<!-- Tools 3.92, Andrew 22 Dec: Supplier Handle Orders (Cedar Shoppe and Elmira), supplier/handles.html. -->
+<div class="gidc-build">Tools 3.92 · 22 Dec 2026</div>
 </body>
 </html>
