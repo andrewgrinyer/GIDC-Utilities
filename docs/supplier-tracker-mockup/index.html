@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Supplier Door Orders mockup</title>
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1500px;margin:0 auto;padding:22px 18px 40px}
+.back{color:var(--red);font-weight:600;font-size:14px;text-decoration:none}
+h1{font-size:26px;margin:6px 0 2px}.sub{color:var(--muted);margin:0 0 12px}
+.mock{background:#FFF3E0;border:1px solid #F0C88A;color:#7A4300;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13.5px}
+.top{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-bottom:12px}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:20px;text-align:center}
+.drop b{font-size:18px;display:block;margin-bottom:4px}.drop .m{color:var(--muted)}
+.drop .btn{display:inline-block;margin-top:10px;background:var(--ink);color:#fff;border-radius:8px;padding:7px 16px;font-weight:600}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.k{border-radius:12px;padding:12px 14px;border:1px solid var(--rule);background:#fff}.k .n{font-size:28px;font-weight:700}.k .l{font-size:13px;color:var(--muted)}
+.k.g{background:var(--g-soft);border-color:#BFE3C9}.k.g .n{color:var(--g)}.k.y{background:var(--y-soft);border-color:#F2DE9E}.k.y .n{color:var(--y)}
+.k.r{background:var(--r-soft);border-color:#F3BFC7}.k.r .n{color:var(--r)}.k.b{background:var(--b-soft);border-color:#C6D8F2}.k.b .n{color:var(--b)}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+td.c{text-align:center}td.po{font-weight:700}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}
+.mv{border:1px solid var(--red);color:var(--red);border-radius:7px;padding:2px 8px;font-weight:600;font-size:12px;background:#fff}
+.diff{color:var(--r);font-weight:700}.mu{color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.det h3{margin:0;padding:10px 14px;border-bottom:1px solid var(--rule);font-size:16px}
+.det .bd{padding:10px 14px}
+.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}
+.legend{font-size:12.5px;color:var(--muted);margin:8px 2px 12px}
+</style></head><body><div class="wrap">
+<a class="back" href="#">&lsaquo; Ordered Items</a>
+<h1>Supplier Door Orders · Elmira</h1>
+<p class="sub">Every door P.O. on order with Elmira, the supplier's own Sales Order numbers, their confirmed dates, and our Access Cut Date. Suppliers sign in and see only their own orders.</p>
+<div class="mock"><b>MOCKUP.</b> Real P.O.s from your sheet with real Access dates (read only, 22 Dec). Placeholders until you answer: doors must arrive <b>3 days before the Cut Date</b>; Green = confirmed on or before that; Yellow = TBD, or confirmed after it but still before the Cut Date; Red = confirmed on or after the Cut Date, or past due and not shipped. The confirmation reader and cross check are a sketch until we have your sample confirmation.</div>
+<div class="top">
+ <div class="drop"><b>Drop Order Confirmation Here</b><span class="m">PDF or photo. Read on this device, no AI. The P.O. (Customer Tag) and Sales Order # are found automatically and every line is checked against what we ordered.</span><br><span class="btn">Or Choose a File</span></div>
+ <div class="sum" id="sum"></div>
+</div>
+<div class="legend">Need By = Access Schedule Cut Date less 3 days (placeholder). Access Arrival = Access "Arrival Date" (the date Move Into Access changes). <span class="diff">Red date</span> = supplier date differs from Access Arrival.</div>
+<div class="card"><table id="t"></table></div>
+<div class="two">
+ <div class="card det"><h3>DRAKE 39 · two Sales Orders on one P.O. (sketch)</h3><div class="bd">
+  <table><tr><th>Line we ordered (Access 5243)</th><th>Qty</th><th>Sales Order</th><th>On Confirmation</th><th>Check</th></tr>
+  <tr><td>Door 1, 1 Panel Shaker, 30 x 80 1 3/8</td><td>1</td><td>35725</td><td>1 · In Stock</td><td class="ok">Match</td></tr>
+  <tr><td>Door 2, 1 Panel Shaker, 28 x 80 1 3/8</td><td>1</td><td>35726</td><td>1 · 12/14/2026</td><td class="ok">Match</td></tr>
+  <tr><td>Door 3, 1 Panel Shaker, 24 x 80 1 3/8</td><td>1</td><td>35726</td><td class="no">22 x 80</td><td class="no">Size Differs</td></tr>
+  </table><p class="mu" style="margin:8px 0 0">Door lines are made up for the sketch. Each Sales Order is checked against the doors it covers; anything we ordered that is on no confirmation shows as Missing.</p></div></div>
+ <div class="card det"><h3>Move Into Access (sketch)</h3><div class="bd">
+  <p style="margin:0 0 6px"><b>CDC PULVIRENTI 550</b> · Access order 5286</p>
+  <table><tr><th></th><th>Now in Access</th><th>Supplier says</th></tr>
+  <tr><td>Arrival Date</td><td>1/18/2027</td><td class="diff">1/7/2027</td></tr>
+  <tr><td>Schedule Cut Date</td><td>1/19/2027</td><td class="mu">not changed</td></tr></table>
+  <p style="margin:8px 0 0">Button <span class="mv">Move 1/7/2027 Into Access</span> queues the change; the server writes it into Access locally (same writer as Cutting), with backup and read back. Every move is logged with who and when.</p></div></div>
+</div>
+</div>
+<script>
+const TODAY='2026-12-22';
+// so, ordered, tag, initial, requested, shipping, tick, accessNo, status, arrival, cut, doors
+const R=[
+['35351','2026-11-26','OZDEMIR 17','2027-01-14','2027-01-04','',1,'5229','Order Sent','2027-01-18','2027-01-19',2],
+['35356','2026-11-26','LAROCHE 13','2027-01-06','2026-01-04 (typo?)','',1,'5189','Order Sent','2027-01-11','2027-01-12',6],
+['35358','2026-11-26','TITTEL 2111','2026-12-23','2027-01-04','',1,'5174','Order Sent','2026-12-24','2026-12-28',5],
+['35360','2026-11-26','STEFFAN 410','In Stock','2026-12-03','Ready To Ship',1,'5176','Order Sent','2027-01-07','2027-01-07',7],
+['35365','2026-11-26','LAMACA 64','2027-01-14','2027-01-11','',0,'4868','Order Sent','2027-01-18','2027-01-19',12],
+['35411','2026-11-27','SHP00001','2026-12-03','2026-12-03','Ready To Ship',1,'','','','',0],
+['35450','2026-11-27','CIN BROOKBANK 1219','2026-12-23','2026-12-14','',0,'5251','Order Sent','2026-12-24','2026-12-24',25],
+['35512','2026-12-02','CDC MCDEVITT 333','2027-01-11','2027-01-07','',0,'5147','Order Sent','2027-01-14','2027-01-18',2],
+['35594','2026-12-06','DEL BONO 1701','In Stock','2026-12-14','',0,'5214','Order Sent','2026-12-11','2027-01-11',1],
+['35595','2026-12-06','THOMPSON 3600','2026-12-10','2027-01-07','Ready To Ship',1,'5135','Order Sent','2026-12-24','2026-12-29',2],
+['35618','2026-12-07','MACDONALD 364','TBD','TBD','',0,'5152','In Production','2026-11-19','2026-11-23',7],
+['35622','2026-12-07','Guertin','In Stock','2026-12-14','Ready To Ship',1,'5081','Install Booked','2026-11-02','2026-11-03',3],
+['35638','2026-12-07','CDC KELLER 144','2027-01-06','2027-01-07','',0,'5274','Order Sent','2027-01-07','2027-01-11',15],
+['35640','2026-12-07','CIN FRONCZEK 3044','2027-01-06','2027-01-07','',0,'5272','Order Sent','2027-01-07','2027-01-11',2],
+['35641','2026-12-07','CIN KIRCHGESSNER 7240','2027-01-06','2027-01-07','',0,'5271','Order Sent','2027-01-07','2027-01-11',2],
+['35711','2026-12-10','KENDALL 15','TBD','2026-12-17','',0,'4717','In Production','2026-12-17','2026-12-21',12],
+['35720','2026-12-10','CDC NAYAK 57','2027-01-20','2027-01-11','',0,'5281','Order Sent','2027-01-25','2027-01-26',5],
+['35721','2026-12-10','CDC SIEGEL 1114','2027-01-20','2027-01-14','',0,'5280','Order Sent','2027-01-25','2027-01-26',10],
+['35725','2026-12-10','DRAKE 39','In Stock','2027-01-04','Ready To Ship',1,'5243','Order Sent','2026-12-24','2026-12-29',3],
+['35726','2026-12-10','DRAKE 39','2026-12-14','2027-01-04','Ready To Ship',1,'5243','Order Sent','2026-12-24','2026-12-29',3],
+['35728','2026-12-10','SITAL 716','2026-12-14','2027-01-14','Ready To Ship',1,'5228','Order Sent','2026-12-24','2026-12-29',2],
+['35730','2026-12-10','STARRS 374','2027-01-20','2027-01-07','',0,'5224','Order Sent','2027-01-21','2027-01-25',2],
+['35731','2026-12-10','CDC PULVIRENTI 550','2027-01-07','2027-01-18','',0,'5286','Order Sent','2027-01-18','2027-01-19',3],
+['35732','2026-12-10','CDC PASAYE 1466','2027-01-13','2027-01-14','',0,'5285','Order Sent','2027-01-14','2027-01-18',2],
+['35735','2026-12-10','ASHNAEI 51','TBD','2027-01-18','Ready To Ship',1,'5205','Order Sent','2026-12-24','2026-12-28',8],
+['35736','2026-12-10','ASHNAEI 51','2027-01-13','2027-01-18','',0,'5205','Order Sent','2026-12-24','2026-12-28',8],
+['35737','2026-12-10','HECTOR 1425','2027-01-13','2027-01-14','',0,'5207','Order Sent','2027-01-14','2027-01-18',9],
+['35739','2026-12-10','CDC PEARSON 2524','2026-12-16','2027-01-07','Ready To Ship',1,'5287','Order Sent','2027-01-07','2027-01-11',6],
+['35754','2026-12-10','ROY 587','2026-12-17','2027-01-04','Ready To Ship',1,'4708','Order Sent','2027-01-04','2027-01-05',30],
+['35755','2026-12-10','TAWS 17378','2027-02-04','2027-01-18','',0,'5172','Order Sent','2027-02-11','2027-02-16',13],
+['35792','2026-12-14','CIN MAYER 9996','In Stock','2026-12-21','Ready To Ship',1,'5291','Order Sent','2026-12-21','2026-12-22',17],
+['35793','2026-12-14','CIN HOSKINS 833','In Stock','2026-12-21','Ready To Ship',1,'5290','Order Sent','2026-12-21','2026-12-22',14],
+['35794','2026-12-14','CIN WOO 250','In Stock','2026-12-21','Ready To Ship',1,'5296','Order Sent','2026-12-21','2026-12-22',1],
+['35796','12/14/206 (typo)','CDC BIGUS 1850','2027-01-20','2027-01-14','',0,'5288','Order Sent','2027-01-14','2027-01-18',18],
+['35833','2026-12-14','CIN GLOSSNER 7858','2027-02-03','TBD','',0,'5252','Order Sent','2027-01-05','2027-01-05',3],
+['35891','2026-12-16','COLQUHOUN 20','2026-12-23','2026-12-24','',0,'5150','Order Sent','2026-12-24','',2],
+['35893','2026-12-16','CASTONGUAY 2167','TBD','2027-01-18','',0,'5265','Order Sent','2027-01-18','2027-01-19',5],
+['35894','2026-12-16','MCTAVISH 232','2026-12-21','2027-01-07','Ready To Ship',1,'5250','Order Sent','2027-01-07','2027-01-11',2],
+['35896','2026-12-16','APPLEBY 329','TBD','2027-01-21','',0,'5254','Order Sent','2027-01-21','2027-01-25',4],
+['35897','2026-12-16','APPLEBY 329','TBD','2027-01-21','',0,'5254','Order Sent','2027-01-21','2027-01-25',4],
+['35985','2026-12-21','SUPPA 21','TBD','TBD','',0,'5185','Install Booked','2026-12-17','2026-12-17',2]];
+const add=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+const isD=s=>/^\d{4}-\d\d-\d\d$/.test(s);
+const fmt=s=>isD(s)?(+s.slice(5,7))+'/'+(+s.slice(8,10))+'/'+s.slice(0,4):s;
+let cnt={g:0,y:0,r:0,b:0};
+let h='<tr><th>Supplier Sales Order #</th><th>Date Ordered</th><th>Our P.O. (Customer Tag)</th><th>Access Order</th><th>Doors</th><th>Supplier Confirmed</th><th>Updated</th><th>Shipping</th><th>Access Arrival</th><th>Access Cut Date</th><th>Need By</th><th>Status</th><th></th></tr>';
+for(const r of R){const[so,ord,tag,conf,req,ship,tick,no,st,arr,cut,doors]=r;
+ let c,why,need=cut?add(cut,-3):'';
+ if(/Production|Install|Received/.test(st)){c='b';why='Received'}
+ else if(!no){c='y';why='No Access Match'}
+ else if(ship||conf==='In Stock'){c=(ship||conf==='In Stock'||!need||conf<=need)?'g':'y';why=ship?'Ready To Ship':'In Stock'}
+ else if(!isD(conf)){c=(need&&need<=TODAY)?'r':'y';why='Date TBD'}
+ else if(!cut){c='y';why='No Cut Date'}
+ else if(conf<=need){c='g';why='On Track'}
+ else if(conf<cut){c='y';why='Tight, '+Math.round((new Date(conf)-new Date(need))/864e5)+' Days Late'}
+ else{c='r';why='Misses Cut Date'}
+ if(c!=='b'&&need&&need<TODAY&&!ship&&conf!=='In Stock'&&!(isD(conf)&&conf<=TODAY)){c='r';why='Past Due'}
+ cnt[c]++;
+ const supDate=isD(conf)?conf:'';const differs=supDate&&arr&&supDate!==arr&&c!=='b';
+ h+=`<tr class="${c}"><td>${so}</td><td>${fmt(ord)}</td><td class="po">${tag}</td><td>${no||'<span class="no">Not Found</span>'}</td><td class="c">${doors||''}</td>
+ <td>${fmt(conf)}</td><td class="mu">${''}</td><td>${ship?'<b>'+ship+'</b>':''}</td>
+ <td class="${differs?'diff':''}">${fmt(arr)}</td><td>${cut?fmt(cut):'<span class="no">Missing</span>'}</td><td>${fmt(need)}</td>
+ <td><span class="tag ${c}">${why}</span></td><td>${differs?'<span class="mv">Move Into Access</span>':''}</td></tr>`}
+document.getElementById('t').innerHTML=h;
+document.getElementById('sum').innerHTML=`<div class="k g"><div class="n">${cnt.g}</div><div class="l">On Track</div></div><div class="k y"><div class="n">${cnt.y}</div><div class="l">Behind Or No Date</div></div><div class="k r"><div class="n">${cnt.r}</div><div class="l">Will Miss Cut Date</div></div><div class="k b"><div class="n">${cnt.b}</div><div class="l">Already Received</div></div>`;
+</script></body></html>
