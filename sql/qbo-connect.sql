@@ -172,3 +172,32 @@ alter table public.qbo_retail_invoices add column if not exists install_on  date
 alter table public.qbo_retail_invoices add column if not exists adjust_fp   text;
 alter table public.qbo_retail_invoices add column if not exists adjust_note text;
 alter table public.qbo_retail_invoices add column if not exists adjusted_at timestamptz;
+
+-- Step five (Andrew 21 Dec 2026): retail and dealer invoices share ONE run of
+-- numbers in the real books ("dealer invoice numbers should follow in
+-- succession with the retail invoices"). Each invoice takes the next number
+-- after the highest in QuickBooks, claimed here under a row lock so two made
+-- at the same moment never get the same number. Server (service role) only.
+create table if not exists public.qbo_numbers (
+  env      text primary key check (env in ('sandbox','production')),
+  last_no  bigint not null default 0,
+  updated_at timestamptz not null default now()
+);
+alter table public.qbo_numbers enable row level security;
+revoke all on public.qbo_numbers from anon, authenticated;
+
+create or replace function public.qbo_claim_numbers(p_env text, p_floor bigint, p_count int default 1)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_start bigint;
+begin
+  if p_env not in ('sandbox','production') or coalesce(p_count, 0) < 1 or p_count > 50 then
+    raise exception 'bad claim';
+  end if;
+  insert into public.qbo_numbers (env, last_no) values (p_env, 0) on conflict (env) do nothing;
+  select greatest(last_no + 1, coalesce(p_floor, 1)) into v_start
+    from public.qbo_numbers where env = p_env for update;
+  update public.qbo_numbers set last_no = v_start + p_count - 1, updated_at = now() where env = p_env;
+  return v_start;
+end $$;
+revoke all on function public.qbo_claim_numbers(text, bigint, int) from public, anon, authenticated;
+grant execute on function public.qbo_claim_numbers(text, bigint, int) to service_role;

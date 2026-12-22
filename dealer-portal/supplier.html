@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Grinyer · Supplier Orders</title>
+<meta name="theme-color" content="#C80000">
+<meta name="color-scheme" content="light">
+<!-- THE SUPPLIER PAGE (Andrew 22 Dec 2026, thread "Build supplier door order tracker")
+     Elmira signs in here (dealers.gidc.ca/supplier.html; the tools site sits
+     behind Cloudflare Access, which a supplier cannot get through). A supplier
+     login is a profile with supplier_name set by a Grinyer admin (Tools 3.82,
+     sql/supplier-logins.sql) and no team or dealer access.
+     What the page shows comes only from sup_supplier_list() in
+     sql/supplier-orders.sql: their own sales orders and the P.O.s sent to them,
+     the door lines, the want date and their own dates. No customer, price,
+     Grinyer schedule, cut date, or orders not sent yet; the database enforces
+     it, not this page.
+     - Drop the order confirmation: read here (pdf.js + match.js, no AI), the
+       P.O. found, the lines checked against what Grinyer ordered side by side.
+     - Their date is the day the doors ARRIVE at Grinyer's shop. Every date is
+       its own entry and waits for a Grinyer admin; a turned down date shows
+       Grinyer's reason.
+     - Tabs: Doors, Supplies (SHP shop stock from Order Supplies), Hardware
+       (HDW P.O.s from Order Supplies: bypass tracks, roller sets). Mag
+       catches and handles have no Elmira order record yet; JRD never shows.
+     supplier-core.js is the same file as tools-site/supplier/sup-core.js and
+     supplier-match.js the same as tools-site/receiving/match.js
+     (tests/supplier-core.test.js checks). -->
+<script src="supplier-pdf.min.js"></script>
+<script src="supplier-match.js"></script>
+<script src="supplier-core.js"></script>
+<style>
+:root{--paper:#F4F3F1;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1400px;margin:0 auto;padding:20px 16px 60px}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+h1{font-size:24px;margin:0}.sub{color:var(--muted);margin:4px 0 12px;max-width:100ch}
+.out{margin-left:auto;color:var(--muted);font-size:13px}
+.out a{color:var(--red);font-weight:600;text-decoration:none;margin-left:8px;cursor:pointer}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.login{max-width:420px;margin:40px auto;padding:26px 22px}
+.login label{display:block;font-size:13px;font-weight:600;margin:14px 0 5px}
+.login input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--rule);border-radius:9px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:7px 9px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+button{font:inherit}
+.btn{display:inline-block;border-radius:8px;padding:7px 14px;font-weight:700;font-size:13.5px;border:1px solid var(--ink);cursor:pointer;background:#fff;color:var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn[disabled]{opacity:.45;cursor:default}
+.drop{display:block;border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px}
+.drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.tab{border:1px solid var(--rule);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr}
+@media(max-width:1000px){.side{grid-template-columns:1fr}}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
+input[type=date],input[type=text],select{font:inherit;padding:6px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
+input.req{border:1.5px solid var(--r)}
+.ov{position:fixed;inset:0;background:rgba(20,20,26,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.ov .card{width:100%;max-width:1300px;margin:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.x{margin-left:auto}
+.pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
+.err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
+.note{font-size:12.5px;color:var(--muted)}.msg{padding:12px 14px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="mu">One moment.</p></div>
+<div id="ov"></div>
+<script>
+(function(){
+'use strict';
+var CONFIG = {
+  supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
+  supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
+};
+var SESSION = 'gidc:session';            // the same key the account page hands over
+var S = window.GidcSup, P = window.GidcRecv;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'supplier-pdf-worker.min.js';
+var $ = function(id){ return document.getElementById(id); };
+var session = null, D = null, TAB = 'doors';
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmt(s){ if(!s) return ''; s = String(s); if(!S.isISO(s.slice(0,10))) return esc(s); s = s.slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts); return fmt(new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Toronto'}).format(d)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: 'America/Toronto'}); }
+function dval(d){ return d ? (d.value || d.text || '') : ''; }
+function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
+function thick(t){ var n = +t; if(isNaN(n)) return String(t || '').replace(/\s*"\s*$/, ''); return n === 1.375 ? '1 3/8' : n === 1.75 ? '1 3/4' : n ? String(n) : ''; }
+
+/* ---------- sign in (same accounts as the dealer portal) ---------- */
+function load(){ try{ var v = localStorage.getItem(SESSION); session = v ? JSON.parse(v) : null; }catch(e){ session = null; } }
+function save(s){ session = s; try{ s ? localStorage.setItem(SESSION, JSON.stringify(s)) : localStorage.removeItem(SESSION); }catch(e){} }
+function headers(extra){ var h = {apikey: CONFIG.supabaseAnonKey}; if(session) h.Authorization = 'Bearer ' + session.access_token; for(var k in extra || {}) h[k] = extra[k]; return h; }
+function refresh(){
+  if(!session || !session.refresh_token) return Promise.resolve(false);
+  return fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=refresh_token', {method: 'POST', headers: {apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json'},
+    body: JSON.stringify({refresh_token: session.refresh_token})}).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ if(!j) return false; save({access_token: j.access_token, refresh_token: j.refresh_token, user: j.user}); return true; }).catch(function(){ return false; });
+}
+function api(path, opts, retry){
+  opts = opts || {}; var extra = opts.extra || {};
+  return fetch(CONFIG.supabaseUrl + path, {method: opts.method || 'GET', headers: headers(extra), body: opts.body}).then(function(r){
+    if(r.status === 401 && !retry) return refresh().then(function(ok){ if(!ok){ save(null); signIn(); throw new Error('Please sign in again'); } return api(path, opts, true); });
+    return r;
+  });
+}
+function rpc(name, body){
+  return api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {}), extra: {'Content-Type': 'application/json'}}).then(function(r){
+    return r.text().then(function(t){ var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || ('Error ' + r.status)); return j; });
+  });
+}
+function signIn(msg){
+  $('app').innerHTML = '<div class="card login"><h1>Grinyer Supplier Orders</h1><p class="sub">Sign in with the login Grinyer set up for you.</p>' +
+    '<form id="sf"><label>Email</label><input id="se" type="email" autocomplete="username" required><label>Password</label><input id="sp" type="password" autocomplete="current-password" required>' +
+    '<button class="btn k" style="margin-top:16px">Sign In</button></form><div id="sm">' + (msg ? '<div class="err">' + esc(msg) + '</div>' : '') + '</div>' +
+    '<p class="note" style="margin-top:14px"><a href="/account">Forgot your password?</a></p></div>';
+  $('sf').onsubmit = function(e){
+    e.preventDefault();
+    fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=password', {method: 'POST', headers: {apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json'},
+      body: JSON.stringify({email: $('se').value.trim(), password: $('sp').value})})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error('That email and password did not work.'); return j; }); })
+      .then(function(j){ save({access_token: j.access_token, refresh_token: j.refresh_token, user: j.user}); start(); })
+      .catch(function(err){ $('sm').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+  };
+}
+
+/* ---------- the rows ---------- */
+function statusOf(r){
+  var last = r.dates[r.dates.length - 1];
+  if(r.received) return {c: 'b', why: 'Received'};
+  if(last && last.status === 'pending') return {c: 'y', why: 'Waiting For Grinyer Okay'};
+  if(last && last.status === 'turned_down') return {c: 'r', why: 'Not Accepted' + (last.decision_note ? ': ' + last.decision_note : '')};
+  if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: 'Please Enter Arrival Date'};
+  return {c: 'g', why: 'Accepted'};
+}
+function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }); return {c: a[0], r: a.length > 1 && dval(a[a.length-1]) !== dval(a[0]) ? a[a.length-1] : null}; }
+
+function draw(){
+  var rows = D.rows || [], sup = (D.supplies || []).filter(function(x){ return !/^HDW/i.test(x.po); }), hdw = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po); });
+  $('app').innerHTML = '<div class="bar"><h1>' + esc(D.vendor) + ' &middot; Grinyer Orders</h1><span class="out">' + esc(session.user && session.user.email || '') + '<a id="so">Sign Out</a></span></div>' +
+    '<p class="sub">Only your own orders with Grinyer. Your date is the day the doors <b>arrive at Grinyer\u2019s shop</b>. Every new date waits for a Grinyer okay; if it is not accepted you will see why.</p>' +
+    '<label class="drop" id="drop"><b>Drop Your Order Confirmation Here</b><span class="mu">PDF, or tap to pick one. It is matched by our P.O. and checked against what we ordered. Enter the arrival date if it is not on the confirmation.</span><input type="file" id="file" accept="application/pdf,.pdf" hidden></label>' +
+    '<div class="tabs"><button class="tab' + (TAB === 'doors' ? ' on' : '') + '" data-t="doors">Doors (' + rows.length + ')</button><button class="tab' + (TAB === 'supplies' ? ' on' : '') + '" data-t="supplies">Supplies (' + sup.length + ')</button><button class="tab' + (TAB === 'hardware' ? ' on' : '') + '" data-t="hardware">Hardware (' + hdw.length + ')</button></div><div id="list"></div><div id="msg"></div>';
+  $('so').onclick = function(){ save(null); signIn(); };
+  document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-t'); draw(); }; });
+  var dz = $('drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
+  $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
+  if(TAB === 'supplies' || TAB === 'hardware') return drawSupplies(TAB);
+  if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open orders.</div></div>'; return; }
+  rows.sort(function(a, b){ return String(a.want || '9').localeCompare(String(b.want || '9')); });
+  $('list').innerHTML = '<div class="card"><div class="tw"><table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date (At Our Shop)</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>' +
+    rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
+      return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
+        '<td><b>' + fmt(r.want) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
+        '<td>' + (last && last.status === 'pending' ? '<b>' + fmt(dval(last)) + '</b>' : fmt(dval(cr.r))) + '</td><td>' + esc(r.shipping || '') + '</td>' +
+        '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
+    '</table></div></div><p class="note">Tap an order to see what we ordered, every date you have entered, and to enter a new date.</p>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
+}
+function drawSupplies(kind){
+  var sup = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po) === (kind === 'hardware'); }).sort(function(a, b){ return String(a.needed_by || '9').localeCompare(String(b.needed_by || '9')); });
+  if(!sup.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open ' + (kind === 'hardware' ? 'hardware' : 'supply') + ' orders.</div></div>'; return; }
+  $('list').innerHTML = '<div class="card"><div class="grp">' + (kind === 'hardware' ? 'Hardware <span class="mu">Tracks, roller sets and other hardware for Grinyer, by the date we need it.</span>' : 'Supplies <span class="mu">Shop stock for Grinyer, by the date we need it.</span>') + '</div><div class="tw"><table><tr><th>Our P.O.</th><th>Your Sales Order #</th><th>Ordered</th><th class="dt">Needed By</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Status</th><th>Items</th></tr>' +
+    sup.map(function(s, i){ var so = s.sales_orders[0] || {dates: [], confirmations: 0}, r = {dates: so.dates, confirmations: so.confirmations, received: s.status === 'received'};
+      var st = statusOf(r), cr = confirmedOf(r), last = so.dates[so.dates.length - 1];
+      return '<tr class="row" data-i="' + i + '"><td class="po">' + esc(s.po) + '</td><td>' + esc(s.sales_orders.map(function(x){ return x.sales_order; }).filter(Boolean).join(', ')) + '</td><td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td>' +
+        '<td><b>' + fmt(s.needed_by) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td><td>' + (last && last.status === 'pending' ? '<b>' + fmt(dval(last)) + '</b>' : fmt(dval(cr.r))) + '</td>' +
+        '<td>' + esc(so.shipping || '') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td>' +
+        '<td style="white-space:normal">' + s.lines.map(function(l){ return esc(l.qty + ' ' + (l.unit || '') + ' ' + (l.supplier_item || l.item)); }).join('<br>') + '</td></tr>'; }).join('') + '</table></div></div>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ var s = sup[+tr.getAttribute('data-i')], so = s.sales_orders[0] || {};
+    tr.onclick = function(){ openRow({po: s.po, sales_order: so.sales_order, shipping: so.shipping, dates: so.dates || [], confirmations: so.confirmations || 0, lines: [], items: s.lines, want: s.needed_by}, 'supplies'); }; });
+}
+
+/* ---------- overlays ---------- */
+function overlay(html){ $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
+  $('ovbg').onclick = function(e){ if(e.target === this) close(); }; $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; }); }
+function close(){ $('ov').innerHTML = ''; }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+function linesTable(lines, cmp){
+  if(cmp) return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>On Your Confirmation</th><th>Check</th></tr>' +
+    cmp.rows.map(function(x){ var g = x.group; return '<tr><td>' + esc(g.openings.join(', ')) + '</td><td style="white-space:normal">' + esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')) + '</td><td>' + g.w + ' x ' + g.h + '</td><td class="c">' + g.qty + '</td>' +
+      '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td><td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>'; }).join('') +
+    cmp.extra.map(function(e){ return '<tr><td colspan="4" class="no">Not on our order</td><td style="white-space:normal">' + esc(e.extra + ' x ' + e.line.desc) + '</td><td class="no">Extra</td></tr>'; }).join('') + '</table>' +
+    '<p><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found.</b> <span class="mu">Sizes like 2/2 x 6/8 are feet and inches (26 x 80).</span></p>';
+  if(!lines || !lines.length) return '<p class="mu">No door lines.</p>';
+  return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + lines.map(function(l){
+    return '<tr><td>' + esc(l.opening) + '</td><td style="white-space:normal">' + esc([l.style, l.type, core(l.core)].filter(Boolean).join(', ')) + '</td><td>' + esc(l.w) + ' x ' + esc(l.h) + '</td><td>' + thick(l.thick) + '</td><td class="c">' + esc(l.qty) + '</td></tr>'; }).join('') + '</table>';
+}
+function openRow(r, kind){
+  overlay('<div class="grp">' + esc(r.po) + (r.sales_order ? ' &middot; Sales Order ' + esc(r.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div class="side"><div><h4>What We Ordered</h4>' + (kind === 'supplies' ? '<table><tr><th>Item</th><th>Qty</th></tr>' + (r.items || []).map(function(l){ return '<tr><td>' + esc(l.supplier_item || l.item) + '</td><td>' + esc(l.qty + ' ' + (l.unit || '')) + '</td></tr>'; }).join('') + '</table>' : linesTable(r.lines)) +
+      '<p>' + (kind === 'supplies' ? 'Needed by' : 'Wanted at our shop by') + ' <b>' + fmt(r.want) + '</b></p></div>' +
+    '<div><h4>Your Dates (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>Date</th><th>Note</th><th>Grinyer</th></tr>' + r.dates.map(function(d, k){
+        return '<tr><td>' + (k + 1) + '</td><td>' + when(d.at) + '</td><td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal">' + esc(d.note || '') + '</td><td style="white-space:normal">' +
+          (d.status === 'pending' ? '<span class="tag y">Waiting</span>' : d.status === 'approved' ? '<span class="tag g">Accepted</span>' : '<span class="tag r">Not Accepted</span> ' + esc(d.decision_note || '')) + '</td></tr>'; }).join('') + '</table>'
+        : '<p class="mu">No dates yet.</p>') +
+      '<h4 style="margin-top:14px">Enter A New Arrival Date</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
+      ' <select id="nd_ship"><option value="">Shipping update</option><option>On Track</option><option>Delayed</option><option>Ready To Ship</option><option>Shipped</option></select>' +
+      ' <input type="text" id="nd_note" placeholder="Note for Grinyer" size="24"> <button class="btn k" id="nd_save">Save</button></div><p class="note">The day the doors arrive at Grinyer\u2019s shop. It waits for a Grinyer okay.</p><div id="nd_err"></div></div></div>');
+  $('nd_save').onclick = function(){
+    var dv = $('nd_date').value, tv = $('nd_text').value, sh = $('nd_ship').value, b = this;
+    if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock, TBD or a shipping update.</div>'; return; }
+    b.disabled = true;
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: r.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
+      .then(reload).then(close).catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+
+/* ---------- dropping a confirmation ---------- */
+function onFile(f){
+  if(!f) return;
+  if(!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)){ $('msg').innerHTML = '<div class="err">That is not a PDF.</div>'; return; }
+  f.arrayBuffer().then(function(buf){
+    var blob = new Blob([buf.slice(0)], {type: 'application/pdf'});
+    return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise.then(function(doc){
+      var lines = [], p = Promise.resolve();
+      for(var n = 1; n <= doc.numPages; n++) (function(n){ p = p.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ lines = lines.concat(S.textLines(tc.items)); }); })(n);
+      return p.then(function(){ var read = S.parseConfirmation(lines, P); read.file_name = f.name; compare({read: read, doc: doc, blob: blob, name: f.name, po: findPo(read)}); });
+    });
+  }).catch(function(e){ $('msg').innerHTML = '<div class="err">Could not read that PDF: ' + esc(e.message) + '</div>'; });
+}
+function allPos(){ return (D.rows || []).map(function(r){ return r.po; }).concat((D.supplies || []).map(function(s){ return s.po; })); }
+function findPo(read){
+  var po = String(read.po || '').toUpperCase().replace(/\s+/g, ' ').trim(), all = allPos();
+  var bySo = (D.rows || []).filter(function(r){ return read.sales_order && r.sales_order === read.sales_order; })[0];
+  if(bySo) return bySo.po;
+  if(all.indexOf(po) >= 0) return po;
+  var num = (/(\d+)\s*$/.exec(po) || [])[1], words = po.replace(/\d+/g, ' ').split(/\s+/).filter(function(w){ return w.length > 2; });
+  var best = all.filter(function(k){ return num && new RegExp('\\b' + num + '$').test(k) && words.some(function(w){ return k.indexOf(w) >= 0; }); });
+  return best.length === 1 ? best[0] : '';
+}
+function rowFor(po){ return (D.rows || []).filter(function(r){ return r.po === po; })[0] || null; }
+function compare(x){
+  var r = rowFor(x.po), cmp = r ? S.compare(r.lines, x.read.lines) : null;
+  var has = r && r.dates.some(function(d){ return d.status !== 'turned_down'; });
+  overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (x.read.sales_order ? ' &middot; Sales Order ' + esc(x.read.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + allPos().map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      ' <b>Your Sales Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
+      ' <b' + (has ? '' : ' class="no"') + '>Arrival Date At Grinyer' + (has ? '' : ' (required)') + '</b> <input type="date" id="cf_date"' + (has ? '' : ' class="req"') + '>' +
+      ' <button class="btn k" id="cf_save">Send To Grinyer</button><div id="cf_err" style="width:100%"></div></div>' +
+    '<div class="side"><div><h4>What We Ordered Against Your Confirmation</h4>' + (r ? linesTable(r.lines, cmp) : '<p class="no">' + (x.read.po ? 'We have no open order with the P.O. \u201c' + esc(x.read.po) + '\u201d.' : 'The P.O. could not be read.') + ' Pick it above.</p>') +
+      '</div><div><h4>Your Confirmation</h4><div class="pages" id="pages"></div></div></div>');
+  var pages = $('pages'), p = Promise.resolve();
+  for(var n = 1; n <= Math.min(x.doc.numPages, 4); n++) (function(n){ p = p.then(function(){ return x.doc.getPage(n); }).then(function(pg){
+    var v = pg.getViewport({scale: 1.6}), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; pages.appendChild(c);
+    return pg.render({canvasContext: c.getContext('2d'), viewport: v}).promise; }); })(n);
+  $('cf_po').onchange = function(){ x.po = this.value.toUpperCase().trim(); compare(x); };
+  $('cf_save').onclick = function(){
+    var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, b = this, rr = rowFor(po);
+    var need = !(rr && rr.dates.some(function(d){ return d.status !== 'turned_down'; }));
+    if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
+    if(need && !dv){ $('cf_err').innerHTML = '<div class="err">Enter the day the doors arrive at Grinyer\u2019s shop.</div>'; return; }
+    b.disabled = true;
+    var res = rr ? S.compare(rr.lines, x.read.lines) : {level: 'bad', rows: []};
+    var path = String(D.vendor).toLowerCase() + '/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
+    api('/storage/v1/object/supplier-confirmations/' + path, {method: 'POST', body: x.blob, extra: {'Content-Type': 'application/pdf'}})
+      .then(function(rp){ if(!rp.ok) return rp.text().then(function(t){ throw new Error('Could not send the PDF: ' + t); }); })
+      .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read,
+        p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
+      .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name)}) : null; })
+      .then(reload).then(close)
+      .catch(function(e){ b.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+
+function reload(){ return rpc('sup_supplier_list').then(function(j){ D = j; draw(); }); }
+function start(){
+  $('app').innerHTML = '<p class="mu">One moment.</p>';
+  reload().catch(function(e){
+    if(/not allowed/i.test(e.message)) signIn('This login is not set up as a supplier. Ask Grinyer.');
+    else $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  });
+}
+load();
+if(session) start(); else signIn();
+})();
+</script>
+</body>
+</html>
