@@ -197,6 +197,55 @@
     });
     return groups;
   }
+  /* every single door on its own (Andrew 22 Dec: "the delivery date needs a field for each door"):
+     a line with qty 3 is three doors. key = D<opening>-<n>, the same on Grinyer's page and the supplier's
+     (both get the opening numbers); label = "Door 12" or "Door 12 (2 of 3)". Never grouped. */
+  function doorsOf(lines) {
+    var out = [], used = {};
+    (lines || []).forEach(function (l, i) {
+      var q = Math.max(1, +l.qty || 1), op = String(l.opening == null || l.opening === '' ? 'L' + (i + 1) : l.opening).trim();
+      var base = 'D' + op; if (used[base]) base += '.' + i; used[base] = 1;
+      for (var n = 1; n <= q; n++) out.push({ key: base + '-' + n, opening: op, n: n, of: q, label: 'Door ' + op + (q > 1 ? ' (' + n + ' of ' + q + ')' : ''),
+        style: l.style || '', type: l.type || '', core: String(l.core || '').toUpperCase(), w: +l.w || 0, h: +l.h || 0, thick: l.thick, rec: !!l.rec, qty: 1 });
+    });
+    return out;
+  }
+  /* dates for some doors (Andrew 22 Dec: "an order might be on file except one door might be late.
+     The longest lead time drives the overall order lead time"). A date entry with doors: [keys] covers
+     only those grouped doors (groupLines keys); none = every door. Each door's date is the latest entry
+     (in the order entered) that covers it; the order's date is the latest door date. TBD counts as
+     latest, In Stock as earliest. dates: entries in the order entered; pick: which entries count.
+     Returns {date: the entry that sets the order date, per: {key: entry}, split: doors differ}. */
+  function dateRank(d) { if (!d) return ''; var v = d.value || ''; var t = d.value_text || d.text || ''; return v ? '1' + String(v).slice(0, 10) : t === 'TBD' ? '2' : t ? '0' : ''; }
+  /* one door's date out of an entry that gives each door its own date (door_dates {key: date|In Stock|TBD}):
+     the same entry (id, status, note) with that door's value */
+  function doorEntry(d, v) {
+    var e = {}; for (var k in d) e[k] = d[k];
+    var isDate = /^\d{4}-\d{2}-\d{2}/.test(v || '');
+    e.value = isDate ? v : null; e.value_text = isDate ? null : v || null; e.text = e.value_text; e.entry = d;
+    return e;
+  }
+  /* the value a door date box starts with: YYYY-MM-DD, In Stock, TBD or '' */
+  function dateValue(d) { return !d ? '' : d.value ? String(d.value).slice(0, 10) : d.value_text || d.text || ''; }
+  function doorDates(dates, groups, pick) {
+    var keys = (groups || []).map(function (g) { return g.key; }), per = {}, last = null;
+    (dates || []).forEach(function (d) {
+      if (pick && !pick(d)) return;
+      if (!(d.value || d.value_text || d.text)) return;
+      last = d;
+      var dd = d.door_dates && typeof d.door_dates === 'object' ? d.door_dates : null;
+      var ds = dd ? Object.keys(dd) : d.doors && d.doors.length ? d.doors : null;
+      keys.forEach(function (k) { if (!ds || ds.indexOf(k) >= 0) per[k] = dd ? doorEntry(d, dd[k]) : d; });
+    });
+    if (!keys.length) return { date: last, per: per, split: false };
+    var best = null, seen = {};
+    keys.forEach(function (k) { var d = per[k]; seen[d ? dateRank(d) : ''] = 1; if (d && (!best || dateRank(d) > dateRank(best))) best = d; });
+    // a door no entry covers yet (only some doors were dated) has no date; the order still shows its latest door
+    return { date: best || last, per: per, split: Object.keys(seen).length > 1 };
+  }
+  /* does any entry name only some doors (the order has ever been split)? */
+  function isSplit(dates) { return (dates || []).some(function (d) { return d.doors && d.doors.length && d.status !== 'turned_down'; }); }
+
   /* supplies and hardware: the same item and unit becomes one line */
   function groupItems(items) {
     var out = [];
@@ -256,6 +305,6 @@
 
   var api = { today: today_, iso: iso, isISO: isISO, addDays: addDays, addWork: addWork, workBetween: workBetween, daysBetween: daysBetween,
               settingsFor: settingsFor, arrivalOf: arrivalOf, needBy: needBy, statusOf: statusOf, suggestMove: suggestMove, needsMove: needsMove,
-              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, textLines: textLines };
+              parseConfirmation: parseConfirmation, compare: compare, groupLines: groupLines, groupItems: groupItems, doorDates: doorDates, doorsOf: doorsOf, dateValue: dateValue, isSplit: isSplit, dateRank: dateRank, textLines: textLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcSup = api;
 })(this);

@@ -94,6 +94,14 @@ function Str($v) { if (Blank $v) { return "" }; return ([string]$v).Trim() }
 function Num($v) { if (Blank $v) { return $null }; try { return [double]$v } catch { return $null } }
 function Int0($v) { $n = Num $v; if ($null -eq $n) { return 0 }; return [int]$n }
 function Yes($v) { if (Blank $v) { return $false }; try { return [bool]$v } catch { return $false } }
+# a date typed as text in a front end note: 21-Dec-26, 21-Dec-2026, 12/21/2026, 2026-12-21
+function NoteDay($t, $v) {
+  if (-not (Blank $v)) { return Day $v }
+  $s = ([string]$t).Trim(); if (-not $s) { return $null }
+  $ci = [System.Globalization.CultureInfo]::InvariantCulture; $d = [datetime]::MinValue
+  if ([datetime]::TryParseExact($s, [string[]]@('dd-MMM-yy','d-MMM-yy','dd-MMM-yyyy','d-MMM-yyyy','M/d/yyyy','M/d/yy','yyyy-MM-dd'), $ci, [System.Globalization.DateTimeStyles]::None, [ref]$d)) { return $d.ToString("yyyy-MM-dd") }
+  return $null
+}
 function Day($v) { if (Blank $v) { return $null }; try { return ([datetime]$v).ToString("yyyy-MM-dd") } catch { return $null } }
 function Lit($d) { return "#" + $d.ToString("MM/dd/yyyy", $inv) + "#" }
 function Open-Db([string] $path, [switch] $Write) {
@@ -162,11 +170,13 @@ function Read-Orders {
     # probe 3 did not see it, 22 Dec). GDL (3) and GDL Wood (2) stay out.
     $DoorLine = "(d.DoorProductTypeID = 1 or d.DoorProductTypeID = 0 or d.DoorProductTypeID is null)"
     $det = @{}
-    foreach ($r in (Rows $cn "select ps.EstimateID as E, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V
+    # detail 2 = the door product's Ordered note, the day the doors were ordered as text (21-Dec-26) (Andrew 22 Dec)
+    foreach ($r in (Rows $cn "select ps.EstimateID as E, d.ProductTypeDetailID as D, d.ProductTypeDetailValue_DateTime as V, d.ProductTypeDetailValue_Text as T
                                 from (ProductsSelectedDetails as d inner join ProductsSelected as ps on ps.ProductSelectedID = d.ProductSelectedID)
                                 inner join Orders as o on o.EstimateID = ps.EstimateID
-                               where ps.ProductTypeID = 1 and d.ProductTypeDetailID between 29 and 33 and o.SalesDate >= $since")) {
-      $e = Int0 $r["E"]; if (-not $det.ContainsKey($e)) { $det[$e] = @{} }; $det[$e][[int]$r["D"]] = Day $r["V"] }
+                               where ps.ProductTypeID = 1 and (d.ProductTypeDetailID = 2 or d.ProductTypeDetailID between 29 and 33) and o.SalesDate >= $since")) {
+      $e = Int0 $r["E"]; if (-not $det.ContainsKey($e)) { $det[$e] = @{} }
+      $det[$e][[int]$r["D"]] = if ([int]$r["D"] -eq 2) { NoteDay $r["T"] $r["V"] } else { Day $r["V"] } }
     $panels = @{}
     foreach ($r in (Rows $cn "select p.DoorOrderID as L, p.DoorStyleID as S from (DoorOrderPanels as p inner join DoorOrders as d on d.DoorOrderID = p.DoorOrderID)
                                 inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since and $DoorLine")) {
@@ -210,7 +220,7 @@ function Read-Orders {
     [void]$out.Add([ordered]@{
       order_no = Str $o["OrderNo"]; order_id = $oid; po = PoOf (Str $o["LastName"]) (Str $o["FirstName"]) (Str $o["Address1"])
       order_status = $o["_status"]; sent = [bool]$sent; received = [bool]($allRec -and $lines.Count -gt 0)
-      sales_date = Day $o["SalesDate"]; install = Day $o["InstallBookedDate"]
+      sales_date = Day $o["SalesDate"]; install = Day $o["InstallBookedDate"]; ordered_on = $x[2]
       arrival = $x[29]; cut = $x[30]; prime = $x[31]; paint = $x[32]; pack = $x[33]
       doors = $doors; lines = @($lines) })
   }
