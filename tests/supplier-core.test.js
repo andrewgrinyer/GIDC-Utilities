@@ -138,4 +138,15 @@ eq('partly received shows counts', sh('On Track', '2027-01-11', {recDoors: 8, do
   eq('dealer codes need two P.O.s', codes, ['CDC', 'SFD']);
   eq('Grinyer order has no code', [G.groupOf('LAFLEUR 1673', codes), G.groupOf('DEL BONO 12', codes), G.groupOf('CDC JACOBS 9405', codes)], ['GRINYER', 'GRINYER', 'CDC']);
 }
+function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
+// dates for some doors (Andrew 22 Dec): the latest door date drives the order
+{
+  const g = [{key: 'A'}, {key: 'B'}];
+  const d1 = {value: '2027-01-20', status: 'approved'}, d2 = {value: '2027-02-10', doors: ['B'], status: 'pending'}, d3 = {value: '2027-01-25', status: 'approved'};
+  eq('one door later: the order takes the later date and is split', [S.doorDates([d1, d2], g).date.value, S.doorDates([d1, d2], g).split], ['2027-02-10', true]);
+  eq('a later all doors date ends the split', [S.doorDates([d1, d2, d3], g).date.value, S.doorDates([d1, d2, d3], g).split], ['2027-01-25', false]);
+  eq('one door earlier: the order keeps the later date', S.doorDates([d1, {value: '2027-01-10', doors: ['A']}], g).date.value, '2027-01-20');
+  eq('no lines: the last date', S.doorDates([d1, d2], []).date.value, '2027-02-10');
+  eq('TBD on one door makes the order TBD', dval(S.doorDates([d1, {value_text: 'TBD', doors: ['A']}], g).date), 'TBD');
+}
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);

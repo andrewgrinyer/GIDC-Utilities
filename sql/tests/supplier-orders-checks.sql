@@ -187,13 +187,31 @@ do $$ begin perform sup_ready_to_ship('GDLONLY 1', null, true); raise notice 'FA
 exception when others then raise notice 'PASS Ready To Ship only on her own sent orders'; end $$;
 reset role;
 
+\echo -- a date for some doors only (Andrew 22 Dec: "one door might be late")
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select sup_enter_date('DERRY 2120', '40001', '2027-02-10', null, 'One door late', null, 'doors', '["30|80|HC|MERCER|13/8"]'::jsonb)->>'ok' as door_date;
+select sup_enter_date('DERRY 2120', '40001', '2027-01-25', null, null, null, 'doors', '[]'::jsonb)->>'ok' as all_doors_date;
+select sup_ready_to_ship('DERRY 2120', '40001', true, 'doors', '["30|80|HC|MERCER|13/8"]'::jsonb)->>'ok' as ready_some;
+reset role;
+select case when (select doors from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.value = '2027-02-10') = '["30|80|HC|MERCER|13/8"]'::jsonb
+  then 'PASS a date keeps the doors it covers' else 'FAIL door date' end;
+select case when (select doors from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.value = '2027-01-25') is null
+  then 'PASS an empty door list means every door' else 'FAIL all doors' end;
+select case when (select ready_doors from sup_orders where po = 'DERRY 2120' and sales_order = '40001') = '["30|80|HC|MERCER|13/8"]'::jsonb
+  then 'PASS Ready To Ship can name its doors' else 'FAIL ready doors' end;
+set role authenticated;
+select sup_ready_to_ship('DERRY 2120', '40001', false)->>'ok' as unready;
+reset role;
+select case when (select ready_doors from sup_orders where po = 'DERRY 2120' and sales_order = '40001') is null then 'PASS Undo clears the Ready To Ship doors' else 'FAIL unready doors' end;
+
 \echo -- Shipped and Partial Shipped (Andrew 22 Dec)
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
-select sup_ship('DERRY 2120', '40001', '[{"key":"30|80|HC|MERCER|13/8","label":"Mercer 30 x 80","qty":5}]'::jsonb, '2027-02-03')->>'doors' as partial_doors;
+select sup_ship('DERRY 2120', '40001', '[{"key":"30|80|HC|MERCER|13/8","label":"Mercer 30 x 80","qty":5}]'::jsonb, '2027-02-03', 'doors', '["30|80|HC|MERCER|13/8"]'::jsonb)->>'doors' as partial_doors;
 reset role;
 select case when pg_temp.ship() = 'Partial Shipped' then 'PASS partial shipment marks Partial Shipped' else 'FAIL partial ' || coalesce(pg_temp.ship(), 'null') end;
-select case when exists (select 1 from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.value = '2027-02-03' and d.status = 'pending' and d.note = 'Back ordered doors')
+select case when exists (select 1 from sup_dates d join sup_orders o on o.id = d.sup_order where o.po = 'DERRY 2120' and d.value = '2027-02-03' and d.status = 'pending' and d.note = 'Back ordered doors' and d.doors = '["30|80|HC|MERCER|13/8"]'::jsonb)
   then 'PASS the back ordered date waits for an admin' else 'FAIL back order date' end;
 select case when (select doors from sup_shipments where not full_order order by id desc limit 1) = 5 then 'PASS 5 doors shipped recorded' else 'FAIL shipped count' end;
 set role authenticated;

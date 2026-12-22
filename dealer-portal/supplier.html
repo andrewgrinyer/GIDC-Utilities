@@ -215,7 +215,59 @@ function statusOf1(r){
   if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: r.confirmations ? 'Date Missing, Please Enter Arrival Date' : 'Please Enter Arrival Date'};
   return {c: 'g', why: 'Accepted'};
 }
-function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }); return {c: a[0], r: a.length > 1 && dval(a[a.length-1]) !== dval(a[0]) ? a[a.length-1] : null}; }
+function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }), ov = a.length ? S.doorDates(a, groupsOf(r)).date : null;
+  return {c: a[0], r: a.length > 1 && ov && dval(ov) !== dval(a[0]) ? ov : null}; }
+
+/* ---------- dates for some doors (Andrew 22 Dec) ----------
+   "We need to be able to add delivery dates to individual doors if needed. An order might be on file
+   except one door might be late. The longest lead time drives the overall order lead time. When updating
+   orders with split dates a pop up should confirm if all doors are being updated and if not which ones.
+   Orders without split dates should not add this extra step." Doors only (not handles or supplies). */
+function groupsOf(t){ return KIND() === 'doors' && t && t.lines && t.lines.length ? S.groupLines(t.lines) : []; }
+function liveDates(t){ return ((t && t.dates) || []).filter(function(d){ return d.status !== 'turned_down'; }); }
+function splitNow(t){ var g = groupsOf(t); return g.length > 1 && S.doorDates(liveDates(t), g).split; }
+function doorChecks(t, cls){
+  var g = groupsOf(t), per = S.doorDates(liveDates(t), g).per;
+  return '<table class="dd"><tr><th></th><th>Door</th><th>Size</th><th>Qty</th><th>Its Date Now</th></tr>' + g.map(function(x){
+    return '<tr><td><input type="checkbox" class="' + cls + '" value="' + esc(x.key) + '"></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (per[x.key] ? fmt(dval(per[x.key])) : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') + '</table>';
+}
+function checkedKeys(cls){ var all = [].slice.call(document.querySelectorAll('.' + cls)), on = all.filter(function(c){ return c.checked; }).map(function(c){ return c.value; });
+  return {keys: on.length === all.length ? null : on, none: !on.length}; }
+/* only when the order already has doors on different dates: all doors, or which ones? */
+function askDoors(t, what, go){
+  if(!splitNow(t)) return go(null);
+  overlay('<div class="grp">' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div><div style="padding:14px 18px">' +
+    '<p>This order has doors on different dates. Is this <b>' + esc(what) + '</b> for all the doors?</p>' +
+    '<p><button class="btn k" id="ad_all">Yes, All Doors</button> <button class="btn" id="ad_some">No, Only Some Doors</button></p>' +
+    '<div id="ad_list" style="display:none">' + doorChecks(t, 'adk') + '<p><button class="btn k" id="ad_go">Save For These Doors</button></p></div><div id="ad_err"></div></div>');
+  $('ad_all').onclick = function(){ close(); go(null); };
+  $('ad_some').onclick = function(){ $('ad_list').style.display = ''; this.classList.add('k'); $('ad_all').classList.remove('k'); };
+  $('ad_go').onclick = function(){ var c = checkedKeys('adk'); if(c.none){ $('ad_err').innerHTML = '<div class="err">Tick the doors this is for.</div>'; return; } close(); go(c.keys); };
+}
+/* in the opened order: an order on one date keeps one Save, with a small way in to date only some doors;
+   an order already on different dates must say all doors or which ones */
+function ndDoors(t){
+  if(groupsOf(t).length < 2) return '';
+  var sp = splitNow(t);
+  return '<div class="ndd">' + (sp ? '<p><b>This order has doors on different dates.</b> Is the new date for:</p>' : '<p><a href="#" id="nd_somelink" class="mu">Only some doors are late? Pick them</a></p>') +
+    '<div id="nd_pick"' + (sp ? '' : ' style="display:none"') + '><label><input type="radio" name="nd_w" value="all"> All Doors</label> &nbsp; <label><input type="radio" name="nd_w" value="some"' + (sp ? '' : ' checked') + '> Only These Doors:</label>' + doorChecks(t, 'ndk') + '</div></div>';
+}
+function ndDoorsPicked(t){
+  var p = $('nd_pick'); if(!p) return {keys: null};
+  var open = p.style.display !== 'none', w = (document.querySelector('input[name=nd_w]:checked') || {}).value;
+  if(!open) return {keys: null};
+  if(!w) return {err: 'Choose All Doors, or tick the doors this date is for.'};
+  if(w === 'all') return {keys: null};
+  var c = checkedKeys('ndk'); if(c.none) return {err: 'Tick the doors this date is for.'};
+  return {keys: c.keys};
+}
+function doorDatesTable(t){
+  var g = groupsOf(t), dd = S.doorDates(liveDates(t), g);
+  return '<h4 style="margin-top:12px">Each Door\u2019s Date</h4><table><tr><th>Door</th><th>Size</th><th>Qty</th><th>Date</th></tr>' + g.map(function(x){ var d = dd.per[x.key];
+    return '<tr><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (d ? '<b' + (d === dd.date ? ' class="no"' : '') + '>' + fmt(dval(d)) + '</b>' + (d.status === 'pending' ? ' <span class="mu">waiting</span>' : '') : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') +
+    '</table><p class="note">The latest door date is the order\u2019s date.</p>';
+}
+function doorsSaid(keys){ return keys ? keys.length + ' door line' + (keys.length === 1 ? '' : 's') : ''; }
 
 /* Andrew 22 Dec: the new date is entered right on the list (and in the opened order).
    Nothing is saved until Send is pressed; then it waits for a Grinyer okay. */
@@ -245,23 +297,30 @@ function wireInline(list, target){
   list.querySelectorAll('.rts').forEach(function(b){ b.onclick = function(e){
     e.stopPropagation(); var t = target(+b.getAttribute('data-k')), act = b.getAttribute('data-a');
     if(act === 'part') return partial(t);
-    var call = act === 'ready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: true})
+    if((act === 'ready' || act === 'ship') && !b.hasAttribute('data-asked') && splitNow(t))
+      return askDoors(t, act === 'ready' ? 'Ready To Ship' : 'Shipped', function(keys){
+        if(act === 'ship' && keys) return partial(t);
+        b.setAttribute('data-asked', '1'); b.setAttribute('data-doors', keys ? JSON.stringify(keys) : ''); b.click(); });
+    var dk = b.getAttribute('data-doors') ? JSON.parse(b.getAttribute('data-doors')) : null; b.removeAttribute('data-asked'); b.removeAttribute('data-doors');
+    var call = act === 'ready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: true, p_kind: KIND(), p_doors: dk})
              : act === 'unready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: false})
              : act === 'ship' ? rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: null, p_back_date: null})
              : rpc('sup_ship_undo', {p_id: +b.getAttribute('data-v')});
     b.disabled = true;
     var said = {ready: ['Marked Ready To Ship', 'Grinyer can see it straight away.'], unready: ['Ready To Ship Taken Back', 'The order is back to its date status.'],
                 ship: ['Marked Shipped', 'Grinyer can see it straight away. It shows Received once Grinyer receives the doors.'], unship: ['Shipment Taken Back', 'The shipment is removed.']}[act];
-    call.then(reload).then(function(){ done(said[0], refOf(t), said[1]); }).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+    call.then(reload).then(function(){ done(said[0], refOf(t), dk ? 'For ' + doorsSaid(dk) + '. ' + said[1] : said[1]); }).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
   }; });
   list.querySelectorAll('.send').forEach(function(b){ b.onclick = function(e){
     e.stopPropagation();
     var k = b.getAttribute('data-k'), t = target(+k), dv = (list.querySelector('.in[data-k="' + k + '"][data-f="d"]') || {}).value || '', sh = (list.querySelector('.in[data-k="' + k + '"][data-f="s"]') || {}).value || '';
     if(!dv && !sh) return;
+    askDoors(t, 'new date', function(keys){
     b.disabled = true; b.textContent = 'Sending';
-    rpc('sup_enter_date', {p_po: t.po, p_sales_order: t.sales_order || null, p_date: dv || null, p_text: null, p_note: null, p_shipping: sh || null})
-      .then(reload).then(function(){ done('New Date Sent To Grinyer', refOf(t), 'Arrival at Grinyer: ' + fmt(dv) + '.', 'It waits for a Grinyer okay; you will see Accepted or the reason here.'); })
+    rpc('sup_enter_date', {p_po: t.po, p_sales_order: t.sales_order || null, p_date: dv || null, p_text: null, p_note: null, p_shipping: sh || null, p_kind: KIND(), p_doors: keys})
+      .then(reload).then(function(){ done('New Date Sent To Grinyer', refOf(t), 'Arrival at Grinyer: ' + fmt(dv) + (keys ? ', for ' + doorsSaid(keys) : '') + '.', 'It waits for a Grinyer okay; you will see Accepted or the reason here.'); })
       .catch(function(err){ b.disabled = false; b.textContent = 'Send'; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+    });
   }; });
 }
 
@@ -317,7 +376,7 @@ function drawDoors(all){
     rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
       return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
         '<td><b>' + fmt(r.want) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
-        '<td>' + dateCell(last, cr, i) + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
+        '<td>' + dateCell(last, cr, i) + (splitNow(r) ? '<div class="mu" style="font-size:12px">Doors On Different Dates</div>' : '') + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
         '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
     '</table></div></div><p class="note">Enter a new arrival date on the row and press Send; it waits for a Grinyer okay and the shipping update follows by itself. Press Ready To Ship when the order is ready. Tap an order to see what we ordered and every date you have entered.</p>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
@@ -356,7 +415,7 @@ function drawHandleRows(all){
       return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td>' +
         '<td style="white-space:normal;min-width:230px">' + hItems(r.lines) + '</td><td class="c"><b>' + (r.doors || '') + '</b></td>' +
         '<td><b>' + (r.want ? fmt(r.want) : '<span class="mu">not set yet</span>') + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
-        '<td>' + dateCell(last, cr, i) + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
+        '<td>' + dateCell(last, cr, i) + (splitNow(r) ? '<div class="mu" style="font-size:12px">Doors On Different Dates</div>' : '') + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
         '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
     '</table></div></div><p class="note">Enter the day the handles arrive at Grinyer and press Send; it waits for a Grinyer okay. Press Ready To Ship, Shipped or Partial as the order goes. Tap an order to see every handle we ordered and every date you have entered.</p>';
   $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'handles'); }; });
@@ -385,7 +444,9 @@ function partial(t){
     if(back > 0 && !$('pb_date').value){ $('pb_err').innerHTML = '<div class="err">' + back + ' ' + unit + (back === 1 ? ' is' : 's are') + ' back ordered: enter the day they arrive at Grinyer.</div>'; return; }
     this.disabled = true; var b = this;
     var bd = $('pb_date').value;
-    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: bd || null})
+    var backKeys = hk ? null : g.filter(function(x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)) > 0; }).map(function(x){ return x.key; });
+    if(backKeys && backKeys.length === g.length) backKeys = null;   // every line has doors to come: the date is for the whole order
+    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: bd || null, p_kind: KIND(), p_back_doors: backKeys})
       .then(reload).then(close).then(function(){ var sent = lines.reduce(function(n, l){ return n + l.qty; }, 0);
         done('Partial Shipment Saved', refOf(t), sent + ' ' + unit + (sent === 1 ? '' : 's') + ' shipped' + (back ? ', ' + back + ' back ordered' : '') + '.', back ? 'Back ordered ' + unit + 's arriving ' + fmt(bd) + ': that date waits for a Grinyer okay.' : ''); })
       .catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
@@ -420,19 +481,21 @@ function linesTable(lines, cmp){
 function openRow(r, kind){
   overlay('<div class="grp">' + esc(r.po) + (r.sales_order ? ' &middot; Sales Order ' + esc(r.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
     '<div class="side"><div><h4>What We Ordered</h4>' + (kind === 'supplies' ? '<table><tr><th>Item</th><th>Qty</th></tr>' + S.groupItems(r.items).map(function(l){ return '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.qty + ' ' + l.unit) + '</td></tr>'; }).join('') + '</table>' : linesTable(r.lines)) +
-      '<p>' + (kind === 'supplies' ? 'Needed by' : 'Wanted at our shop by') + ' <b>' + fmt(r.want) + '</b></p></div>' +
+      '<p>' + (kind === 'supplies' ? 'Needed by' : 'Wanted at our shop by') + ' <b>' + fmt(r.want) + '</b></p>' + (kind === 'doors' && splitNow(r) ? doorDatesTable(r) : '') + '</div>' +
     '<div><h4>Your Dates (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>Date</th><th>Note</th><th>Grinyer</th></tr>' + r.dates.map(function(d, k){
         return '<tr><td>' + (k + 1) + '</td><td>' + when(d.at) + '</td><td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal">' + esc(d.note || '') + '</td><td style="white-space:normal">' +
           (d.status === 'pending' ? '<span class="tag y">Waiting</span>' : d.status === 'approved' ? '<span class="tag g">Accepted</span>' : '<span class="tag r">Not Accepted</span> ' + esc(d.decision_note || '')) + '</td></tr>'; }).join('') + '</table>'
         : '<p class="mu">No dates yet.</p>') +
       '<h4 style="margin-top:14px">Enter A New Arrival Date</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
-       ' <input type="text" id="nd_note" placeholder="Note for Grinyer" size="24"> <button class="btn k" id="nd_save">Save</button></div><p class="note">The day the ' + (kind === 'handles' ? 'handles' : 'doors') + ' arrive at Grinyer\u2019s shop. It waits for a Grinyer okay.</p><div id="nd_err"></div></div></div>');
+       ' <input type="text" id="nd_note" placeholder="Note for Grinyer" size="24"> <button class="btn k" id="nd_save">Save</button></div><p class="note">The day the ' + (kind === 'handles' ? 'handles' : 'doors') + ' arrive at Grinyer\u2019s shop. It waits for a Grinyer okay.</p>' + ndDoors(r) + '<div id="nd_err"></div></div></div>');
+  if($('nd_somelink')) $('nd_somelink').onclick = function(e){ e.preventDefault(); $('nd_pick').style.display = ''; this.parentNode.style.display = 'none'; };
   $('nd_save').onclick = function(){
     var dv = $('nd_date').value, tv = $('nd_text').value, sh = '', b = this;
     if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock or TBD.</div>'; return; }
+    var nd = ndDoorsPicked(r); if(nd.err){ $('nd_err').innerHTML = '<div class="err">' + nd.err + '</div>'; return; }
     b.disabled = true;
-    rpc('sup_enter_date', {p_po: r.po, p_sales_order: r.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
-      .then(reload).then(close).then(function(){ done('New Date Sent To Grinyer', refOf(r), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '.' : tv + '.', 'It waits for a Grinyer okay.'); })
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: r.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null, p_kind: KIND(), p_doors: nd.keys})
+      .then(reload).then(close).then(function(){ done('New Date Sent To Grinyer', refOf(r), (dv ? 'Arrival at Grinyer: ' + fmt(dv) : tv) + (nd.keys ? ', for ' + doorsSaid(nd.keys) : '') + '.', 'It waits for a Grinyer okay.'); })
       .catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }

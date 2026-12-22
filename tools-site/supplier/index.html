@@ -201,7 +201,9 @@ function build(){
 function mk(o, a, dates, confs, moves){
   var appr = dates.filter(function(d){ return d.status === 'approved'; });
   var pend = dates.filter(function(d){ return d.status === 'pending'; });
-  var confirmed = appr[0] || null, revised = appr.length > 1 ? appr[appr.length - 1] : null;
+  /* dates for some doors (Andrew 22 Dec): the order's date is the latest door date */
+  var groups = a && a.lines && a.lines.length ? S.groupLines(a.lines) : [];
+  var confirmed = appr[0] || null, revised = appr.length > 1 ? S.doorDates(appr, groups).date : null;
   if(revised && dval(revised) === dval(confirmed)) revised = null;
   var promised = revised || confirmed;
   var po = o ? o.po : a.po;
@@ -210,7 +212,9 @@ function mk(o, a, dates, confs, moves){
            want: (o && o.initial_want) || (a && a.initial && a.initial.arrival) || (a && a.arrival) || null,
            wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
   /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
-  var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
+  var lastPend = pend[pend.length - 1], live = dates.filter(function(d){ return d.status !== 'turned_down'; });
+  var withPend = S.doorDates(live, groups).date, forStatus = lastPend && dval(lastPend) ? withPend : promised;
+  r.groups = groups; r.split = groups.length > 1 && S.doorDates(live, groups).split;
   /* a confirmation kept with no arrival date yet (Andrew 22 Dec): red Date Missing flag until one is entered */
   /* Received By GIDC comes from Access line by line (the Receiving app writes it there) */
   r.recDoors = a ? (a.lines || []).reduce(function(n, l){ return n + (l.rec ? (+l.qty || 0) : 0); }, 0) : 0;
@@ -313,7 +317,7 @@ function drawList(){
         '<td>' + fmt(r.want) + (r.want && r.wantAuto ? ' <span class="src">Access</span>' : '') + '</td>' +
         '<td><b>' + (r.cut ? fmt(r.cut) : (a ? '<span class="no">Missing</span>' : '')) + '</b></td>' +
         '<td>' + fmt(dval(r.confirmed)) + '</td>' +
-        '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
+        '<td>' + (r.split ? '<div class="mu" style="font-size:12px">Doors On Different Dates</div>' : '') + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
         '<td>' + shipText(r) + '</td>' +
         '<td>' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
           (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
@@ -324,6 +328,36 @@ function drawList(){
 /* Date Ordered (Andrew 22 Dec): Elmira's own date (sheet or confirmation) first; else the Access door
    Ordered note (the day the doors were ordered); only when neither exists, the day the job was sold.
    When the sheet and the Access note disagree both show, so nothing is picked silently. */
+/* ---------- dates for some doors (Andrew 22 Dec) ----------
+   The latest door date is the order's date. An order on one date keeps one Save with a small way in to
+   date only some doors; an order already on different dates must say all doors or which ones. */
+function doorsSaid(keys){ return keys ? keys.length + ' door line' + (keys.length === 1 ? '' : 's') : ''; }
+function liveOf(r){ return r.dates.filter(function(d){ return d.status !== 'turned_down'; }); }
+function doorChecks(r, cls){
+  var per = S.doorDates(liveOf(r), r.groups).per;
+  return '<table class="dd"><tr><th></th><th>Door</th><th>Size</th><th>Qty</th><th>Its Date Now</th></tr>' + r.groups.map(function(x){
+    return '<tr><td><input type="checkbox" class="' + cls + '" value="' + esc(x.key) + '"></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (per[x.key] ? fmt(dval(per[x.key])) : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') + '</table>';
+}
+function ndDoors(r){
+  if(!r.groups || r.groups.length < 2) return '';
+  return '<div class="ndd">' + (r.split ? '<p><b>This order has doors on different dates.</b> Is the new date for:</p>' : '<p><a href="#" id="nd_somelink" class="mu">Only some doors are late? Pick them</a></p>') +
+    '<div id="nd_pick"' + (r.split ? '' : ' style="display:none"') + '><label><input type="radio" name="nd_w" value="all"> All Doors</label> &nbsp; <label><input type="radio" name="nd_w" value="some"' + (r.split ? '' : ' checked') + '> Only These Doors:</label>' + doorChecks(r, 'ndk') + '</div></div>';
+}
+function ndDoorsPicked(){
+  var p = $('nd_pick'); if(!p || p.style.display === 'none') return {keys: null};
+  var w = (document.querySelector('input[name=nd_w]:checked') || {}).value;
+  if(!w) return {err: 'Choose All Doors, or tick the doors this date is for.'};
+  if(w === 'all') return {keys: null};
+  var all = [].slice.call(document.querySelectorAll('.ndk')), on = all.filter(function(c){ return c.checked; }).map(function(c){ return c.value; });
+  if(!on.length) return {err: 'Tick the doors this date is for.'};
+  return {keys: on.length === all.length ? null : on};
+}
+function doorDatesTable(r){
+  var dd = S.doorDates(liveOf(r), r.groups);
+  return '<h4 style="margin-top:14px">Each Door\u2019s Date</h4><table><tr><th>Door</th><th>Size</th><th>Qty</th><th>Date</th></tr>' + r.groups.map(function(x){ var d = dd.per[x.key];
+    return '<tr><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td><td>' + (d ? '<b' + (d === dd.date ? ' class="no"' : '') + '>' + fmt(dval(d)) + '</b>' + (d.status === 'pending' ? ' <span class="nd">WAITING</span>' : '') : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') +
+    '</table><p class="note">The latest door date is the order\u2019s date, and the one that goes into Access.</p>';
+}
 function orderedCell(o, a){
   var sheet = o && o.date_ordered, note = a && a.ordered_on;
   if(sheet) return fmt(sheet) + (note && String(note).slice(0, 10) !== String(sheet).slice(0, 10) ? ' <span class="src" title="The Access Ordered note says ' + fmt(note) + '">Access ' + fmt(note) + '</span>' : '');
@@ -444,6 +478,7 @@ function linesTable(a, cmp){
 /* shipping as Elmira set it, plus what our system has received (Andrew 22 Dec) */
 function shipText(r){
   var o = r.o, a = r.a, doors = a ? +a.doors || 0 : 0, sent = r.ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0), t = esc(o && o.shipping || '');
+  if(o && o.shipping === 'Ready To Ship' && o.ready_doors && o.ready_doors.length) t += ' <span class="mu">' + doorsSaid(o.ready_doors) + ' only</span>';
   if(o && o.shipping === 'Partial Shipped' && doors) t += ' <span class="mu">' + Math.min(sent, doors) + ' of ' + doors + '</span>';
   if(r.received) t = '<b style="color:var(--b)">Received By GIDC</b>';
   else if(r.recDoors > 0 && r.recDoors < doors) t += (t ? '<br>' : '') + '<b style="color:var(--b)">Partly Received ' + r.recDoors + ' of ' + doors + '</b>';
@@ -469,6 +504,7 @@ function openOrder(r){
       dt('Arrival Date', 'arrival') + dt('Schedule Cut Date', 'cut') + dt('Scheduled Prime Date', 'prime') + dt('Scheduled Paint Date', 'paint') + dt('Packaging Date', 'pack') +
       '<tr><td>Install Booked</td><td></td><td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
       '<tr><td>Date Ordered</td><td>' + orderedCell(o, r.a) + '</td><td></td></tr></table>' +
+      (r.split ? doorDatesTable(r) : '') +
       '<p class="note">Need By (doors here ' + SET.need_days + ' working day' + (SET.need_days === 1 ? '' : 's') + ' before the cut): <b>' + fmt(S.needBy(r.cut, SET)) + '</b></p>' + movesHtml(r) +
     '</div><div><h4>Confirmations</h4>' + (r.confs.length ? '<table>' + r.confs.map(function(c){
         var lv = c.result && c.result.level;
@@ -488,7 +524,7 @@ function openOrder(r){
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
       ' <select id="nd_ship"><option value="">Shipping update</option><option>On Track</option><option>Delayed</option><option>Ready To Ship</option><option>Shipped</option></select>' +
       ' <input type="text" id="nd_note" placeholder="Note" size="22"> <button class="btn k" id="nd_save">Save</button></div>' +
-      '<p class="note">Saved as its own entry. It waits in the red box for an admin, even when an admin typed it, so the move screen is never skipped.</p><div id="nd_err"></div>' +
+      '<p class="note">Saved as its own entry. It waits in the red box for an admin, even when an admin typed it, so the move screen is never skipped.</p>' + ndDoors(r) + '<div id="nd_err"></div>' +
     '</div></div>');
   $('ov').querySelectorAll('[data-conf]').forEach(function(b){ b.onclick = function(){
     var c = r.confs.filter(function(x){ return x.id === +b.getAttribute('data-conf'); })[0]; showStored(r, c); }; });
@@ -496,13 +532,15 @@ function openOrder(r){
   $('ov').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ openTurnDown(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-td'); })[0]); }; });
   $('ov').querySelectorAll('[data-cancelmove]').forEach(function(b){ b.onclick = function(){
     b.disabled = true; rpc('sup_move_cancel', {p_id: +b.getAttribute('data-cancelmove')}).then(reload).then(close).then(function(){ done('Access Move Cancelled', refOf(r.po), 'Nothing will be written into Access for it.'); }).catch(function(e){ alertIn(b.parentNode, e.message); }); }; });
+  if($('nd_somelink')) $('nd_somelink').onclick = function(e){ e.preventDefault(); $('nd_pick').style.display = ''; this.parentNode.style.display = 'none'; };
   $('nd_save').onclick = function(){
     var dv = $('nd_date').value, tv = $('nd_text').value, sh = $('nd_ship').value;
     if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock, TBD or a shipping update.</div>'; return; }
+    var nd = (dv || tv) ? ndDoorsPicked() : {keys: null}; if(nd.err){ $('nd_err').innerHTML = '<div class="err">' + nd.err + '</div>'; return; }
     this.disabled = true;
-    rpc('sup_enter_date', {p_po: r.po, p_sales_order: o && o.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: o && o.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null, p_doors: nd.keys})
       .then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close();
-        done('New Date Saved', refOf(r.po, o && o.sales_order), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '.' : (tv || sh) + '.', 'It waits for a Grinyer admin okay.'); })
+        done('New Date Saved', refOf(r.po, o && o.sales_order), (dv ? 'Arrival at Grinyer: ' + fmt(dv) : (tv || sh)) + (nd.keys ? ', for ' + doorsSaid(nd.keys) : '') + '.', 'It waits for a Grinyer admin okay.'); })
       .catch(function(e){ $('nd_save').disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }
@@ -523,9 +561,13 @@ function movesHtml(r){
 var KEYS = [['cut', 'Schedule Cut Date'], ['prime', 'Scheduled Prime Date'], ['paint', 'Scheduled Paint Date'], ['pack', 'Packaging Date']];
 function openMove(r, d){
   d._row = {po: r.po, so: r.o && r.o.sales_order || ''};
-  var a = r.a, nv = dval(d), arr = S.arrivalOf(nv, SET);
+  /* a date for some doors: Access gets the order's date, the latest door date once this one is approved */
+  var after = r.groups && r.groups.length && d.doors && d.doors.length ? S.doorDates(r.dates.filter(function(x){ return x.status === 'approved' || x === d; }), r.groups).date : d;
+  var a = r.a, nv = dval(after || d), arr = S.arrivalOf(nv, SET);
+  var forDoors = d.doors && d.doors.length ? '<p><b>This date is for ' + doorsSaid(d.doors) + ':</b> ' + esc(r.groups.filter(function(g){ return d.doors.indexOf(g.key) >= 0; }).map(function(g){ return g.qty + ' x ' + [g.style, g.w && g.h ? g.w + ' x ' + g.h : ''].filter(Boolean).join(' '); }).join('; ')) +
+    '. The order\u2019s date (its latest door) becomes <b>' + fmt(nv) + '</b>' + (nv !== dval(d) ? ', not ' + fmt(dval(d)) : '') + ', and that is what goes into Access.</p>' : '';
   if(!a || !arr){
-    overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+    overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' + forDoors +
       '<p><b>' + fmt(nv) + '</b> from ' + esc(d.entered_name || d.entered_as) + '.</p><p class="mu">' + (!a ? 'No Access order has this P.O., so nothing goes into Access.' : 'Not a date, so nothing goes into Access.') + ' Approving saves it as the latest supplier date.</p>' +
       '<input type="text" id="mv_note" placeholder="Note (optional)" size="40"> <button class="btn k" id="mv_go">Approve</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
     $('mv_go').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
@@ -539,7 +581,7 @@ function openMove(r, d){
   };
   overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + ' &middot; Access Order ' + esc(a.order_no) + (r.o && r.o.sales_order ? ' &middot; Elmira ' + esc(r.o.sales_order) : '') +
       ' <span class="mu">from ' + esc(d.entered_name || d.entered_as) + ' ' + when(d.entered_at) + (d.note ? ': ' + esc(d.note) : '') + '</span><button class="btn x" data-close>Close</button></div>' +
-    '<div style="padding:10px 14px"><div class="tw"><table><tr><th>Move</th><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New (suggested, change if needed)</th><th>Why</th></tr>' +
+    '<div style="padding:10px 14px">' + forDoors + '<div class="tw"><table><tr><th>Move</th><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New (suggested, change if needed)</th><th>Why</th></tr>' +
     '<tr><td class="c"><b>Always</b></td><td><b>Arrival Date</b></td><td>' + fmt(i.arrival) + '</td><td>' + fmt(a.arrival) + '</td><td><input type="date" id="mv_arrival" value="' + arr + '" class="req"></td><td class="mu">' + esc(d.entered_name || 'Supplier') + '\u2019s new date' + (S.isISO(a.arrival) ? ', ' + (S.daysBetween(a.arrival, arr) >= 0 ? '+' : '') + S.daysBetween(a.arrival, arr) + ' days' : '') + '</td></tr>' +
     KEYS.map(function(k){ return row(k[0], k[1]); }).join('') +
     '<tr><td class="c mu">never</td><td>Install Booked</td><td colspan="3">' + (a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td><td class="mu">Not moved here.</td></tr></table></div>' +
