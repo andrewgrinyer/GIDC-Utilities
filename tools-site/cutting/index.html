@@ -486,7 +486,9 @@ function renderPane(side){
   if (side === 'R' && CHK.want) { var cw = items.filter(function(it){ return it.key === CHK.want; })[0]; if (cw) { sel = cw; state.sel[side] = cw.key; } }
   if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
   var title = o.order_no + ' ' + showName(o);
-  var bits = [colours(o), 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
+  // Andrew 22 Dec: the order date (Access Orders.SalesDate) at the top, beside the cut date
+  var sold = (o.info || {}).sold;
+  var bits = [colours(o), sold ? 'Ordered ' + nice(sold) : '', 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
   var h = '<div class="ph oh"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="ohr"><div class="r1">' +
           '<div class="t" title="' + esc(title) + '">' + esc(title) + '</div>' +
           bits.map(function(b){ return '<div class="i">' + esc(b) + '</div>'; }).join('') +
