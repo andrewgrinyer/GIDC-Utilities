@@ -142,3 +142,47 @@ select case when sup_supplier_list()::text not like '%' || md5('portal5288')::uu
 do $$ begin perform sup_portal_links(); raise notice 'FAIL anyone can call sup_portal_links';
 exception when insufficient_privilege then raise notice 'PASS sup_portal_links is not callable directly'; end $$;
 reset role;
+
+\echo -- GDL (Andrew 22 Dec): an order with only GDL doors never appears; a mixed order shows only its regular doors
+set role service_role;
+select sup_access_load('[
+ {"order_no":"5288","order_id":5288,"po":"CDC BIGUS 1850","sent":true,"arrival":"2027-01-27","cut":"2027-01-29","doors":18,"lines":[]},
+ {"order_no":"5267","order_id":5267,"po":"DERRY 2120","sent":true,"cut":"2027-01-25","doors":11,"lines":[
+   {"opening":"1","type":"Single Swing","style":"Mercer","w":30,"h":80,"core":"HC","qty":8,"pt":1},
+   {"opening":"2","type":"ByPass","style":"Select","w":36,"h":80,"core":"","qty":3,"pt":2}]},
+ {"order_no":"5300","order_id":5300,"po":"GDLONLY 1","sent":true,"cut":"2027-01-25","doors":2,"lines":[
+   {"opening":"1","type":"ByPass","style":"Glissade Swept","w":60,"h":80,"qty":2,"pt":3}]}]'::jsonb)->>'loaded' as gdl_load;
+reset role;
+select case when not exists (select 1 from sup_access where po = 'GDLONLY 1') then 'PASS an order with only GDL doors never appears' else 'FAIL GDL only order shows' end;
+select case when (select doors from sup_access where po = 'DERRY 2120') = 8 and (select jsonb_array_length(lines) from sup_access where po = 'DERRY 2120') = 1
+            and (select lines::text from sup_access where po = 'DERRY 2120') not like '%Select%'
+  then 'PASS a mixed order shows only its regular doors (8, not 11)' else 'FAIL mixed order ' || (select doors || ' ' || lines::text from sup_access where po = 'DERRY 2120') end;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select case when sup_supplier_list()::text not like '%GDLONLY%' and sup_supplier_list()::text not like '%Select%' then 'PASS Elmira never sees GDL doors' else 'FAIL Elmira sees GDL' end;
+reset role;
+
+\echo -- a date sets the shipping update by itself (Andrew 22 Dec)
+create or replace function pg_temp.ship() returns text language sql security definer as $f$ select shipping from public.sup_orders where po = 'DERRY 2120' and sales_order = '40001' $f$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select sup_enter_date('DERRY 2120', '40001', '2027-01-20', null, null, null)->>'ok' as d1;
+reset role; select case when pg_temp.ship() = 'On Track' then 'PASS first date sets On Track' else 'FAIL first ' || coalesce(pg_temp.ship(), 'null') end; set role authenticated;
+select sup_enter_date('DERRY 2120', '40001', '2027-01-24', null, null, null)->>'ok' as d2;
+reset role; select case when pg_temp.ship() = 'Delayed' then 'PASS a later date sets Delayed' else 'FAIL later' end; set role authenticated;
+select sup_enter_date('DERRY 2120', '40001', '2027-01-22', null, null, null)->>'ok' as d3;
+reset role; select case when pg_temp.ship() = 'On Track' then 'PASS an earlier date sets On Track again' else 'FAIL earlier' end;
+
+\echo -- Ready To Ship button
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('elm')::uuid::text, false);
+select sup_ready_to_ship('DERRY 2120', '40001', true)->>'ok' as r1;
+reset role; select case when pg_temp.ship() = 'Ready To Ship' and (select ready_name from sup_orders where po = 'DERRY 2120') is not null then 'PASS Ready To Ship marks with who and when' else 'FAIL ready' end; set role authenticated;
+select sup_ready_to_ship('DERRY 2120', '40001', false)->>'ok' as r2;
+reset role; select case when pg_temp.ship() = 'On Track' and (select ready_at from sup_orders where po = 'DERRY 2120') is null then 'PASS Undo puts the date status back' else 'FAIL undo ' || coalesce(pg_temp.ship(), 'null') end; set role authenticated;
+select sup_ready_to_ship('DERRY 2120', '40001', true)->>'ok' as r3;
+select sup_enter_date('DERRY 2120', '40001', '2027-01-29', null, null, null)->>'ok' as d5;
+reset role; select case when pg_temp.ship() = 'Delayed' then 'PASS a new date replaces Ready To Ship' else 'FAIL new date after ready' end; set role authenticated;
+do $$ begin perform sup_ready_to_ship('GDLONLY 1', null, true); raise notice 'FAIL Elmira marked an order that is not hers';
+exception when others then raise notice 'PASS Ready To Ship only on her own sent orders'; end $$;
+reset role;

@@ -209,7 +209,9 @@ function mk(o, a, dates, confs, moves){
   var r = {o: o, a: a, po: po, dates: dates, confs: confs, moves: moves, pend: pend, confirmed: confirmed, revised: revised,
            want: (o && o.initial_want) || (a && a.initial && a.initial.arrival) || (a && a.arrival) || null,
            wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
-  r.st = S.statusOf({promised: dval(promised) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
+  /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
+  var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
+  r.st = S.statusOf({promised: dval(forStatus) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
                      today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised}, SET);
   return r;
 }
@@ -643,7 +645,7 @@ GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   if(!me) return;
   reload().catch(function(e){ $('state').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
-  setInterval(function(){ if(!$('ov').innerHTML) reload().catch(function(){}); }, 120000);
+  setInterval(function(){ if(!$('ov').innerHTML && !document.hidden) reload().catch(function(){}); }, 30000);   // a supplier's new date shows within 30 seconds
 });
 })();
 </script>

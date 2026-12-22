@@ -200,6 +200,9 @@ create table if not exists public.sup_orders (
 );
 create unique index if not exists sup_orders_so on public.sup_orders (vendor, sales_order) where sales_order is not null;
 create index if not exists sup_orders_po on public.sup_orders (vendor, upper(po));
+-- Ready To Ship button (Andrew 22 Dec): who pressed it and when
+alter table public.sup_orders add column if not exists ready_at timestamptz;
+alter table public.sup_orders add column if not exists ready_name text;
 alter table public.sup_orders enable row level security;
 drop policy if exists sup_orders_read on public.sup_orders;
 create policy sup_orders_read on public.sup_orders for select to authenticated using (public.can_use_supplier_orders());
@@ -363,9 +366,16 @@ begin
          coalesce((o->>'sent')::boolean, false), coalesce((o->>'received')::boolean, false),
          nullif(o->>'sales_date', '')::date, nullif(o->>'arrival', '')::date, nullif(o->>'cut', '')::date,
          nullif(o->>'prime', '')::date, nullif(o->>'paint', '')::date, nullif(o->>'pack', '')::date, nullif(o->>'install', '')::date,
-         coalesce((o->>'doors')::int, 0), coalesce(o->'lines', '[]'::jsonb), now()
+         -- GDL lines (product type 2 or 3) never count (Andrew 22 Dec), whatever the server sends
+         case when exists (select 1 from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where l->>'pt' in ('2', '3'))
+              then (select coalesce(sum(coalesce((l->>'qty')::int, 0)), 0) from jsonb_array_elements(o->'lines') l where coalesce(l->>'pt', '') not in ('2', '3'))
+              else coalesce((o->>'doors')::int, 0) end,
+         coalesce((select jsonb_agg(l) from jsonb_array_elements(coalesce(o->'lines', '[]'::jsonb)) l where coalesce(l->>'pt', '') not in ('2', '3')), '[]'::jsonb), now()
     from jsonb_array_elements(p_orders) o
    where coalesce(o->>'order_no', '') <> '' and coalesce(btrim(o->>'po'), '') <> ''
+     -- an order with only GDL doors is not an Elmira order: it never appears
+     and not (jsonb_array_length(coalesce(o->'lines', '[]'::jsonb)) > 0
+              and not exists (select 1 from jsonb_array_elements(o->'lines') l where coalesce(l->>'pt', '') not in ('2', '3')))
   on conflict (order_no) do nothing;
   get diagnostics n = row_count;
   -- the original plan, the first time an order is seen with dates
@@ -434,6 +444,16 @@ begin
   if nullif(btrim(coalesce(p_shipping, '')), '') is not null then
     update sup_orders set shipping = left(btrim(p_shipping), 40) where id = oid;
   end if;
+  -- Andrew 22 Dec: the date sets the shipping update by itself, nobody picks it.
+  -- Later than the last date given = Delayed, otherwise On Track. A Ready To
+  -- Ship from the sheet stays until a new date comes in.
+  if p_date is not null and nullif(btrim(coalesce(p_shipping, '')), '') is null then
+    update sup_orders o set shipping = case
+        when (select d.value from sup_dates d where d.sup_order = oid and d.value is not null and d.status <> 'turned_down'
+               order by d.entered_at desc, d.id desc limit 1) < p_date then 'Delayed' else 'On Track' end,
+           ready_at = null, ready_name = null
+     where o.id = oid;
+  end if;
   if p_date is not null or t is not null then
     insert into sup_dates (sup_order, value, value_text, note, entered_as, entered_by, entered_name)
     values (oid, p_date, case when p_date is null then t end, left(nullif(btrim(coalesce(p_note, '')), ''), 300), r, auth.uid(), public.sup_who())
@@ -443,6 +463,33 @@ begin
 end $$;
 revoke all on function public.sup_enter_date(text, text, date, text, text, text) from public, anon;
 grant execute on function public.sup_enter_date(text, text, date, text, text, text) to authenticated;
+
+-- The supplier's Ready To Ship button (Andrew 22 Dec). One press marks the
+-- order, with who and when; pressing Undo takes it back. No date changes and
+-- nothing goes near Access, so no admin okay is needed.
+create or replace function public.sup_ready_to_ship(p_po text, p_sales_order text, p_ready boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r text := public.sup_role(); v text; oid bigint; last2 date[];
+begin
+  if r is null then raise exception 'Not allowed'; end if;
+  v := case when r = 'supplier' then public.my_supplier() else 'Elmira' end;
+  if r = 'supplier' and not public.sup_po_is_sent(p_po) then raise exception 'That P.O. is not one of your orders'; end if;
+  oid := public.sup_order_for(v, p_po, p_sales_order, case when r = 'supplier' then 'supplier' else 'staff' end);
+  if p_ready then
+    update sup_orders set shipping = 'Ready To Ship', ready_at = now(), ready_name = public.sup_who() where id = oid;
+  else
+    select array_agg(value order by entered_at desc, id desc) into last2
+      from (select d.value, d.entered_at, d.id from sup_dates d where d.sup_order = oid and d.value is not null and d.status <> 'turned_down'
+             order by d.entered_at desc, d.id desc limit 2) x;
+    update sup_orders set shipping = case when coalesce(array_length(last2, 1), 0) = 2 and last2[1] > last2[2] then 'Delayed'
+                                          when coalesce(array_length(last2, 1), 0) >= 1 then 'On Track' end,
+                          ready_at = null, ready_name = null
+     where id = oid;
+  end if;
+  return jsonb_build_object('ok', true, 'sup_order', oid);
+end $$;
+revoke all on function public.sup_ready_to_ship(text, text, boolean) from public, anon;
+grant execute on function public.sup_ready_to_ship(text, text, boolean) to authenticated;
 
 -- ---------- admin: approve or turn down -----------------------------------
 -- p_dates: the dates to write into Access, only the ticked ones, e.g.
