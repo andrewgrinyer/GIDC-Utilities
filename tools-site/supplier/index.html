@@ -24,7 +24,7 @@
        admin ticks which of Cut, Prime, Paint and Packaging move with the
        arrival; the server writes them into Access locally, all or none
        (powershell/gidc-supplier-sync.ps1). Install is never moved.
-     - Not Sent Yet group (staff only). SHP P.O.s are shop supplies, on their
+     - No Not Sent Yet list (Andrew 22 Dec): an order shows once it is sent. SHP P.O.s are shop supplies, on their
        own Supplies tab. -->
 <script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
 <script src="/gate.js"></script>
@@ -51,7 +51,11 @@ td.c{text-align:center}td.po{font-weight:700}
 tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
 tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
 tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
-tr.flag td{background:repeating-linear-gradient(135deg,#fff 0 10px,#FDECEE 10px 20px)}
+/* Andrew 22 Dec: a missed date is the red and white hash, until received or its dates move.
+   No confirmation yet stays plain light red; a new date waiting for an admin has the black edge and badge. */
+tr.flag td{background:#fff}
+tr.miss td,tr.flag.miss td{background:repeating-linear-gradient(135deg,#fff 0 10px,#F9D3D8 10px 20px)}
+tr.miss td.po,tr.miss td b{text-shadow:0 0 3px #fff,0 0 3px #fff}
 tr.flag td:first-child{box-shadow:inset 6px 0 #000}
 .tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
 .tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
@@ -95,6 +99,13 @@ input.req{border:1.5px solid var(--r)}
 .err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
 .note{font-size:12.5px;color:var(--muted)}
 .gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+#list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
+#list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
 </style>
 </head>
 <body>
@@ -116,7 +127,7 @@ input.req{border:1.5px solid var(--r)}
   <div id="list"></div>
 </div>
 <div id="ov"></div>
-<div class="gidc-build">Tools 3.83 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Tools 3.86 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -124,6 +135,22 @@ input.req{border:1.5px solid var(--r)}
 var S = window.GidcSup, P = window.GidcRecv;
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
 var $ = function(id){ return document.getElementById(id); };
+
+/* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+function tabsH(){
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+  /* a card's own heading sits above its table, so the table is that much shorter */
+  document.querySelectorAll('#list .tw').forEach(function(w){
+    var card = w.closest('.card'), above = card ? w.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
+    /* and whatever the page has under the card (its bottom padding) must still fit */
+    var below = card ? Math.max(0, document.documentElement.scrollHeight - (card.getBoundingClientRect().bottom + window.scrollY)) : 0;
+    if(card && card.nextElementSibling) below = 18;
+    w.style.maxHeight = Math.max(240, window.innerHeight - t.offsetHeight - above - Math.min(below, 120) - 12) + 'px';
+  });
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
 var D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
 var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
@@ -168,7 +195,8 @@ function build(){
     if(!a.sent && a.received) return;
     rows.push(mk(null, a, [], [], movesBy[a.order_no] || []));
   });
-  ROWS = rows;
+  /* Andrew 22 Dec: no list of what is not ordered yet. An order shows once it is sent. */
+  ROWS = rows.filter(function(r){ return r.group !== 'notsent'; });
 }
 function mk(o, a, dates, confs, moves){
   var appr = dates.filter(function(d){ return d.status === 'approved'; });
@@ -181,7 +209,9 @@ function mk(o, a, dates, confs, moves){
   var r = {o: o, a: a, po: po, dates: dates, confs: confs, moves: moves, pend: pend, confirmed: confirmed, revised: revised,
            want: (o && o.initial_want) || (a && a.initial && a.initial.arrival) || (a && a.arrival) || null,
            wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
-  r.st = S.statusOf({promised: dval(promised) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
+  /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
+  var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
+  r.st = S.statusOf({promised: dval(forStatus) || null, shipping: o && o.shipping, cut: r.cut, received: r.received,
                      today: today(), hasSalesOrder: !!(o && o.sales_order) || !!promised}, SET);
   return r;
 }
@@ -205,7 +235,7 @@ function draw(){
   var n = function(g){ return ROWS.filter(function(r){ return r.group === g && (g !== 'doors' || !r.received); }).length; };
   var nsup = function(k){ return D.supplies.filter(function(s){ return kindOf(s.po) === k; }).length + n(k); };
   var tabs = [['doors', 'Doors (' + open.length + ')'], ['supplies', 'Supplies (' + nsup('supplies') + ')'], ['hardware', 'Hardware (' + nsup('hardware') + ')'],
-              ['notsent', 'Not Sent Yet (' + n('notsent') + ')'], ['check', 'Check (' + n('check') + ')']];
+              ['check', 'Check (' + n('check') + ')']];
   if(ADMIN) tabs.push(['settings', 'Settings']);
   $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
     '<label class="mu"><input type="checkbox" id="showrec"' + (SHOW_REC ? ' checked' : '') + '> Show received</label>' +
@@ -235,7 +265,7 @@ function drawList(){
     '<th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th></tr>' +
     rows.map(function(r, i){
       var o = r.o, a = r.a, p = r.pend[r.pend.length - 1];
-      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c);
+      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c) + (r.st.miss ? ' miss' : '');
       var conf = r.confs.length ? '<span class="' + (lvl(r) === 'ok' ? 'ok' : lvl(r) === 'bad' ? 'no' : 'wa') + '">' + (lvl(r) === 'ok' ? 'Matches' : lvl(r) === 'bad' ? 'Problems' : 'Check') + '</span>'
                : (o && o.sales_order ? '<span class="mu">None</span>' : '<span class="no">None</span>');
       return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '">' +
@@ -302,7 +332,7 @@ function drawSupplies(kind){
     return '<tr class="' + (r ? 'row ' : '') + (r && r.pend.length ? 'flag ' : '') + st.c + '"' + (r ? ' data-i="' + ROWS.indexOf(r) + '"' : '') + '><td class="po">' + esc(s.po) + '</td><td>' + esc(rs.map(function(x){ return x.o && x.o.sales_order; }).filter(Boolean).join(', ')) + '</td>' +
       '<td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td><td><b>' + fmt(s.needed_by) + '</b></td><td>' + fmt(r ? dval(r.confirmed) : '') + '</td><td>' + fmt(r ? dval(r.revised) : '') + '</td>' +
       '<td>' + esc(r && r.o && r.o.shipping || '') + '</td><td>' + (r && r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + '<span class="tag ' + st.c + '">' + esc(st.why) + '</span></td>' +
-      '<td style="white-space:normal">' + s.lines.map(function(l){ return esc(l.qty + ' ' + (l.unit || '') + ' ' + (l.supplier_item || l.item)); }).join('<br>') + '</td></tr>';
+      '<td style="white-space:normal">' + S.groupItems(s.lines).map(function(l){ return esc(l.qty + ' ' + l.unit + ' ' + l.item); }).join('<br>') + '</td></tr>';
   }).join('');
   Object.keys(by).forEach(function(k){ by[k].forEach(function(r){
     rowsHtml += '<tr class="row ' + (r.pend.length ? 'flag ' : '') + 'y" data-i="' + ROWS.indexOf(r) + '"><td class="po">' + esc(r.po) + '</td><td>' + esc(r.o && r.o.sales_order || '') + '</td><td>' + fmt(r.o && r.o.date_ordered) + '</td>' +
@@ -343,13 +373,15 @@ function overlay(html){
 function close(){ $('ov').innerHTML = ''; }
 document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && $('ov').innerHTML) close(); });
 
+/* Andrew 22 Dec: the same doors are one line, shown exactly as Elmira sees them */
+function doorCell(g){ return esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')); }
 function linesTable(a, cmp){
   if(!a || !a.lines || !a.lines.length) return '<p class="mu">No door lines from Access.</p>';
   if(cmp){
-    return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>On The Confirmation</th><th>Check</th></tr>' +
+    return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th><th>On The Confirmation</th><th>Check</th></tr>' +
       cmp.rows.map(function(x){ var g = x.group;
-        return '<tr><td>' + esc(g.openings.join(', ')) + '</td><td style="white-space:normal">' + esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')) + '</td>' +
-          '<td>' + g.w + ' x ' + g.h + '</td><td class="c">' + g.qty + '</td>' +
+        return '<tr><td style="white-space:normal">' + doorCell(g) + '</td>' +
+          '<td>' + g.w + ' x ' + g.h + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td>' +
           '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td>' +
           '<td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>';
       }).join('') +
@@ -357,9 +389,15 @@ function linesTable(a, cmp){
       '<p style="margin:10px 0 0"><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found' +
       (cmp.level === 'ok' ? ', sizes and quantities match.' : cmp.level === 'warn' ? ', sizes and quantities match; check the notes.' : '.') + '</b> <span class="mu">Sizes like 2/2 x 6/8 are feet and inches (26 x 80). Prices are not checked.</span></p>';
   }
-  return '<table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th><th>Access Status</th></tr>' + a.lines.map(function(l){
-    return '<tr><td>' + esc(l.opening) + '</td><td style="white-space:normal">' + esc([l.style, l.type, core(l.core)].filter(Boolean).join(', ')) + '</td><td>' + esc(l.w) + ' x ' + esc(l.h) + '</td><td>' + thick(l.thick) + '</td><td class="c">' + esc(l.qty) + '</td><td class="mu">' + esc(l.status || '') + '</td></tr>';
-  }).join('') + '</table>';
+  return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + S.groupLines(a.lines).map(function(g){
+    return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + (g.w && g.h ? g.w + ' x ' + g.h : '<span class="mu">no size</span>') + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td></tr>'; }).join('') + '</table>';
+}
+/* the order in the dealer portal, matched by its Access link; staff only */
+var PORTAL = 'https://dealers.gidc.ca/';
+function portalButton(a){
+  var id = a && D.portal && D.portal[a.order_no];
+  return id ? '<a class="btn" style="margin-left:8px;text-decoration:none" target="_blank" rel="noopener" href="' + PORTAL + '#order=' + encodeURIComponent(id) + '">Open In Dealer Portal</a>'
+            : '<button class="btn" style="margin-left:8px" disabled title="No dealer portal order is linked to this Access order">Not In The Dealer Portal</button>';
 }
 
 /* click a row: what was ordered, the dates, confirmations and every supplier date */
@@ -367,7 +405,7 @@ function openOrder(r){
   var a = r.a, o = r.o, i = a && a.initial || {};
   var dt = function(n, k){ return '<tr><td>' + n + '</td><td>' + fmt(i[k]) + '</td><td>' + (a && a[k] ? '<b>' + fmt(a[k]) + '</b>' : '<span class="mu">none</span>') + '</td></tr>'; };
   overlay('<div class="grp">' + esc(r.po) + (a ? ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') : ' &middot; <span class="no">no Access order</span>') +
-      (o && o.sales_order ? ' &middot; Elmira ' + esc(o.sales_order) : '') + ' <span class="mu">' + (o ? ({sheet: 'From Sheet', supplier: 'Added By Elmira', staff: 'Added By Staff', access: 'From Access'}[o.source] || '') : 'Added From Access') + '</span> <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span><button class="btn x" data-close>Close</button></div>' +
+      (o && o.sales_order ? ' &middot; Elmira ' + esc(o.sales_order) : '') + ' <span class="mu">' + (o ? ({sheet: 'From Sheet', supplier: 'Added By Elmira', staff: 'Added By Staff', access: 'From Access'}[o.source] || '') : 'Added From Access') + '</span> <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>' + portalButton(a) + '<button class="btn x" data-close>Close</button></div>' +
     '<div class="side"><div><h4>What We Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) +
       '<h4 style="margin-top:14px">Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
       '<tr><td>Want Date</td><td>' + fmt(r.want) + '</td><td class="mu">n/a</td></tr>' +
@@ -607,7 +645,7 @@ GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   if(!me) return;
   reload().catch(function(e){ $('state').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
-  setInterval(function(){ if(!$('ov').innerHTML) reload().catch(function(){}); }, 120000);
+  setInterval(function(){ if(!$('ov').innerHTML && !document.hidden) reload().catch(function(){}); }, 30000);   // a supplier's new date shows within 30 seconds
 });
 })();
 </script>

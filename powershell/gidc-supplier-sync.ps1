@@ -145,7 +145,7 @@ function Read-Orders {
     $styles = @{}; foreach ($r in (Rows $cn "select * from def_DoorStyles")) {
       $n = Str $r["DoorStyleMktgName"]; if (-not $n) { $n = Str $r["DoorStyleMfgName"] }
       $m = Str $r["DoorMfgDoorName"]
-      $styles[[int]$r["DoorStyleID"]] = @{ name = $n; maker = $m } }
+      $styles[[int]$r["DoorStyleID"]] = @{ name = $n; maker = $m; pt = (Int0 $r["DoorProductTypeID"]) } }
     $since = Lit ((Get-Date).Date.AddDays(-$DaysBack))
     $orders = @{}
     foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.EstimateID, o.SalesDate, o.InstallBookedDate, o.OrderStatusID, o.SupplierOrderDoors,
@@ -171,7 +171,7 @@ function Read-Orders {
                                 inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since and $DoorLine")) {
       $l = Int0 $r["L"]; if (-not $panels.ContainsKey($l)) { $panels[$l] = New-Object System.Collections.ArrayList }; [void]$panels[$l].Add((Int0 $r["S"])) }
     $dl = Rows $cn "select d.DoorOrderID, d.OrderID, d.DoorOpeningNumber, d.DoorTypeID, d.DoorOrderWidth, d.DoorOrderHeight, d.DoorOrderThickness,
-                           d.DoorCore, d.DoorQuantity, d.DoorProductionStatusID
+                           d.DoorCore, d.DoorQuantity, d.DoorProductionStatusID, d.DoorProductTypeID
                       from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID
                      where o.SalesDate >= $since and $DoorLine order by d.OrderID, d.DoorOpeningNumber"
   } finally { $cn.Close() }
@@ -189,18 +189,22 @@ function Read-Orders {
     $lines = New-Object System.Collections.ArrayList; $doors = 0; $allRec = $true; $anyOrd = $false
     foreach ($l in $by[$oid]) {
       $lid = Int0 $l["DoorOrderID"]; $pid2 = Int0 $l["DoorProductionStatusID"]
+      $p = $panels[$lid]
+      # a line with no product type whose door style is a GDL style (product type 2 or 3) is GDL: never shown (Andrew 22 Dec)
+      if ($p -and @($p | Where-Object { $styles[[int]$_] -and $styles[[int]$_].pt -in @(2, 3) }).Count) { continue }
       $rank = if ($pid2) { $psRank[$pid2] } else { 0 }
       $rec = ($receivedRank -and $rank -ge $receivedRank -and $ps[$pid2] -notmatch 'QC Failed|Reordered') -or $later
       if (-not $rec) { $allRec = $false }
       if ($orderedRank -and $rank -ge $orderedRank) { $anyOrd = $true }
-      $p = $panels[$lid]; $qty = if ($p) { $p.Count } else { Int0 $l["DoorQuantity"] }
+      $qty = if ($p) { $p.Count } else { Int0 $l["DoorQuantity"] }
       $doors += $qty
       $sn = @(); if ($p) { foreach ($s in ($p | Select-Object -Unique)) { $st = $styles[[int]$s]; if ($st) { $sn += $st.name } } }
       [void]$lines.Add([ordered]@{
         opening = Str $l["DoorOpeningNumber"]; type = $types[(Int0 $l["DoorTypeID"])]; style = (($sn | Select-Object -Unique) -join " / ")
         w = Num $l["DoorOrderWidth"]; h = Num $l["DoorOrderHeight"]; thick = Str $l["DoorOrderThickness"]; core = Str $l["DoorCore"]
-        qty = $qty; status = $ps[$pid2] })
+        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]) })
     }
+    if ($lines.Count -eq 0) { continue }   # only GDL doors: not an Elmira order
     $sent = $anyOrd -or $later -or ($o["_status"] -match $OrderSent) -or (Yes $o["SupplierOrderDoors"])
     [void]$out.Add([ordered]@{
       order_no = Str $o["OrderNo"]; order_id = $oid; po = PoOf (Str $o["LastName"]) (Str $o["FirstName"]) (Str $o["Address1"])

@@ -53,4 +53,24 @@ eq('a missing line is a problem', [m2.level, m2.rows[2].notes], ['bad', ['Not On
 // the copies on the dealer portal site are the same files
 eq('portal supplier-core.js is the same file', fs.readFileSync(R('dealer-portal/supplier-core.js'), 'utf8') === fs.readFileSync(R('tools-site/supplier/sup-core.js'), 'utf8'), true);
 eq('portal supplier-match.js is the same file', fs.readFileSync(R('dealer-portal/supplier-match.js'), 'utf8') === fs.readFileSync(R('tools-site/receiving/match.js'), 'utf8'), true);
+// Andrew 22 Dec: missed dates are hashed, no confirmation red is not
+const full = (promised, cut, extra) => S.statusOf(Object.assign({promised, cut, today: T, hasSalesOrder: true}, extra || {}), SET);
+eq('arrives on the cut = missed (hash)', !!full('2027-01-11', '2027-01-11').miss, true);
+eq('arrives after the cut = missed (hash)', !!full('2027-01-12', '2027-01-11').miss, true);
+eq('no confirmation, cut soon = red but not hashed', [S.statusOf({promised: null, cut: '2027-01-05', today: T, hasSalesOrder: false}, SET).c, !!S.statusOf({promised: null, cut: '2027-01-05', today: T, hasSalesOrder: false}, SET).miss], ['r', false]);
+eq('on track = not hashed', !!full('2027-01-07', '2027-01-11').miss, false);
+eq('received = not hashed', !!full('2027-01-12', '2027-01-11', {received: true}).miss, false);
+// Andrew 22 Dec: the same doors are one line (real CLE RICKLES 27, 14 lines -> 4)
+const rick = [[30,'Single Swing',1],[24,'Single Swing',1],[20,'Single Swing',1],[24,'Single Swing',1],[24,'Single Swing',1],[24,'Single Swing',1],[30,'Single Swing',1],
+  [24,'Single Swing',1],[20,'Single Swing',1],[30,'Single Swing',1],[24,'Single Swing',1],[28,'Single Swing',1],[30,'Single Swing',1],[30,'ByPass',2]]
+  .map((x, i) => ({opening: String(i + 1), w: x[0], h: 80, core: 'HC', style: 'Aberdeen', thick: '1 3/8 "', type: x[1], qty: x[2]}));
+const gr = S.groupLines(rick);
+eq('Rickles groups to 4 lines', gr.map(g => [g.w, g.qty, g.type]), [[30, 6, 'Single Swing, ByPass'], [24, 6, 'Single Swing'], [20, 2, 'Single Swing'], [28, 1, 'Single Swing']]);
+eq('grouped total = 15 doors', gr.reduce((n, g) => n + g.qty, 0), 15);
+eq('different core never merges', S.groupLines([{w: 30, h: 80, core: 'HC', style: 'A', qty: 1}, {w: 30, h: 80, core: 'SC', style: 'A', qty: 1}]).length, 2);
+eq('different style never merges', S.groupLines([{w: 30, h: 80, core: 'HC', style: '3 Lite Privacy', qty: 1}, {w: 30, h: 80, core: 'HC', style: '3 Lite Clear', qty: 1}]).length, 2);
+eq('different thickness never merges', S.groupLines([{w: 30, h: 80, core: 'SC', style: '', thick: '1 3/4 "', qty: 1}, {w: 30, h: 80, core: 'SC', style: '', thick: '1 3/8 "', qty: 1}]).length, 2);
+eq('lines with no size never merge', S.groupLines([{w: 0, h: 0, core: 'SC', qty: 1}, {w: 0, h: 0, core: 'SC', qty: 1}]).length, 2);
+eq('supplies: same item and unit add up', S.groupItems([{supplier_item: 'DS11', unit: 'piece', qty: 40}, {supplier_item: 'ds11 ', unit: 'piece', qty: 10}, {supplier_item: 'DS11', unit: 'box', qty: 1}]).map(g => [g.qty, g.unit]), [[50, 'piece'], [1, 'box']]);
+
 console.log(fail ? fail + ' FAILED' : 'ALL PASSED'); process.exit(fail ? 1 : 0);
