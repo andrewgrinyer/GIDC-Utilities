@@ -28,8 +28,11 @@ if ($Off) { & (Join-Path $jobsDir 'gidc-job-switch.ps1') -Name $name -To old; ex
 if ($Test -and $Writes) { throw 'Pick -Test or -Writes, not both' }
 
 if (-not $env:GIDC_REPO) { $env:GIDC_REPO = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
-& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/gidc-supplier-sync.ps1' -To 'C:\GIDC'
-if (-not (Test-Path -LiteralPath 'C:\GIDC\gidc-supplier-sync.ps1')) { throw 'gidc-supplier-sync.ps1 did not arrive in C:\GIDC' }
+# the sync dot sources gidc-supplier-handles.ps1 (handle orders), so both go
+& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell' -To 'C:\GIDC' -Files "gidc-supplier-sync.ps1,gidc-supplier-handles.ps1"
+foreach ($f in 'gidc-supplier-sync.ps1', 'gidc-supplier-handles.ps1') {
+  if (-not (Test-Path -LiteralPath (Join-Path 'C:\GIDC' $f))) { throw "$f did not arrive in C:\GIDC" }
+}
 
 $testDb = 'D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb'
 $mode = if ($Writes) { '' } elseif ($Test) { ' -TestDatabase "' + $testDb + '"' } else { ' -NoWrite' }
