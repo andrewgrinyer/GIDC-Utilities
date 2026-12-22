@@ -25,7 +25,7 @@
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
-<script src="drawings.js?v=3.79"></script>
+<script src="drawings.js?v=3.102"></script>
 <script src="door-photos.js"></script>
 <script src="stickers.js"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
@@ -567,8 +567,10 @@ function ourSheet(o, l){
   base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
   if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l, !!(state.bd || {})[o.access_order_id + '|' + String(l.opening).trim()]); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
   base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
-  if (inList(PIVOT, t)) return D.pivot(base);
+  if (inList(PIVOT, t)) { if (l.resized_w > 0 && l.order_w > l.resized_w) base.blankW = l.order_w; return D.pivot(base); }
   base.footer = 'Finished size.';
+  // Andrew 22 Dec: barn doors cut down from the blank show the saw passes too
+  if (t === 5 && l.cut_w > 0 && l.order_w > l.cut_w) base.blankW = l.order_w;
   return D.plain(base);
 }
 
