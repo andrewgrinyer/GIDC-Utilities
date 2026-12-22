@@ -102,7 +102,7 @@ function fmt(s){ if(!s) return ''; s = String(s); if(!S.isISO(s.slice(0,10))) re
 function when(ts){ if(!ts) return ''; var d = new Date(ts); return fmt(S.iso(d)) + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
 function dval(d){ return d ? (d.value || d.text || '') : ''; }
 function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
-function thick(t){ t = +t; return t === 1.375 ? '1 3/8' : t === 1.75 ? '1 3/4' : t ? String(t) : ''; }
+function thick(t){ var n = +t; if(isNaN(n)) return String(t || '').replace(/\s*"\s*$/, ''); return n === 1.375 ? '1 3/8' : n === 1.75 ? '1 3/4' : n ? String(n) : ''; }
 
 /* ---------- sign in (same accounts as the dealer portal) ---------- */
 function load(){ try{ var v = localStorage.getItem(SESSION); session = v ? JSON.parse(v) : null; }catch(e){ session = null; } }
