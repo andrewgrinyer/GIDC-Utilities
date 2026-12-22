@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · PRLD and XML Converter</title>
+
+<!-- gidc-guard
+     who: team. Andrew, 17 and 18 December 2026: the newer Proliner on the
+     GIDC Options 5.0 library only takes and gives PRLD files, and
+     everything we built works with XML. This page turns one into the other,
+     both ways, on this computer: nothing is uploaded anywhere.
+
+     PRLD to XML gives the same XML Factory Door Pro exports. XML to PRLD
+     builds the Proliner's own file from the XML, starting from a real
+     Proliner file (prld-templates.js). Swing doors only, single and double
+     (Andrew 18 Dec: only swings get measurements). -->
+<script>window.GIDC_TOOL = {who: 'team'};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="prld-codec.js"></script>
+<script src="prld-templates.js"></script>
+<script src="prld-convert.js"></script>
+
+<style>
+:root{
+  --paper:#F6F6F7; --card:#FFFFFF; --ink:#17171A; --muted:#6E6E76;
+  --rule:#E2E2E6; --brass:#C80000; --brass-soft:#FCECEC; --ok:#1E7A3C; --ok-soft:#E8F5EC;
+  --pad:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:900px;margin:0 auto;padding:28px var(--pad) 72px}
+.back{display:inline-block;margin:0 0 12px;font-size:14px;color:var(--brass);text-decoration:none;font-weight:600}
+h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700}
+.sub{color:var(--muted);font-size:14px;margin:0 0 18px;max-width:70ch}
+.drop{display:block;border:2px dashed var(--rule);border-radius:14px;background:var(--card);padding:34px 18px;text-align:center;cursor:pointer}
+.drop.over{border-color:var(--brass);background:var(--brass-soft)}
+.drop b{font-size:18px;display:block;margin-bottom:4px}
+.drop span{color:var(--muted);font-size:14px}
+.drop input{display:none}
+.list{margin-top:18px;display:grid;gap:10px}
+.item{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+.item.ok{border-color:#BFDCC8}
+.item.bad{border-color:var(--brass);background:var(--brass-soft)}
+.item .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.item .name{font-weight:600}
+.item .arrow{color:var(--muted)}
+.item .acts{margin-left:auto}
+.item a.dl{display:inline-block;font-size:14px;font-weight:600;padding:7px 14px;border-radius:9px;background:var(--brass);color:#fff;text-decoration:none}
+.item .err{color:var(--brass);font-size:14px;margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px}
+th,td{text-align:left;padding:5px 8px;border-top:1px solid var(--rule);white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.note{font-size:13px;color:var(--muted);margin-top:22px;max-width:70ch}
+.gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;
+  color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">&lsaquo; All Tools</a>
+  <h1>PRLD and XML Converter</h1>
+  <p class="sub">Drop a Proliner PRLD File to get its XML, or drop an XML File to get a PRLD File for the Proliner. The files never leave this computer.</p>
+  <label class="drop" id="drop">
+    <b>Drop PRLD or XML Files Here</b>
+    <span>or tap to choose them</span>
+    <input type="file" id="pick" multiple accept=".prld,.xml">
+  </label>
+  <div class="list" id="list"></div>
+  <p class="note">Swing doors only, single and double. A PRLD made from an XML carries every door setting, the opening outline, hinges, lock and blank sizes. It cannot carry the Proliner's own raw laser points, which are never in an XML.</p>
+</div>
+<div class="gidc-build">PRLD Converter 1.0 &middot; 18 Dec 2026</div>
+<script>
+(function () {
+  'use strict';
+  var list = document.getElementById('list'), drop = document.getElementById('drop'), pick = document.getElementById('pick');
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function doorsTable(xml) {
+    var x = PrldConvert.parseXml(xml), p = x && x.kids.find(function (k) { return k.name === 'Project'; });
+    var ms = p ? (p.kids.find(function (k) { return k.name === 'Measurements'; }) || { kids: [] }).kids : [];
+    if (!ms.length) return '';
+    var rows = ms.map(function (m) {
+      var I = m.kids.find(function (k) { return k.name === 'Interior' || k.name === 'InteriorDouble'; }) || { kids: [], name: '' };
+      var t = function (n) { var k = I.kids.find(function (z) { return z.name === n; }); return k ? k.text.trim() : ''; };
+      var md = m.kids.some(function (k) { return k.name === 'MeasurementData'; });
+      return '<tr><td>' + esc(m.attrs.Name) + '</td><td>' + (I.name === 'InteriorDouble' ? 'Double' : 'Single') + '</td><td>' + esc(t('Style')) +
+        '</td><td>' + esc(t('Handing')) + '</td><td>' + esc(t('SwingDirection')) + '</td><td>' + (md ? 'Yes' : 'No') + '</td></tr>';
+    }).join('');
+    return '<table><tr><th>Door</th><th>Type</th><th>Style</th><th>Handing</th><th>Swing</th><th>Measured</th></tr>' + rows + '</table>';
+  }
+  function row(name) { var d = document.createElement('div'); d.className = 'item'; d.innerHTML = '<div class="top"><span class="name">' + esc(name) + '</span><span class="arrow">Converting&hellip;</span></div>'; list.insertBefore(d, list.firstChild); return d; }
+  function done(el, from, to, blob, xml) {
+    var url = URL.createObjectURL(blob);
+    el.className = 'item ok';
+    el.innerHTML = '<div class="top"><span class="name">' + esc(from) + '</span><span class="arrow">&rarr;</span><span class="name">' + esc(to) + '</span>' +
+      '<span class="acts"><a class="dl" download="' + esc(to) + '" href="' + url + '">Download ' + esc(to) + '</a></span></div>' + doorsTable(xml);
+  }
+  function fail(el, from, e) { el.className = 'item bad'; el.innerHTML = '<div class="top"><span class="name">' + esc(from) + '</span></div><div class="err">' + esc(e && e.message || e) + '</div>'; }
+  async function convert(file) {
+    var el = row(file.name), base = file.name.replace(/\.[^.]*$/, '');
+    try {
+      if (/\.prld$/i.test(file.name)) {
+        var r = await PrldConvert.prldToXml(new Uint8Array(await file.arrayBuffer()));
+        done(el, file.name, base + '.xml', new Blob([r.xml], { type: 'application/xml' }), r.xml);
+      } else if (/\.xml$/i.test(file.name)) {
+        var text = await file.text();
+        var bytes = await PrldConvert.xmlToPrld(text);
+        done(el, file.name, base + '.prld', new Blob([bytes], { type: 'application/octet-stream' }), text);
+      } else throw new Error('Only .prld and .xml files can be converted here.');
+    } catch (e) { fail(el, file.name, e); }
+  }
+  function take(files) { Array.prototype.forEach.call(files, convert); }
+  pick.addEventListener('change', function () { take(pick.files); pick.value = ''; });
+  ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (e) { take(e.dataTransfer.files); });
+})();
+</script>
+</body>
+</html>

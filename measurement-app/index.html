@@ -826,6 +826,18 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
   table.rv-two tr.rv-l3 td{padding:0 4px 3px!important}
 }
 /* 2.57: the quote bar on the review */
+.scard{background:#FFF;border:1px solid var(--rule);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
+.scard.on{border-left:4px solid #B5121B}
+.sc-tick{display:flex;gap:10px;align-items:center;cursor:pointer}
+.sc-tick input{width:22px;height:22px;flex:none}
+.sc-tick span b{margin-right:8px}
+.sc-f{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-top:8px}
+.sc-f label span{display:block;font-size:12px;color:var(--muted)}
+.sc-f input{font-size:16px;padding:6px 8px;min-width:12em}
+.sc-f input.sc-need, .btn.sc-need{border:2px solid #C62828}
+.sc-ph{display:flex;align-items:center;gap:10px}
+.sc-ph img{height:90px;width:auto;border-radius:6px;border:1px solid var(--rule)}
+@media print{.scard{display:none!important}}
 .qbar{background:#FFF;border:1px solid var(--rule);border-left:4px solid #B5121B;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13px}
 .qbar-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .qref{font-size:15px;color:#B5121B}
@@ -1071,6 +1083,20 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .ccam-list span{flex:1;color:var(--muted);font-size:12px}
 .ccam-list i{font-style:normal;font-size:12px}.ccam-list i.ok{color:#2E7D32}.ccam-list i.no{color:#A32020;font-weight:600}
 @media print{.ccam-card,.ccam-photos{display:none!important}}
+.ba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:56vh;overflow:auto}
+.ba-ph{display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid var(--rule);border-radius:8px;background:var(--card);text-align:left;font-size:12px}
+.ba-ph img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:6px}.ba-ph.off{opacity:.45}
+.ba-big{grid-template-columns:repeat(2,1fr)}.ba-big figure{margin:0}.ba-big img{width:100%;border-radius:6px;display:block}
+.ba-big figcaption{font-size:13px;margin-top:4px}.ba-tick{display:flex;gap:6px;align-items:center;font-size:14px}
+.ba-warn{margin:10px 0 0;font-size:13px;color:#A32020;font-weight:600;line-height:1.4}
+.ba-card-w{max-width:640px}
+.ba-strip{display:flex;gap:8px;overflow-x:auto;padding:8px 0 2px}.ba-strip figure{margin:0;flex:0 0 auto;width:150px}
+.ba-strip button{padding:0;border:1px solid var(--rule);border-radius:8px;background:none;display:block;width:100%;cursor:zoom-in}
+.ba-strip img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;display:block}.ba-strip figcaption{font-size:12px;margin-top:4px}
+#ba-view{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:10px;color:#fff}
+#ba-view img{max-width:100%;max-height:calc(100vh - 140px);object-fit:contain;border-radius:6px}
+#ba-view .btn:not(.btn-primary){color:#1a1a1a}#ba-view .ba-vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}#ba-view .ba-tick{color:#fff;font-size:16px}
+@media print{.ba-card,#ba-view{display:none!important}}
 </style>
 </head>
 <body>
@@ -1487,7 +1513,8 @@ function signFp(job){
                             .concat(noteOf(job) || job.openings.some(noteOf) ? [[noteOf(job), job.openings.map(noteOf)]] : [])
                             .concat(closetsOf(job).length ? [clFp(job)] : [])
                             .concat(hasMix(job) ? [mixFp(job)] : [])
-                            .concat(hasMidPulls(job) ? [['midPulls', pullFp(job)]] : []));   // 2.76
+                            .concat(hasMidPulls(job) ? [['midPulls', pullFp(job)]] : [])   // 2.76
+                            .concat(scOn(job) ? [['statusCard', job.statusCard.reg || '', job.statusCard.band || '']] : []));   // 3.00
   let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36) + '.' + s.length.toString(36);
 }
@@ -1617,7 +1644,14 @@ function markSigned(job){
  * set aside (job.qt.parked) while it is open, and comes back for the options
  * that have it. An opening removed on another option is kept for the signed
  * one, with its number. Options that are not signed share new openings as
- * before (2.57). */
+ * before (2.57).
+ * 2.99.14, Andrew 15 Dec: "the measurement app is modifying option A when
+ * making changes in option b for quoting". An unsigned Option A still took
+ * every door added on B, with B's choices and price. Now no option changes
+ * when another is worked on, signed or not: a door added on one option is
+ * set aside for the others and shows there under Removed openings with
+ * Add back. The measurements of an opening (its sizes, location, what is
+ * there now) are still one record for the job, as in 2.57. */
 const signedKey = job => job && job.signed && job.signed.at ? (job.signed.opt || 'A') : '';
 const byNumber = (a, b) => (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
 function bringBack(job, Q, c){
@@ -1638,8 +1672,10 @@ function switchOpt(job, k){
   Q.opts[Q.active].data = choicesOf(job);
   const c = Q.opts[k].data;
   bringBack(job, Q, c);
-  if(k === signedKey(job)) setAside(job, Q, c);
-  else if(c && Q.opts[k].dropped) setAside(job, Q, {ops:Object.fromEntries(job.openings.filter(op => !Q.opts[k].dropped[op.id]).map(op => [op.id, 1]))});
+  // 2.99.14: every option is frozen, signed or not (was only the signed one in 2.84);
+  // an opening removed on it (2.85 dropped) stays off it as before
+  const drop = Q.opts[k].dropped;
+  setAside(job, Q, c && drop ? {ops:Object.fromEntries(Object.keys(c.ops).filter(id => !drop[id]).map(id => [id, 1]))} : c);
   applyChoices(job, c);
   delete Q.opts[k].data;
   Q.active = k;
@@ -1762,6 +1798,46 @@ async function revPdf(job, k, rev){
   finally{ applyChoices(job, live); Q.active = was; if(wasNext) O.next = wasNext; else delete O.next; calcJob(job); }
 }
 const EVENT_WORD = {estimate:'estimate sent', contract:'signed', revised:'locked', 'send-sign':'sent to sign'};
+/* 2.99.3, Andrew 10 Dec: the Status Card tick on the review screen (works on any
+   job, old or new). Ticked: HST 5% instead of 13%, and the card's photo and
+   Registration Number are needed before Sign, Send to Sign or Send Estimate.
+   The photo stays with the job (small JPEG in the job), never on the
+   customer's papers and never sent to CompanyCam. */
+function statusCardBox(job){
+  if(state.remote) return '';
+  const c = job.statusCard || {}, on = scOn(job);
+  let h = '<div class="scard' + (on ? ' on' : '') + '"><label class="sc-tick"><input type="checkbox" data-sctick="1"' + (on ? ' checked' : '') + '>' +
+    '<span><b>Status Card Holder</b> No Ontario 8% HST, Charge HST 5% Only</span></label>';
+  if(on){
+    h += '<div class="sc-f"><label><span>Registration Number</span><input data-scf="reg" inputmode="numeric" autocomplete="off" value="' + esc(c.reg || '') + '"' +
+           (String(c.reg || '').trim() ? '' : ' class="sc-need"') + ' placeholder="10 digits on the card"></label>' +
+         '<label><span>Band Name or Number</span><input data-scf="band" autocomplete="off" value="' + esc(c.band || '') + '"></label>' +
+         '<div class="sc-ph">' + (c.photo
+           ? '<img src="' + c.photo + '" alt="Status card"><label class="btn btn-sm">Retake Photo<input type="file" accept="image/*" capture="environment" data-scphoto="1" hidden></label>'
+           : '<label class="btn sc-need">Take Photo of Status Card<input type="file" accept="image/*" capture="environment" data-scphoto="1" hidden></label>') +
+         '</div></div><p class="hint">Check the card in person: the photo on it must be the customer. Band cards and Métis cards do not qualify.' +
+         ' If the doors are delivered to and installed on a reserve, ask the office: no HST at all may apply.</p>';
+  }
+  return h + '</div>';
+}
+async function scPhoto(job, file){
+  if(!file) return;
+  let src, w, h;
+  try{ src = await createImageBitmap(file, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){
+    try{ src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); }); }
+    catch(e2){ return toast('That photo could not be read. Take it again.'); }
+    w = src.naturalWidth; h = src.naturalHeight;
+  }
+  const k = Math.min(1, 1400 / Math.max(w, h));
+  const cv2 = document.createElement('canvas'); cv2.width = Math.round(w * k); cv2.height = Math.round(h * k);
+  cv2.getContext('2d').drawImage(src, 0, 0, cv2.width, cv2.height);
+  if(src.close) src.close();
+  job.statusCard = Object.assign(job.statusCard || {on:true}, {photo:cv2.toDataURL('image/jpeg', 0.72),
+    photoAt:new Date().toISOString(), photoBy:(state.me && state.me.name) || ''});
+  render(); persistBg();
+  toast('Status card photo kept with this job');
+}
 function quoteBar(job){
   if(!canSeePrices() || state.remote) return '';
   const Q = ensureQuotes(job), keys = Object.keys(Q.opts).sort(), signedK = job.signed && job.signed.at ? (job.signed.opt || 'A') : '';
@@ -2320,11 +2396,62 @@ async function contractPdf(job, opts){
     foot(pg, PW);
   };
 
+
+  /* 2.99.5, Andrew 10 Dec: the Before And After page (the ticked pictures
+     only, none ticked = no page), before the price. */
+  const baPage = async () => {
+    let got = null;
+    try{ got = await baImages(job); }catch(e){ toast('Before And After left out: ' + (e.message || e)); }
+    if(!got || !got.afters.length) return;
+    const emb = async u => u[0] === 0x89 ? pdf.embedPng(u) : pdf.embedJpg(u);
+    let before, afters;
+    try{ before = await emb(got.before); afters = await Promise.all(got.afters.map(emb)); }
+    catch(e){ toast('Before And After left out: a picture could not be read'); return; }
+    const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]), n = afters.length;
+    let y = head(pg, PW, PH, 'Your Before And After', [job.customer, job.date].filter(Boolean).join('  -  '));
+    y -= 6; kicker(pg, got.label.replace(/^Opening\s+(\S+)\s*/i, 'Opening $1  |  '), 28, y); y -= 6;
+    y = para(pg, 'Here Is What Your New Doors Will Look Like In Your Own Doorway. The Before Photo Was Taken During Your In Home Measurement.' +
+      (n > 1 ? ' We Have Shown More Than One View.' : ''), 28, y, 556, {size:10, after:10});
+    const cells = [[before, 'Before', CHAR]].concat(afters.map((im, i) => [im, n > 1 ? 'After ' + (i + 1) : 'After  |  Your New Doors', RED]));
+    const cols = cells.length === 2 ? 2 : cells.length === 3 ? 3 : 2, rows = Math.ceil(cells.length / cols), gap = 10, bar = 20;
+    const cw = (556 - gap * (cols - 1)) / cols, ratio = before.height / before.width;
+    const room = y - 190 - (rows - 1) * gap;                 // leave room for the selections box and the note
+    const ih = Math.min(cw * ratio, room / rows - bar), iw = ih / ratio;
+    cells.forEach(([im, lab, col], k) => {
+      const r = Math.floor(k / cols), c = k % cols, gw = cols * iw + (cols - 1) * gap, x = 306 - gw / 2 + c * (iw + gap), top = y - r * (ih + bar + gap);
+      // each picture fills its box (cut to the before photo's shape, centred)
+      const s = Math.max(iw / im.width, ih / im.height), dw = im.width * s, dh = im.height * s;
+      pg.pushOperators(window.PDFLib.pushGraphicsState(), window.PDFLib.rectangle(x, top - ih, iw, ih), window.PDFLib.clip(), window.PDFLib.endPath());
+      pg.drawImage(im, {x:x + (iw - dw) / 2, y:top - ih + (ih - dh) / 2, width:dw, height:dh});
+      pg.pushOperators(window.PDFLib.popGraphicsState());
+      pg.drawRectangle({x, y:top - ih - bar, width:iw, height:bar, color:col});
+      text(pg, tc(lab), x + 8, top - ih - bar + 6.5, {size:9.5, font:FB, color:WHITE});
+    });
+    y -= rows * (ih + bar) + (rows - 1) * gap + 14;
+    // what they chose, with the door and handle pictures
+    const bh = 70;
+    pg.drawRectangle({x:28, y:y - bh, width:556, height:bh, color:PANEL, borderColor:RULE, borderWidth:0.6});
+    let x = 40;
+    for(const f of [got.styleFile, got.handleFile]){
+      if(!f) continue;
+      try{ const im = await pdf.embedJpg(await (await fetch(f)).arrayBuffer()), h = bh - 16, w = im.width * h / im.height;
+        pg.drawImage(im, {x, y:y - bh + 8, width:w, height:h}); x += w + 12; }catch(e){}
+    }
+    kicker(pg, 'Your selection', x, y - 20);
+    const parts = String(got.words || '').split('  |  ');
+    text(pg, fitText(tc(parts[0] || ''), FB, 11, 584 - x - 10), x, y - 35, {size:11, font:FB});
+    parts.slice(1).forEach((w, i) => text(pg, fitText(tc(w), F, 9, 584 - x - 10), x, y - 49 - i * 12, {size:9, color:CHAR}));
+    y -= bh + 14;
+    para(pg, "Artist's Rendering For Illustration Only. Your Doors Are Made To Your Exact Measurements In Our Factory. Final Colour, Sheen, Hardware And Proportions May Look Slightly Different From These Pictures.",
+      28, y, 556, {size:7.5, color:GREY});
+    foot(pg, PW);
+  };
   /* 2.35, Andrew 18 Nov: the Summary Estimate, one page in the same style:
      category totals from the workbook's Order Total box, no line prices. */
   if(opts.quote){
     await introPages();               // 2.98: who we are and how we are different first,
     await selectionsPage(false);      // then the door and handle selections, the price last
+    await baPage();                   // 2.99.5: then the Before And After pictures, if any are ticked
     const PW = 612, PH = 792, pg = pdf.addPage([PW, PH]);
     const Q = quoteFigures(job);
     let y = head(pg, PW, PH, 'Estimate', [job.customer, job.date].filter(Boolean).join('  -  '));
@@ -2382,7 +2509,7 @@ async function contractPdf(job, opts){
   const scaleW = (LW - 56) / COLS.reduce((a, c) => a + c[1], 0);
   // 2.32: the size ordered from the supplier, next to each opening
   const orderedText = (op, o, i) => { const z = sizeCheck(op, o, cv('R' + PAGE_ROWS[i]));
-    return z.status === 'so' ? 'S/O' : z.stock || ''; };
+    return z.status === 'so' ? soPrice(z) : z.stock || ''; };
   const soList = specialOrders(job);
   // 2.56: a door's note in small red under its line, the order note above the pricing
   const noteW = LW - 56 - COLS[0][1] * scaleW - 6;
@@ -2995,10 +3122,11 @@ function quoteFigures(job){
   const at = new Date(), valid = new Date(at.getTime() + QUOTE_VALID_DAYS * 864e5);
   const day = d => d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'});
   const stt = isSaveTax(job.docType);                  // 2.95: Save the Tax, the original first, then the saving
+  const hst = scOn(job) ? SC_LABEL : 'HST (ON) 13%';    // 2.99.3: Status Card
   const sums = [{label:'Subtotal', amount:stt ? sttSub() : sub.v}]
-    .concat(stt ? [{label:'HST (ON) 13%', amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
-                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New HST (ON) 13%', amount:tax.v}, {label:'You save', amount:sttTax0()}]
-                : [{label:'HST (ON) 13%', amount:tax.v}])
+    .concat(stt ? [{label:hst, amount:sttTax0()}, {label:'Original total', amount:r2(sttSub() + sttTax0())},
+                   {label:'Save the Tax discount', amount:-sttDisc()}, {label:'New ' + hst, amount:tax.v}, {label:'You save', amount:sttSave()}]
+                : [{label:hst, amount:tax.v}])
     .concat(fee.v ? [{label:'Credit card fee', amount:fee.v}] : [])
     .concat([{label:stt ? 'Final price' : 'Total', amount:grand.v, grand:true},
              {label:(dep.k.match(/\d+%/) || ['50%'])[0] + ' deposit', amount:dep.v, soft:true},
@@ -3256,6 +3384,8 @@ function openPlan(op, o){
     list = PORTAL_BIFOLD_W; limit = 1;
     // where the supplier lists its bifold units, only those (a pair is twice the unit)
     if(L) list = list.filter(w => (L.bifold || BIFOLD_HEIGHTS)[80].indexOf(w * per) >= 0);
+    // 2.99.17: a style on Andrew's bifold sheet is ordered at the sheet's widths, 16 to 36 a unit
+    if(bifoldSheetKey(o, t)) list = BIFOLD_UNIT_COLS;
   } else if(bypass){
     per = Math.max(2, q); finW = (rough ? W - ROUGH_W : W) / per; finH = H - 2.5; limit = null;
     if(W > BYPASS_OPEN_MAX + 0.01){ P.per = per; P.so = 'bypass openings go up to ' + BYPASS_OPEN_MAX + '"'; return P; }
@@ -3310,7 +3440,11 @@ function openPlan(op, o){
   const under = (swing || rough || realBi || /pocket/i.test(t)) && !P.typedH ? hs.filter(h => real(h) <= finH + CUT_TOL).pop() : undefined;
   /* 2.51, Andrew 19 Nov: less slack on a bifold (a 79 is made for an 80 1/2
      opening): up to 1/4" extra gap, not the swing door's 3/4" */
-  const fits = under !== undefined && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
+  /* 2.99.18, Andrew 18 Dec (a 100 high rough opening was given a 96 bifold):
+     a bifold in a rough opening taller than the tallest bifold can fill is an
+     error, not the tallest door hung short */
+  const roughTall = rough && bifold && hs.length > 0 && finH - real(hs[hs.length - 1]) > BIFOLD_GAP_EXTRA + CUT_TOL;
+  const fits = under !== undefined && !roughTall && (rough || finH - real(under) <= (realBi ? BIFOLD_GAP_EXTRA : GAP_EXTRA) + CUT_TOL);
   if(fits) finH = real(under);
   P.finH = r4(finH);
   if(P.valance){
@@ -3334,7 +3468,10 @@ function openPlan(op, o){
      door width (0.600" over the pair on a double) and still take that door;
      the door is then hung uncut on width and the reveal is a little wider. */
   const over = per > 1 ? SWING_OVER_DOUBLE : SWING_OVER_SINGLE;
-  const roughW = rough ? (ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
+  /* 2.99.18, Andrew 18 Dec (a 58 1/4 rough opening must take a 60, not two 28s):
+     a bifold in a rough opening takes the next width up, cut down, like any bifold */
+  const roughW = rough ? (bifold ? ws.find(w => w >= finW - CUT_TOL)
+    : ws.filter(w => w <= finW + CUT_TOL).pop() || ws.find(w => w >= finW - CUT_TOL)) : undefined;
   const bW = P.typedW ? tW : rough ? roughW : swing ? ws.find(w => W <= w * per + over + 1e-6)
                                    : P.pocket ? ws.find(w => w >= finW - 1e-6)
                                    : ws.find(w => w >= finW - CUT_TOL);
@@ -3602,7 +3739,10 @@ const lineNote = op => [specialText(op), opMixText(op), opPullText(op), opValanc
 function gdlQtyRule(op, o){
   const auto = gdlPanels(op, o);
   const all = []; for(let n = 1; n <= GDL_PANEL_MAX; n++) all.push(n);
-  if(op.qtyOverride) return {choices:all, auto:auto || [], over:true, must:true,
+  // 2.99.15, Andrew 18 Dec: a count set by hand is still a real GDL count (bypass 2, 3, 4; bifold 1 or 2);
+  // only an opening wider than the price list can go up to 8
+  const real = o.v.doorType === 'GDL BiFold' ? [1, 2] : [2, 3, 4];
+  if(op.qtyOverride) return {choices:auto === null ? all : real, auto:auto || [], over:true, must:true,
     why:'Special case: door count set by hand' + (auto && auto.length ? ' (price list: ' + auto.join(' or ') + ')' : '') + '. Production will see the flag.'};
   if(auto === null) return {choices:all, auto:[], must:true, why:'This width is past the GDL price list. Pick the door count; it will be flagged as a special case.', past:true};
   if(!auto.length) return {choices:[2, 3, 4], auto:[], must:true, why:'GDL is priced per set. The width sets the door count once it is in.'};
@@ -3827,7 +3967,7 @@ function mixPrices(op, o, row){
   return o.v.mix.map(m => {
     if(!m.style || !m.product || !/^=/.test(f)) return 'S/O';
     const z = sizeCheck(op, Object.assign({}, o, {v:Object.assign({}, o.v, {doorStyle:m.style, productType:m.product})}));
-    if(z.status === 'so' && !z.keepPrice) return 'S/O';
+    if(z.status === 'so' && !z.keepPrice) return soPrice(z);
     const lit = x => '"' + String(x).replace(/"/g, '""') + '"';
     const put = (g, col, x) => g.replace(new RegExp('(^|[^!:$A-Z])\\$' + col + '(\\d+)(?!\\d)', 'g'), (s, b, n) => +n === row ? b + lit(x) : s);
     let r;
@@ -4036,7 +4176,8 @@ function sizeWarnings(op){
   const w = widthNum(op) - (op.cond === 'Rough Opening' && sized(op) && !/barn/i.test(quoteType(op)) ? ROUGH_W : 0), out = [];
   if(!(w > 0)) return out;
   const t = quoteType(op);
-  if(BIFOLD_TYPES.indexOf(t) >= 0 && BIFOLD_WARN.some(([a, b, open]) => open ? (a === 0 ? w < b : w > a) : w >= a && w <= b))
+  const qo = op.options.find(o => o.include && o.v.doorType) || op.options.find(o => o.v.doorType);
+  if(BIFOLD_TYPES.indexOf(t) >= 0 && !(qo && bifoldSheetKey(qo, t)) && BIFOLD_WARN.some(([a, b, open]) => open ? (a === 0 ? w < b : w > a) : w >= a && w <= b))
     out.push('Bifold opening of ' + sizeText(w) + '". ' + OFFICE);
   if(BYPASS_TYPES.indexOf(t) >= 0 && w < 36)
     out.push('Bypass narrower than 36" is not recommended.');
@@ -4485,7 +4626,10 @@ function portalLines(job){
         handleType: f('handleType'), handleStyle: f('handleStyle'), hwColour: f('hwColour'),
         openW: op.openW == null ? '' : op.openW, openH: op.openH == null ? '' : op.openH,
         slabW: P && P.blankW || '', slabH: P && P.blankH || '',
-        swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || ''
+        swing: op.swingDir || '', cond: op.cond || '', jambW: op.jambW || '', existing: op.existingType || '',
+        // 2.99.19, Andrew 18 Dec: middle door finger pulls go on to Final Measure and the Cutting screen
+        // (default off; never shown on the dealer portal)
+        midPulls: !!(o.v.midPulls && canMidPull(op, o))
       });
     }));
     return out;
@@ -4626,6 +4770,11 @@ function missing(job){
     if(!job.closetFile) out.push('Closets: upload the closet design PDF');
   }
   // 2.78: the Oversized Bulk Head line needs an empty special materials line
+  // 2.99.3: a status card job needs the card's photo and Registration Number (Ontario's record)
+  if(scOn(job)){
+    if(!job.statusCard.photo) out.push('Status Card: take a photo of the card');
+    if(!String(job.statusCard.reg || '').trim()) out.push('Status Card: Registration Number');
+  }
   if(valanceCount(job) && valanceLine(job) < 0) out.push('Oversized Valance Build Down: clear a Special Materials and Rework line for Oversized Bulk Head');
   job.openings.forEach(op => {
     const on = op.options.filter(o => o.include);
@@ -4681,6 +4830,18 @@ function missing(job){
     });
   });
   return out;
+}
+/* 2.99.15, Andrew 18 Dec: the quantity is required before the review opens.
+   The first opening with a door to quote whose quantity is blank or not one
+   its door type allows, else null. */
+function qtyMissing(job){
+  return job.openings.find(op => {
+    if(!op.options.some(o => o.include)) return false;
+    const r = qtyRule(op), q = Number(op.qty);
+    if(!r) return !(q >= 1);
+    if(r.fixed) return false;                  // the door type sets it
+    return r.choices.indexOf(q) < 0;
+  }) || null;
 }
 const included = job => job.openings.reduce((a,o) => a + o.options.filter(x => x.include).length, 0);
 
@@ -4891,7 +5052,7 @@ function sheetInputs(job){
     const typed = k => { const v = o.v[k]; return v === '' || v == null || isNaN(v) ? null : Number(v); };
     /* 2.76: a mixed door's MSRP is the average of its locations' prices,
        which only the calculator can work out (mixCells puts it in after) */
-    out.push(['R' + row, typed('msrpTyped') != null ? typed('msrpTyped') : isMix(op, o) ? null : z.status === 'so' && !z.keepPrice ? 'S/O' : null]);
+    out.push(['R' + row, typed('msrpTyped') != null ? typed('msrpTyped') : isMix(op, o) ? null : z.status === 'so' && !z.keepPrice ? soPrice(z) : null]);
     out.push(['U' + row, typed('handleTyped')]);
   });
 
@@ -4946,7 +5107,7 @@ const isSaveTax = t => STT.indexOf(String(t || '')) !== -1;
 const STT_OR = 'OR($P$1="' + STT[0] + '",$P$1="' + STT[1] + '")';
 const PROMO_REFS = ['U51'];
 const promoWants = (raw, ref) => PROMO_REFS.indexOf(ref) !== -1 || /Web Pricing/.test(raw);
-function promoFormula(raw, ref){
+function promoFormula(raw, ref, T){
   if(raw.indexOf('Save the Tax') !== -1) return raw;            // done already
   /* 2.94: the Save the Tax discount is the subtotal x 13/113, so the price
      after it plus 13% HST is the subtotal: 1,471.15 less 169.25 is 1,301.90,
@@ -4957,26 +5118,48 @@ function promoFormula(raw, ref){
   if(ref === 'U51') f = 'IF(' + STT_OR + ',ROUND(' + f + ',2)-ROUND((' + f + ')*13/113,2),' + f + ')';
   return f;
 }
+/* 2.99.3, Andrew 10 Dec: Status Card. A status card holder in Ontario does not
+   pay the 8% Ontario part of the HST (point of sale relief), only the 5%
+   federal part. A tick on the review screen; it needs a photo of the card and
+   its Registration Number (Ontario wants the number, band, date, name and
+   what was sold kept). The workbook gets NO added cells: on a status card job
+   its Sales Tax (U52) formula is U51*0.05 instead of U51*0.13. 2.99.4, Andrew:
+   the Save the Tax discount stays 13/113 on status card jobs too.
+   Jobs without the tick export exactly as before. */
+const scOn = job => !!(job && job.statusCard && job.statusCard.on);
+const taxRate = job => scOn(job) ? 0.05 : 0.13;
+const taxJob = () => (calc && calc.job) || state.job;
+const T0 = () => taxRate(taxJob());
+const SC_LABEL = 'HST 5% (Status Card, Ontario 8% Removed)';
 // 2.95: the Save the Tax figures. U51 holds the discounted price, so the subtotal before it is the box added up again
 const r2 = v => Math.round(v * 100) / 100;
 const sttSub = () => r2([44, 45, 46, 47, 48, 49, 50].reduce((a, r) => a + ['U', 'V'].reduce((b, c) => b + (typeof cv(c + r) === 'number' ? cv(c + r) : 0), 0), 0));
-const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal
+const sttDisc = () => r2(sttSub() * 13 / 113);              // the discount: price after it plus 13% HST is the subtotal (2.99.4: 13/113 on status card jobs too, Andrew)
 const sttHst = () => typeof cv('U52') === 'number' ? r2(cv('U52')) : null;   // the real HST, on the discounted price
-const sttTax0 = () => r2(sttSub() * 0.13);                  // the sales tax without the promo
-const sttNote = () => 'Save the Tax: you save ' + money(sttTax0()) + '. Price after the discount ' + money(r2(cv('U51'))) +
-  ' plus HST ' + money(sttHst()) + '.';
+const sttTax0 = () => r2(sttSub() * T0());                  // the sales tax without the promo
+// what the customer saves: the original total less what is paid (the sales tax itself, unless a status card)
+const sttSave = () => scOn(taxJob()) ? r2(sttSub() + sttTax0() - r2(cv('U51')) - r2(cv('U52'))) : sttTax0();
+const sttNote = () => 'Save the Tax: you save ' + money(sttSave()) + '. Price after the discount ' + money(r2(cv('U51'))) +
+  ' plus HST' + (scOn(taxJob()) ? ' 5%' : '') + ' ' + money(sttHst()) + '.';
+// 2.99.3: the status card line under the totals, for the office's records
+const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST removed at point of sale, HST 5% charged. Registration No. ' +
+  (job.statusCard.reg || '') + (job.statusCard.band ? ', Band ' + job.statusCard.band : '') + '.';
 /* 2.95, Andrew 9 Dec: the original first, then the saving. On a Save the Tax
    job the totals box reads: Sub Total, Sales Tax (the normal 13%), Original
    Total, Save the Tax discount, New Sales Tax (13% of the lower price), You
    Save, Credit Card Fee, Final Price. Rows that are not on the sheet have
    names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
+const scLab = t => scOn(taxJob()) ? t + ' 5% (Status Card)' : t;
 const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
-  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttTax0()], fp:['Final Price', () => cv('U54')]};
+  d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttSave()], fp:['Final Price', () => cv('U54')],
+  sc:['Sales Tax', () => cv('U52')]};
+const STT_TAX = {ot:1, nt:1, sc:1};      // 2.99.3: the tax rows say 5% (Status Card) on a status card job
 const boxRows = (rows, job, price) => price && isSaveTax(job && job.docType) && rows.indexOf(51) !== -1
-  ? rows.reduce((a, r) => a.concat(r === 51 ? ['st', 'ot', 'oT', 'd'] : r === 52 ? ['nt', 'sv'] : r === 54 ? ['fp'] : [r]), []) : rows;
-const boxVal = (col, r) => STT_ROWS[r] ? (col === 'Q' ? STT_ROWS[r][0] : STT_ROWS[r][1]()) : cv(col + r);
+  ? rows.reduce((a, r) => a.concat(r === 51 ? ['st', 'ot', 'oT', 'd'] : r === 52 ? ['nt', 'sv'] : r === 54 ? ['fp'] : [r]), [])
+  : price && scOn(job) ? rows.map(r => r === 52 ? 'sc' : r) : rows;
+const boxVal = (col, r) => STT_ROWS[r] ? (col === 'Q' ? (STT_TAX[r] ? scLab(STT_ROWS[r][0]) : STT_ROWS[r][0]) : STT_ROWS[r][1]()) : cv(col + r);
 const isTotRow = r => r === 54 || r === 'fp';
-const totalNote = job => isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59'));
+const totalNote = job => [isSaveTax(job && job.docType) ? sttNote() : plain(cv('Q59')), scNote(job)].filter(Boolean).join(' ');
 // 2.93: an Estimate type on an unsigned job becomes the matching Sales Contract type
 function contractType(job){
   const t = String((job && job.docType) || '');
@@ -5022,7 +5205,9 @@ function fillSheet(xml, job){
   // 2.93: Save the Tax known to the sheet's formulas, and its sales tax crossed out
   const fx = []; xml.replace(/<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)<\/f>/g, (m, ref, raw) => { fx.push([ref, raw]); return m; });
   fx.forEach(([ref, x]) => { const raw = x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-    if(promoWants(raw, ref)){ const f = promoFormula(raw, ref); if(f !== raw) xml = setFormula(xml, ref, f); } });
+    if(promoWants(raw, ref)){ const f = promoFormula(raw, ref, taxRate(job)); if(f !== raw) xml = setFormula(xml, ref, f); } });
+  // 2.99.3: Status Card, the sheet's own Sales Tax cell at 5% (no cell added)
+  if(scOn(job)) xml = setFormula(xml, 'U52', 'U51*0.05');
   return xml;
 }
 
@@ -5308,6 +5493,231 @@ lineOf('lite5', ['5 Lite Privacy','5 Lite Clear']);
 lineOf('lite10', ['10 Lite Clear']);
 lineOf('lite15', ['15 Lite Clear']);
 
+/* ---------------- bifold sizes by brand and style (2.99.17, Andrew 18 Dec) ----------------
+ *
+ * Andrew's sheet "GIDC Bifold Sizes by Brand and Style", tab "Bifold sizes":
+ * one row per brand, style, finish and height (80, 84, 96 nominal), one mark
+ * per bifold width in BIFOLD_COLS. Marks (the sheet's Key tab):
+ *   Stock   the supplier calls it stock                 -> Stock
+ *   Yes     offered, stock not stated                   -> the app's own check, unchanged
+ *   Pair    two units side by side (48, 60, 72)         -> the half width's mark
+ *   Call    longer lead or special order                -> Special order
+ *   Check   sources disagree / no width published       -> Check
+ *   ''      no column for that width in the chart       -> Check
+ *   No      not offered                                 -> Not available, price N/A
+ * A height with no row is Check. The sizes come from published catalogues
+ * (Lynden Nov 2022, Trimlite mostly the 2022 Surrey BC catalogue, some Jeld
+ * Wen heights conflict). To update: change the sheet, then rebuild the
+ * table between the markers with scripts/bifold-sizes.py. Nothing else.
+ *
+ * Regular and Premium Bifold only (Andrew 18 Dec); GDL never. The app orders
+ * the sheet's widths (Andrew 18 Dec: "Order a 28 where the style makes it"):
+ * each unit is the smallest of 16 to 36 at or above the door worked out from
+ * the opening, a pair is two of them. */
+const BIFOLD_COLS = [16,18,22,24,26,28,30,32,34,36,48,60,64,72];
+const BIFOLD_UNIT_COLS = BIFOLD_COLS.filter(w => w <= 36);
+const BIFOLD_SIZES = {
+// BIFOLD_SIZES start
+  'Lynden|Mercer|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Mercer|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Mercer|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Whitman|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Whitman|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Whitman|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Aberdeen|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Aberdeen|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Aberdeen|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Yarrow|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Yarrow|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Winthrop|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Winthrop|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Winthrop|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Kingston|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Kingston|Smooth|84': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Kingston|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Rosario|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Rosario|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Rosario|Smooth|96': ',Call,,No,,Call,Call,Call,,Call,No,Call,Call,Call',
+  'Lynden|Lopez|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Lopez|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Lopez|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Samish|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Samish|Smooth|84': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Samish|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Benton|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Benton|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Columbia|Smooth|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Columbia|Smooth|84': ',Call,,Call,,Call,Stock,Call,,Stock,Call,Stock,Call,Stock',
+  'Lynden|Columbia|Smooth|96': ',Call,,Call,,Call,Call,Call,,Call,Call,Call,Call,Call',
+  'Lynden|Blakely|Textured|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Bonneville|Textured|80': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Lynden|Bonneville|Textured|84': ',Call,,Call,,Call,Call,Call,,Stock,Call,Call,Call,Stock',
+  'Lynden|Bonneville|Textured|96': ',Call,,Stock,,Stock,Stock,Stock,,Stock,Stock,Stock,Stock,Stock',
+  'Masonite|Lincoln Park|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Lincoln Park|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Lincoln Park|Smooth|96': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Logan|Smooth|96': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Winslow|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Winslow|Smooth|84': ',No,,Yes,,No,Yes,No,,Yes,Yes,Yes,,Yes',
+  'Masonite|Berkley|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Hamel|Smooth|80': ',No,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Melrose|Smooth|80': ',Yes,,Yes,,No,Yes,No,,Yes,No,No,,No',
+  'Masonite|Berkley|Smooth|84': ',No,,Check,,No,Check,No,,Check,No,No,,No',
+  'Masonite|Melrose|Smooth|84': ',No,,Check,,No,Check,No,,Check,No,No,,No',
+  'Masonite|Livingston|Smooth|80': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Livingston|Smooth|84': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Livingston|Smooth|96': ',No,,Check,,No,Check,No,,Check,Check,Check,,Check',
+  'Masonite|Cheyenne|Smooth|80': ',No,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Cheyenne|Smooth|96': ',No,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|84': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Riverside|Smooth|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Saddlebrook|Smooth|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Saddlebrook|Smooth|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Textured|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Arch Top|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel Roman|Smooth|96': 'No,No,,No,,No,Yes,Yes,,Yes,No,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|2 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|3 Panel|Textured|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|4 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|80': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|80': 'Yes,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|84': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Smooth|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|6 Panel|Textured|96': 'No,Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|80': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|84': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Masonite|Flush|Primed or veneer|96': ',Yes,,Yes,,Yes,Yes,Yes,,Yes,Yes,Yes,,Yes',
+  'Jeld Wen|Birkdale|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Birkdale|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Birkdale|Smooth|96': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Caiman|Smooth|80': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Caiman|Smooth|96': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Cambridge|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Camden|Textured|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|80': ',,Yes,Yes,No,No,Yes,Check,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|84': ',,Yes,Yes,No,No,Yes,No,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Carrara|Smooth|96': ',,Yes,Yes,No,No,Yes,No,No,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Colonist|Smooth|80': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Smooth|96': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Textured|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Colonist|Textured|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Colonist|Textured|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Conmore|Smooth|80': ',,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Conmore|Smooth|84': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Conmore|Smooth|96': ',,Check,Check,No,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Continental|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Craftsman III|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Craftsman III|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Madison|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Madison|Smooth|84': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Madison|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|84': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Monroe|Smooth|96': ',,No,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Princeton|Smooth|80': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Princeton|Smooth|84': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Princeton|Smooth|96': ',,,Check,,Check,Check,Check,,Check,Check,Check,,Check',
+  'Jeld Wen|Rockport|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Rockport|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Rockport|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Santa Fe|Smooth|80': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Jeld Wen|Santa Fe|Smooth|84': ',,Check,Check,Check,Check,Check,Check,Check,Check,Check,Check,,Check',
+  'Jeld Wen|Santa Fe|Smooth|96': ',,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Pair,Pair,,Pair',
+  'Trimlite|8401|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8401|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8403|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8403|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8433|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8444|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405|Primed shaker|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8405|Primed shaker|84': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405|Primed shaker|96': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8402 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8433 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8444 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8405 Glass|Primed shaker|80': ',,,Call,Call,Call,Call,Call,Call,Call,Call,Call,,Call',
+  'Trimlite|8401|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8433|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8405|Fir|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8401|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8402|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8403|Knotty alder|80': ',,,Stock,Call,Call,Stock,Call,Call,Stock,Pair,Pair,,Pair',
+  'Trimlite|8730 Louvre|Primed|80': ',,,Stock,No,No,Stock,No,No,Stock,Pair,Pair,,Pair',
+// BIFOLD_SIZES end
+};
+/* the app's styles on the sheet (Andrew 18 Dec). Not here, so not checked
+   this way: Flat Slab, Flush (Lynden, no row), Fineline, Van Air, glass. */
+const BIFOLD_STYLE = {
+  'Columbia':'Lynden|Columbia|Smooth', 'Bonneville':'Lynden|Bonneville|Textured', 'Kingston':'Lynden|Kingston|Smooth',
+  'Rosario':'Lynden|Rosario|Smooth', 'Samish (Smooth)':'Lynden|Samish|Smooth', 'Lopez':'Lynden|Lopez|Smooth',
+  'Mercer':'Lynden|Mercer|Smooth', 'Whitman':'Lynden|Whitman|Smooth', 'Aberdeen':'Lynden|Aberdeen|Smooth',
+  'Yarrow':'Lynden|Yarrow|Smooth', 'Winthrop':'Lynden|Winthrop|Smooth', 'Benton':'Lynden|Benton|Smooth',
+  '2 Panel Square':'Lynden|Kingston|Smooth',           // Andrew: Lynden, Kingston's sizes
+  'Lincoln Park':'Masonite|Lincoln Park|Smooth', 'Logan':'Masonite|Logan|Smooth', 'Winslow':'Masonite|Winslow|Smooth',
+  'Berkley':'Masonite|Berkley|Smooth', 'Melrose':'Masonite|Melrose|Smooth', 'Riverside':'Masonite|Riverside|Smooth',
+  'Cheyenne':'Masonite|Cheyenne|Smooth', 'Livingston':'Masonite|Livingston|Smooth',
+  '2 Panel Arch Top':'Masonite|2 Panel Arch Top|Smooth', '2 Panel Roman Smooth':'Masonite|2 Panel Roman|Smooth',
+  'Monroe Smooth':'Jeld Wen|Monroe|Smooth', 'Birkdale Smooth':'Jeld Wen|Birkdale|Smooth', 'Rockport Smooth':'Jeld Wen|Rockport|Smooth',
+  'Santa Fe Smooth':'Jeld Wen|Santa Fe|Smooth', 'Carrara Smooth':'Jeld Wen|Carrara|Smooth', 'Conmore Smooth':'Jeld Wen|Conmore|Smooth',
+  'Craftsman III Smooth':'Jeld Wen|Craftsman III|Smooth', 'Madison Smooth':'Jeld Wen|Madison|Smooth',
+  'Colonist Textured':'Jeld Wen|Colonist|Textured', 'Camden Textured':'Jeld Wen|Camden|Textured',
+  '1 Panel True Shaker':'Trimlite|8401|Primed shaker', '2 Panel True Shaker':'Trimlite|8402|Primed shaker',
+  '3 Panel Shaker (T-Shape)':'Trimlite|8403|Primed shaker', '3 Panel Equal Shaker':'Trimlite|8433|Primed shaker',
+  '4 Panel True Shaker':'Trimlite|8444|Primed shaker', '5 Panel True Shaker':'Trimlite|8405|Primed shaker',
+  'Plantation Louver':'Trimlite|8730 Louvre|Primed',
+};
+// the sheet row for a regular or Premium Bifold of this style, else null
+const bifoldSheetKey = (o, type) => BIFOLD_TYPES.indexOf(type) >= 0 && !isGdlLine(o, type) && BIFOLD_STYLE[o.v.doorStyle || ''] || null;
+// marks at one height, by width; null when the sheet has no row for it
+function bifoldMarks(key, h){
+  const s = BIFOLD_SIZES[key + '|' + h];
+  if(s === undefined) return null;
+  const m = {}; s.split(',').forEach((x, i) => m[BIFOLD_COLS[i]] = x); return m;
+}
+const BIFOLD_COMES = ['Stock', 'Yes', 'Pair', 'Call', 'Check'];
+/* the sheet's answer for one nominal width: {mark, unit} (unit set where a
+   Pair was looked up by its half), and the widths that style comes in */
+function bifoldLookup(key, h, w, unitW){
+  const m = bifoldMarks(key, h);
+  if(!m) return null;
+  let mark = m[w] || '', unit = 0;
+  if(mark === 'Pair'){ unit = w / 2; mark = m[unit] || ''; }
+  // a pair the sheet has no column for (56 is two 28): the unit's own mark
+  else if(!(w in m) && unitW && w > unitW){ unit = unitW; mark = m[unitW] || ''; }
+  const comes = BIFOLD_COLS.filter(x => BIFOLD_COMES.indexOf(m[x]) >= 0)
+    .map(x => x + (m[x] === 'Check' || (m[x] === 'Pair' && m[x / 2] === 'Check') ? ' (check)' : ''));
+  return {mark, unit, comes};
+}
+
 /* 32 shows as 2'8", the way the suppliers write it */
 function ftin(n){
   const f = Math.floor(n / 12), i = Math.round((n - f * 12) * 8) / 8;
@@ -5353,6 +5763,31 @@ function sizeCheckRaw(op, o, msrp){
   // height: the smallest stock height at or above what the opening needs
   const h = STOCK_H.find(x => x >= hNeed - 0.01);
   if(!h){ so('Taller than 8\'0"'); return res; }
+  // 2.99.17: a bifold whose style is on Andrew's bifold sheet is judged by the sheet
+  const bk = bifoldSheetKey(o, type);
+  if(bk){
+    res.line = bk.split('|')[0] + ' bifold sizes';
+    const q = Math.max(1, Number(op.qty) || 1);
+    // the nominal width the app orders: the worked out bifold, or on an older job the unit for the typed opening
+    const unitW = ls.plan && ls.plan.blankW ? ls.plan.blankW
+      : BIFOLD_UNIT_COLS.find(c => c >= (q <= 1 ? w - BIFOLD_SLACK : w / q - 0.75) - CUT_TOL);
+    const per = ls.plan && ls.plan.blankW ? ls.plan.per || 1 : q;
+    if(unitW === undefined){ so('Each bifold door would be wider than 3\'0"'); return res; }
+    const nom = unitW * per, z = bifoldLookup(bk, h, nom, unitW);
+    res.bifold = {key:bk, w:nom, h, mark:z ? z.mark : null};
+    res.stock = nom + '" x ' + h + '"' + (per > 1 ? ' (two ' + unitW + '" units)' : z && z.unit ? ' (two ' + z.unit + '" units)' : '');
+    if(!z){ ck('Bifold height not listed for this style'); return res; }
+    if(z.mark === 'Stock') return res;
+    if(z.mark === 'Call'){ so('Bifold size is longer lead or special order'); return res; }
+    if(z.mark === 'No'){
+      res.na = true;
+      so('This style does not come in this bifold width (' + nom + '")');
+      res.why.push('Not available. ' + styleName(style) + ' comes in ' + (z.comes.length ? z.comes.join(', ') : 'no width') + ' at ' + h + '"');
+      return res;
+    }
+    if(z.mark !== 'Yes'){ ck('Confirm this bifold size with the supplier'); return res; }
+    // Yes: offered, stock not stated, so the app's own check below stands, at the sheet's width
+  }
   if(!L.heights[h]){ so(L.name + ' is not stocked at ' + ftin(h) + (h === 96 ? ' (8\'0" is special order)' : '')); return res; }
   if(h === 84 && L.noTall) { so(L.noTall); if(L.tallPriced) res.keepPrice = true; return res; }
   if(h === 84 && L.tall84 && L.tall84.indexOf(style) < 0) so(style + ' is not offered at 7\'0" by Masonite');
@@ -5380,6 +5815,7 @@ function sizeCheckRaw(op, o, msrp){
     need = ls.plan && ls.plan.blankW ? w : Math.max(0, w - BIFOLD_SLACK);
     what = 'the bifold';
     list = (L.bifold || BIFOLD_HEIGHTS)[h];
+    if(bk){ need = res.bifold.w; list = BIFOLD_COLS; }      // 2.99.17: a Yes on the sheet, at its own width
     if(!list){ so(L.name + ' bifolds are 6\'8", 7\'0" and 8\'0" only'); return res; }
   }
   if(BYPASS_TYPES.indexOf(type) >= 0){
@@ -5401,7 +5837,7 @@ function sizeCheckRaw(op, o, msrp){
       so(what[0].toUpperCase() + what.slice(1) + ' needs ' + sizeText(need) + '", wider than the widest ' +
          L.name + ' at ' + ftin(h) + ' (' + ftin(list[list.length - 1]) + ')');
     } else {
-      res.stock = ftin(stockW) + ' x ' + ftin(h);
+      res.stock = bk ? res.stock : ftin(stockW) + ' x ' + ftin(h);
       if(need < list[0] - 0.01){
         if(L.glass) so(what[0].toUpperCase() + what.slice(1) + ' needs ' + sizeText(need) +
                        '", narrower than the narrowest ' + L.name + ' (' + ftin(list[0]) + '). Glass doors are not cut down');
@@ -5416,6 +5852,9 @@ function sizeCheckRaw(op, o, msrp){
   return res;
 }
 const SIZE_WORD = {ok:'Stock', check:'Check', so:'Special order', none:'Not checked'};
+// 2.99.17: a bifold width the style does not come in is Not available (red, like special order, price N/A)
+const sizeWord = z => z.na ? 'Not available' : SIZE_WORD[z.status];
+const soPrice = z => z.na ? 'N/A' : 'S/O';
 /* 2.32, Andrew 18 Nov: a line the size check marks Check has to be
    confirmed with the supplier, as stock or as special order, before the
    contract can be signed or sent to sign. Who and when are kept on the
@@ -5425,8 +5864,9 @@ const sizeFp = (op, o) => JSON.stringify([o.v.doorStyle || '', o.v.productType |
 /* 2.49, Andrew 19 Nov: a bifold opening in one of the warning ranges fails
    the size check: special order, so its price is pulled (S/O), and the
    warning still shows. A Door MSRP typed on the review still wins. */
+/* 2.99.17: not for a style on Andrew's bifold sheet, which now says what each width is */
 const bifoldOffSize = (op, o) => BIFOLD_TYPES.indexOf(o.v.doorType || quoteType(op)) >= 0 &&
-  sizeWarnings(op).some(x => /^Bifold opening/.test(x));
+  !bifoldSheetKey(o, o.v.doorType || quoteType(op)) && sizeWarnings(op).some(x => /^Bifold opening/.test(x));
 function sizeCheck(op, o, msrp){
   const res = sizeCheckRaw(op, o, msrp), c = o.sizeOk;
   if(bifoldOffSize(op, o)){
@@ -5448,7 +5888,7 @@ const sizeUnconfirmed = job => reviewLines(job).slice(0, PAGE_ROWS.length)
 // the special order lines, in words, for the contract and its emails
 const specialOrders = job => { if(calc) calcJob(job); return reviewLines(job).slice(0, PAGE_ROWS.length).map(({op, o}, i) => {
   const z = sizeCheck(op, o, calc ? cv('R' + PAGE_ROWS[i]) : undefined);
-  return z.status === 'so' ? {n:op.number, text:'Opening ' + op.number + (op.location ? ' (' + op.location + ')' : '') + ': ' +
+  return z.status === 'so' && !z.na ? {n:op.number, text:'Opening ' + op.number + (op.location ? ' (' + op.location + ')' : '') + ': ' +
     styleName(o.v.doorStyle || o.v.doorType || 'door') + (z.stock ? ', ' + z.stock : '')} : null; }).filter(Boolean); };
 
 /* ---------------- the number pad ----------------
@@ -5643,9 +6083,11 @@ async function getCalc(){
   const shx = files['xl/worksheets/sheet3.xml'] || '';
   shx.replace(/<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)<\/f>/g, (m, ref) => {
     const c = cellAt0(sid, ref), f = String(hf.getCellFormula(c) || '').replace(/^=/, '');
-    if(f && promoWants(f, ref)){ const nf = promoFormula(f, ref); if(nf !== f) hf.setCellContents(c, [['=' + nf]]); }
+    if(f && promoWants(f, ref) && ref !== 'U51'){ const nf = promoFormula(f, ref); if(nf !== f) hf.setCellContents(c, [['=' + nf]]); }
     return m; });
-  calc = {hf, sid, orig:{}};
+  // 2.99.3: U51 (Save the Tax) and U52 (Sales Tax) follow the job's tax rate, set in calcJob
+  const u51 = String(hf.getCellFormula(cellAt0(sid, 'U51')) || '').replace(/^=/, '');
+  calc = {hf, sid, orig:{}, u51, T:null};
   INPUT_REFS.forEach(ref => { calc.orig[ref] = hf.getCellSerialized(cellAt(ref)); });
   return calc;
 }
@@ -5654,6 +6096,11 @@ function calcJob(job){
   // 2.46: the door type rules first, so the price is for what the screen shows
   if(job && state.view !== 'remote'){ syncPlans(job); syncConditions(job); syncHandles(job); }
   const {hf, orig} = calc;
+  calc.job = job;
+  const T = taxRate(job);
+  if(calc.T !== T){ calc.T = T;
+    hf.setCellContents(cellAt('U51'), [['=' + promoFormula(calc.u51, 'U51', T)]]);
+    hf.setCellContents(cellAt('U52'), [['=U51*' + T]]); }
   hf.batch(() => {
     sheetInputs(job).forEach(([ref, v]) => {
       const c = v === null ? (orig[ref] === undefined ? null : orig[ref])
@@ -5882,7 +6329,7 @@ function renderReview(){
   const lines = reviewLines(job);
   // 2.21: the order sits in a print table whose footer, the signature lines,
   // repeats at the bottom of every page the order runs over
-  let h = '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
+  let h = baCard(job) + '<table class="pw"><tfoot class="pw-foot"><tr><td>' + sigBlock(job, 'contract') + '</td></tr></tfoot><tbody><tr><td>';
   // 2.23: the printed order opens like Andrew's forms: letterhead, then the document as a title
   h += '<div class="print-top">' + letterhead() + '<div class="pt-title"><h1>' + esc((job.docType || 'Order').replace(/ - .*/, '')) +
        (revOf(job) ? ' <b class="pt-rev">' + revLabel(revOf(job)) + '</b>' : '') + '</h1><span>' + esc([quoteRef(job), job.customer, docAddress(job), job.date].filter(Boolean).join('  \u00b7  ')) + '</span></div></div>';
@@ -5914,6 +6361,7 @@ function renderReview(){
       reviewSelect('docType', job.docType, 'data-rvjob="docType"') + '</div>' +
     H.map(([k, v]) => '<div><span>' + k + '</span><b>' + esc(v || '') + '</b></div>').join('') +
     '</div>';
+  if(prices) h += statusCardBox(job);       // 3.00
   const warn = plain(cv('H1'));
   if(warn && prices) h += '<p class="warn">' + esc(warn) + '</p>';
   if(lines.length > PAGE_ROWS.length)
@@ -5948,16 +6396,16 @@ function renderReview(){
     const cell = (c, n) => {
       if(c.k === 'size')
         return '<td' + cs(n) + ' class="rv-size rv-' + z.status + '" title="' + esc(z.why.join('. ')) + '">' + cap(c) + '<b>' +
-          SIZE_WORD[z.status] + '</b>' + (z.stock ? '<span>' + esc(z.stock) + '</span>' : '') + '</td>';
+          sizeWord(z) + '</b>' + (z.stock ? '<span>' + esc(z.stock) + '</span>' : '') + '</td>';
       if(c.money && PRICE_EDIT[c.c]){ const v = cv(c.c + row), k = PRICE_EDIT[c.c], t = o.v[k];
         const typed = t !== '' && t != null;
-        return '<td' + cs(n) + ' class="num rv-price' + (typed ? ' rv-typed' : isErr(v) || v === 'S/O' ? ' rv-err' : '') + '">' + cap(c) +
+        return '<td' + cs(n) + ' class="num rv-price' + (typed ? ' rv-typed' : isErr(v) || v === 'S/O' || v === 'N/A' ? ' rv-err' : '') + '">' + cap(c) +
           '<input type="number" inputmode="decimal" step="0.01" min="0" data-rvprice="' + k + '" data-op="' + op.id + '" data-o="' + o.id + '"' +
           ' value="' + (typed ? esc(t) : '') + '" placeholder="' + esc(typeof v === 'number' ? v.toFixed(2) : plain(v)) + '"' +
           ' title="Type a price to use instead of the price list. Clear it to go back.">' +
           '<span class="rv-pp">' + money(v) + '</span></td>'; }
       if(c.money){ const v = cv(c.c + row);
-        return '<td' + cs(n) + ' class="num' + (isErr(v) || v === 'S/O' ? ' rv-err' : '') + '">' + cap(c) + money(v) + '</td>'; }
+        return '<td' + cs(n) + ' class="num' + (isErr(v) || v === 'S/O' || v === 'N/A' ? ' rv-err' : '') + '">' + cap(c) + money(v) + '</td>'; }
       // 2.59: a GDL door has a frame colour and an insert colour where the handle goes, and nothing else of the second line
       if(isGdl(o) && GDL_OFF.indexOf(c.k) >= 0){
         const at = k => 'data-rv="' + k + '" data-op="' + op.id + '" data-o="' + o.id + '"';
@@ -6021,7 +6469,7 @@ function renderReview(){
     const z = lineSize({op, o}, i);
     const ids = ' data-op="' + op.id + '" data-o="' + o.id + '"';
     if(z.status === 'so' || z.status === 'check' || z.confirmed)
-      sizeNotes.push('<li class="rv-' + z.status + '"><b>Opening ' + op.number + ' · ' + SIZE_WORD[z.status] +
+      sizeNotes.push('<li class="rv-' + z.status + '"><b>Opening ' + op.number + ' · ' + sizeWord(z) +
         '</b> ' + esc((o.v.doorStyle || '') + (z.line ? ' (' + z.line + ')' : '')) + ': ' +
         esc(z.why.join('. ')) +
         (z.status === 'check' ? '<span class="rv-conf">Checked with the supplier? ' +
@@ -6044,6 +6492,9 @@ function renderReview(){
     if(narrowGlass(op)) notes.push('Opening ' + op.number + ': glass door under 24" wide. Check with the office.');
     sizeWarnings(op).forEach(x => notes.push('Opening ' + op.number + ': ' + x));
   });
+  if(prices && lines.some((l, i) => i < PAGE_ROWS.length && cv('R' + PAGE_ROWS[i]) === 'N/A'))
+    notes.push('N/A means not available: that door style does not come in that bifold width. ' +
+               'Pick a width or style it comes in. The totals show #VALUE! until then.');
   if(prices && lines.some((l, i) => i < PAGE_ROWS.length && cv('R' + PAGE_ROWS[i]) === 'S/O'))
     notes.push('S/O means special order: the price list in the workbook has no price for that door, ' +
                'or the supplier size check says that size is special order. ' +
@@ -8188,7 +8639,17 @@ document.addEventListener('click', async e => {
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
-  if(d.review !== undefined) return openReview();
+  if(d.review !== undefined){
+    // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
+    const op = job && qtyMissing(job);
+    if(op){
+      state.view = 'job'; document.body.classList.remove('reviewing');
+      state.openOpening = op.id; state.editOption = null; state.scrollTo = op.id;
+      render();
+      return toast('Opening ' + op.number + ': enter the quantity before Review order');
+    }
+    return openReview();
+  }
   if(d.padof){ const o = job && job.openings.find(x => x.id === d.op); if(o) openPad(o, d.padof); return; }
   if(d.doorauto){ const o = job && job.openings.find(x => x.id === d.doorauto);
     if(o){ delete o.doorW; delete o.doorH; if(calc && state.view === 'review') calcJob(job); render(); persistBg(); } return; }
@@ -8301,21 +8762,26 @@ document.addEventListener('click', async e => {
     const op = job.openings.find(x => x.id === d.op), o = op && op.options.find(x => x.id === d.revrm);
     if(!op || !o) return;
     const whole = op.options.length === 1;
+    /* 2.99.16, Andrew 18 Dec ("yes no deleting"): the x on the review deleted a
+       one door opening and renumbered the doors after it, against the rule that
+       door numbers never change. It now does exactly what Remove opening does
+       (2.85): the opening moves to Removed openings with its number and every
+       measurement, and Add back returns it. On an opening with more than one
+       door choice it still takes off only that choice. */
     const ok = await sure({
-      title: 'Remove this door?',
+      title: whole ? 'Remove this opening?' : 'Remove this door choice?',
       what: 'Door ' + op.number + (op.location ? ', ' + op.location : '') +
             (o.v.doorStyle ? ', ' + o.v.doorStyle : o.v.doorType ? ', ' + o.v.doorType : '') + '.',
-      why: whole ? 'Its measurements go too, and the doors after it move up a number.'
-                 : 'The other options on this opening stay.',
-      go: 'Remove the door'
+      why: whole ? 'It moves to Removed openings at the bottom of this job, with its number and every measurement, and can be added back.'
+                 : 'The other door choices on this opening stay.',
+      final: whole ? 'Door numbers never change: the other openings keep theirs.' : 'This cannot be undone.',
+      go: whole ? 'Remove the opening' : 'Remove the door'
     });
     if(!ok) return;
-    if(whole){
-      job.openings = job.openings.filter(x => x.id !== op.id);
-      job.openings.forEach((x, i) => x.number = i + 1);
-    } else op.options = op.options.filter(x => x.id !== o.id);
+    if(whole) removeOpening(job, op);             // 2.85: kept, never deleted, never renumbered
+    else op.options = op.options.filter(x => x.id !== o.id);
     calcJob(job); render(); persistBg();
-    return toast('Door removed');
+    return toast(whole ? 'Opening ' + op.number + ' moved to Removed openings' : 'Door removed');
   }
   if(d.sizeok !== undefined){
     const op = job.openings.find(x => x.id === d.op), o = op && op.options.find(x => x.id === d.o);
@@ -8513,6 +8979,8 @@ document.addEventListener('click', async e => {
     });
     if(!ok) return;
     job.openings.forEach(o2 => o2.options.forEach(o3 => set.forEach(f => { o3.v[f.k] = dv[f.k]; })));
+    // 2.99.15, Andrew 18 Dec: the prices follow the new styles straight away
+    if(calc && state.view === 'review') calcJob(job);
     render(); persistBg();
     return toast('Defaults applied to every door');
   }
@@ -8728,6 +9196,15 @@ document.addEventListener('change', async e => {
     mixSet(job, op, o, d.mix, t.type === 'checkbox' ? t.checked : t.value);
     if(calc && state.view === 'review') calcJob(job);
     render(); return persistBg(); }
+  // 2.99.3: Status Card
+  if(d.sctick !== undefined){
+    job.statusCard = Object.assign(job.statusCard || {}, {on:t.checked, at:new Date().toISOString(), by:(state.me && state.me.name) || ''});
+    if(calc && state.view === 'review') calcJob(job);
+    render(); return persistBg(); }
+  if(d.scf){ job.statusCard = job.statusCard || {on:true}; job.statusCard[d.scf] = t.value.trim();
+    if(calc && state.view === 'review') calcJob(job);
+    render(); return persistBg(); }
+  if(d.scphoto !== undefined){ const f = t.files && t.files[0]; t.value = ''; return scPhoto(job, f); }
   if(d.rv || d.rvjob || d.rvfee || d.rvmat || d.rvprice) return reviewChange(t, d);
   if(d.inhome !== undefined){
     job.inHome = t.checked;
@@ -9284,7 +9761,467 @@ document.addEventListener('click', async e => {
   if(a === 'done'){ await ccamKeep(); ccamState.sheet = null; ccamSheet(); render(); }
 }, true);
 setTimeout(() => { if(ccamOn()) ccamSend(); }, 4000);
+/* ---- 2.99.5 Before And After, Andrew 10 Dec 2026 ----
+   The estimate can carry a Before And After page: an opening's own
+   CompanyCam photo and AI pictures of the same doorway with the door,
+   paint colour and handle on the contract. Three are made each time; the
+   rep ticks the ones to put in the estimate (none ticked = no page) and is
+   responsible for checking them. The pictures are made and kept by the
+   before-after edge function (bucket before-after); the job keeps only
+   which ones and the ticks (job.ba).
+   Andrew tests it first: admins only. To open it to the reps add 'user'
+   and 'sales' here AND set BEFORE_AFTER_ROLES in Supabase. */
+const BA_ROLES = ['admin'];
+const BA_FN = '/functions/v1/before-after';
+const baOn = () => SB && !!state.me && BA_ROLES.indexOf(String(state.me.role || '')) !== -1 && !state.remote;
+const baState = {step:null, photos:null, total:0, noProject:false, pick:null, opId:'', err:'', straighten:true, res:null, ticks:[], links:{}};
+async function baCall(body){
+  const r = await sb(BA_FN, {method:'POST', headers:sbHeaders(true), body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ('Before And After did not work (' + r.status + ')'));
+  return j;
+}
+const baOpening = (job, label) => { const m = /\bOpening\s+(\w+)/i.exec(label || '');
+  return m ? (job.openings || []).find(op => String(op.number) === m[1]) || null : null; };
+/* 2.99.11, Andrew 11 Dec: our own product pictures from grinyer.ca (bigger and
+   cleaner than the order form ones): [door picture file here, a photo of it in a
+   room on grinyer.ca]. Styles not on the website keep the order form picture. */
+const GR_DOORS = {"1 Lite Clear":["gr-1-lite-clear-glass-interior-door.jpg",""],"1 Lite Mirror":["gr-1-lite-mirror-interior-door.jpg",""],"1 Lite Reed":["gr-1-lite-reed-glass-interior-door.jpg",""],"1 Lite Pantry":["gr-1-lite-pantry-glass-interior-door.jpg",""],"1 Lite Laundry":["gr-1-lite-laundry.jpg",""],"10 Lite Clear":["gr-10-lite-clear-glass-interior-door.jpg","6a2fb4_c8935b7f7d4a4b34aa7b2795176f9865~mv2.jpg"],"3 Lite Privacy":["gr-3-lite-privacy-glass-interior-door.jpg","6a2fb4_97c8db2a7792433ba416b7da683941ca~mv2.jpg"],"Plantation Louver":["gr-plantation-louver-interior-door.jpg","6a2fb4_fe6bfb90cbb54563a86a7c12a798ef67~mv2.jpg"],"Lincoln Park":["gr-lincoln-park-beveled-interior-door.jpg","6a2fb4_33af9df906d94c3a9bb9840fc0a4aaef~mv2.jpg"],"Logan":["gr-logan-beveled-shaker-interior-door.jpg","6a2fb4_3bf014238a6c41c5b609d75c09ca1df9~mv2.jpg"],"Winslow":["gr-winslow-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Berkley":["gr-berkley-modern-interior-door.jpg","6a2fb4_df5ce147f602422c946ec1c010a1bdb2~mv2.jpg"],"Livingston":["gr-livingston-modern-interior-door.jpg","6a2fb4_3524b58416b148ddadae9aba9bd7b422~mv2.jpg"],"1 Panel True Shaker":["gr-1-panel-shaker-interior-door.jpg","6a2fb4_2d6e948a611d4ec3a64e8095a0fafc52~mv2.jpg"],"2 Panel True Shaker":["gr-2-panel-flat-shaker-interior-door.jpg","6a2fb4_31b6ea3a6b754807825b1d39564d6c4c~mv2.jpg"],"3 Panel Equal Shaker":["gr-3-panel-equal-shaker-interior-door.jpg","6a2fb4_b8c2bef41eab4fb1aa743f37d2f6a0e0~mv2.jpg"],"5 Panel True Shaker":["gr-5-panel-equal-shaker-interior-door.jpg",""],"2 Panel Roman Smooth":["gr-2-panel-roman-raised-interior-door.jpg","6a2fb4_1c0afaaa25b843b9bf8caf8f95b1f295~mv2.jpg"],"Flush":["gr-flush-white-interior-door.jpg","6a2fb4_dca6165125fb4c2696951398a750323c~mv2.jpg"],"Columbia":["gr-columbia-raised-interior-door.jpg","6a2fb4_4d1bd774a6d149c3a522b817ca2d352d~mv2.jpg"],"Bonneville":["gr-bonneville-raised-interior-door.jpg","6a2fb4_f48106dbec364fa7bf1a56fbefd7b5d8~mv2.jpg"],"Kingston":["gr-kingston-raised-interior-door.jpg","6a2fb4_8ea50c5432aa4ed29bf99fe029caf187~mv2.jpg"],"Rosario":["gr-rosario-raised-interior-door.jpg","6a2fb4_1c0afaaa25b843b9bf8caf8f95b1f295~mv2.jpg"],"Lopez":["gr-lopez-raised-interior-door.jpg",""],"MontLake":["gr-montlake-modern-interior-door.jpg",""],"Mercer":["gr-mercer-beveled-interior-door.jpg","6a2fb4_72d536d99fb148159f8b831587de8521~mv2.jpg"],"Whitman":["gr-whitman-beveled-interior-door.jpg",""],"Aberdeen":["gr-aberdeen-beveled-interior-door.jpg",""],"Yarrow":["gr-yarrow-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Winthrop":["gr-winthrop-beveled-interior-door.jpg",""],"Benton":["gr-benton-raised-interior-door.jpg",""],"Alki":["gr-alki-modern-interior-door.jpg",""],"Robson":["gr-robson-modern-interior-door.jpg","6a2fb4_5515c6ece593421198be19fbe6595955~mv2.jpg"],"Van Air Ventilated":["gr-vanair-ventilated-interior-door.jpg",""],"Laurelhurst":["gr-laurelhurst-modern-interior-door.jpg",""],"Ballard":["gr-ballard-modern-interior-door.jpg",""],"Fairview":["gr-fairview-modern-interior-door.jpg",""],"Granville":["gr-granville-modern-interior-door.jpg",""],"Ravenna":["gr-ravenna-modern-interior-door.jpg",""],"Cheyenne":["gr-cheyenne-raised-interior-door.jpg","6a2fb4_b43a641d622343399ceda78dd6359268~mv2.jpg"],"1 Lite Mirror Double Sided":["gr-1-lite-double-sided-mirror-interior-door.jpg",""],"4 Panel True Shaker":["gr-4-panel-shaker-interior-door.jpg","6a2fb4_5e118783ebbb4dfaadbdf1fadd60450c~mv2.jpg"],"3 Lite Clear":["gr-3-lite-clear-glass-interior-door.jpg","6a2fb4_32784ab4798f454b9c1922aaee9c0e25~mv2.jpg"],"4 Lite Clear":["gr-4-lite-clear-glass-interior-door.jpg",""],"15 Lite Clear":["gr-15-lite-clear-glass-interior-door.jpg","6a2fb4_debb32df573645039907c9cb934fc33c~mv2.jpg"],"Monroe Smooth":["gr-monroe-beveled-interior-door.jpg",""],"Birkdale Smooth":["gr-birkdale-beveled-interior-door.jpg","6a2fb4_98dcee2f7e79472aa25146882051dacc~mv2.jpg"],"Rockport Smooth":["gr-rockport-raised-interior-door.jpg",""],"Santa Fe Smooth":["gr-santa-fe-raised-interior-door.jpg",""],"Colonist Textured":["gr-colonist-raised-interior-door.jpg","6a2fb4_f48106dbec364fa7bf1a56fbefd7b5d8~mv2.jpg"],"Carrara Smooth":["gr-carrara-raised-interior-door.jpg","6a2fb4_8ea50c5432aa4ed29bf99fe029caf187~mv2.jpg"],"Conmore Smooth":["gr-conmore-beveled-interior-door.jpg",""],"Craftsman III Smooth":["gr-craftsman-iii-beveled-interior-door.jpg","6a2fb4_4e97ade1a2cd42c184bf7890f9213b1d~mv2.jpg"],"Madison Smooth":["gr-madison-beveled-interior-door.jpg","6a2fb4_72d536d99fb148159f8b831587de8521~mv2.jpg"]};
+/* what the opening will get: the included option with a door style */
+function baDoor(op){
+  const o = op && op.options.find(x => x.include && x.v.doorStyle);
+  if(!o) return null;
+  const v = o.v, style = isMix(op, o) && v.mix[0] && v.mix[0].style ? v.mix[0].style : v.doorStyle;
+  const hp = HANDLE_PHOTOS[v.handleStyle], ph = hp && hp.f[v.hwColour], h = handleInfo(v.handleStyle);
+  const off = HANDLE_TYPES_OFF.includes(v.handleType || '') || isGdl(o);
+  const door = {style:styleName(style), family:styleFam(style), doorType:v.doorType || '', colour:v.paintColour || 'STD White',
+    frame:v.frameColour || '', insert:v.insertColour || '', handleType:v.handleType || '',
+    handle:!off && h ? h.name : '', handleKind:!off && hp ? hp.k + (h.rose && h.rose !== 'Standard' ? ' with the ' + h.rose + ' rose' : '') : '',
+    finish:!off ? (ph && ph[2]) || v.hwColour || '' : '',
+    /* 2.99.8: the handle spelled out for the AI, and the rose picture when the handle photo shows another rose */
+    lever:!off && hp ? hp.k === 'lever' : false,
+    rose:!off && h ? (h.rose === 'Standard' ? (h.name === 'Georgian' ? 'Georgian' : 'Plymouth') : h.rose) : '',
+    roseOther:!off && !!(ph && ph[1])};
+  const refs = {style:(GR_DOORS[style] || [])[0] || DOOR_PHOTOS[style] || '', life:(GR_DOORS[style] || [])[1] || '', handle:!off && ph ? ph[0] + '.jpg' : '',
+    rose:!off && ph && ph[1] && h ? rosePhotoOf(h, ph[2] || v.hwColour) : ''};
+  const words = [door.style, isGdl(o) ? [door.frame && 'Frame ' + door.frame, door.insert && 'Insert ' + door.insert].filter(Boolean).join(', ') : door.colour,
+    door.handle ? door.handle + ' ' + (hp ? hp.k : 'handle') + (h.rose !== 'Standard' ? ', ' + h.rose + ' Rose' : '') + ', ' + door.finish : ''].filter(Boolean).join('  |  ');
+  return {o, door, refs, words, styleFile:refs.style, handleFile:refs.handle};
+}
+const baTicked = job => job && job.ba ? (job.ba.afters || []).filter(a => a.on) : [];
+/* the door, colour or handle on that opening changed after the pictures were made */
+const baStale = job => { if(!job || !job.ba) return false;
+  const op = (job.openings || []).find(o => o.id === job.ba.op), d = baDoor(op);
+  return !d || d.words !== job.ba.words; };
+/* 2.99.6: the opening for the picked photo: its name, or the one the rep picks */
+const baDoorOps = job => (job.openings || []).filter(op => baDoor(op));
+const baPickOp = job => { const p = baState.pick; if(!p) return null;
+  return (baState.opId && (job.openings || []).find(op => op.id === baState.opId)) || baOpening(job, p.label); };
+function baCard(job){
+  if(!baOn() || !job) return '';
+  const b = job.ba, n = baTicked(job).length;
+  return '<div class="card ba-card"><div class="card-body" style="border-top:0;padding-top:10px">' +
+    '<div class="ccam-head"><b>Before And After</b><span>' + esc(b && baStale(job)
+      ? 'The door, colour or handle on ' + b.label + ' changed after the pictures were made, so they are left out. Make new pictures.'
+      : b
+      ? (n ? n + ' of ' + b.afters.length + ' pictures go in the estimate' : 'None ticked, so the estimate has no Before And After page') + ' (' + b.label + ')'
+      : 'Pick an opening photo from CompanyCam and make three after pictures for the estimate') + '</span></div>' +
+    '<div class="ccam-row"><button type="button" class="btn" data-ba="start">' + (b ? 'Make new pictures' : 'Make Before And After') + '</button>' +
+    (b ? '<button type="button" class="btn btn-primary" data-ba="view" data-bav="1">View pictures</button>' : '') + '</div>' +
+    baStrip(job) + '</div></div>';
+}
+/* 2.99.7, Andrew 11 Dec: the pictures on screen in the review card, not only in the sheet */
+const baPics = job => job.ba ? [{path:job.ba.before, name:'Before' + (job.ba.straightened ? ' (straightened)' : '')}]
+  .concat(job.ba.afters.map((a, i) => ({path:a.path, name:'After ' + (i + 1), i}))) : [];
+let baLoading = '';
+function baStrip(job){
+  const pics = baPics(job), L = baState.links;
+  if(!pics.length) return '';
+  if(pics.some(p => !L[p.path])){
+    if(baLoading !== job.ba.before){ baLoading = job.ba.before;
+      baLinks(job, pics.map(p => p.path)).then(() => render()).catch(() => { baLoading = ''; }); }
+    return '<p class="sure-why" style="margin:8px 0 0">Loading the pictures...</p>';
+  }
+  return '<div class="ba-strip">' + pics.map((p, k) => '<figure><button type="button" data-ba="view" data-bav="' + k + '"><img src="' + esc(L[p.path]) + '" alt=""></button>' +
+    '<figcaption>' + (p.i == null ? esc(p.name) : '<label class="ba-tick" style="font-size:13px"><input type="checkbox" data-batick="' + p.i + '"' +
+    (job.ba.afters[p.i].on ? ' checked' : '') + '> ' + esc(p.name) + ' in estimate</label>') + '</figcaption></figure>').join('') + '</div>';
+}
+/* full screen, one picture at a time, with the tick */
+function baView(){
+  const job = state.job, pics = job ? baPics(job) : [], k = baState.view;
+  let el = document.getElementById('ba-view');
+  if(k == null || !pics[k]){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-view'; document.body.appendChild(el); }
+  const p = pics[k];
+  el.innerHTML = '<div style="font-weight:600">' + esc(p.name) + '  |  ' + esc(job.ba.label) + '</div>' +
+    '<img src="' + esc(baState.links[p.path] || '') + '" alt="">' +
+    '<div class="ba-vrow"><button class="btn" data-ba="vprev"' + (k ? '' : ' disabled') + '>Previous</button>' +
+    (p.i == null ? '' : '<label class="ba-tick"><input type="checkbox" data-batick="' + p.i + '"' + (job.ba.afters[p.i].on ? ' checked' : '') + '> Put in the estimate</label>') +
+    '<button class="btn" data-ba="vnext"' + (k < pics.length - 1 ? '' : ' disabled') + '>Next</button>' +
+    '<button class="btn btn-primary" data-ba="vclose">Close</button></div>';
+}
+function baSheet(){
+  const s = baState, job = state.job;
+  let el = document.getElementById('ba-sheet');
+  if(!s.step || !job){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'ba-sheet'; el.className = 'sure'; document.body.appendChild(el); }
+  let b = '';
+  if(s.step === 'loading') b = '<p class="sure-what">Getting the door photos from CompanyCam...</p>';
+  if(s.step === 'photos'){
+    const list = s.photos || [];
+    /* 2.99.6, Andrew 11 Dec: every CompanyCam photo of the job shows, and a photo can be taken or picked on the phone */
+    b = '<div class="sure-row" style="justify-content:flex-start;margin:0 0 10px"><button type="button" class="btn btn-primary" data-ba="upload">Take or upload a photo</button></div>' +
+      (list.length ? '<p class="sure-why">Or tap a CompanyCam photo of the opening. A straight on photo of the whole doorway works best.</p><div class="ba-grid">' +
+      list.map((p, i) => { const op = baOpening(job, p.label), d = baDoor(op);
+        return '<button type="button" class="ba-ph" data-ba="pick" data-bai="' + i + '">' +
+          '<img src="' + esc(p.thumb) + '" alt="" loading="lazy"><span>' + esc(p.label || 'No name') + (op && !d ? ' (no door chosen)' : '') + '</span></button>'; }).join('') + '</div>'
+      : '<p class="sure-what">' + (s.noProject ? 'This job has no CompanyCam project yet.' : 'CompanyCam has no photos for this job yet.') +
+        ' Tap Take or upload a photo to use a photo from this phone.</p>');
+  }
+  if(s.step === 'confirm'){
+    const p = s.pick, op = baPickOp(job), d = baDoor(op), ops = baDoorOps(job);
+    b = '<img class="ccam-shot" src="' + esc(p.web || p.thumb) + '" alt="">' +
+      (p.label && !s.opId && d ? '' : '<label class="ba-tick" style="display:block">Which opening is this?<br><select data-baop="1" style="width:100%;margin-top:4px">' +
+        '<option value="">Pick the opening</option>' + ops.map(o => '<option value="' + esc(o.id) + '"' + (op && op.id === o.id ? ' selected' : '') + '>' +
+        esc(ccamLabel.door(o)) + '</option>').join('') + '</select></label>') +
+      (op && !d ? '<p class="sure-final">No door is chosen on ' + esc(ccamLabel.door(op)) + ' yet. Pick the door first, or pick another opening.</p>' : '') +
+      '<p class="sure-what"><b>' + esc(op ? ccamLabel.door(op) : (p.label || 'Your photo')) + '</b><br>' + esc(d ? d.words : '') + '</p>' +
+      '<p class="sure-why">Makes three after pictures. It takes about a minute and costs well under a dollar.</p>';
+  }
+  if(s.step === 'busy') b = '<p class="sure-what">Making the pictures. This takes about a minute, keep this screen open.</p>';
+  if(s.step === 'review'){
+    const r = job.ba, L = s.links;
+    b = '<div class="ba-grid ba-big"><figure><img src="' + esc(L[r.before] || '') + '" alt=""><figcaption>Before' + (r.straightened ? ' (straightened)' : '') + '</figcaption></figure>' +
+      r.afters.map((a, i) => '<figure><img src="' + esc(L[a.path] || '') + '" alt=""><figcaption><label class="ba-tick"><input type="checkbox" data-batick="' + i + '"' +
+        (a.on ? ' checked' : '') + '> After ' + (i + 1) + (r.exact ? (i ? ' (touched up by AI)' : ' (exact door and handle)') : '') + ': put in the estimate</label></figcaption></figure>').join('') + '</div>' +
+      /* Andrew 10 Dec: the rep is responsible for what goes out */
+      '<p class="ba-warn">You are responsible for checking these pictures before the estimate goes out. Only tick a picture that looks right and shows what the customer chose. Never send one that looks wrong, odd or fake. If none look good, tick none and the estimate goes without them.</p>' +
+      (r.note ? '<p class="sure-why">' + esc(r.note) + '</p>' : '');
+  }
+  el.innerHTML = '<div class="sure-card ba-card-w"><div class="sure-h">Before And After</div><div class="sure-b">' + b +
+    (s.err ? '<p class="sure-final">' + esc(s.err) + '</p>' : '') +
+    '<div class="sure-row">' +
+      (s.step === 'confirm' ? '<button class="btn" data-ba="back">Back</button><button class="btn btn-primary" data-ba="make"' + (baDoor(baPickOp(job)) ? '' : ' disabled') + '>Make 3 pictures</button>' :
+       s.step === 'review' ? '<button class="btn" data-ba="start">Make new ones</button><button class="btn btn-primary" data-ba="done">Done</button>' :
+       s.step === 'busy' ? '' : '<button class="btn" data-ba="close">Close</button>') +
+    '</div></div></div>';
+}
+async function baLinks(job, paths){
+  const need = paths.filter(p => p && !baState.links[p]);
+  if(need.length){ const j = await baCall({action:'links', job:job.id, paths:need}); Object.assign(baState.links, j.links || {}); }
+  return baState.links;
+}
+async function baStart(job){
+  if(!job.id) return toast('Save the job first');
+  baState.err = ''; baState.step = 'loading'; baSheet();
+  try{ await persist(); const j = await baCall({action:'photos', job:job.id});
+    baState.photos = j.photos || []; baState.total = j.total || 0; baState.noProject = !!j.noProject; baState.step = 'photos'; }
+  catch(err){ baState.step = 'photos'; baState.photos = []; baState.err = err.message; }
+  baSheet();
+}
+/* ---- 2.99.9, Andrew 11 Dec: the EXACT after, made by the app ----
+   The AI kept drawing the wrong panel pattern and handle, and the reps must not
+   do anything extra. So: the AI only finds the four corners of the doors (the
+   corners action), the app straightens the photo on those corners (like the
+   samples Andrew liked), puts in the real door picture, painted the contract
+   colour, with the astragal in the new colour on a pair, and the real handle
+   picture at 36 inches on the latch edge. The room's light is kept, never the
+   old doors' colour. That picture is After 1 and is always the chosen door and
+   handle. The AI only touches up light and shadow for After 2 and 3. */
+const BA_PAINT = {'STD White':[247,247,244], 'Extra White':[249,249,247], 'Pure White':[246,245,239], 'Alabaster':[238,234,223],
+  'Pearly White':[239,236,227], 'Chantilly Lace':[245,245,240], 'Decorators White':[236,238,236], 'Expresso':[64,48,40]};
+const baCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const baJpeg = (c, q) => new Promise(ok => c.toBlob(b => ok(b), 'image/jpeg', q || 0.9)).then(ccamB64);
+const baPicture = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('a picture could not be loaded')); i.src = src; });
+async function baPhotoCanvas(blob){              // the photo the right way up, at most 1600 across
+  let src, w, h;
+  try{ src = await createImageBitmap(blob, {imageOrientation:'from-image'}); w = src.width; h = src.height; }
+  catch(e){ src = await baPicture(URL.createObjectURL(blob)); w = src.naturalWidth; h = src.naturalHeight; }
+  const k = Math.min(1, 1600 / Math.max(w, h)), c = baCanvas(w * k, h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); if(src.close) src.close();
+  return c;
+}
+/* (x, y) on one set of 4 points to the other set */
+function baHomog(from, to){
+  const A = [], b = [];
+  for(let i = 0; i < 4; i++){ const [x, y] = from[i], [X, Y] = to[i];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); b.push(X); A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); b.push(Y); }
+  for(let c = 0; c < 8; c++){
+    let p = c; for(let r = c + 1; r < 8; r++) if(Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    if(Math.abs(A[c][c]) < 1e-9) return null;
+    for(let r = 0; r < 8; r++) if(r !== c){ const f = A[r][c] / A[c][c]; for(let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  const h = b.map((v, i) => v / A[i][i]);
+  return (x, y) => { const w = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; };
+}
+/* the finder's answer as 4 corners in pixels (top left, top right, bottom right, bottom left), or null if it makes no sense */
+function baQuad(f, W, H){
+  if(!f || f.found === false) return null;
+  const pts = ['tl', 'tr', 'br', 'bl'].map(k => Array.isArray(f[k]) && f[k].length >= 2 ? [Number(f[k][0]) / 1000 * W, Number(f[k][1]) / 1000 * H] : null);
+  if(pts.some(p => !p || !isFinite(p[0]) || !isFinite(p[1]))) return null;
+  // put them in order whatever order they came in
+  const byY = pts.slice().sort((a, b) => a[1] - b[1]), top = byY.slice(0, 2).sort((a, b) => a[0] - b[0]), bot = byY.slice(2).sort((a, b) => a[0] - b[0]);
+  const q = [top[0], top[1], bot[1], bot[0]];
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2;
+  let area = 0; for(let i = 0; i < 4; i++){ const a = q[i], b = q[(i + 1) % 4]; area += a[0] * b[1] - b[0] * a[1]; }
+  area = Math.abs(area) / 2;
+  if(area < W * H * 0.02 || h < w * 0.7 || h > w * 6 || w < 30) return null;     // a door opening is taller than it is wide
+  return q;
+}
+/* straighten the photo so the door corners make an upright rectangle; trim the edges that come out empty */
+function baStraighten(photo, q){
+  const W = photo.width, H = photo.height, len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const w = (len(q[0], q[1]) + len(q[3], q[2])) / 2, h = (len(q[0], q[3]) + len(q[1], q[2])) / 2;
+  const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+  const R = {x:cx - w / 2, y:cy - h / 2, w, h};
+  const inv = baHomog([[R.x, R.y], [R.x + w, R.y], [R.x + w, R.y + h], [R.x, R.y + h]], q);
+  if(!inv) return null;
+  const src = photo.getContext('2d').getImageData(0, 0, W, H).data;
+  const out = new ImageData(W, H), o = out.data, ok = new Uint8Array(W * H);
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+    const [sx, sy] = inv(x + 0.5, y + 0.5), fx = sx - 0.5, fy = sy - 0.5;
+    if(fx < 0 || fy < 0 || fx > W - 1 || fy > H - 1) continue;
+    const x0 = fx | 0, y0 = fy | 0, x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
+    const i00 = (y0 * W + x0) * 4, i10 = (y0 * W + x1) * 4, i01 = (y1 * W + x0) * 4, i11 = (y1 * W + x1) * 4, j = (y * W + x) * 4;
+    for(let c = 0; c < 3; c++) o[j + c] = (src[i00 + c] * (1 - ax) + src[i10 + c] * ax) * (1 - ay) + (src[i01 + c] * (1 - ax) + src[i11 + c] * ax) * ay;
+    o[j + 3] = 255; ok[y * W + x] = 1;
+  }
+  // grow a box from the door out to the edges, as far as the picture is whole
+  let L = Math.max(0, Math.ceil(R.x)), T = Math.max(0, Math.ceil(R.y)), Rt = Math.min(W - 1, Math.floor(R.x + w)), B = Math.min(H - 1, Math.floor(R.y + h));
+  const col = (x, t, b) => { for(let y = t; y <= b; y++) if(!ok[y * W + x]) return false; return true; };
+  const row = (y, l, r) => { for(let x = l; x <= r; x++) if(!ok[y * W + x]) return false; return true; };
+  for(let grew = true; grew;){ grew = false;
+    if(L > 0 && col(L - 1, T, B)){ L--; grew = true; } if(Rt < W - 1 && col(Rt + 1, T, B)){ Rt++; grew = true; }
+    if(T > 0 && row(T - 1, L, Rt)){ T--; grew = true; } if(B < H - 1 && row(B + 1, L, Rt)){ B++; grew = true; } }
+  const full = baCanvas(W, H); full.getContext('2d').putImageData(out, 0, 0);
+  const c = baCanvas(Rt - L + 1, B - T + 1); c.getContext('2d').drawImage(full, -L, -T);
+  return {canvas:c, door:{x:R.x - L, y:R.y - T, w, h}};
+}
+/* a product picture without its background: the door (trimmed to its edges) or the handle (cut out) */
+function baTrim(img){
+  const c = baCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const W = c.width, H = c.height, d = g.getImageData(0, 0, W, H).data;
+  const bg = [0, 1, 2].map(k => (d[k] + d[(W - 1) * 4 + k] + d[((H - 1) * W) * 4 + k] + d[((H - 1) * W + W - 1) * 4 + k]) / 4);
+  let l = W, r = -1, t = H, b = -1;
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){ const i = (y * W + x) * 4;
+    if(Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 24){ if(x < l) l = x; if(x > r) r = x; if(y < t) t = y; if(y > b) b = y; } }
+  if(r < l || b < t) return c;
+  const o = baCanvas(r - l + 1, b - t + 1); o.getContext('2d').drawImage(c, -l, -t); return o;
+}
+function baCutout(img){
+  const c = baCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const W = c.width, H = c.height, id = g.getImageData(0, 0, W, H), d = id.data, seen = new Uint8Array(W * H), st = [];
+  const light = i => Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) > 232;
+  for(let x = 0; x < W; x++){ st.push(x, (H - 1) * W + x); } for(let y = 0; y < H; y++){ st.push(y * W, y * W + W - 1); }
+  while(st.length){ const i = st.pop(); if(seen[i] || !light(i)) continue; seen[i] = 1; d[i * 4 + 3] = 0;
+    const x = i % W, y = (i / W) | 0; if(x > 0) st.push(i - 1); if(x < W - 1) st.push(i + 1); if(y > 0) st.push(i - W); if(y < H - 1) st.push(i + W); }
+  // soften the edge a little
+  for(let i = 0; i < W * H; i++) if(!seen[i]){ const x = i % W, y = (i / W) | 0;
+    if((x > 0 && seen[i - 1]) || (x < W - 1 && seen[i + 1]) || (y > 0 && seen[i - W]) || (y < H - 1 && seen[i + W])) d[i * 4 + 3] = 150; }
+  g.putImageData(id, 0, 0);
+  let l = W, r = -1, t = H, b = -1, cols = new Float32Array(W);
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++) if(!seen[y * W + x]){ cols[x]++; if(x < l) l = x; if(x > r) r = x; if(y < t) t = y; if(y > b) b = y; }
+  if(r < l) return null;
+  const o = baCanvas(r - l + 1, b - t + 1); o.getContext('2d').drawImage(c, -l, -t);
+  // where the rose is: the tallest part. A lever reaches out from it.
+  let best = l; for(let x = l; x <= r; x++) if(cols[x] > cols[best]) best = x;
+  let s = 0, n = 0; for(let x = l; x <= r; x++) if(cols[x] >= cols[best] * 0.85){ s += x; n++; }
+  const roseX = (n ? s / n : best) - l;
+  return {canvas:o, roseX, roseRight:roseX > o.width / 2};
+}
+/* the new door, in the contract colour, into the straightened photo */
+async function baCompose(st, d, op, found){
+  const c = baCanvas(st.canvas.width, st.canvas.height), g = c.getContext('2d'); g.drawImage(st.canvas, 0, 0);
+  const D = st.door, dx = Math.round(D.x), dy = Math.round(D.y), dw = Math.round(D.w), dh = Math.round(D.h);
+  const t = d.door.doorType || '', style = d.door.style || '';
+  const pair = /double/i.test(t), bifold = /bifold/i.test(t), slide = /bypass|barn|pocket/i.test(t);
+  const gdl = /GDL/i.test(d.door.family || '') || /^GDL/i.test(t), glassy = /lite|glass|mirror|glissade|louver|ventilated/i.test(style);
+  const leaves = bifold ? (pair ? 4 : 2) : pair || /bypass/i.test(t) ? 2 : 1;
+  const slabH = (() => { const P = doorPlan(op), b = P && parseFloat(P.blankH); if(b > 60) return b;
+    const h = parseFloat(op.openH || op.height); return h > 60 ? h - 1 : 80; })();
+  const ppi = dh / slabH;
+  // the room's light on the old doors, very soft, so the old panels never show through
+  const GX = 4, GY = 8, src = g.getImageData(dx, dy, dw, dh).data, cell = [];
+  for(let j = 0; j < GY; j++) for(let i = 0; i < GX; i++){ let s = 0, n = 0;
+    for(let y = Math.floor(j * dh / GY); y < Math.floor((j + 1) * dh / GY); y += 3) for(let x = Math.floor(i * dw / GX); x < Math.floor((i + 1) * dw / GX); x += 3){
+      const k = (y * dw + x) * 4; s += 0.3 * src[k] + 0.59 * src[k + 1] + 0.11 * src[k + 2]; n++; }
+    cell.push(n ? s / n : 200); }
+  const top = Math.max(...cell), expo = Math.max(0.9, Math.min(1.03, top / 205));     // crisp white, only the room's light (Andrew 10 Dec)
+  const light = (x, y) => { const fx = Math.max(0, Math.min(GX - 1.001, x / dw * GX - 0.5)), fy = Math.max(0, Math.min(GY - 1.001, y / dh * GY - 0.5));
+    const i = fx | 0, j = fy | 0, ax = fx - i, ay = fy - j, v = (a, b) => cell[b * GX + a];
+    const m = (v(i, j) * (1 - ax) + v(i + 1, j) * ax) * (1 - ay) + (v(i, j + 1) * (1 - ax) + v(i + 1, j + 1) * ax) * ay;
+    return expo * Math.max(0.72, Math.min(1, 0.2 + 0.8 * m / top)); };
+  // the door face: the real door picture on each leaf
+  const face = baCanvas(dw, dh), fg = face.getContext('2d'); fg.imageSmoothingQuality = 'high';
+  const ref = d.refs.style ? baTrim(await baPicture(d.refs.style)) : null;
+  const astW = pair && !slide && !bifold ? Math.max(2, Math.round(1.25 * ppi)) : 0, gap = Math.max(1, Math.round(0.12 * ppi));
+  const lw = (dw - astW) / leaves;
+  for(let k = 0; k < leaves; k++){
+    const x0 = Math.round(k * lw + (k >= leaves / 2 && astW ? astW : 0)), x1 = Math.round((k + 1) * lw + (k + 1 > leaves / 2 && astW ? astW : 0));
+    // on a pair the right hand leaves are the mirror of the left, as a real pair is hung
+    if(ref && leaves > 1 && k >= leaves / 2){ fg.save(); fg.translate(x1, 0); fg.scale(-1, 1); fg.drawImage(ref, 0, 0, x1 - x0, dh); fg.restore(); }
+    else if(ref) fg.drawImage(ref, x0, 0, x1 - x0, dh); else { fg.fillStyle = '#e8e8e8'; fg.fillRect(x0, 0, x1 - x0, dh); }
+  }
+  const fd = fg.getImageData(0, 0, dw, dh), p = fd.data;
+  const lums = []; for(let i = 0; i < p.length; i += 4 * 37) lums.push(0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]);
+  lums.sort((a, b) => a - b); const white = Math.max(60, lums[Math.floor(lums.length * 0.9)] || 230);
+  const paint = BA_PAINT[d.door.colour] || BA_PAINT['STD White'], recolour = !gdl && !glassy;
+  for(let y = 0; y < dh; y++) for(let x = 0; x < dw; x++){
+    const i = (y * dw + x) * 4, f = light(x, y), L = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+    for(let ch = 0; ch < 3; ch++){
+      const v = recolour ? paint[ch] * Math.max(0, Math.min(1.03, 1 - 1.4 * (1 - L / white))) : p[i + ch] * Math.min(1.15, 236 / white);
+      p[i + ch] = Math.max(0, Math.min(255, v * f));
+    }
+  }
+  fg.putImageData(fd, 0, 0);
+  // the astragal is part of the new doors, in the new colour (Andrew 10 Dec)
+  if(astW){ const ax = Math.round((dw - astW) / 2), f = light(dw / 2, dh / 2), pc = recolour ? paint : [236, 236, 236];
+    fg.fillStyle = 'rgb(' + pc.map(v => Math.round(v * f * 0.985)).join(',') + ')'; fg.fillRect(ax, 0, astW, dh);
+    fg.fillStyle = 'rgba(0,0,0,.10)'; fg.fillRect(ax, 0, 1, dh); fg.fillRect(ax + astW - 1, 0, 1, dh); }
+  // the thin gaps between leaves
+  fg.fillStyle = 'rgba(0,0,0,.28)';
+  for(let k = 1; k < leaves; k++){ if(astW && k === leaves / 2) continue; fg.fillRect(Math.round(k * lw + (k > leaves / 2 && astW ? astW : 0)) - (gap >> 1), 0, gap, dh); }
+  // a soft shadow along the top and the edges, where the door sits in the frame
+  const sh = fg.createLinearGradient(0, 0, 0, 0.9 * ppi); sh.addColorStop(0, 'rgba(0,0,0,.16)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  fg.fillStyle = sh; fg.fillRect(0, 0, dw, 0.9 * ppi);
+  fg.fillStyle = 'rgba(0,0,0,.12)'; fg.fillRect(0, 0, Math.max(1, gap), dh); fg.fillRect(dw - Math.max(1, gap), 0, Math.max(1, gap), dh);
+  // the handle: the real handle picture, about 2.6 inches tall, 36 inches up, 2 3/8 inches in from the latch edge
+  if(d.refs.handle && d.door.handle && !slide && !bifold){
+    const hd = baCutout(await baPicture(d.refs.handle));
+    if(hd){
+      const hh = 3 * ppi, k = hh / hd.canvas.height, hw = hd.canvas.width * k, cy = dh - 36 * ppi, back = 2.375 * ppi;
+      const put = (roseCX, pointRight) => {
+        const flip = d.door.lever && pointRight === hd.roseRight;     // a lever points away from the latch edge
+        const rx = flip ? hd.canvas.width - hd.roseX : hd.roseX;
+        fg.save(); fg.translate(Math.round(roseCX - rx * k), Math.round(cy - hh / 2));
+        if(flip){ fg.translate(hw, 0); fg.scale(-1, 1); }
+        fg.shadowColor = 'rgba(0,0,0,.25)'; fg.shadowBlur = 0.4 * ppi; fg.shadowOffsetX = 0.15 * ppi; fg.shadowOffsetY = 0.2 * ppi;
+        fg.drawImage(hd.canvas, 0, 0, hw, hh); fg.restore(); };
+      if(pair){ const mid = dw / 2; put(mid - astW / 2 - back, false); put(mid + astW / 2 + back, true); }
+      else {
+        // the latch side: where the old handle is in the photo, else from the swing direction, else the right
+        let latchRight = op.swingDir ? !/^L/.test(op.swingDir) : true;     // hinges left = latch right
+        const hs = found && Array.isArray(found.handles) ? found.handles.filter(h => Array.isArray(h) && h.length >= 2) : [];
+        if(hs.length){ const tl = found.tl, tr = found.tr; if(Array.isArray(tl) && Array.isArray(tr)){ const mx = (Number(tl[0]) + Number(tr[0])) / 2;
+          latchRight = hs.reduce((s, h) => s + Number(h[0]), 0) / hs.length > mx; } }
+        put(latchRight ? dw - back : back, !latchRight);
+      }
+    }
+  }
+  // make it sit in the photo: a shadow at the floor, the photo's own grain and softness
+  const fl = fg.createLinearGradient(0, dh - 1.2 * ppi, 0, dh); fl.addColorStop(0, 'rgba(0,0,0,0)'); fl.addColorStop(1, 'rgba(0,0,0,.18)');
+  fg.fillStyle = fl; fg.fillRect(0, dh - 1.2 * ppi, dw, 1.2 * ppi);
+  const dif = []; for(let y = 2; y < dh - 2; y += 7) for(let x = 2; x < dw - 3; x += 7){ const k = (y * dw + x) * 4; dif.push(Math.abs(src[k + 1] - src[k + 5])); }
+  dif.sort((a, b) => a - b);
+  const sigma = Math.max(1.2, Math.min(5, (dif[Math.floor(dif.length / 2)] || 2) * 1.1));
+  const gd = fg.getImageData(0, 0, dw, dh), q = gd.data;
+  for(let i = 0; i < q.length; i += 4){ const n = (Math.random() + Math.random() + Math.random() - 1.5) * sigma * 1.6;
+    q[i] = Math.max(0, Math.min(255, q[i] + n)); q[i + 1] = Math.max(0, Math.min(255, q[i + 1] + n)); q[i + 2] = Math.max(0, Math.min(255, q[i + 2] + n * 1.1)); }
+  fg.putImageData(gd, 0, 0);
+  g.save(); g.filter = 'blur(' + Math.max(0.3, Math.min(1.2, c.width / 1600)).toFixed(2) + 'px)'; g.drawImage(face, dx, dy); g.restore();
+  return c;
+}
+/* photo -> finder -> straightened before + exact after; null when the doors cannot be found */
+async function baExact(job, p, d, op){
+  let blob;
+  if(p.upload) blob = await (await fetch('data:image/jpeg;base64,' + p.upload)).blob();
+  else { const j = await baCall({action:'photo', job:job.id, photo:p.id}); blob = await (await fetch('data:' + (j.mime || 'image/jpeg') + ';base64,' + j.image)).blob(); }
+  const photo = await baPhotoCanvas(blob);
+  /* 2.99.11: the doorway's corners straighten the photo and place the layout guide.
+     If they cannot be found the AI still gets the photo and the product pictures. */
+  let f = null, q = null;
+  try{ f = (await baCall({action:'corners', job:job.id, image:await baJpeg(photo, 0.88)})).found; q = baQuad(f, photo.width, photo.height); }catch(e){}
+  const st = q && baStraighten(photo, q);
+  if(!st) return {before:await baJpeg(photo, 0.9), composite:'', straightened:false, empty:false};
+  const comp = await baCompose(st, d, op, f);
+  return {before:await baJpeg(st.canvas, 0.9), composite:await baJpeg(comp, 0.9), straightened:true, empty:!!(f && f.empty)};
+}
+async function baMake(job){
+  const p = baState.pick, op = baPickOp(job), d = baDoor(op);
+  if(!d) return;
+  const label = ccamLabel.door(op);
+  baState.err = ''; baState.step = 'busy'; baSheet();
+  try{
+    // the door and handle pictures go with the request (the site may sit behind a sign in)
+    /* 2.99.8: the door pictures in the app are small (about 177 x 472), so they are sent
+       3 times bigger, smoothed, on white, to give the AI a clearer door to copy */
+    const big = async blob => { try{ const im = await createImageBitmap(blob), k = Math.max(1, Math.min(4, 1400 / im.height));
+        const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+        g.drawImage(im, 0, 0, c.width, c.height); if(im.close) im.close();
+        return await ccamB64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92))); }catch(e){ return ''; } };
+    const pic = async f => { if(!f) return ''; try{ const r = await fetch(f); if(!r.ok) return ''; const b = await r.blob();
+        return (await big(b)) || toB64(new Uint8Array(await b.arrayBuffer())); }catch(e){ return ''; } };
+    const [st, hd, ro] = await Promise.all([pic(d.refs.style), pic(d.refs.handle), pic(d.refs.rose)]);
+    // 2.99.9: the exact after first; only if the doors cannot be found does the AI draw them (and the rep is told)
+    /* 2.99.12, Andrew 11 Dec: "it has taken a straight photo and distorted it ... go back
+       further with the prompts". The photo goes to the AI untouched (no straightening, no
+       layout guide, no room photo), with our grinyer.ca door picture and the handle picture. */
+    const j = await baCall(Object.assign({action:'make', job:job.id, label, straighten:false, door:d.door, refs:d.refs,
+      refImages:{style:st, handle:hd, rose:ro}}, p.upload ? {upload:p.upload} : {photo:p.id}));
+    Object.assign(baState.links, j.links || {});
+    job.ba = {op:op.id, label, photo:p.id || 'upload', before:j.before, straightened:!!j.straightened, note:j.note || '',
+      afters:j.afters.map(path => ({path, on:false})), words:d.words, styleFile:d.styleFile, handleFile:d.handleFile,
+      at:new Date().toISOString(), by:(state.me && state.me.name) || ''};
+    baState.step = 'review'; baLoading = ''; persistBg(); render();
+  }catch(err){ baState.step = 'confirm'; baState.err = err.message; }
+  baSheet();
+}
+/* 2.99.6: a photo taken or picked on the phone (made smaller like the CompanyCam photos) */
+async function baUpload(file){
+  try{
+    const blob = await ccamShrink(file);
+    baState.pick = {upload:await ccamB64(blob), web:URL.createObjectURL(blob), label:''};
+    baState.opId = ''; baState.err = ''; baState.step = 'confirm';
+  }catch(err){ baState.err = 'That photo could not be read'; }
+  baSheet();
+}
+/* for the estimate PDF: the before and the ticked afters, as bytes */
+async function baImages(job){
+  const on = baTicked(job);
+  if(!on.length) return null;
+  if(baStale(job)){ toast('Before And After left out: the door choice changed after the pictures were made'); return null; }
+  const L = await baLinks(job, [job.ba.before].concat(on.map(a => a.path)));
+  const get = async p => { const r = await fetch(L[p]); if(!r.ok) throw new Error('a picture could not be downloaded'); return new Uint8Array(await r.arrayBuffer()); };
+  return {label:job.ba.label, words:job.ba.words, styleFile:job.ba.styleFile, handleFile:job.ba.handleFile,
+          before:await get(job.ba.before), afters:await Promise.all(on.map(a => get(a.path)))};
+}
+document.addEventListener('change', e => {
+  const t = e.target, job = state.job;
+  if(t.dataset && t.dataset.bastraight){ baState.straighten = t.checked; return; }
+  if(t.dataset && t.dataset.baop){ baState.opId = t.value; baState.err = ''; return baSheet(); }
+  if(t.id === 'ba-file'){ const f = t.files && t.files[0]; t.value = ''; if(f) baUpload(f); return; }
+  if(t.dataset && t.dataset.batick != null && job && job.ba){ const a = job.ba.afters[Number(t.dataset.batick)];
+    if(a){ a.on = t.checked; persistBg(); if(!baState.step) render(); } }
+}, true);
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-ba]');
+  if(!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const a = t.dataset.ba, job = state.job;
+  if(!job) return;
+  if(a === 'close' || a === 'done'){ baState.step = null; baSheet(); return render(); }
+  if(a === 'view' && job.ba){ baState.view = Number(t.dataset.bav) || 0; baView();
+    try{ await baLinks(job, baPics(job).map(p => p.path)); }catch(err){ toast(err.message); }
+    return baView(); }
+  if(a === 'vprev' || a === 'vnext'){ baState.view += a === 'vnext' ? 1 : -1; return baView(); }
+  if(a === 'vclose'){ baState.view = null; baView(); return render(); }
+  if(a === 'start') return baStart(job);
+  if(a === 'back'){ baState.step = 'photos'; baState.err = ''; return baSheet(); }
+  if(a === 'pick'){ baState.pick = (baState.photos || [])[Number(t.dataset.bai)]; baState.opId = ''; baState.err = ''; baState.step = 'confirm'; return baSheet(); }
+  if(a === 'upload'){ let i = document.getElementById('ba-file');
+    if(!i){ i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.id = 'ba-file'; i.style.display = 'none'; document.body.appendChild(i); }
+    return i.click(); }
+  if(a === 'make') return baMake(job);
+  if(a === 'open' && job.ba){
+    baState.err = ''; baState.step = 'review'; baSheet();
+    try{ await baLinks(job, [job.ba.before].concat(job.ba.afters.map(x => x.path))); }catch(err){ baState.err = err.message; }
+    return baSheet();
+  }
+}, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.2 · 10 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.19 · 18 Dec 2026</div>
 </body>
 </html>
