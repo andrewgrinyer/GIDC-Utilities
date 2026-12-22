@@ -131,7 +131,7 @@ tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
   <div id="list"></div>
 </div>
 <div id="ov"></div>
-<div class="gidc-build">Tools 3.91 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Tools 3.92 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -438,7 +438,7 @@ function reload(){
     var st = j.state || {}, last = st.last_seen ? new Date(st.last_seen) : null;
     var old = !last || Date.now() - last > 15 * 60e3;
     $('state').innerHTML = old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access may be out of date.</span>'
-      : 'Access read ' + when(st.last_seen) + '.';
+      : 'Access read ' + when(st.last_seen).replace(/\.$/, '') + '.';
   });
 }
 GIDCAuth.load();

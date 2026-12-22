@@ -1,4 +1,4 @@
-/* GIDC · Supplier Handle Orders shared rules (Tools 3.91, 22 Dec 2026)
+/* GIDC · Supplier Handle Orders shared rules (Tools 3.92, 22 Dec 2026)
    Used by tools.gidc.ca/supplier/handles.html and the supplier page
    (dealers.gidc.ca/supplier.html, an exact copy named supplier-handles.js;
    tests/supplier-core.test.js checks the two are the same file).
