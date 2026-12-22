@@ -211,7 +211,7 @@ Deno.serve(async (req) => {
       ? "Run email-verification.sql first" : error.message }, 400);
     const sent: string[] = [], failed: string[] = [];
     for (const r of (rows ?? []).filter((r) => r.email && !isShop(r.email) &&
-                                              (r.role || r.dealer_role || r.measure_tech))) {
+                                              (r.role || r.dealer_role || r.measure_tech || r.supplier_name))) {
       try { await mailLink("verify", r.email, r.name ?? ""); sent.push(r.email); }
       catch (e) { console.log(`verify ${r.id}: ${(e as Error).message}`); failed.push(r.email); }
       await new Promise((ok) => setTimeout(ok, 600));
@@ -353,6 +353,10 @@ Deno.serve(async (req) => {
   // (some people sell AND final measure), or on its own for a login that
   // only opens the Final Measure app (finalmeasure.gidc.ca).
   const measure_tech = body.measure_tech === true || String(body.measure_tech ?? "") === "true";
+  // Andrew, 22 Dec 2026 (Tools 3.82): a supplier login carries the supplier
+  // company's name and nothing else. It opens no tool, dealer data or order;
+  // what suppliers may see is decided later, by its own helper.
+  const supplier_name = String(body.supplier_name ?? "").trim().slice(0, 80) || null;
 
   if (noEmail) {
     const signIn = String(body.sign_in ?? "").trim().toLowerCase();
@@ -364,6 +368,7 @@ Deno.serve(async (req) => {
       return json({ error: `The password has to be at least ${SHOP_PW_MIN} characters` }, 400);
     if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
     if (dealer_role) return json({ error: "A login with no email cannot have dealer access" }, 400);
+    if (supplier_name) return json({ error: "A supplier login needs an email address" }, 400);
     if (!role && !measure_tech) return json({ error: "Give them team access" }, 400);
     const shopEmail = signIn + SHOP;
 
@@ -395,7 +400,10 @@ Deno.serve(async (req) => {
   if (name.length < 2) return json({ error: "Give the person a name" }, 400);
   if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
   if (dealer_role && !DEALER.includes(dealer_role)) return json({ error: "Unknown dealer access" }, 400);
-  if (!role && !dealer_role && !measure_tech) return json({ error: "Give them team access, dealer access, or both" }, 400);
+  if (supplier_name && (role || dealer_role || measure_tech))
+    return json({ error: "A supplier login has no team or dealer access. Set Team access and Dealer access to None" }, 400);
+  if (!role && !dealer_role && !measure_tech && !supplier_name)
+    return json({ error: "Give them team access, dealer access, or both" }, 400);
   if (dealer_role && !dealer_id) return json({ error: "Choose which dealer this login is for" }, 400);
 
   // The invitation makes the login, with no password, and the trigger makes
@@ -414,7 +422,8 @@ Deno.serve(async (req) => {
   const { error: linkErr } = await admin
     .from("profiles")
     .update({ name, email, role, dealer_role, dealer_id: dealer_role ? dealer_id : null,
-              ...(measure_tech ? { measure_tech: true } : {}) })
+              ...(measure_tech ? { measure_tech: true } : {}),
+              ...(supplier_name ? { supplier_name } : {}) })
     .eq("id", newId);
 
   if (linkErr) {
