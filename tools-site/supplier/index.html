@@ -24,7 +24,7 @@
        admin ticks which of Cut, Prime, Paint and Packaging move with the
        arrival; the server writes them into Access locally, all or none
        (powershell/gidc-supplier-sync.ps1). Install is never moved.
-     - Not Sent Yet group (staff only). SHP P.O.s are shop supplies, on their
+     - No Not Sent Yet list (Andrew 22 Dec): an order shows once it is sent. SHP P.O.s are shop supplies, on their
        own Supplies tab. -->
 <script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
 <script src="/gate.js"></script>
@@ -51,7 +51,11 @@ td.c{text-align:center}td.po{font-weight:700}
 tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
 tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
 tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
-tr.flag td{background:repeating-linear-gradient(135deg,#fff 0 10px,#FDECEE 10px 20px)}
+/* Andrew 22 Dec: a missed date is the red and white hash, until received or its dates move.
+   No confirmation yet stays plain light red; a new date waiting for an admin has the black edge and badge. */
+tr.flag td{background:#fff}
+tr.miss td,tr.flag.miss td{background:repeating-linear-gradient(135deg,#fff 0 10px,#F9D3D8 10px 20px)}
+tr.miss td.po,tr.miss td b{text-shadow:0 0 3px #fff,0 0 3px #fff}
 tr.flag td:first-child{box-shadow:inset 6px 0 #000}
 .tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
 .tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
@@ -95,6 +99,13 @@ input.req{border:1.5px solid var(--r)}
 .err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
 .note{font-size:12.5px;color:var(--muted)}
 .gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+#list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
+#list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
 </style>
 </head>
 <body>
@@ -124,6 +135,22 @@ input.req{border:1.5px solid var(--r)}
 var S = window.GidcSup, P = window.GidcRecv;
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
 var $ = function(id){ return document.getElementById(id); };
+
+/* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+function tabsH(){
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+  /* a card's own heading sits above its table, so the table is that much shorter */
+  document.querySelectorAll('#list .tw').forEach(function(w){
+    var card = w.closest('.card'), above = card ? w.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
+    /* and whatever the page has under the card (its bottom padding) must still fit */
+    var below = card ? Math.max(0, document.documentElement.scrollHeight - (card.getBoundingClientRect().bottom + window.scrollY)) : 0;
+    if(card && card.nextElementSibling) below = 18;
+    w.style.maxHeight = Math.max(240, window.innerHeight - t.offsetHeight - above - Math.min(below, 120) - 12) + 'px';
+  });
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
 var D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, FIND = '', SET = null, ADMIN = false;
 var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
 
@@ -168,7 +195,8 @@ function build(){
     if(!a.sent && a.received) return;
     rows.push(mk(null, a, [], [], movesBy[a.order_no] || []));
   });
-  ROWS = rows;
+  /* Andrew 22 Dec: no list of what is not ordered yet. An order shows once it is sent. */
+  ROWS = rows.filter(function(r){ return r.group !== 'notsent'; });
 }
 function mk(o, a, dates, confs, moves){
   var appr = dates.filter(function(d){ return d.status === 'approved'; });
@@ -205,7 +233,7 @@ function draw(){
   var n = function(g){ return ROWS.filter(function(r){ return r.group === g && (g !== 'doors' || !r.received); }).length; };
   var nsup = function(k){ return D.supplies.filter(function(s){ return kindOf(s.po) === k; }).length + n(k); };
   var tabs = [['doors', 'Doors (' + open.length + ')'], ['supplies', 'Supplies (' + nsup('supplies') + ')'], ['hardware', 'Hardware (' + nsup('hardware') + ')'],
-              ['notsent', 'Not Sent Yet (' + n('notsent') + ')'], ['check', 'Check (' + n('check') + ')']];
+              ['check', 'Check (' + n('check') + ')']];
   if(ADMIN) tabs.push(['settings', 'Settings']);
   $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
     '<label class="mu"><input type="checkbox" id="showrec"' + (SHOW_REC ? ' checked' : '') + '> Show received</label>' +
@@ -235,7 +263,7 @@ function drawList(){
     '<th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th></tr>' +
     rows.map(function(r, i){
       var o = r.o, a = r.a, p = r.pend[r.pend.length - 1];
-      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c);
+      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c) + (r.st.miss ? ' miss' : '');
       var conf = r.confs.length ? '<span class="' + (lvl(r) === 'ok' ? 'ok' : lvl(r) === 'bad' ? 'no' : 'wa') + '">' + (lvl(r) === 'ok' ? 'Matches' : lvl(r) === 'bad' ? 'Problems' : 'Check') + '</span>'
                : (o && o.sales_order ? '<span class="mu">None</span>' : '<span class="no">None</span>');
       return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '">' +

@@ -67,17 +67,17 @@
       return { c: 'y', why: 'No Confirmation Yet' };
     }
     if (ready) {
-      if (cut && cut <= today) return { c: 'r', why: tag + ', Not Received, Cut ' + (cut === today ? 'Today' : 'Passed') };
+      if (cut && cut <= today) return { c: 'r', miss: true, why: tag + ', Not Received, Cut ' + (cut === today ? 'Today' : 'Passed') };
       if (need && need < today) return { c: 'y', why: tag + ', Not Received' };
       return { c: 'g', why: tag };
     }
     if (!arr) {
-      if (cut && cut <= today) return { c: 'r', why: 'Date TBD, Cut ' + (cut === today ? 'Today' : 'Passed') };
+      if (cut && cut <= today) return { c: 'r', miss: true, why: 'Date TBD, Cut ' + (cut === today ? 'Today' : 'Passed') };
       return { c: 'y', why: 'Date TBD' };
     }
     if (!cut) return { c: 'y', why: 'No Cut Date' };
-    if (arr >= cut) return { c: 'r', why: 'Misses Cut Date' };
-    if (arr < today && need < today && cut <= today) return { c: 'r', why: 'Past Due' };
+    if (arr >= cut) return { c: 'r', miss: true, why: 'Misses Cut Date' };
+    if (arr < today && need < today && cut <= today) return { c: 'r', miss: true, why: 'Past Due' };
     if (arr <= need) return { c: 'g', why: 'On Track' };
     return { c: 'y', why: 'Behind, Arrives ' + workBetween(need, arr) + ' Working Day' + (workBetween(need, arr) === 1 ? '' : 's') + ' Late' };
   }

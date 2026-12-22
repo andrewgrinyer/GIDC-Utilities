@@ -79,6 +79,13 @@ input.req{border:1.5px solid var(--r)}
 .pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
 .err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
 .note{font-size:12.5px;color:var(--muted)}.msg{padding:12px 14px;color:var(--muted)}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+#list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
+#list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
 </style>
 </head>
 <body>
@@ -95,6 +102,22 @@ var SESSION = 'gidc:session';            // the same key the account page hands 
 var S = window.GidcSup, P = window.GidcRecv;
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'supplier-pdf-worker.min.js';
 var $ = function(id){ return document.getElementById(id); };
+
+/* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+function tabsH(){
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+  /* a card's own heading sits above its table, so the table is that much shorter */
+  document.querySelectorAll('#list .tw').forEach(function(w){
+    var card = w.closest('.card'), above = card ? w.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
+    /* and whatever the page has under the card (its bottom padding) must still fit */
+    var below = card ? Math.max(0, document.documentElement.scrollHeight - (card.getBoundingClientRect().bottom + window.scrollY)) : 0;
+    if(card && card.nextElementSibling) below = 18;
+    w.style.maxHeight = Math.max(240, window.innerHeight - t.offsetHeight - above - Math.min(below, 120) - 12) + 'px';
+  });
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
 var session = null, D = null, TAB = 'doors';
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
