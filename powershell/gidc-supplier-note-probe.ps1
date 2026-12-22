@@ -27,7 +27,7 @@ function Snip($s) { $s = [string]$s; $i = $s.ToLower().IndexOf("order"); if ($i 
 "== text that mentions door(s) + order(ed) in Orders / Estimates / ProductsSelected columns, orders sold last 120 days (first 40)"
 $n = 0
 foreach ($t in @("Orders","Estimates","ProductsSelected")) { foreach ($c in $textCols[$t]) {
-  $join = if ($t -eq "Orders") { "select o.OrderNumber as Ord, o.[$c] as V from Orders o" } elseif ($t -eq "Estimates") { "select o.OrderNumber as Ord, e.[$c] as V from Orders o inner join Estimates e on e.EstimateID = o.EstimateID" } else { "select o.OrderNumber as Ord, e.[$c] as V from Orders o inner join ProductsSelected e on e.EstimateID = o.EstimateID" }
+  $join = if ($t -eq "Orders") { "select o.OrderNo as Ord, o.[$c] as V from Orders o" } elseif ($t -eq "Estimates") { "select o.OrderNo as Ord, e.[$c] as V from Orders o inner join Estimates e on e.EstimateID = o.EstimateID" } else { "select o.OrderNo as Ord, e.[$c] as V from Orders o inner join ProductsSelected e on e.EstimateID = o.EstimateID" }
   try { $r = Rows "$join where o.SalesDate >= Date() - 120 and e.[$c] like '*order*'".Replace("e.[$c] like","$(if ($t -eq 'Orders') {'o'} else {'e'}).[$c] like") } catch { "  $t.$c failed: $($_.Exception.Message)"; continue }
   $hit = @($r | Where-Object { [string]$_.V -match '(?i)door' -or [string]$_.V -match '(?i)ordered' })
   if ($hit.Count) { "  $t.$c : $($hit.Count) orders"; foreach ($h in ($hit | Select-Object -First 8)) { if ($n -lt 40) { "     $($h.Ord): $(Snip $h.V)"; $n++ } } }
@@ -41,7 +41,7 @@ foreach ($t in ($tables | Where-Object { $_ -match 'note|comment|histor|log|memo
   "  $t key=$key rows=" + (Rows "select count(*) as N from [$t]")[0].N
   if (-not $key) { continue }
   foreach ($c in $txt) {
-    try { $r = Rows "select top 400 o.OrderNumber as Ord, x.[$c] as V from [$t] x inner join Orders o on o.$key = x.$key where o.SalesDate >= Date() - 120 and x.[$c] like '*order*'" } catch { "    $c failed: $($_.Exception.Message)"; continue }
+    try { $r = Rows "select top 400 o.OrderNo as Ord, x.[$c] as V from [$t] x inner join Orders o on o.$key = x.$key where o.SalesDate >= Date() - 120 and x.[$c] like '*order*'" } catch { "    $c failed: $($_.Exception.Message)"; continue }
     $hit = @($r | Where-Object { [string]$_.V -match '(?i)door' })
     "    $t.$c : $($r.Count) mention order, $($hit.Count) also door"
     foreach ($h in ($hit | Select-Object -First 12)) { "       $($h.Ord): $(Snip $h.V)" }
