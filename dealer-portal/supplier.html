@@ -32,6 +32,7 @@
 <script src="supplier-pdf.min.js"></script>
 <script src="supplier-match.js"></script>
 <script src="supplier-core.js"></script>
+<script src="supplier-done.js"></script>
 <style>
 :root{--paper:#F4F3F1;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
 --g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB}
@@ -236,7 +237,9 @@ function wireInline(list, target){
              : act === 'ship' ? rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: null, p_back_date: null})
              : rpc('sup_ship_undo', {p_id: +b.getAttribute('data-v')});
     b.disabled = true;
-    call.then(reload).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+    var said = {ready: ['Marked Ready To Ship', 'Grinyer can see it straight away.'], unready: ['Ready To Ship Taken Back', 'The order is back to its date status.'],
+                ship: ['Marked Shipped', 'Grinyer can see it straight away. It shows Received once Grinyer receives the doors.'], unship: ['Shipment Taken Back', 'The shipment is removed.']}[act];
+    call.then(reload).then(function(){ done(said[0], refOf(t), said[1]); }).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
   }; });
   list.querySelectorAll('.send').forEach(function(b){ b.onclick = function(e){
     e.stopPropagation();
@@ -244,7 +247,8 @@ function wireInline(list, target){
     if(!dv && !sh) return;
     b.disabled = true; b.textContent = 'Sending';
     rpc('sup_enter_date', {p_po: t.po, p_sales_order: t.sales_order || null, p_date: dv || null, p_text: null, p_note: null, p_shipping: sh || null})
-      .then(reload).catch(function(err){ b.disabled = false; b.textContent = 'Send'; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+      .then(reload).then(function(){ done('New Date Sent To Grinyer', refOf(t), 'Arrival at Grinyer: ' + fmt(dv) + '.', 'It waits for a Grinyer okay; you will see Accepted or the reason here.'); })
+      .catch(function(err){ b.disabled = false; b.textContent = 'Send'; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
   }; });
 }
 
@@ -309,10 +313,16 @@ function partial(t){
     var back = g.reduce(function(n, x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return n + x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)); }, 0);
     if(back > 0 && !$('pb_date').value){ $('pb_err').innerHTML = '<div class="err">' + back + ' door' + (back === 1 ? ' is' : 's are') + ' back ordered: enter the day they arrive at Grinyer.</div>'; return; }
     this.disabled = true; var b = this;
-    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: $('pb_date').value || null})
-      .then(reload).then(close).catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+    var bd = $('pb_date').value;
+    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: bd || null})
+      .then(reload).then(close).then(function(){ var sent = lines.reduce(function(n, l){ return n + l.qty; }, 0);
+        done('Partial Shipment Saved', refOf(t), sent + ' door' + (sent === 1 ? '' : 's') + ' shipped' + (back ? ', ' + back + ' back ordered' : '') + '.', back ? 'Back ordered doors arriving ' + fmt(bd) + ': that date waits for a Grinyer okay.' : ''); })
+      .catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }
+/* the confirming pop up, shown only after the save came back (Andrew 22 Dec) */
+function done(head, ref, sub, note){ GidcDone.show({head: head, ref: ref, sub: sub, note: note, logo: 'supplier-logo.png'}); }
+function refOf(t){ return [t.po, t.sales_order ? 'Sales Order ' + t.sales_order : ''].filter(Boolean).join(' \u00b7 '); }
 function overlay(html){ $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
   $('ovbg').onclick = function(e){ if(e.target === this) close(); }; $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; }); }
 function close(){ $('ov').innerHTML = ''; }
@@ -344,7 +354,8 @@ function openRow(r, kind){
     if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock or TBD.</div>'; return; }
     b.disabled = true;
     rpc('sup_enter_date', {p_po: r.po, p_sales_order: r.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null})
-      .then(reload).then(close).catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+      .then(reload).then(close).then(function(){ done('New Date Sent To Grinyer', refOf(r), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '.' : tv + '.', 'It waits for a Grinyer okay.'); })
+      .catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }
 
@@ -399,7 +410,7 @@ function compare(x){
       .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read,
         p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
       .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name)}) : null; })
-      .then(reload).then(close)
+      .then(reload).then(close).then(function(){ done('Confirmation Sent To Grinyer', refOf({po: po, sales_order: so}), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '. It waits for a Grinyer okay.' : 'No arrival date yet: it shows Date Missing until you enter one.'); })
       .catch(function(e){ b.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   };
 }
