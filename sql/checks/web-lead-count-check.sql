@@ -1,11 +1,11 @@
 -- Read only check: web lead count on the dashboard (22 Dec 2026). Safe to run twice; changes nothing.
 select json_build_object(
-  'newest_leads', (select json_agg(x) from (select received_at, lead_day, first_seen from web_lead_tracker order by received_at desc nulls last limit 12) x),
-  'incoming_vs_parts', (select json_agg(y order by y.on_date desc) from (
-      select d.on_date, max(d.value) filter (where d.metric='incoming_leads') incoming,
-             max(d.value) filter (where d.metric='phone_leads_new') phone,
-             max(d.value) filter (where d.metric='web_leads') web
-        from kpi_daily d where d.metric in ('incoming_leads','phone_leads_new','web_leads') and d.dim='' and d.on_date >= current_date - 21
-       group by d.on_date) y),
-  'kpi_values_week', (select json_agg(v) from (select * from kpi_values where metric in ('web_leads','incoming_leads') and grain in ('week','month') order by bucket_start desc limit 6) v)
+  'tracker_dec_calendar', (select count(*) from web_lead_tracker where lead_day between '2026-12-01' and '2026-12-31'),
+  'tracker_dec_from_7', (select count(*) from web_lead_tracker where lead_day between '2026-12-07' and '2026-12-31'),
+  'kpi_dec_calendar', (select sum(value) from kpi_daily where metric='web_leads' and dim='' and on_date between '2026-12-01' and '2026-12-31'),
+  'kpi_dec_from_7', (select sum(value) from kpi_daily where metric='web_leads' and dim='' and on_date between '2026-12-07' and '2026-12-31'),
+  'tracker_no_day', (select count(*) from web_lead_tracker where lead_day is null),
+  'tracker_rows', (select json_build_object('n', count(*), 'max_row', max(sheet_row), 'distinct_rows', count(distinct sheet_row), 'last_seen_old', count(*) filter (where last_seen < now() - interval '1 day')) from web_lead_tracker),
+  'dec_rows', (select json_agg(x order by x.sheet_row) from (select sheet_row, lead_day, to_char(received_at at time zone 'America/Toronto','YYYY-MM-DD HH24:MI') toronto, left(coalesce(name, first_name||' '||last_name, ''),1) initial, last_seen from web_lead_tracker where lead_day >= '2026-11-28' or sheet_row >= (select min(sheet_row) from web_lead_tracker where lead_day >= '2026-12-01')) x),
+  'month_periods', (select json_agg(p) from (select distinct name, bucket_start, bucket_end from kpi_values where grain='month' and bucket_start >= '2026-10-01' and metric='web_leads') p)
 ) as result;
