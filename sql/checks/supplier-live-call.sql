@@ -16,5 +16,9 @@ select jsonb_build_object(
   'h_elmira_rows', jsonb_array_length(public.sup_supplier_list()->'rows'),
   'i_elmira_supplies', jsonb_array_length(public.sup_supplier_list()->'supplies'),
   'j_server', (select jsonb_build_object('loaded_at', loaded_at, 'last_seen', last_seen, 'orders', orders) from public.sup_state where id = 1),
-  'k_queued_access_writes', (select count(*) from public.sup_moves where status = 'queued')
+  'k_queued_access_writes', (select count(*) from public.sup_moves where status = 'queued'),
+  'l_lines_with_rec_flag', (select count(*) from public.sup_access a, jsonb_array_elements(a.lines) l where l ? 'rec'),
+  'm_partly_received', (select count(*) from public.sup_access a where not a.received
+                          and (select coalesce(sum((l->>'qty')::int), 0) from jsonb_array_elements(a.lines) l where (l->>'rec')::boolean) > 0),
+  'n_shipments', (select count(*) from public.sup_shipments)
 ) as result from ids;
