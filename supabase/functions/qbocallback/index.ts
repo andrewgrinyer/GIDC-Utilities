@@ -355,7 +355,7 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
-    if (!item && opts.makeMissing) {
+    if (!item && opts.makeMissing && !opts.dryRun) {
       const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
       item = (await qboPost(c, "item", { Name: String(l.item).slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
       L.items.push(item);
@@ -561,7 +561,7 @@ function retailProjectName(address: string, soldOn: string) {
 const fmt$ = (n: number) => "$" + money2(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const addDays = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10);
 
-async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string; customerRef?: string } = {}) {
+async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string; customerRef?: string; dryRun?: boolean } = {}) {
   const problems: string[] = [];
   // "karla" typed in Access reads "Karla"; a name already in capitals is left as typed
   const cap = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").replace(/(^|[\s'-])([a-z])/g, (_m, a, b) => a + b.toUpperCase());
@@ -583,7 +583,9 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
     else if (same) display = `${name} ${street.split(" ")[0]}`.trim();     // a different person with the same name
   }
   let created = false;
-  if (!cust && name) {
+  if (!cust && name && opts.dryRun) {                // a preview makes nothing: the customer it would make
+    cust = { Id: "", DisplayName: display, _new: true };
+  } else if (!cust && name) {
     cust = (await qboPost(c, "customer", {
       DisplayName: display.slice(0, 100), GivenName: first.slice(0, 100) || undefined, FamilyName: last.slice(0, 100) || undefined,
       PrimaryEmailAddr: email ? { Address: email } : undefined, PrimaryPhone: phone ? { FreeFormNumber: phone } : undefined,
@@ -596,7 +598,7 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   // the project the office makes by hand; the TEST company gets a stand in
   const projectName = retailProjectName(street, soldOn);
   // the office's project, when it is there (no stand in sub customers: Andrew 20 Dec)
-  const project = cust && projectName && !opts.customerRef ? await findProject(c, cust.Id, projectName) : null;
+  const project = cust?.Id && projectName && !opts.customerRef ? await findProject(c, cust.Id, projectName) : null;
   // tax: HST on everything sold; a status card job (5%) needs its own code
   const hst = inv.statusCard ? L.taxCodes.find((x) => /5\s*%|gst/i.test(x.Name) && !/zero|exempt/i.test(x.Name)) : findTax(L, "H");
   if (!hst) problems.push(inv.statusCard ? "No 5% tax code for a Status Card job in QuickBooks." : 'The tax code "HST ON" is not in QuickBooks.');
@@ -720,6 +722,81 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
 // ---- GIDC retail for real: one invoice per sold job (Andrew 20 and 21 Dec) ---
 // The invoice of the signed contract (job.data.qboInvoice, or sent by the
 // Quotation Utility's catch up) goes in once; qbo_retail_invoices remembers it.
+// ---- has this job been invoiced already, by hand? (Andrew 22 Dec) -----------
+// Many sold jobs were invoiced by the office before this tool. Before a retail
+// invoice is made (button, Catch Up or the automatic run), QuickBooks is
+// searched for a customer with the same email, the same name, the same street
+// address, or the job's project; any invoice of theirs dated from 60 days
+// before the sale on is shown, and nothing is made unless an admin says so.
+let custCache: { at: number; list: any[] } | null = null;
+async function allCustomers(c: Conn) {
+  if (custCache && Date.now() - custCache.at < 10 * 60 * 1000) return custCache.list;
+  custCache = { at: Date.now(), list: await queryAll(c, "Customer") };
+  return custCache.list;
+}
+async function earlierInvoices(c: Conn, job: any, acc: any) {
+  const first = String(acc?.first_name ?? "").trim(), last = String(acc?.last_name ?? "").trim();
+  const name = norm([first, last].filter(Boolean).join(" ") || job.data?.customer || "");
+  const email = norm(acc?.email ?? job.data?.email ?? "");
+  const street = String(acc?.address ?? job.data?.address ?? "").split(",")[0].trim();
+  const m = street.match(/^(\d+[A-Za-z]?)\s+(\S+)/);
+  const addrKey = m ? norm(`${m[1]} ${m[2]}`) : "";
+  const soldOn = String(acc?.sold_on ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const projectName = norm(retailProjectName(street, soldOn));
+  const all = await allCustomers(c);
+  const why = new Map<string, string>();
+  for (const x of all) {
+    const reasons: string[] = [];
+    if (email && norm(x.PrimaryEmailAddr?.Address) === email) reasons.push("same email");
+    if (name && (norm(x.DisplayName) === name || norm(`${x.GivenName ?? ""} ${x.FamilyName ?? ""}`) === name)) reasons.push("same name");
+    if (addrKey && [x.BillAddr?.Line1, x.BillAddr?.Line2, x.ShipAddr?.Line1, x.ShipAddr?.Line2].some((l) => norm(l).startsWith(addrKey))) reasons.push("same street address");
+    if (projectName && norm(x.DisplayName) === projectName) reasons.push("the job's project");
+    if (reasons.length) why.set(String(x.Id), reasons.join(", "));
+  }
+  for (const x of all) if (x.ParentRef?.value && why.has(String(x.ParentRef.value)) && !why.has(String(x.Id)))
+    why.set(String(x.Id), why.get(String(x.ParentRef.value))! + " (its project)");
+  const ids = [...why.keys()];
+  if (!ids.length) return [];
+  const from = addDays(soldOn, -60), out: any[] = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    const list = ids.slice(i, i + 30).map((x) => `'${esc(x)}'`).join(",");
+    const inv = (await q1(c, `select * from Invoice where CustomerRef in (${list}) and TxnDate >= '${from}'`)).Invoice ?? [];
+    for (const v of inv) out.push({ doc: v.DocNumber ?? "", date: v.TxnDate, total: v.TotalAmt, currency: v.CurrencyRef?.value,
+      customer: v.CustomerRef?.name ?? "", why: why.get(String(v.CustomerRef?.value)) ?? "" });
+  }
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
+}
+const earlierWords = (list: any[]) => "Already invoiced in QuickBooks? " + list.map((x) =>
+  `#${x.doc} ${x.date} ${fmt$(x.total)} ${x.customer} (${x.why})`).join("; ") + ".";
+
+// The QuickBooks Invoice button shows this before anything is made.
+async function retailPreview(jobId: string, given?: any) {
+  const job = (await dbGet(`jobs?id=eq.${encodeURIComponent(jobId)}&select=id,data,access_estimate_id,access_order_no`))[0];
+  if (!job) throw new Error("That job is not there.");
+  const acc = job.access_estimate_id ? (await dbGet(`access_customers?estimate_id=eq.${job.access_estimate_id}&select=*`))[0] : null;
+  const inv = given ?? job.data?.qboInvoice;
+  if (!inv || !Array.isArray(inv.lines)) throw new Error("The invoice is not worked out yet.");
+  const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=doc,qbo_id`))[0];
+  const c = await accessToken();
+  const L = await lookups(c);
+  const out: Record<string, unknown> = { env: ENV, sold: Boolean(acc?.sold_on), already: done?.qbo_id ? done.doc : null };
+  try {
+    const { body, cust, project, projectName } = await retailInvoiceBody(c, job, acc, inv, L, { dryRun: true });
+    const itemName = new Map(L.items.map((x: any) => [String(x.Id), x.FullyQualifiedName ?? x.Name]));
+    const taxName = new Map(L.taxCodes.map((x: any) => [String(x.Id), x.Name]));
+    Object.assign(out, {
+      customer: cust?.DisplayName ?? "", new_customer: Boolean(cust?._new), project: project?.FullyQualifiedName ?? null, project_to_make: project ? null : projectName,
+      date: body.TxnDate, due: body.DueDate, email: body.BillEmail?.Address ?? "", deposit: body.Deposit ?? 0, message: body.CustomerMemo?.value ?? "",
+      lines: body.Line.map((l: any) => ({ item: itemName.get(String(l.SalesItemLineDetail.ItemRef.value)) ?? "", desc: l.Description, qty: l.SalesItemLineDetail.Qty,
+        rate: l.SalesItemLineDetail.UnitPrice, amount: l.Amount, tax: taxName.get(String(l.SalesItemLineDetail.TaxCodeRef?.value)) ?? "" })),
+      sub: inv.sub, tax: inv.tax, grand: inv.grand,
+      number: ENV === "production" ? String((await nextNumber()).next) : `T${job.access_order_no ?? ""}`,
+    });
+  } catch (e) { out.problem = String((e as Error).message ?? e); }
+  out.earlier = acc ? await earlierInvoices(c, job, acc) : [];
+  return out;
+}
+
 // Andrew 21 Dec: retail and dealer invoices share ONE run of numbers ("dealer
 // invoice numbers should follow in succession with the retail invoices"). The
 // floor is the highest plain number in QuickBooks plus one; the database hands
@@ -743,7 +820,7 @@ async function nextNumber() {
   const row = (await dbGet(`qbo_numbers?env=eq.${ENV}&select=last_no`))[0];
   return { next: Math.max(floor, Number(row?.last_no ?? 0) + 1) };
 }
-async function retailSend(userId: string, jobId: string, given?: any) {
+async function retailSend(userId: string, jobId: string, given?: any, force = false) {
   if (!jobId) throw new Error("Which job?");
   const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=*`))[0];
   if (done?.qbo_id) return { job_id: jobId, ok: true, already: true, doc: done.doc, total: done.total };
@@ -757,6 +834,15 @@ async function retailSend(userId: string, jobId: string, given?: any) {
   const record = (x: Record<string, unknown>) => dbWrite("POST", "qbo_retail_invoices?on_conflict=env,job_id",
     { env: ENV, job_id: job.id, order_no: job.access_order_no, invoice: inv, sent_by: /^0{8}-/.test(userId) ? null : userId, ...x },
     "resolution=merge-duplicates,return=minimal");
+  // never twice: an invoice the office made by hand stops it unless an admin says go
+  if (!force) {
+    const earlier = await earlierInvoices(c, job, acc);
+    if (earlier.length) {
+      const m = earlierWords(earlier);
+      await record({ error: m.slice(0, 1000) });
+      return { job_id: jobId, ok: false, problem: m, earlier };
+    }
+  }
   try {
     const L = await lookups(c);
     let docNumber: string | undefined;
@@ -807,7 +893,8 @@ async function autoRun() {
     if (ids.length) {
       const jobs = await dbGet(`jobs?access_estimate_id=in.(${ids.slice(0, 300).join(",")})&data->qboInvoice=not.is.null&select=id`);
       const have = new Set((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&select=job_id,qbo_id,created_at,error`))
-        .filter((r: any) => r.qbo_id || Date.now() - new Date(r.created_at).getTime() < 864e5)   // a failure tries again next day
+        .filter((r: any) => r.qbo_id || /^Already invoiced/.test(String(r.error ?? "")) ||   // a hand invoice found: never by itself
+          Date.now() - new Date(r.created_at).getTime() < 864e5)   // a failure tries again next day
         .map((r: any) => r.job_id));
       for (const j of jobs.filter((x: any) => !have.has(x.id)).slice(0, 5)) sent.push(await retailSend("00000000-0000-0000-0000-000000000000", j.id));
     }
@@ -1131,7 +1218,8 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
-    if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice)) });
+    if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice, body.force === true)) });
+    if (body.action === "retail_preview") return json({ ok: true, ...(await retailPreview(String(body.job_id ?? ""), body.invoice)) });
     if (body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     if (body.action === "move_projects") return json({ ok: true, ...(await moveToProjects()) });
     if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
