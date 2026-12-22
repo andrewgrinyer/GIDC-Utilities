@@ -124,7 +124,24 @@ h1{font-size:27px;line-height:1.2;margin:0 0 6px;font-weight:700;letter-spacing:
   #people details.more .menu{left:0;right:auto}
   #people .dealer{flex-wrap:wrap}
   #people .dealer select[data-dealerof]{max-width:100%}
+  #people tr.grp,#people tr.co{border:0;padding:0;margin:0 0 8px}
 }
+/* Tools 3.82, Andrew 22 Dec: the people are grouped into Employees,
+   Dealers and Suppliers, each group opens and closes, and a search box
+   finds anybody by name, address, sign in name or company. */
+#people .find{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+#people .find input{width:min(420px,100%);font-size:15px;padding:9px 12px}
+#people .find .sub{font-size:13px}
+#people tr.grp td{padding:16px 0 6px;border-bottom:2px solid var(--rule)}
+#people tr.grp button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;
+  font-size:16px;font-weight:700;color:var(--ink, inherit)}
+#people tr.grp button:hover{color:var(--brass-line)}
+#people tr.grp .arrow{display:inline-block;width:14px;transition:transform .15s}
+#people tr.grp.closed .arrow{transform:rotate(-90deg)}
+#people tr.grp .count{font-weight:400;font-size:13px;color:var(--muted)}
+#people tr.co td{padding:12px 0 4px;font-size:13px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--rule-soft)}
+#people tr[hidden]{display:none !important}
 #whoami button{margin-left:auto;border:1px solid var(--rule);background:var(--card);
   border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer}
 #whoami button:hover{border-color:var(--brass-line);color:var(--brass-line)}
@@ -721,6 +738,64 @@ function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech
    measure: Approve No Price Change, Approve and Send to Sign, or Decline,
    on the job in the Quotation Utility (profiles.change_order). */
 function hasCoCol(){ return PEOPLE.rows.some(function(u){ return 'change_order' in u; }); }
+/* Tools 3.82, Andrew 22 Dec: Employees, Dealers and Suppliers. A supplier
+   login carries its supplier company's name (profiles.supplier_name, from
+   sql/supplier-logins.sql) and nothing else: no team access, no dealer
+   access, so it opens no tool and no order. What a supplier may see is
+   decided with the supplier door order tracker. Anybody with team access
+   (or the Measure Tech tick) is an employee, even with dealer access as
+   well; somebody with only dealer access is a dealer. */
+function hasSupCol(){ return PEOPLE.rows.some(function(u){ return 'supplier_name' in u; }); }
+var PPL_GROUPS = [{k:'emp', label:'Employees'}, {k:'dlr', label:'Dealers'}, {k:'sup', label:'Suppliers'}];
+function groupOf(u){
+  if(u.supplier_name) return 'sup';
+  if(u.role || u.measure_tech || !u.dealer_role) return 'emp';
+  return 'dlr';
+}
+function companyOf(u, g){
+  if(g === 'sup') return u.supplier_name || '';
+  if(g === 'dlr') return u.dealer_name || 'No dealer chosen';
+  return '';
+}
+function peopleClosed(){
+  try { return JSON.parse(localStorage.getItem('gidc-people-closed') || '{}') || {}; }
+  catch(e){ return {}; }
+}
+function searchText(u){
+  return [u.name, u.email, signInName(u.email), u.dealer_name, u.supplier_name,
+          TEAM_LABEL[u.role] || u.role, DEALER_LABEL[u.dealer_role] || '',
+          u.measure_tech ? 'measure tech' : ''].join(' ').toLowerCase();
+}
+/* Shows and hides rows in place, so typing in the search box never loses
+   its place by drawing the screen again. While searching every group is
+   open; a group with nobody found is hidden. */
+function filterPeople(){
+  var box = $('people'); if(!box) return;
+  var q = String(PEOPLE.q || '').toLowerCase().trim();
+  var terms = q ? q.split(/\s+/) : [];
+  var closed = peopleClosed(), found = 0;
+  PPL_GROUPS.forEach(function(g){
+    var head = box.querySelector('tr.grp[data-grp="' + g.k + '"]');
+    if(!head) return;
+    var rows = box.querySelectorAll('tr.person[data-g="' + g.k + '"]'), hit = 0, coHit = {};
+    var shut = !terms.length && !!closed[g.k];
+    Array.prototype.forEach.call(rows, function(tr){
+      var text = tr.getAttribute('data-s') || '';
+      var ok = terms.every(function(t){ return text.indexOf(t) >= 0; });
+      if(ok){ hit++; coHit[tr.getAttribute('data-co')] = 1; }
+      tr.hidden = !ok || shut;
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('tr.co[data-g="' + g.k + '"]'), function(tr){
+      tr.hidden = shut || !coHit[tr.getAttribute('data-co')];
+    });
+    found += hit;
+    head.classList.toggle('closed', shut);
+    head.hidden = !!terms.length && !hit;
+    head.querySelector('.count').textContent = terms.length
+      ? hit + ' of ' + rows.length + ' found' : rows.length + (rows.length === 1 ? ' login' : ' logins');
+  });
+  var none = $('ppl-none'); if(none) none.hidden = !terms.length || !!found;
+}
 var DEALER_LABEL = {dealer:'Dealer', dealer_admin:'Dealer administrator'};
 var DEALER_PICK = ['dealer', 'dealer_admin'];
 /* Also on the screen for anybody who reads it later: a dealer
@@ -859,7 +934,7 @@ function drawPeople(loading, err){
   }
 
   /* where verification stands, and the switch */
-  var counted = PEOPLE.rows.filter(function(u){ return u.role || u.dealer_role; });
+  var counted = PEOPLE.rows.filter(function(u){ return u.role || u.dealer_role || u.supplier_name; });
   var proven = counted.filter(function(u){ return u.email_verified; }).length;
   if(PEOPLE.verify !== null){
     var meRow = PEOPLE.rows.filter(function(u){ return ME && u.id === ME.id; })[0] || {};
@@ -882,7 +957,11 @@ function drawPeople(loading, err){
   /* One line per person: name with the address under it, then the two
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
-  var tech = hasTechCol(), coCol = hasCoCol();
+  var tech = hasTechCol(), coCol = hasCoCol(), supCol = hasSupCol();
+  var nCols = 4 + (tech ? 1 : 0) + (coCol ? 1 : 0) + (PEOPLE.verify !== null ? 1 : 0) + (PEOPLE.seen ? 1 : 0);
+  h += '<div class="find"><input id="ppl-q" type="search" autocomplete="off" spellcheck="false" ' +
+    'placeholder="Search name, email or company" value="' + esc(PEOPLE.q || '') + '">' +
+    '<span class="sub">Tap Employees, Dealers or Suppliers to open or close the group.</span></div>';
   if(PEOPLE.rows.length && !tech)
     h += '<p class="note bad">The Measure Tech column appears once final-measure.sql has run in Supabase.</p>';
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
@@ -892,19 +971,57 @@ function drawPeople(loading, err){
     (PEOPLE.seen ? '<th title="When they last signed in, and whether they have chosen a password">Last sign in</th>' : '') +
     '<th></th></tr></thead><tbody>';
   if(!PEOPLE.rows.length) h += '<tr><td colspan="8">Nobody yet.</td></tr>';
-  PEOPLE.rows.forEach(function(u){
+  h += '<tr id="ppl-none" hidden><td colspan="' + nCols + '" class="sub">Nobody matches that search.</td></tr>';
+  PPL_GROUPS.forEach(function(g){
+    var list = PEOPLE.rows.filter(function(u){ return groupOf(u) === g.k; });
+    list.sort(function(a, b){
+      return companyOf(a, g.k).localeCompare(companyOf(b, g.k)) ||
+             String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    h += '<tr class="grp" data-grp="' + g.k + '"><td colspan="' + nCols + '"><button type="button" ' +
+      'data-grptoggle="' + g.k + '"><span class="arrow">&#9662;</span>' + esc(g.label) +
+      ' <span class="count"></span></button></td></tr>';
+    if(!list.length)
+      h += '<tr class="person" data-g="' + g.k + '" data-co="" data-s=""><td colspan="' + nCols +
+        '" class="sub">' + (g.k === 'sup'
+          ? (supCol ? 'No suppliers yet. Add one below with Supplier Company filled in.'
+                    : 'Suppliers appear once supplier-logins.sql has run in Supabase.')
+          : 'Nobody yet.') + '</td></tr>';
+    var lastCo = null;
+    list.forEach(function(u){
+      var co = companyOf(u, g.k);
+      if(g.k !== 'emp' && co !== lastCo)
+        h += '<tr class="co" data-g="' + g.k + '" data-co="' + esc(co) + '"><td colspan="' + nCols + '">' +
+          esc(co) + '</td></tr>';
+      lastCo = co;
+      h += personRow(u, g.k, co, tech, coCol, supCol);
+    });
+  });
+  h += '</tbody></table></div>';
+  h = drawAddForm(h);
+  $('people').innerHTML = h;
+  filterPeople();
+}
+
+function personRow(u, g, co, tech, coCol, supCol){
+    var h = '';
     var self = ME && u.id === ME.id;
     var editing = PEOPLE.editing === u.id;
     var want = PEOPLE.pending[u.id] || u.dealer_role || '';
     var needsDealer = want && !u.dealer_id;
-    h += '<tr>' +
+    h += '<tr class="person" data-g="' + g + '" data-co="' + esc(co) + '" data-s="' +
+        esc(searchText(u)) + '">' +
       (editing
         ? '<td class="who"><input id="eu-name" type="text" value="' + esc(u.name || '') + '">' +
           (isShop(u.email)
             ? '<input id="eu-email" type="text" autocapitalize="none" title="Sign in name" value="' +
-              esc(signInName(u.email)) + '"></td>'
+              esc(signInName(u.email)) + '">'
             : '<input id="eu-email" type="email" autocapitalize="none" value="' +
-              esc(u.email || '') + '"></td>')
+              esc(u.email || '') + '">') +
+          (supCol && !isShop(u.email)
+            ? '<input id="eu-supplier" type="text" title="Supplier company. Leave empty if they are not a supplier." ' +
+              'placeholder="Supplier company (empty if not)" value="' + esc(u.supplier_name || '') + '">'
+            : '') + '</td>'
         : '<td class="who"><b>' + esc(u.name || '—') + '</b>' +
           (self ? ' <span class="sub">(you)</span>' : '') +
           (u.active === false ? ' <span class="sub">stood down</span>' : '') +
@@ -956,9 +1073,10 @@ function drawPeople(loading, err){
               '<button class="mini bad" data-rm="' + esc(u.id) + '">Remove</button>') +
             '</div></details>')) +
       '</td></tr>';
-  });
-  h += '</tbody></table></div>';
+    return h;
+}
 
+function drawAddForm(h){
   h += '<div class="add"><div class="row">' +
     '<div><label>Full name</label><input id="nu-name" type="text" placeholder="Sanchita Kaur"></div>' +
     '<div><label class="tick" style="margin-top:22px"><input id="nu-noemail" type="checkbox"' +
@@ -977,6 +1095,9 @@ function drawPeople(loading, err){
       options(DEALER_PICK, DEALER_LABEL, '', 'None') + '</select></div>' +
     '<div><label>For which dealer</label><select id="nu-dealer">' + dealerOptions('') +
       '</select></div>' +
+    (hasSupCol() && !PEOPLE.noEmail
+      ? '<div><label>Supplier Company</label><input id="nu-supplier" type="text" ' +
+        'placeholder="Only for a supplier"></div>' : '') +
     '<div><button class="mini go" data-add="1">' +
       (PEOPLE.noEmail ? 'Make the login' : 'Send the invitation') + '</button></div>' +
     '</div><p class="note ' + (PEOPLE.msg && PEOPLE.msg.good ? 'ok' : 'bad') + '" id="nu-msg">' +
@@ -991,9 +1112,11 @@ function drawPeople(loading, err){
     'their team access (Sales and Measure Tech, say), or with Team access None for a login ' +
     'that opens only the Final Measure app at finalmeasure.gidc.ca. Dealer access opens the dealer portal for that one dealer: a Dealer ' +
     'orders and sees prices, a Dealer administrator follows orders and sees no prices. ' +
-    'Removing a login leaves that dealer’s orders alone.</p>' +
+    'Removing a login leaves that dealer’s orders alone. ' +
+    'For a supplier, fill in Supplier Company and set Team access and Dealer access to None: ' +
+    'they are listed under Suppliers and, for now, open nothing.</p>' +
     '</div>';
-  $('people').innerHTML = h;
+  return h;
 }
 
 /* Kept as well as shown, because most actions reload the list straight
@@ -1005,6 +1128,21 @@ function peopleMsg(text, good){
 }
 function rowOf(id){ return PEOPLE.rows.filter(function(x){ return x.id === id; })[0] || {}; }
 
+document.addEventListener('click', function(e){
+  var g = e.target.closest && e.target.closest('[data-grptoggle]');
+  if(!g || !PEOPLE.open) return;
+  /* While searching every group stays open, so the arrow does nothing. */
+  if(String(PEOPLE.q || '').trim()) return;
+  var closed = peopleClosed(), k = g.getAttribute('data-grptoggle');
+  if(closed[k]) delete closed[k]; else closed[k] = 1;
+  try { localStorage.setItem('gidc-people-closed', JSON.stringify(closed)); } catch(err){}
+  filterPeople();
+});
+document.addEventListener('input', function(e){
+  if(!PEOPLE.open || !e.target || e.target.id !== 'ppl-q') return;
+  PEOPLE.q = e.target.value;
+  filterPeople();
+});
 document.addEventListener('click', function(e){
   var t = e.target.closest && e.target.closest('[data-reset],[data-verify],[data-verifyall],' +
           '[data-require],[data-uedit],[data-ucancel],[data-usave],[data-rm],[data-add],[data-active],[data-setpw]');
@@ -1032,8 +1170,16 @@ document.addEventListener('click', function(e){
   if(d.ucancel !== undefined){ PEOPLE.editing = null; return drawPeople(); }
   if(d.usave !== undefined){
     busy('Saving…');
+    var supBox = $('eu-supplier'), was = rowOf(d.usave);
+    var supNow = supBox ? supBox.value.trim() : null;
     userAction({action:'update', id:d.usave, name:$('eu-name').value.trim(),
                 email:$('eu-email').value.trim()}, 'save that')
+      .then(function(j){
+        /* Tools 3.82: the supplier company is written straight to the
+           profile, which only an administrator may change. */
+        if(supNow === null || supNow === (was.supplier_name || '')) return j;
+        return patchProfile(d.usave, {supplier_name: supNow || null}).then(function(){ return j; });
+      })
       .then(function(j){
         PEOPLE.editing = null; loadPeople();
         peopleMsg(j.email_changed
@@ -1094,7 +1240,7 @@ document.addEventListener('click', function(e){
   if(d.require !== undefined){
     var turnOn = d.require === '1';
     var left = PEOPLE.rows.filter(function(u){
-      return (u.role || u.dealer_role) && !u.email_verified; }).length;
+      return (u.role || u.dealer_role || u.supplier_name) && !u.email_verified; }).length;
     if(turnOn && !confirm('Require a confirmed address?\n\n' + left + ' login' +
         (left === 1 ? '' : 's') + ' without one will be able to sign in but will see nothing ' +
         'until they press the link in their email. They get a banner telling them so, ' +
@@ -1149,12 +1295,16 @@ document.addEventListener('click', function(e){
       return;
     }
     var email = $('nu-email').value.trim();
+    var supplier = $('nu-supplier') ? $('nu-supplier').value.trim() : '';
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return peopleMsg('That is not an email address');
-    if(!team && !drole && !ntech) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
+    if(supplier && (team || drole || ntech))
+      return peopleMsg('A supplier login has no team or dealer access. Set Team access and Dealer access to None.');
+    if(!team && !drole && !ntech && !supplier) return peopleMsg('Give them team access, Measure Tech, dealer access, or a mix');
     if(drole && !dealer) return peopleMsg('Choose which dealer their dealer access is for');
     busy('Sending…');
     userAction({action:'create', name:name, email:email, role:team, dealer_role:drole,
-                dealer_id: drole ? dealer : '', measure_tech: ntech}, 'create that login')
+                dealer_id: drole ? dealer : '', measure_tech: ntech,
+                supplier_name: supplier}, 'create that login')
       .then(function(j){ loadPeople();
         peopleMsg(j.warning || ('An invitation has gone to ' + email +
           '. They choose their own password from it.'), !j.warning); })
