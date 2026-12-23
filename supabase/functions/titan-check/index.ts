@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
   try {
     const url = Deno.env.get("SUPABASE_URL") ?? "";
     const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-    const key = Deno.env.get("TITAN_ACCESS_KEY") ?? "", tok = Deno.env.get("TITAN_TOKEN") ?? "";
+    const key = (Deno.env.get("TITAN_ACCESS_KEY") ?? "").trim(), tok = (Deno.env.get("TITAN_TOKEN") ?? "").trim();
     const api = Deno.env.get("TITAN_API_URL") || "https://secure.certifiedtrackingsolutions.ca/api/v2/current-locations";
     if (!url || !service) return json({ error: "This function cannot see its own environment." }, 500);
     if (!key || !tok) return json({ ok: false, error: "TITAN_ACCESS_KEY and TITAN_TOKEN are not both set" }, 400);
@@ -46,7 +46,13 @@ Deno.serve(async (req) => {
 
     let status = 0, rows: Record<string, unknown>[] = [], note = "";
     try {
-      const r = await call(api, { headers: { Accept: "application/json", Authorization: `Access-Key ${key}`, Token: tok } });
+      let r = await call(api, { headers: { Accept: "application/json", Authorization: `Access-Key ${key}`, Token: tok } });
+      // refused: try once with the two values the other way round, in case
+      // they went into each other's secret (the answer says which worked)
+      if (r.status === 401) {
+        const again = await call(api, { headers: { Accept: "application/json", Authorization: `Access-Key ${tok}`, Token: key } });
+        if (again.ok || again.status === 204) { r = again; note = "Worked with TITAN_ACCESS_KEY and TITAN_TOKEN swapped. "; }
+      }
       status = r.status;
       const text = await r.text();
       if (r.ok && text.trim()) {
@@ -59,7 +65,7 @@ Deno.serve(async (req) => {
           odometer_km: o.odometerKm ?? null, ignition: o.ignitionStatus ?? null, landmark: o.insideLandmark ?? null,
         }));
       } else if (r.status === 204) note = "Titan answered: no units";
-      else note = `Titan said ${r.status}: ${text.slice(0, 300)}`;
+      else note += `Titan said ${r.status}: ${text.slice(0, 300)}` + ` (key ${key.length} characters, token ${tok.length} characters)`;
     } catch (e) { note = `Could not reach Titan: ${(e as Error)?.message ?? e}`; }
 
     await call(`${url}/rest/v1/titan_check`, { method: "POST", headers: { ...db, Prefer: "return=minimal" },
