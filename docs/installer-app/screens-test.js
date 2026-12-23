@@ -42,7 +42,7 @@ const ORDERS = {
 const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs: [], n: 1 };
 function day(t) {
   t = t || 'GMC 2';
-  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
+  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
     myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
 }
 async function routes(page) {

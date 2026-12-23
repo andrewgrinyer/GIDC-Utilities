@@ -330,7 +330,7 @@ begin
     'day', p_day, 'truck', t, 'me', me.name, 'by_invite', invited,
     'day_jobs', (select count(*) from install_jobs j where j.day = p_day),
     'calendar', (select string_agg(distinct j.truck, ', ') from install_jobs j where j.appt_id = any(ids)),
-    'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'jobs',
+    'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'unit', titan_unit, 'jobs',
                  (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck),
                  'invited', (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck
                                and install_invited(j.team, me.name))) order by sort), '[]')

@@ -360,6 +360,12 @@ function top(title, sub, backTo){
 }
 function foot(inner){ return '<div class="foot"><div class="in">' + inner + '</div></div>'; }
 
+/* The Ford calendar is the truck Titan calls Isuzu (Andrew 23 Dec), so it
+   shows as "Ford (Isuzu)" wherever a truck name is shown. */
+function truckLabel(name){
+  var t = ((S.data && S.data.trucks) || []).filter(function(x){ return x.truck === name; })[0];
+  return t && t.unit && t.unit.toLowerCase() !== String(name).toLowerCase() ? name + ' (' + t.unit + ')' : (name || '');
+}
 function isFull(){ return FULL_INSPECTION.indexOf(S.truck) >= 0; }
 function crewNames(){
   var n = {}, me = (S.data && S.data.me) || '';
@@ -396,20 +402,20 @@ function screenStart(){
   var html = top('Start My Day', esc(dayLabel(new Date())) + '<br>' + st.done + ' of ' + st.total, null) +
     '<div class="wrap">' +
     '<div class="sec">Which Truck Are You In Today?</div><div class="trucks">' +
-    trucks.map(function(t){ return '<button data-truck="' + esc(t.truck) + '" class="' + (t.truck === S.truck ? 'on' : '') + '">' + esc(t.truck) +
+    trucks.map(function(t){ return '<button data-truck="' + esc(t.truck) + '" class="' + (t.truck === S.truck ? 'on' : '') + '">' + esc(truckLabel(t.truck)) +
       '<small>' + (t.jobs ? t.jobs + ' job' + (t.jobs === 1 ? '' : 's') + ' today' : 'No jobs today') + (t.truck === S.truck ? ' · Picked' : '') + '</small>' +
       (t.invited ? '<small style="color:#C80000;font-weight:700">You\u2019re Invited To ' + t.invited + '</small>' : '') + '</button>'; }).join('') +
     '</div><div class="sm" style="margin:6px 2px 0">' + (function(){
       var inv = trucks.filter(function(t){ return t.invited; });
       if(d && d.calendar && d.by_invite && d.calendar.split(', ').indexOf(S.truck) < 0)
-        return 'Your installs are booked in the ' + esc(d.calendar) + ' calendar. You are driving the ' + esc(S.truck) + ', so tracking uses its GPS. Your jobs stay the same, and Sanchita has been told.';
+        return 'Your installs are booked in the ' + esc(d.calendar) + ' calendar. You are driving the ' + esc(truckLabel(S.truck)) + ', so tracking uses its GPS. Your jobs stay the same, and Sanchita has been told.';
       var why = inv.length > 1 ? 'You are invited to installs on ' + inv.map(function(t){ return t.truck; }).join(' and ') + ' today. Your jobs show from both. Pick the truck you are driving. '
               : inv.length ? 'Picked from the installs you are invited to in Access. ' : (d && d.day_jobs ? 'No installs found for you today: call the office (they have been told). ' : 'No installs today. ');
       return why + 'Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.'; })() + '</div>' +
     '<div class="prog"><i style="width:' + Math.round(100 * st.done / st.total) + '%"></i></div>';
   if(isFull()){
     var S1 = GidcSchedule1;
-    html += '<div class="sec">Ontario Daily Inspection · ' + esc(S.truck) + '</div>' +
+    html += '<div class="sec">Ontario Daily Inspection · ' + esc(truckLabel(S.truck)) + '</div>' +
       '<div class="card" style="font-size:13.5px"><b>' + esc(S1.title) + '</b><div class="sm">' + esc(S1.law) + '. Valid for 24 hours. A major defect means the truck must not be driven.</div>' +
       '<button class="btn gh sm" id="s1copy" style="margin-top:8px">View The Schedule 1 Defect List</button>' +
       '<label class="f">Licence Plate</label><input id="plate" type="text" autocapitalize="characters" value="' + esc(S.plate) + '" placeholder="Ontario plate">' +
@@ -424,11 +430,11 @@ function screenStart(){
       }).join('') + '</div>' +
       (st.minor.length || st.major.length ? '<div class="card"><label class="f" style="margin-top:0">Describe The Defect</label><textarea id="pnote" rows="2">' + esc(S.problem.note || '') + '</textarea>' +
         '<button class="btn gh sm" id="pphoto" style="margin-top:8px">' + (S.problem.image ? '\u2713 Photo Added' : '\ud83d\udcf7 Add A Photo') + '</button>' +
-        '<div class="sm" style="margin-top:6px">' + (st.major.length ? 'A major defect: do not drive the ' + esc(S.truck) + '. Tell the office now, or pick another truck.' : 'Minor defects are recorded and emailed to the office when you confirm. You may drive.') + '</div></div>' : '') +
+        '<div class="sm" style="margin-top:6px">' + (st.major.length ? 'A major defect: do not drive the ' + esc(truckLabel(S.truck)) + '. Tell the office now, or pick another truck.' : 'Minor defects are recorded and emailed to the office when you confirm. You may drive.') + '</div></div>' : '') +
       '<div class="card"><div class="ck" data-c="s1_sign"><div class="box ' + (S.chk.s1_sign ? 'on' : '') + '">' + (S.chk.s1_sign ? '\u2713' : '') + '</div><div>' + esc(S1.statement) +
         '<div class="sm">Inspector: ' + esc((d && d.me) || '') + ' · ' + hm(new Date()) + '</div></div></div></div>';
   } else {
-    html += '<div class="sec">Quick Vehicle Check' + (S.truck ? ' · ' + esc(S.truck) : '') + '</div><div class="card" style="padding:4px 10px">' +
+    html += '<div class="sec">Quick Vehicle Check' + (S.truck ? ' · ' + esc(truckLabel(S.truck)) : '') + '</div><div class="card" style="padding:4px 10px">' +
       VEHICLE.map(function(i){ var v = S.chk[i.k]; return '<div class="ck" style="cursor:default">' + esc(i.t) + (i.mine ? ' <span class="mine">Added By Claude</span>' : '') +
         '<div class="yn"><button data-v="' + i.k + '" data-val="ok" class="' + (v === 'ok' ? 'y' : '') + '">OK</button><button data-v="' + i.k + '" data-val="problem" class="' + (v === 'problem' ? 'x' : '') + '">Problem</button></div></div>'; }).join('') +
       '<div class="ck" style="cursor:default">Odometer<div class="yn"><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '" style="width:130px;text-align:right"></div></div></div>' +
@@ -509,7 +515,7 @@ function screenToday(){
   }).join('');
   var locked = !confirmed();
   var mapNote = S.map === 'no_key' ? '<div class="note">Drive times are estimates of ' + FALLBACK_DRIVE + ' min until the Google Maps key is added.</div>' : '';
-  return top('Today', esc(dayLabel(new Date())) + '<br>' + esc(S.truck || '') + ' · ' + esc((S.data && S.data.me) || ''), null) +
+  return top('Today', esc(dayLabel(new Date())) + '<br>' + esc(truckLabel(S.truck)) + ' · ' + esc((S.data && S.data.me) || ''), null) +
     '<div class="wrap">' + head + mapNote + list +
     '<button class="btn gh sm" data-go="#start" style="margin-top:6px">Change Truck Or Checklist</button></div>' +
     foot(locked ? '<button class="btn red" data-go="#start">Start My Day</button>'
