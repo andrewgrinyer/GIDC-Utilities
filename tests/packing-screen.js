@@ -9,11 +9,17 @@ const { execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', 'tools-site');
 const SHOTS = process.argv[2] || null;
-const SHOP = "md5('manufacturing')::uuid";
+const SHOP = "md5('manufacturing')::uuid", ADMIN = "md5('admin3')::uuid";
+let AS = SHOP;   // Tools 3.116: who the page is signed in as
 
 function sql(q, asShop) {
-  const pre = asShop ? `set role authenticated; select set_config('request.jwt.claim.sub', ${SHOP}::text, false) \\g /dev/null\n` : '';
+  const pre = asShop ? `set role authenticated; select set_config('request.jwt.claim.sub', ${AS}::text, false) \\g /dev/null\n` : '';
   return execFileSync('psql', ['-h', '/tmp/pg', '-p', '5499', '-U', 'postgres', '-X', '-q', '-tA', 't'], { input: pre + q + ';\n' }).toString().trim();
+}
+// the same, but a database error throws (to prove a refusal)
+function sqlStrict(q) {
+  const pre = `set role authenticated; select set_config('request.jwt.claim.sub', ${AS}::text, false) \\g /dev/null\n`;
+  return execFileSync('psql', ['-h', '/tmp/pg', '-p', '5499', '-U', 'postgres', '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1', 't'], { input: pre + q + ';\n', stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim();
 }
 const lit = s => "'" + String(s).replace(/'/g, "''") + "'";
 
@@ -64,7 +70,7 @@ function rest(url, body) {
   if (p.startsWith('/rest/v1/rpc/')) {
     const fn = p.slice(13), a = JSON.parse(body || '{}');
     const args = Object.keys(a).map(k => `${k} => ${a[k] === null ? 'null' : typeof a[k] === 'number' ? a[k] : lit(a[k])}`).join(', ');
-    return sql(`select ${fn}(${args})`, true);
+    return sql(`select to_json(${fn}(${args}))`, true);
   }
   const table = p.slice(9), cols = u.searchParams.get('select') || '*';
   return sql(`select coalesce(json_agg(x), '[]') from (select ${cols} from ${table}) x`, true);
@@ -217,6 +223,33 @@ function rest(url, body) {
   await page.click('[data-undo]'); await page.waitForTimeout(1200);
   ok(sql(`select packed_at is null from pallets where name = 'SFD 1218-1'`) === 't', 'Undo last opens the pallet again');
   ok(/Check scan/.test(await page.textContent('.side .o.on')), 'back to the check scan');
+
+  // Tools 3.116 (Andrew 23 Dec): admin override for a sticker that will not scan
+  const r2 = (await page.$$eval('tr[data-row]', e => e.filter(x => /Bed 2/.test(x.textContent)).map(x => x.getAttribute('data-row'))))[0];
+  ok(!!r2, 'row for opening 2 found');
+  await page.click(`tr[data-row="${r2}"] [data-pass="check"]`); await page.waitForTimeout(1200);   // the shop takes its check back
+  await page.click(`tr[data-row="${r2}"] [data-pass="check"]`); await page.waitForTimeout(600);
+  ok(/Scan the sticker/.test(await toast()) && !(await page.$('#ovr.show')), 'the shop login: a stickered door cannot be ticked by hand and sees no override: ' + await toast());
+  ok(!/Admin:/.test(await page.textContent('.foot')), 'the shop login: no admin hint');
+  ok(/Only an admin/.test(sql(`select pack_mark((select id from pallets where name = 'SFD 1218-1'), 'check', ${lit(r2)}, null, ${L(5001, '2')[0]}, null)->>'message'`, true)), 'the database refuses a hand tick of a sticker from the shop');
+  ok(/Not allowed/.test((() => { try { sqlStrict(`select pack_override((select id from pallets where name = 'SFD 1218-1'), 'check', ${lit(r2)}, null, ${L(5001, '2')[0]})`); return ''; } catch (e) { return String(e.stderr || e.message); } })()), 'the database refuses pack_override from the shop');
+  AS = ADMIN;
+  await page.reload(); await page.waitForSelector('tr[data-row]'); await page.waitForTimeout(800);
+  ok(/Admin: tap an empty box/.test(await page.textContent('.foot')), 'an admin login sees the admin hint');
+  await page.click(`tr[data-row="${r2}"] [data-pass="check"]`); await page.waitForTimeout(500);
+  ok(!!(await page.$('#ovr.show')) && /Bed 2|30/.test(await page.textContent('#ovr')), 'an admin tap opens the Sticker Won\'t Scan box');
+  await shot('12-admin-override-box.png');
+  await page.click('[data-ovrno]'); await page.waitForTimeout(300);
+  ok(!(await page.$('#ovr.show')) && sql(`select count(*) from pack_marks where how = 'override'`) === '0', 'Cancel ticks nothing');
+  await page.click(`tr[data-row="${r2}"] [data-pass="check"]`); await page.waitForTimeout(400);
+  await page.click('[data-ovrgo]'); await page.waitForTimeout(1500);
+  ok(/Checked/.test(await toast()), 'Tick It checks the door: ' + await toast());
+  ok(sql(`select string_agg(how || ' ' || by_name || ' ' || panel_id, ',') from pack_marks where how = 'override' and state = 'ok'`) === 'override Andrew ' + L(5001, '2')[0], 'kept as an admin override with the admin name and the sticker');
+  ok(/Admin Override: Check by Andrew/.test(await page.textContent(`tr[data-row="${r2}"]`)), 'the row says Admin Override: Check by Andrew');
+  await shot('13-admin-override-done.png');
+  AS = SHOP;
+  await page.reload(); await page.waitForSelector('tr[data-row]'); await page.waitForTimeout(800);
+  ok(/Admin Override: Check by Andrew/.test(await page.textContent(`tr[data-row="${r2}"]`)), 'the shop sees who overrode it');
 
   await b.close();
   console.log(fails.length ? '\n' + fails.length + ' FAILED' : '\nall passed');
