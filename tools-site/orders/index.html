@@ -60,6 +60,9 @@ td{padding:6px 7px;border-top:1px solid #edf0f4;vertical-align:top}
 td.num{text-align:right;white-space:nowrap}
 tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;padding:5px 8px;text-transform:uppercase}
 .tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:800;margin:1px 2px 1px 0;white-space:nowrap}
+.tag.k-doors{background:#e3ecf7;color:#1d4f86}.tag.k-gdl{background:#efe5f7;color:#5b2d82}.tag.k-closets{background:#e5f3e8;color:#23663a}.tag.k-garage{background:#f2ece2;color:#6b5022}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px}.chip{border:1px solid #c9ced6;background:#fff;border-radius:18px;padding:6px 14px;font:inherit;font-weight:700;cursor:pointer;color:#333}
+.chip.on{background:#1f2a37;color:#fff;border-color:#1f2a37}.chip b{margin-left:4px;opacity:.75}
 .t-on{background:#dcfce7;color:#166534}.t-warn{background:#fee2e2;color:#991b1b}.t-info{background:#e0e7ff;color:#3730a3}.t-ask{background:#fef3c7;color:#92400e;border:1px dashed #f59e0b}
 .st{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
 .grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
@@ -181,14 +184,27 @@ var qt = null;
 $('q').addEventListener('input', function(){ S.q = this.value.trim(); clearTimeout(qt);
   qt = setTimeout(function(){ if(location.hash) location.hash = ''; else loadList(); }, 300); });
 
+/* Andrew 23 Dec: "the order board needs to have all orders, doors, gdl's
+   and closets...just not show the dealer orders". Every retail order from
+   Access (sql/order-list.sql); dealer orders never come back from the
+   database. A filter per kind. */
+var KINDS = {doors: 'Doors', gdl: 'GDL', closets: 'Closets', garage: 'Garage'};
+function kindTags(o){ return (o.kinds || []).map(function(k){ return '<span class="tag k-' + esc(k) + '">' + esc(KINDS[k] || k) + '</span>'; }).join(' '); }
 function drawList(){
-  var L = S.list;
-  $('app').innerHTML = '<div class="card"><h2>' + (S.q ? 'Orders Matching "' + esc(S.q) + '"' : 'Orders On The Cut Schedule') +
-    ' <span class="n">' + L.length + ' orders' + (S.q ? '' : ', cut in the last 3 weeks or later') + '. Orders reach this page once Access has a Schedule Cut Date.</span></h2>' +
-    (L.length ? '<div class="tw"><table class="list"><tr><th>Job</th><th>Client</th><th>Address</th><th>Order Status</th><th>Cut Date</th><th>Openings</th><th>Hardware Picked</th></tr>' +
-      L.map(function(o){ return '<tr data-o="' + o.order_id + '"><td><b>' + esc(o.order_no) + '</b></td><td><b>' + esc(o.client) + '</b>' +
-        (o.dealer ? ' <span class="tag t-info">Dealer</span>' : '') + '</td><td>' + esc(o.address || '') + '</td><td><span class="st">' + esc(o.status) + '</span></td>' +
-        '<td>' + day(o.cut) + '</td><td class="num">' + o.openings + '</td><td>' + (o.dealer ? '<span class="muted">No Hardware</span>' :
+  var All = S.list, F = S.kind || '';
+  var L = F ? All.filter(function(o){ return (o.kinds || []).indexOf(F) >= 0; }) : All;
+  var n = function(k){ return All.filter(function(o){ return (o.kinds || []).indexOf(k) >= 0; }).length; };
+  var chips = '<div class="chips noprint">' + [['', 'All', All.length], ['doors', 'Doors', n('doors')], ['gdl', 'GDL', n('gdl')], ['closets', 'Closets', n('closets')]]
+      .concat(n('garage') ? [['garage', 'Garage', n('garage')]] : [])
+      .map(function(c){ return '<button class="chip' + (F === c[0] ? ' on' : '') + '" data-k="' + c[0] + '">' + c[1] + ' <b>' + c[2] + '</b></button>'; }).join('') + '</div>';
+  $('app').innerHTML = '<div class="card"><h2>' + (S.q ? 'Orders Matching "' + esc(S.q) + '"' : 'Open Orders') +
+    ' <span class="n">' + L.length + ' orders' + (S.q ? ', open and finished' : ', plus any cut in the last 3 weeks. Search finds finished orders too') + '. Dealer orders are not listed.</span></h2>' + chips +
+    (L.length ? '<div class="tw"><table class="list"><tr><th>Job</th><th>Client</th><th>Address</th><th>Has</th><th>Order Status</th><th>Cut Date</th><th>Install</th><th>Openings</th><th>Hardware Picked</th></tr>' +
+      L.map(function(o){ return '<tr data-o="' + o.order_id + '"><td><b>' + esc(o.order_no) + '</b></td><td><b>' + esc(o.client) + '</b></td>' +
+        '<td>' + esc(o.address || '') + '</td><td>' + kindTags(o) + '</td><td><span class="st">' + esc(o.status) + '</span></td>' +
+        '<td>' + (o.cut ? day(o.cut) : '<span class="muted">None</span>') + '</td><td>' + (o.install ? day(o.install) : '<span class="muted">Not Booked</span>') + '</td>' +
+        '<td class="num">' + (o.openings != null ? o.openings : '<span class="muted">' + (o.doors + o.gdl_doors ? (o.doors + o.gdl_doors) + ' Doors' : '') + '</span>') + '</td><td>' +
+        (!o.has_lines ? '<span class="muted">' + ((o.kinds || []).indexOf('doors') >= 0 ? 'Once On The Cut Schedule' : 'No Door Hardware') + '</span>' :
         (o.picked ? o.picked + ' picked' : '<span class="muted">Not Started</span>') + (o.short ? ' <span class="tag t-warn">' + o.short + ' Short</span>' : '')) + '</td></tr>'; }).join('') +
       '</table></div>' : '<div class="muted">No orders.</div>') + '</div>' +
     ((S.sort || []).length ? '<div class="card"><h2>Bar Codes To Sort Out <span class="n">Admins only. Scanned in the shop but not matched: not found, or not clear from the product data. The shop ticked these by hand.</span></h2><table class="list"><tr><th>Code</th><th>What Happened</th><th>Product Data</th><th>Orders</th><th>Scans</th><th>Last</th></tr>' +
@@ -196,15 +212,22 @@ function drawList(){
       '</table></div>' : '');
   Array.prototype.forEach.call(document.querySelectorAll('[data-o]'), function(tr){
     tr.onclick = function(){ location.hash = 'o=' + tr.getAttribute('data-o'); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function(b){
+    b.onclick = function(){ S.kind = b.getAttribute('data-k'); drawList(); }; });
 }
 
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
   Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {}),
                rpc('order_drawing_info', {p_order: S.order}).catch(function(){ return null; })]).then(function(r){
-    S.d = r[0]; S.mayPick = r[1] === true; S.info = r[2] || {files: {}};
-    if(!S.d){ $('app').innerHTML = '<div class="err">That order is not on the cut schedule this page reads.</div>'; return; }
-    draw();
+    S.mayPick = r[1] === true; S.info = r[2] || {files: {}};
+    if(r[0]){ S.d = r[0]; draw(); return; }
+    /* not on the Cutting schedule: GDL only, closets only, or no cut date yet */
+    return rpc('order_detail_lite', {p_order: S.order}).then(function(d){
+      S.d = d;
+      if(!d){ $('app').innerHTML = '<div class="err">That order is not in the list this page reads.</div>'; return; }
+      draw();
+    });
   }).catch(function(e){ $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
 }
 function reloadPicks(){
@@ -277,18 +300,24 @@ function drawOrder(){
   '<div class="card"><div class="hd">' +
     '<div><div class="no">' + esc(h.order_no) + '</div><div class="note">Access Job</div></div>' +
     '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + esc([h.address, h.phone, h.email].filter(Boolean).join(' · ')) + '</div></div>' +
-    '<div class="btns noprint">' + (h.dealer ? '' : '<a class="btn red" href="#p=' + h.order_id + '">Pick Hardware</a>') +
+    '<div class="btns noprint">' + (h.dealer || h.lite ? '' : '<a class="btn red" href="#p=' + h.order_id + '">Pick Hardware</a>') +
       '<button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">Back To Orders</a></div>' +
   '</div><div class="facts">' +
-    f('Order Status', esc(h.status)) + f('Sold', day(h.sold)) + f('Schedule Cut Date', day(h.cut)) +
-    f('Install Booked', h.install ? day(h.install) : 'Not Booked Yet') + f('Doors', L.length + ' Openings · ' + doors + ' Doors') +
-    f('Doors Arrive', supplyText((h.supply || {}).doors, 'doors')) +
+    f('Order Status', esc(h.status)) + f('Sold', day(h.sold)) + f('Schedule Cut Date', h.cut ? day(h.cut) : 'Not Scheduled Yet') +
+    f('Install Booked', h.install ? day(h.install) : 'Not Booked Yet') +
+    (h.lite ? f('Has', kindTags(h) || 'Nothing Ticked') + ((h.doors_sold || h.gdl_doors) ? f('Doors', [h.doors_sold ? h.doors_sold + ' Doors' : '', h.gdl_doors ? h.gdl_doors + ' GDL Doors' : ''].filter(Boolean).join(' · ')) : '')
+            : f('Doors', L.length + ' Openings · ' + doors + ' Doors')) +
+    (h.lite && (h.kinds || []).indexOf('doors') < 0 ? '' : f('Doors Arrive', supplyText((h.supply || {}).doors, 'doors'))) +
     ((h.supply || {}).gdl ? f('GDL Doors Arrive', supplyText(h.supply.gdl, 'gdl')) : '') +
     f('Handles', h.dealer ? 'Dealer Order, No Hardware' : supplyText((h.supply || {}).handles, 'handles')) +
     f('Hardware Picked', h.dealer ? 'None Needed' : T.need ? T.got + ' of ' + T.need + (T.short ? ', ' + T.short + ' Short' : '') : 'Nothing To Pick') +
     (j.sales_rep ? f('Sold By', esc(j.sales_rep)) : '') +
   '</div></div>' +
-  '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
+  (h.lite ? '<div class="card"><h2>Door Order Specifications</h2><div class="muted">' +
+     ((h.kinds || []).indexOf('doors') >= 0 || (h.kinds || []).indexOf('gdl') >= 0
+       ? 'The door lines, drawings and hardware show here once Access has a Schedule Cut Date for this order.'
+       : 'No doors on this order.') + '</div></div>' : '') +
+  (h.lite ? '' : '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
     '<tr><th>#</th><th class="noprint">Drawing</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
     L.map(function(l, i){ var s = l.sheet || {};
       var dk = window.GidcOrderDrawing ? GidcOrderDrawing.kindOf(h, l, S.info || {}) : 'none';
@@ -304,15 +333,15 @@ function drawOrder(){
         '<td>' + (s.DoorHingeQuantity && [1,2,7,8].indexOf(l.type_id) >= 0 ? esc(s.DoorHingeQuantity) + ' x ' + esc(s.DoorHingeSize) + '" · ' + (+s.DoorHingeRadius ? frac(s.DoorHingeRadius) + '" R' : 'Square') : '') + '</td>' +
         '<td>' + tags(l) + (l.note ? '<div class="note"><b>Note:</b> ' + esc(l.note) + '</div>' : '') + '</td>' +
         '<td><span class="st">' + esc(l.status || '') + '</span></td></tr>'; }).join('') +
-  '</table></div></div>' +
+  '</table></div></div>') +
   '<div class="grid2">' +
     '<div class="card"><h2>Hardware For This Order <span class="n">Worked out from the door lines with our counting rules</span></h2>' +
-      (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + (h.dealer ? '' : pickNotes(d)) + '</div>' +
+      (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : h.lite ? '<div class="muted">' + ((h.kinds || []).indexOf('doors') >= 0 ? 'Worked out from the door lines once the order is on the cut schedule.' : 'No door hardware on this order.') + '</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + (h.dealer ? '' : pickNotes(d)) + '</div>' +
     '<div class="card"><h2>Install Details</h2><table>' +
       row('Site', esc(h.address || '')) + row('Phone', esc(h.phone || '')) + (h.email ? row('Email', esc(h.email)) : '') +
       (j.condo ? row('Building', 'Condo') : '') + (j.note ? row('Job Note', esc(j.note)) : '') +
       row('Door Notes', notes || 'None') + row('Trim Pieces', trims || 'None') + (handing ? row('Handing', handing) : '') +
-      row('Closets', j.closets ? j.closets + ' On This Job (drawings in the job folder)' : 'None On This Job') +
+      row('Closets', j.closets ? j.closets + ' On This Job (drawings in the job folder)' : (h.kinds || []).indexOf('closets') >= 0 ? 'Closets On This Order (drawings in the job folder)' : 'None On This Job') +
       (j.doc_type ? row('Contract', esc(j.doc_type)) : '') +
     '</table></div>' +
   '</div>' +
