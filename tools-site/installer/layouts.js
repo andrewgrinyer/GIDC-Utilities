@@ -40,13 +40,13 @@
     var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1);
     var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, top = 78, bot = 400, out = CSS;
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
-    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long</text>';
-    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/><text x="' + (x1 - 2) + '" y="66" text-anchor="end" class="gl-s">Track</text>';
+    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long · track under it</text>';
+    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (l.valance > 0 ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
     if(l.bump_stops){
       out += '<rect x="' + x0 + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
       out += '<rect x="' + (x1 - 10) + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
-      out += '<text x="' + (x0 + 2) + '" y="' + (bot + 14) + '" class="gl-s">Bump stop L ' + frac(l.bump_l) + '"</text>';
-      out += '<text x="' + (x1 - 2) + '" y="' + (bot + 14) + '" text-anchor="end" class="gl-s">Bump stop R ' + frac(l.bump_r) + '"</text>';
+      out += '<text x="' + (x0 + 2) + '" y="' + (bot + 50) + '" class="gl-s">Bump stop L ' + frac(l.bump_l) + '"</text>';
+      out += '<text x="' + (x1 - 2) + '" y="' + (bot + 50) + '" text-anchor="end" class="gl-s">Bump stop R ' + frac(l.bump_r) + '"</text>';
     }
     var inner0 = x0 + (l.bump_stops ? 10 : 0), inner1 = x1 - (l.bump_stops ? 10 : 0);
     var names = ['A', 'B', 'C'], xs = n === 3 ? [inner0, (inner0 + inner1 - dw) / 2, inner1 - dw] : [inner0, inner1 - dw];
@@ -65,19 +65,33 @@
       holes.forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12; out += '<circle cx="' + x + '" cy="250" r="6" fill="none" stroke="#17171A" stroke-width="1.6"/>'; });
     }
     var cx = n === 3 ? [(xs[0] + dw + xs[1]) / 2, (xs[1] + dw + xs[2]) / 2] : [(xs[0] + dw + xs[1]) / 2];
-    cx.forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + bot + '" width="28" height="7" fill="#17171A"/>'; });
+    cx.forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + (bot - 2) + '" width="28" height="10" rx="2" fill="#C80000"/>' +
+      '<line x1="' + x + '" y1="' + (bot + 10) + '" x2="' + x + '" y2="' + (bot + 20) + '" stroke="#C80000" stroke-width="1.5"/>'; });
     out += '<text x="180" y="' + (bot + 32) + '" text-anchor="middle" class="gl-r">Floor Guide' + (cx.length > 1 ? 's' : '') + ' Centred On ' + (cx.length > 1 ? 'Each Overlap' : 'The Overlap') + '</text>';
     if(l.floor_strip) out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
-    out += dim(x0, x1, 452, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
-    var steps = [];
-    if(l.valance > 0) steps.push('Fasten the valance, ' + frac(l.valance) + '" long, level across the head.');
-    steps.push('Track tight under the head, centred in the opening.');
-    if(l.bump_stops) steps.push('Bump stops both sides: left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '".');
-    steps.push(n === 3 ? 'Hang the two back doors on the back rail, then the middle door on the front rail.' : 'Hang the back door on the back rail first, then the front door.');
-    steps.push((cx.length > 1 ? 'Floor guides' : 'Floor guide') + ' centred where the doors overlap, doors plumb.');
-    if(l.floor_strip) steps.push('Floor strip across the opening under the doors.');
-    if(finger(l)) steps.push('Finger pulls: door A on its left edge, ' + (n === 3 ? 'door C' : 'door B') + ' on its right edge.');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+    if(l.floor_strip) out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>';
+    out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    // Andrew 23 Dec: the bypass install steps, in his order.
+    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
+    if(l.valance > 0) steps.push('Install the top valance, ' + frac(l.valance) + '" long.');
+    steps.push('Install the track.');
+    if(n === 3){
+      steps.push('Hang the back doors level: door A to the left wall, door C to the right wall.');
+      steps.push('Hang the front door, door B (the middle one), level.');
+    } else {
+      steps.push('Hang the back door, door A, level to the left wall.');
+      steps.push('Hang the front door, door B, level to the right wall.');
+    }
+    if(l.bump_stops) steps.push('Work out the level location of the bump stops.');
+    if(l.bump_stops || l.floor_strip) steps.push('Mark and remove the baseboard.');
+    if(l.floor_strip) steps.push('Install the floor strip.');
+    if(l.bump_stops) steps.push('Install the bump stops (left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '"): nails at the top and bottom, double sided tape in the middle. Fill the nail holes and touch up with paint.');
+    if(finger(l)) steps.push('Install the finger pulls: door A on its left edge, ' + (n === 3 ? 'door C' : 'door B') + ' on its right edge.');
+    steps.push('Clean and test the doors so they do not ghost (roll open or closed by themselves).');
+    var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
+    if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
+    steps.push('Install the floor guide' + (cx.length > 1 ? 's' : '') + ' last, centred where the doors overlap (shown under the doors).');
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
   function bifold(l){
