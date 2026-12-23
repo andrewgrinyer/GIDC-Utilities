@@ -344,7 +344,8 @@
         var hx = lv.hinge === 'L' ? x + 2 : x + leaf - 8;
         for(var h = 0; h < hn; h++){ var hy = top + 18 + h * (bot - top - 52) / Math.max(1, hn - 1); out += '<rect x="' + hx + '" y="' + hy + '" width="6" height="16" fill="#C80000"/>'; }
         var kx = lv.hinge === 'L' ? x + leaf - 18 : x + 18, ky = bot - (bot - top) * 36 / 80;
-        if(!(ast && !active)) out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="#17171A"/>';
+        // Andrew 23 Dec: the passive door of an AST pair gets an inactive (dummy) handle at the same height
+        out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="' + (ast && !active ? '#fff' : '#17171A') + '" stroke="#17171A" stroke-width="2"/>';
         if(ast && !active) out += '<rect x="' + (lv.hinge === 'L' ? x + leaf - 14 : x + 6) + '" y="' + (top + 6) + '" width="8" height="16" fill="#2563eb"/>';
       }
     });
@@ -354,7 +355,7 @@
     out += '<line x1="20" y1="' + bot + '" x2="340" y2="' + bot + '" stroke="#17171A" stroke-width="2"/>';
     var ly = bot + 22, li = 0, line = function(t){ out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-s">' + t + '</text>'; };
     line('<tspan fill="#C80000">\u25a0</tspan> ' + hn + ' hinges' + (dbl ? ' per door' : '') + (hs ? ', ' + hs + ', ' + corner + ' corners' : ''));
-    line('<tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door (A)' : 'Handle, ' + esc(l.handle_type || 'as ordered')));
+    line('<tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door (A) · \u25cb inactive handle on P' : 'Handle, ' + esc(l.handle_type || 'as ordered')));
     if(dummy) line('<tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet');
     if(ast) line('<tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door (P) · grey = astragal');
     if(side) line('Order: ' + code + ' = hinges ' + (side === 'L' ? 'left' : 'right') + (way ? ', swings ' + way + (way === 'in' ? ' (away from you)' : ' (toward you)') : ''));
@@ -374,7 +375,7 @@
     if(dbl) steps.push('Check both doors meet at the same height, the top reveals match and both side reveals match.');
     steps.push('Added: Check the ' + D + ' swing' + (dbl ? '' : 's') + ' freely and ' + (dbl ? 'do' : 'does') + ' not rub on the floor or carpet.');
     if(dummy) steps.push('Install the dummy handles level and square.');
-    else if(ast) steps.push('Install the handle on the active door (A), level and square, and make sure it latches.', 'Install the flush bolt on the passive door (P), then drill and recess its catch plate.');
+    else if(ast) steps.push('Install the handle on the active door (A), level and square, and make sure it latches.', 'Install the inactive handle on the passive door (P), level and square with the active handle.', 'Install the flush bolt on the passive door (P), then drill and recess its catch plate.');
     else steps.push('Install the handle and make sure it latches.', 'Added: Check the strike lines up with the latch.');
     if(mags) steps.push('Drill and install the mag catches. Do not fill or remove any old ball catch plates: move the magnets so they miss them.');
     steps.push('Added: Touch up any paint chips.', 'Added: Take the photos of both sides.', 'Added: Clean up and take the old ' + D + ' away.');
