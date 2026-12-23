@@ -12,7 +12,12 @@
       'font:13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#6E6E76}' +
     '#gidc-bar a{color:#C80000;text-decoration:none;font-weight:600}' +
     '#gidc-bar a:hover{text-decoration:underline}' +
-    '#gidc-bar .who{margin-left:auto}';
+    '#gidc-bar .who{margin-left:auto}' +
+    /* Andrew 23 Dec: a copyright line on every page. It sits in this bar,
+       which every tool already has, so it takes no room from the work. */
+    '#gidc-bar .cr{margin-left:auto;font-size:11px;color:#9A9AA2;white-space:nowrap}' +
+    '#gidc-bar .cr .s{display:none}' +
+    '@media (max-width:620px){#gidc-bar .cr .l{display:none}#gidc-bar .cr .s{display:inline}}';
   document.head.appendChild(css);
 
   var hold = document.createElement('div');
@@ -25,6 +30,8 @@
     var b = document.createElement('div');
     b.id = 'gidc-bar';
     b.innerHTML = '<a href="/">← All tools</a>' +
+      '<span class="cr"><span class="l">© 2026 Andrew Grinyer. All Rights Reserved.</span>' +
+      '<span class="s">© 2026 Andrew Grinyer</span></span>' +
       '<span class="who">' + String(name||'').replace(/[&<>"]/g, function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }) + '</span>';
     document.body.insertBefore(b, document.body.firstChild);

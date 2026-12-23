@@ -946,6 +946,8 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .acc-q{width:100%;min-height:46px;font-size:16px;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:#fff}
 .acc-empty{padding:12px;color:var(--muted);font-size:14px}
 .empty{text-align:center;padding:48px 20px;color:var(--muted)}
+/* Andrew 23 Dec: copyright line, at the end of the page, above the bottom bar, never over it */
+.crline{text-align:center;font-size:11px;color:var(--muted);opacity:.8;margin:22px 0 6px}
 .empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
 .toast{
   position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:60;
@@ -7907,12 +7909,13 @@ function render(){
   return renderJob();
 }
 
+const CRLINE = '<p class="crline">© 2026 Andrew Grinyer. All Rights Reserved.</p>';
 function authShell(title, note, body, action){
   $('#bar').innerHTML = '<h1>' + esc(title) + '</h1>';
   $('#app').innerHTML =
     '<div class="card"><div class="card-body" style="border-top:0;padding-top:16px">' +
     (note ? '<p style="margin:0 0 12px;font-size:14px;color:var(--muted)">' + note + '</p>' : '') +
-    body + '</div></div>';
+    body + '</div></div>' + CRLINE;
   $('#dock').innerHTML = '<div class="count">' + BUILD + '</div>' + action;
 }
 
@@ -8404,10 +8407,10 @@ function renderJobs(){
          '<button class="btn btn-sm" data-accshow="1">Show them</button></div>';
   h += '<div id="joblist">' + jobRowsHtml(visible) + '</div>';
 
-  $('#app').innerHTML = state.jobs.length
+  $('#app').innerHTML = (state.jobs.length
     ? h
     : '<div class="empty"><b>No jobs yet</b>Start one and it saves as you go. ' +
-      'Everyone signed in can see it.</div>';
+      'Everyone signed in can see it.</div>') + CRLINE;
   $('#dock').innerHTML =
     '<div class="count">Saved to ' + Store.name + ' · ' + BUILD + '</div>' +
     (isAdmin() ? '<a class="btn btn-sm" href="https://tools.gidc.ca/?v=2" ' +

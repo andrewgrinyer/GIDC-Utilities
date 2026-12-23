@@ -1579,7 +1579,8 @@ function viewList(){
       '<div class="sub">' + esc([o.customer_addr, o.customer_city].filter(Boolean).join(', ')) + '</div>' +
       '<div class="sub">' + esc([(o.form.rows || []).length + ' doors', fj.sold_on ? 'Sold ' + fmtDate(fj.sold_on) : '', fj.rep ? 'by ' + fj.rep : ''].filter(Boolean).join(' · ')) + '</div></button>';
   });
-  h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + '<br>' + esc(VERSION) + '</p>';
+  h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + '<br>' + esc(VERSION) +
+    '<br><span style="font-size:11px;opacity:.8">© 2026 Andrew Grinyer. All Rights Reserved.</span></p>';
   return h;
 }
 function viewJob(){
