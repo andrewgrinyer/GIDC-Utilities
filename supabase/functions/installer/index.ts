@@ -42,6 +42,8 @@
 //   TITAN_API_URL       NEW, the Current Locations address from Titan's docs
 //   SHOP_ADDRESS        optional, where the trucks leave from (default the
 //                       shop, 1177 Franklin Blvd, Cambridge: Andrew 23 Dec)
+//   TRUCK_CHANGE_TO     optional, who hears of a truck change (default
+//                       Sanchita, from her People sign in, else the office)
 //   INSTALL_OFFICE_TO   optional, who gets late and problem alerts (default
 //                       info@grinyer.ca)
 //   INSTALL_EMAIL_FROM  optional, falls back to ORDER_EMAIL_FROM
@@ -65,6 +67,7 @@ const CC_BUCKET = "companycam-photos";
 const SIGN_BUCKET = "install-signoffs";
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const TRACK_HOURS = 6;
+const TRUCKS = ["GMC 1", "GMC 2", "Ford", "Muffin"];
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 const clean = (v: unknown, n = 200) => String(v ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -273,8 +276,46 @@ Deno.serve(async (req) => {
     }
 
     // everything below is about one job
-    const j = await jobOf(body.appt);
+    // ---------------- truck change (Andrew 23 Dec) ----------------
+    // A truck change never touches Access: the jobs stay as booked, the app
+    // follows the truck they really drive (GPS, inspection), and Sanchita
+    // is told by email. Her address comes from her sign in on the People
+    // screen (profile name starting "Sanchita"), else TRUCK_CHANGE_TO,
+    // else the office.
+    if (action === "truck_change") {
+      const day = clean(body.day, 10), to = clean(body.to, 20), was = clean(body.from, 20), cal = clean(body.calendar, 60);
+      if (!TRUCKS.includes(to)) return json({ error: "Which truck?" }, 400);
+      let who: string[] = (Deno.env.get("TRUCK_CHANGE_TO") ?? "").split(",").map((x) => x.trim()).filter((x) => EMAIL.test(x));
+      if (!who.length) {
+        const sp = await rest("sanchita", `profiles?select=id&name=ilike.sanchita*&limit=1`);
+        const sid = sp.ok ? ((await sp.json().catch(() => [])) as { id: string }[])[0]?.id : undefined;
+        if (sid) {
+          const au = await call("her email", `${url}/auth/v1/admin/users/${sid}`, { headers: asService });
+          const em = au.ok ? String((await au.json().catch(() => ({})))?.email ?? "") : "";
+          if (EMAIL.test(em)) who = [em];
+        }
+      }
+      if (!who.length) who = office;
+      const title = `${myName} Switched To The ${to}`;
+      const sent = await mail(who, `Truck Change: ${myName} Is In The ${to} Today`, page(title,
+        `<p style="font-size:15px;line-height:1.5"><b>${esc(myName)}</b> is driving the <b>${esc(to)}</b> on ${esc(day)}` +
+        (was ? `, switched from the <b>${esc(was)}</b>` : "") + `.</p>` +
+        (cal ? `<p style="font-size:15px;line-height:1.5">Their installs stay booked in the ${esc(cal)} calendar. Nothing was changed in Access.</p>` : "") +
+        `<p style="font-size:15px;line-height:1.5">Tracking, Leave By times and the office map now use the ${esc(to)}\u2019s GPS.</p>`));
+      await rest("log the event", "install_events", { method: "POST", body: JSON.stringify({
+        appt_id: null, day: /^\d{4}-\d\d-\d\d$/.test(day) ? day : new Date().toISOString().slice(0, 10), truck: to,
+        kind: "truck_change", detail: { from: was || null, calendar: cal || null }, who: user.id, who_name: myName,
+        emailed_at: sent ? new Date().toISOString() : null }) });
+      return json({ ok: true, emailed: sent });
+    }
+
+    let j = await jobOf(body.appt);
     if (!j && action !== "problem") return json({ error: "That job is not on the schedule" }, 404);
+    // the truck they are really driving today, not the calendar it is booked in
+    if (j) {
+      const d = await one<{ truck: string }>("their truck", `install_days?day=eq.${j.day}&installer=eq.${encodeURIComponent(user.id)}&select=truck`);
+      if (d?.truck) j = { ...j, truck: d.truck };
+    }
 
     // ---------------- on the way ----------------
     if (action === "on_way" && j) {

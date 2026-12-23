@@ -396,7 +396,9 @@ function screenStart(){
       (t.invited ? '<small style="color:#C80000;font-weight:700">You\u2019re Invited To ' + t.invited + '</small>' : '') + '</button>'; }).join('') +
     '</div><div class="sm" style="margin:6px 2px 0">' + (function(){
       var inv = trucks.filter(function(t){ return t.invited; });
-      var why = inv.length > 1 ? 'You are invited to installs on ' + inv.map(function(t){ return t.truck; }).join(' and ') + ' today. We picked the one with the most; tap the other when you move trucks. '
+      if(d && d.calendar && d.by_invite && d.calendar.split(', ').indexOf(S.truck) < 0)
+        return 'Your installs are booked in the ' + esc(d.calendar) + ' calendar. You are driving the ' + esc(S.truck) + ', so tracking uses its GPS. Your jobs stay the same, and Sanchita has been told.';
+      var why = inv.length > 1 ? 'You are invited to installs on ' + inv.map(function(t){ return t.truck; }).join(' and ') + ' today. Your jobs show from both. Pick the truck you are driving. '
               : inv.length ? 'Picked from the installs you are invited to in Access. ' : 'You are not invited to any install today, so pick your truck. ';
       return why + 'Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.'; })() + '</div>' +
     '<div class="prog"><i style="width:' + Math.round(100 * st.done / st.total) + '%"></i></div>';
@@ -681,8 +683,21 @@ function alertMsg(t){ S.last = {ok: false, text: t}; draw(); }
 function wire(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function(el){ el.onclick = function(e){ e.preventDefault(); go(el.getAttribute('data-go')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-truck]'), function(el){ el.onclick = function(){
-    var t = el.getAttribute('data-truck'); S.truck = t; try { S.plate = localStorage.getItem('gidc:installer:plate:' + t) || ''; } catch(e) {} S.majorSent = false; save();
-    rpc('installer_set_day', {p_day: S.day, p_truck: t}).then(function(){ return load(t); }).then(draw).catch(function(e){ alertMsg(e.message); });
+    var t = el.getAttribute('data-truck'); if(t === S.truck) return;
+    /* Andrew 23 Dec: a truck change never changes Access or the jobs. The
+       jobs stay the installs they were invited to; the truck they drive
+       gives the GPS and the inspection, and Sanchita gets an email. */
+    var had = S.data && S.data.myday && S.data.myday.truck, cal = (S.data && S.data.calendar) || '';
+    var tell = had ? had !== t : (cal && cal.split(', ').indexOf(t) < 0);
+    var from = had || (cal.indexOf(',') < 0 ? cal : '');
+    S.truck = t; try { S.plate = localStorage.getItem('gidc:installer:plate:' + t) || ''; } catch(e) {} S.majorSent = false;
+    // a different truck is a new vehicle check (crew, toolbox and On The Truck stay)
+    VEHICLE.forEach(function(i){ delete S.chk[i.k]; });
+    Object.keys(S.chk).forEach(function(k){ if(/^s1_/.test(k)) delete S.chk[k]; });
+    S.s1d = {}; S.odo = ''; S.loc = ''; S.problem = {}; save();
+    rpc('installer_set_day', {p_day: S.day, p_truck: t})
+      .then(function(){ return tell ? fn({action: 'truck_change', day: S.day, from: from, to: t, calendar: cal}).catch(function(){}) : null; })
+      .then(function(){ return load(t); }).then(function(){ if(S.route !== '#start') go('#start'); else draw(); }).catch(function(e){ alertMsg(e.message); });
   }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-v]'), function(el){ el.onclick = function(){ S.chk[el.getAttribute('data-v')] = el.getAttribute('data-val'); save(); draw(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-c]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-c'); S.chk[k] = S.chk[k] ? '' : 'ok'; save(); draw(); }; });

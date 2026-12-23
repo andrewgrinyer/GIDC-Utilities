@@ -130,6 +130,12 @@ create table if not exists public.install_days (
   unique (day, installer)
 );
 
+-- Andrew 23 Dec: a truck change never touches Access. install_days.truck is
+-- the truck they are DRIVING (its GPS, its inspection); the jobs stay the
+-- installs they were invited to, whatever calendar those are booked in.
+alter table public.install_days add column if not exists switched_from text;
+alter table public.install_days add column if not exists switched_at timestamptz;
+
 create table if not exists public.install_loads (
   id          bigserial primary key,
   day         date not null,
@@ -160,7 +166,7 @@ create table if not exists public.install_events (
 );
 alter table public.install_events drop constraint if exists install_events_kind_ok;
 alter table public.install_events add constraint install_events_kind_ok check (kind in
-  ('on_way','arrived','started','done','late','checklist_problem','leaving_short','note'));
+  ('on_way','arrived','started','done','late','checklist_problem','leaving_short','note','truck_change'));
 create index if not exists install_events_day on public.install_events (day, truck);
 
 create table if not exists public.install_photos (
@@ -291,13 +297,26 @@ grant execute on function public.installer_suggest_truck(date) to authenticated;
 
 create or replace function public.installer_day(p_day date, p_truck text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t text; me record; r jsonb;
+declare t text; me record; r jsonb; ids integer[]; invited boolean;
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
+  -- t = the truck they drive today: asked for, else confirmed, else the
+  -- calendar their invited installs are in
   t := coalesce(nullif(p_truck, ''), installer_suggest_truck(p_day));
   select id, name into me from profiles where id = auth.uid();
+  -- the jobs: every install today they are invited to, on any truck's
+  -- calendar (Andrew 23 Dec). Only when they are invited to none, the
+  -- calendar of the truck they picked, so a name Access spells
+  -- differently still sees a day.
+  select array_agg(j.appt_id) into ids from install_jobs j where j.day = p_day and install_invited(j.team, me.name);
+  invited := ids is not null;
+  if not invited then
+    select array_agg(j.appt_id) into ids from install_jobs j where j.day = p_day and j.truck = t;
+  end if;
+  ids := coalesce(ids, '{}');
   select jsonb_build_object(
-    'day', p_day, 'truck', t, 'me', me.name,
+    'day', p_day, 'truck', t, 'me', me.name, 'by_invite', invited,
+    'calendar', (select string_agg(distinct j.truck, ', ') from install_jobs j where j.appt_id = any(ids)),
     'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'jobs',
                  (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck),
                  'invited', (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck
@@ -305,23 +324,23 @@ begin
                  from install_trucks k),
     'myday', (select to_jsonb(d) from install_days d where d.day = p_day and d.installer = auth.uid()),
     'jobs', (select coalesce(jsonb_agg(to_jsonb(j) - 'pulled_at' order by j.starts_at, j.appt_id), '[]')
-               from install_jobs j where j.day = p_day and j.truck = t),
+               from install_jobs j where j.appt_id = any(ids)),
     'loads', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'appt_id', l.appt_id, 'item', l.item,
                  'qty', l.qty, 'at', l.at, 'who', l.who_name) order by l.at), '[]')
-                from install_loads l where l.day = p_day and l.truck = t),
+                from install_loads l where l.appt_id = any(ids)),
     'events', (select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'appt_id', e.appt_id, 'kind', e.kind,
                  'detail', e.detail, 'at', e.at, 'who', e.who_name) order by e.at), '[]')
-                 from install_events e where e.day = p_day and e.truck = t),
+                 from install_events e where e.appt_id = any(ids)),
     'photos', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', p.appt_id, 'door_no', p.door_no, 'side', p.side)), '[]')
-                 from install_photos p join install_jobs j on j.appt_id = p.appt_id where j.day = p_day and j.truck = t),
+                 from install_photos p where p.appt_id = any(ids)),
     'signoffs', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', s.appt_id, 'signed_at', s.signed_at,
                  'paid_in_full', s.paid_in_full, 'needs_attention', s.needs_attention)), '[]')
-                 from install_signoffs s join install_jobs j on j.appt_id = s.appt_id where j.day = p_day and j.truck = t),
+                 from install_signoffs s where s.appt_id = any(ids)),
     'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample)
                    from install_trucks where truck = t),
     'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path) order by c.order_id, c.name), '[]')
                   from install_closet_files c where c.order_id in
-                    (select j.access_order_id from install_jobs j where j.day = p_day and j.truck = t and j.access_order_id is not null)),
+                    (select j.access_order_id from install_jobs j where j.appt_id = any(ids) and j.access_order_id is not null)),
     'pulled_at', (select max(pulled_at) from install_jobs)
   ) into r;
   return r;
@@ -353,6 +372,8 @@ begin
     confirmed_at = case when p_confirm then now()
                         when install_days.truck <> excluded.truck then null   -- a new truck is a new check
                         else install_days.confirmed_at end,
+    switched_from = case when install_days.truck <> excluded.truck then install_days.truck else install_days.switched_from end,
+    switched_at = case when install_days.truck <> excluded.truck then now() else install_days.switched_at end,
     updated_at = now()
   returning * into r;
   return to_jsonb(r);
@@ -372,7 +393,7 @@ begin
   if coalesce(p_item, '') = '' or p_qty is null or p_qty < 1 or p_qty > 500 then raise exception 'bad scan'; end if;
   select name into nm from profiles where id = auth.uid();
   insert into install_loads (day, truck, appt_id, item, qty, code, who, who_name)
-  values (j.day, j.truck, p_appt, left(p_item, 200), p_qty, left(p_code, 80), auth.uid(), nm)
+  values (j.day, coalesce((select d.truck from install_days d where d.day = j.day and d.installer = auth.uid()), j.truck), p_appt, left(p_item, 200), p_qty, left(p_code, 80), auth.uid(), nm)
   returning * into r;
   return to_jsonb(r);
 end $$;
@@ -400,7 +421,7 @@ begin
   if not found then raise exception 'no such job'; end if;
   select name into nm from profiles where id = auth.uid();
   insert into install_events (appt_id, day, truck, kind, detail, who, who_name)
-  values (p_appt, j.day, j.truck, p_kind, coalesce(p_detail, '{}'::jsonb), auth.uid(), nm)
+  values (p_appt, j.day, coalesce((select d.truck from install_days d where d.day = j.day and d.installer = auth.uid()), j.truck), p_kind, coalesce(p_detail, '{}'::jsonb), auth.uid(), nm)
   returning * into r;
   -- the customer's tracking stops once the truck is there
   if p_kind = 'arrived' then
@@ -420,7 +441,10 @@ begin
     'day', p_day,
     'trucks', (select coalesce(jsonb_agg(to_jsonb(k) order by sort), '[]') from install_trucks k),
     'days', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'installer', installer_name,
-               'confirmed_at', confirmed_at, 'problems', problems, 'odometer', odometer)), '[]')
+               'confirmed_at', confirmed_at, 'problems', problems, 'odometer', odometer,
+               'switched_from', switched_from, 'switched_at', switched_at,
+               'jobs', (select coalesce(jsonb_agg(j.appt_id), '[]') from install_jobs j
+                         where j.day = p_day and install_invited(j.team, install_days.installer_name)))), '[]')
                from install_days where day = p_day),
     'jobs', (select coalesce(jsonb_agg(to_jsonb(j) - 'pulled_at' order by j.truck, j.starts_at), '[]')
                from install_jobs j where j.day = p_day),

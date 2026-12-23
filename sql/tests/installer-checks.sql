@@ -72,3 +72,32 @@ select install_invited('Mike, Dan', 'Dan Sample') as dan,
        install_invited('Jordan', 'Dan Sample') as not_jordan,
        install_invited('Mike Sample; Sam Other', 'Mike Sample') as whole_name,
        install_invited('MIKE', 'mike') as any_case;
+
+\echo -- TRUCK SWITCH (Andrew 23 Dec): the jobs never change, only the truck driven
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+\echo -- start of day on GMC 2 (want GMC 2, jobs 1,2)
+select installer_set_day(current_date, 'GMC 2', '{}', 84512, null, true) is not null as set;
+select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',' order by (x->>'appt_id')::int) from jsonb_array_elements(r->'jobs') x) as jobs, r->>'calendar' as calendar from installer_day(current_date) r;
+\echo -- partway through: job 1 arrived above, now switch to Ford (want Ford, jobs 1,2, switched from GMC 2, Ford position, not confirmed)
+select (installer_set_day(current_date, 'Ford'))->>'switched_from' as switched_from;
+select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',' order by (x->>'appt_id')::int) from jsonb_array_elements(r->'jobs') x) as jobs,
+       r->'myday'->>'confirmed_at' is null as needs_new_check, jsonb_array_length(r->'events') as events_kept from installer_day(current_date) r;
+\echo -- a scan after the switch is logged on the Ford (want Ford)
+select (install_load_scan(2, 'test item', 1))->>'truck' as scan_truck;
+\echo -- and back to GMC 2 (want GMC 2, jobs 1,2, switched from Ford)
+select (installer_set_day(current_date, 'GMC 2'))->>'switched_from' as switched_from;
+select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',' order by (x->>'appt_id')::int) from jsonb_array_elements(r->'jobs') x) as jobs from installer_day(current_date) r;
+\echo -- Sam is invited only to the Ford revisit; never sees the GMC 2 jobs (want 3)
+reset role;
+insert into auth.users(id,email) values (md5('sam')::uuid,'sam@x.ca') on conflict do nothing;
+insert into profiles(id) values (md5('sam')::uuid) on conflict do nothing;
+update profiles set name='Sam Other', role='installer' where id=md5('sam')::uuid;
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select (installer_set_day(current_date, 'Muffin'))->>'truck' as sam_drives;
+select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',') from jsonb_array_elements(r->'jobs') x) as jobs from installer_day(current_date) r;
+\echo -- office sees who switched
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select x->>'installer' as who, x->>'truck' as driving, x->>'switched_from' as from_truck, x->'jobs' as jobs from jsonb_array_elements((install_office(current_date))->'days') x order by 1;
+reset role;
