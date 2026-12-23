@@ -364,7 +364,7 @@ function screenManage(){
     rows.push(['Checklist', md.confirmed_at ? '<span class="tag g">Locked ' + tm(md.confirmed_at) + '</span>' + (md.odometer ? ' Odometer ' + esc(md.odometer) : '') : '<span class="tag r">Not Done</span>']);
     if(s1) rows.push(['Inspection', defects.length ? defects.map(function(x){ return '<span class="tag ' + (x.result === 'major' ? 'r' : 'o') + '">' + esc(x.result) + ': ' + esc(x.part) + '</span>'; }).join(' ') : '<span class="tag g">Schedule 1, No Defects</span>']);
     else if(md.problems) rows.push(['Problems', esc(md.problems)]);
-    rows.push(['Safety Meeting', crew.length ? crew.join(', ') : '<span class="muted">Nobody ticked</span>']);
+    rows.push(['Safety Meeting', crew.length ? crew.join(', ') : a.toolbox_week && a.toolbox_week.day ? 'Done this week, ' + esc(dayLabel(at(a.toolbox_week.day + 'T12:00:00'))) + ': ' + esc((a.toolbox_week.crew || []).join(', ')) : '<span class="muted">Nobody ticked</span>']);
     rows.push(['Jobs', mine.length ? mine.map(esc).join(', ') : '<span class="muted">None</span>']);
     rows.push(['Progress', lds + ' loaded · ' + tk.n + ' steps ticked' + (tk.last ? ' (last ' + tm(tk.last) + ')' : '') + ' · ' + (a.photos || []).length + ' photos · ' + (a.signoffs || []).length + ' of ' + mine.length + ' signed off']);
     var tl = ev.map(function(e){ return {at: e.at, t: ({arrived: 'Arrived', started: 'Started', on_way: 'On The Way', late: 'Running Late', note: 'Note', leaving_short: 'Left Short', problem: 'Problem', truck_change: 'Truck Change'}[e.kind] || e.kind) + ' · ' + (cal.concat(a.jobs || []).filter(function(j){ return j.appt_id === e.appt_id; })[0] || {}).client, who: e.who}; })
@@ -599,6 +599,9 @@ function crewNames(){
   Object.keys(S.tb.crew).forEach(function(x){ n[x] = 1; });
   return Object.keys(n);
 }
+/* Andrew 23 Dec: the toolbox meeting is once a week, Monday (or the first
+   day they work that week). The meeting already held this week, or null. */
+function tbWeek(){ var w = S.data && S.data.toolbox_week; return w && w.day ? w : null; }
 function startState(){
   var st = {total: 0, done: 0, major: [], minor: [], problems: [], ready: false};
   if(isFull()){
@@ -608,9 +611,11 @@ function startState(){
     VEHICLE.forEach(function(i){ st.total++; if(S.chk[i.k]){ st.done++; if(S.chk[i.k] === 'problem') st.problems.push(i.t); } });
   }
   ONTRUCK.forEach(function(i){ st.total++; if(S.chk[i.k]) st.done++; });
-  TOOLBOX.forEach(function(i){ st.total++; if(S.tb.topics[i.k]) st.done++; });
-  var present = Object.keys(S.tb.present).filter(function(k){ return S.tb.present[k]; });
-  st.total++; if(present.length) st.done++;
+  if(!tbWeek()){
+    TOOLBOX.forEach(function(i){ st.total++; if(S.tb.topics[i.k]) st.done++; });
+    var present = Object.keys(S.tb.present).filter(function(k){ return S.tb.present[k]; });
+    st.total++; if(present.length) st.done++;
+  }
   st.odo = /^\d{3,7}$/.test(String(S.odo).replace(/\s/g, ''));
   st.ready = !!S.truck && st.done === st.total && st.odo && !st.major.length;
   return st;
@@ -671,11 +676,13 @@ function screenStart(){
     ONTRUCK.map(function(i){ return '<div class="ck" data-c="' + i.k + '"><div class="box ' + (S.chk[i.k] ? 'on' : '') + '">' + (S.chk[i.k] ? '\u2713' : '') + '</div><div style="flex:1">' + esc(i.t) +
       (i.paint ? '<div class="sm">' + (paintList ? 'Today: ' + esc(paintList) : 'Colours show once the order details are in') + '</div>' : '') + '</div>' +
       (i.mine ? '<span class="mine">Added By Claude</span>' : '') + '</div>'; }).join('') + '</div>' +
-    '<div class="sec">Toolbox Safety Meeting</div><div class="card" style="padding:4px 10px"><div class="sm" style="padding:6px 2px">This is today\u2019s toolbox meeting. Go through each topic together. Topics drafted by Claude.</div>' +
+    (tbWeek() ? '<div class="sec">Toolbox Safety Meeting</div><div class="card"><span class="tag g">Done This Week</span> <b>' + esc(dayLabel(at(tbWeek().day + 'T12:00:00'))) + '</b>' +
+        (tbWeek().at ? ' at ' + esc(hm(new Date(tbWeek().at))) : '') + ((tbWeek().crew || []).length ? '<div class="sm" style="margin-top:4px">Present: ' + esc(tbWeek().crew.join(', ')) + '</div>' : '') + '<div class="sm" style="margin-top:4px">The meeting is once a week, on Monday. Next one: Monday.</div></div>'
+      : '<div class="sec">Toolbox Safety Meeting \u00b7 This Week</div><div class="card" style="padding:4px 10px"><div class="sm" style="padding:6px 2px">Once a week, on Monday, or your first working day of the week. Go through each topic together. Topics drafted by Claude.</div>' +
     TOOLBOX.map(function(i){ var on = S.tb.topics[i.k]; return '<div class="ck" data-tb="' + i.k + '"><div class="box ' + (on ? 'on' : '') + '">' + (on ? '\u2713' : '') + '</div>' + esc(i.t) + '</div>'; }).join('') +
     '<div class="sm" style="padding:8px 2px 2px;font-weight:700">Crew Present (each person taps their name)</div>' +
     crewNames().map(function(n){ var on = S.tb.present[n]; return '<div class="ck" data-crew="' + esc(n) + '"><div class="box ' + (on ? 'on' : '') + '">' + (on ? '\u2713' : '') + '</div>' + esc(n) + '</div>'; }).join('') +
-    '<div class="row2" style="padding:6px 0 8px"><input id="crewAdd" type="text" placeholder="Add a name"><button class="btn gh sm" id="crewBtn" style="flex:0 0 90px">Add</button></div></div>' +
+    '<div class="row2" style="padding:6px 0 8px"><input id="crewAdd" type="text" placeholder="Add a name"><button class="btn gh sm" id="crewBtn" style="flex:0 0 90px">Add</button></div></div>') +
     '</div>';
   var label = st.ready ? 'Confirm And Lock My Day' : !S.truck ? 'Pick Your Truck' : st.major.length ? 'Major Defect: Do Not Drive' : 'Finish The Checklist';
   html += foot(st.major.length ? '<button class="btn org" id="majorTell">Major Defect: Tell The Office Now</button>' + (S.majorSent ? '<div class="sm" style="text-align:center">The office has been told. Pick another truck above, or wait for the office.</div>' : '')
@@ -1055,6 +1062,7 @@ function dayRecord(st){
   var r = {truck: S.truck, onTruck: {}, toolbox: {topics: TOOLBOX.filter(function(i){ return S.tb.topics[i.k]; }).map(function(i){ return i.t; }),
            crew: Object.keys(S.tb.present).filter(function(k){ return S.tb.present[k]; }).map(function(k){ return {name: k, at: S.tb.present[k]}; }),
            jobs: jobs().map(function(j){ return j.client; })}, at: new Date().toISOString()};
+  if(tbWeek()) r.toolbox.held_this_week = tbWeek().day;
   ONTRUCK.forEach(function(i){ r.onTruck[i.k] = !!S.chk[i.k]; });
   if(isFull()){
     r.schedule1 = {law: GidcSchedule1.law, plate: S.plate, location: S.loc, odometer: +S.odo, operator: '2372503 Ontario Inc dba Grinyer Interior Doors & Closets',
