@@ -383,6 +383,22 @@ revoke all on function public.install_invited(text, text) from public, anon;
 revoke all on function public.installer_suggest_truck(date) from public, anon;
 grant execute on function public.installer_suggest_truck(date) to authenticated;
 
+-- Andrew 23 Dec: the toolbox safety meeting is once a week, on Monday. Who
+-- missed Monday (off, or no Monday shift) does it on their first working day
+-- that week. This gives the meeting already held this week (an earlier
+-- locked day, Monday to Sunday, with names ticked), or null if it is due.
+create or replace function public.install_toolbox_week(p_day date, p_uid uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('day', d.day, 'at', d.confirmed_at, 'truck', d.truck,
+           'crew', (select coalesce(jsonb_agg(c->>'name'), '[]') from jsonb_array_elements(d.checklist->'toolbox'->'crew') c))
+    from install_days d
+   where d.installer = p_uid and d.day < p_day and d.day >= date_trunc('week', p_day)::date
+     and d.confirmed_at is not null and jsonb_typeof(d.checklist->'toolbox'->'crew') = 'array'
+     and jsonb_array_length(d.checklist->'toolbox'->'crew') > 0
+   order by d.day limit 1;
+$$;
+revoke all on function public.install_toolbox_week(date, uuid) from public, anon, authenticated;
+
 -- One person's day, as their app sees it. Not callable from outside: the
 -- app calls installer_day (themselves), a manager install_truck_view.
 create or replace function public.installer_day_for(p_day date, p_truck text, p_uid uuid)
@@ -410,6 +426,7 @@ begin
                                and install_invited(j.team, me.name))) order by sort), '[]')
                  from install_trucks k),
     'myday', (select to_jsonb(d) from install_days d where d.day = p_day and d.installer = p_uid),
+    'toolbox_week', install_toolbox_week(p_day, p_uid),
     'jobs', (select coalesce(jsonb_agg(to_jsonb(j) - 'pulled_at' order by j.starts_at, j.appt_id), '[]')
                from install_jobs j where j.appt_id = any(ids)),
     'loads', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'appt_id', l.appt_id, 'item', l.item,
@@ -510,9 +527,12 @@ begin
   if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   if not exists (select 1 from install_trucks where truck = p_truck) then raise exception 'no such truck'; end if;
   if p_day < current_date - 1 or p_day > current_date + 1 then raise exception 'only today'; end if;
-  -- Andrew 23 Dec: nobody skips the checks on a real day (Skip is Practice only, on the phone)
+  -- Andrew 23 Dec: nobody skips the checks on a real day (Skip is Practice only, on the phone).
+  -- The safety meeting is weekly: needed with names unless held already this week.
   if p_confirm and (p_checklist is null or p_checklist ? 'skipped' or p_odometer is null
-                    or not (p_checklist ? 'vehicle' or p_checklist ? 'schedule1') or not (p_checklist ? 'toolbox')) then
+                    or not (p_checklist ? 'vehicle' or p_checklist ? 'schedule1')
+                    or (install_toolbox_week(p_day, auth.uid()) is null
+                        and coalesce(jsonb_array_length(case when jsonb_typeof(p_checklist->'toolbox'->'crew') = 'array' then p_checklist->'toolbox'->'crew' end), 0) = 0)) then
     raise exception 'the checklist is not done';
   end if;
   select name into nm from profiles where id = auth.uid();

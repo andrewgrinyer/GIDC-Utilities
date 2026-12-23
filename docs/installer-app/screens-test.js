@@ -224,11 +224,14 @@ async function routes(page) {
   const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
   await oc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); localStorage.setItem('gidc:installer:' + (function(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), JSON.stringify({ truck: 'GMC 2' })); });
   const op = await oc.newPage(); await routes(op); op.on('pageerror', (e) => errs.push(e.message));
-  await op.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), myday: null }) }));
+  await op.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), myday: null, toolbox_week: { day: (function(){ const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), at: new Date(Date.now() - 2 * 86400000).toISOString(), crew: ['Mike Sample', 'Dan Sample'] } }) }));
   await op.goto('http://localhost:8781/installer/#start'); await op.waitForSelector('#odo'); await op.waitForTimeout(900);
   const ov = await op.inputValue('#odo'); const el = await op.$('#odo'); await el.scrollIntoViewIfNeeded();
   await op.evaluate(() => { document.querySelector('.foot').style.display = 'none'; }); const bb = await el.boundingBox(); await op.screenshot({ path: `${OUT}/31-odometer-from-titan.png`, fullPage: true, clip: { x: 0, y: Math.max(0, bb.y + (await op.evaluate(() => scrollY)) - 120), width: 400, height: 260 } });
   console.log('odometer from titan:', ov === '263325' ? 'PASS' : 'FAIL ' + ov);
+  await op.evaluate(() => { const e = [...document.querySelectorAll('.sec')].find((x) => /Toolbox/.test(x.textContent)); e.scrollIntoView(); });
+  await op.screenshot({ path: `${OUT}/35-safety-meeting-weekly.png` });
+  console.log('weekly meeting:', /Done This Week/.test(await op.textContent('#app')) && !(await op.$('[data-tb]')) ? 'PASS' : 'FAIL');
   await oc.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
