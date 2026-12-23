@@ -39,6 +39,33 @@ Deno.serve(async (req) => {
     if (!key || !tok) return json({ ok: false, error: "TITAN_ACCESS_KEY and TITAN_TOKEN are not both set" }, 400);
     const db = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" };
 
+    // Google route check (23 Dec): shop to the first install of today, now
+    // and at its booked start. Answers minutes only, never the address.
+    let body: Record<string, unknown> = {};
+    try { body = await req.json(); } catch { /* none */ }
+    if (body.route === true) {
+      const gkey = Deno.env.get("GOOGLE_MAPS_KEY") ?? "";
+      if (!gkey) return json({ ok: false, error: "GOOGLE_MAPS_KEY is not set" }, 400);
+      const shop = Deno.env.get("SHOP_ADDRESS") ?? "1177 Franklin Blvd, Cambridge, ON";
+      const jr = await call(`${url}/rest/v1/install_jobs?select=address,city,starts_at&address=neq.&day=gte.${new Date().toISOString().slice(0, 10)}&order=starts_at&limit=1`, { headers: db });
+      const job = jr.ok ? ((await jr.json().catch(() => [])) as { address: string; city: string; starts_at: string }[])[0] : undefined;
+      if (!job) return json({ ok: false, error: "No install with an address from today on" });
+      const to = /ON|Ontario/.test(job.address) ? job.address : `${job.address}, Ontario, Canada`;
+      const leg = async (at?: string) => {
+        const r = await call("https://routes.googleapis.com/directions/v2:computeRoutes", { method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": gkey, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters" },
+          body: JSON.stringify({ origin: { address: shop }, destination: { address: to }, travelMode: "DRIVE", routingPreference: "TRAFFIC_AWARE_OPTIMAL",
+            ...(at ? { departureTime: at, trafficModel: "BEST_GUESS" } : {}) }) });
+        const g = await r.json().catch(() => ({}));
+        const rt = g?.routes?.[0];
+        return r.ok && rt ? { minutes: Math.round(parseInt(String(rt.duration)) / 60), km: Math.round((rt.distanceMeters ?? 0) / 100) / 10 }
+                          : { error: `Google said ${r.status}: ${JSON.stringify(g?.error?.message ?? g).slice(0, 200)}` };
+      };
+      const start = Date.parse(job.starts_at + "-05:00");
+      const later = Number.isFinite(start) && start - 45 * 60000 > Date.now() + 120000 ? new Date(start - 45 * 60000).toISOString() : undefined;
+      return json({ ok: true, to_town: job.city, now: await leg(), ...(later ? { leaving_at: later, predicted: await leg(later) } : {}) });
+    }
+
     // once a minute at most
     const last = await call(`${url}/rest/v1/titan_check?select=at&order=at.desc&limit=1`, { headers: db });
     const prev = last.ok ? ((await last.json().catch(() => [])) as { at: string }[])[0] : undefined;
