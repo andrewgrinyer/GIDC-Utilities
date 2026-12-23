@@ -39,7 +39,7 @@
 //   GOOGLE_MAPS_KEY     NEW, a Google Maps Platform key with Routes API on
 //   TITAN_ACCESS_KEY    NEW, from Titan GPS, username menu, API Keys
 //   TITAN_TOKEN         NEW, the token beside it
-//   TITAN_API_URL       NEW, the Current Locations address from Titan's docs
+//   TITAN_API_URL       optional (default .../api/v2/current-locations)
 //   SHOP_ADDRESS        optional, where the trucks leave from (default the
 //                       shop, 1177 Franklin Blvd, Cambridge: Andrew 23 Dec)
 //   TRUCK_CHANGE_TO     optional, who hears of a truck change (default
@@ -99,11 +99,13 @@ type Truck = { truck: string; titan_unit: string | null; lat: number | null; lng
   heading: number | null; located_at: string | null; polled_at: string | null; sample: boolean; share_url: string | null };
 
 // ---------------------------------------------------------------------
-// Titan GPS. Titan publishes its API (REST, an access key and a token,
-// Current Locations, no webhooks) but the exact addresses are behind the
-// login, so the address comes from TITAN_API_URL and the answer is read
-// whichever common names it uses. Matched to the real docs when the key
-// arrives; nothing else in the app changes then.
+// Titan GPS (Certified Tracking Solutions), matched to the Titan API
+// Developer Docs 23 Dec 2026 (secure.certifiedtrackingsolutions.ca,
+// titanapi_v1_swagger.json): GET /api/v2/current-locations, headers
+// "Authorization: Access-Key <key>" and "Token: <token>", answer = a list
+// of DeviceLocationExDTO (deviceName, deviceUnitNumber, esn, latitude,
+// longitude, speedKph, headingDegrees, eventTimeUTC, odometerKm, ...).
+// Limit 1 call per 15 seconds; we call at most once a minute.
 // ---------------------------------------------------------------------
 const pick = (o: Record<string, unknown>, names: string[]) => {
   for (const n of names) for (const k of Object.keys(o)) if (k.toLowerCase() === n.toLowerCase() && o[k] != null && o[k] !== "") return o[k];
@@ -122,11 +124,11 @@ function readTitan(body: unknown): { unit: string; lat: number; lng: number; spe
   };
   walk(body, 0);
   return rows.map((o) => ({
-    unit: clean(pick(o, ["unitName", "unit_name", "vehicleName", "vehicle_name", "name", "label", "unit", "unitId", "unit_id", "vehicleId", "id"]), 80),
+    unit: clean(pick(o, ["deviceName", "deviceUnitNumber", "unitName", "unit_name", "vehicleName", "vehicle_name", "name", "label", "unit", "unitId", "unit_id", "vehicleId", "id"]), 80),
     lat: Number(pick(o, ["latitude", "lat"])), lng: Number(pick(o, ["longitude", "lng", "lon", "long"])),
     speed: Number.isFinite(Number(pick(o, ["speed", "speedKph", "speed_kph"]))) ? Number(pick(o, ["speed", "speedKph", "speed_kph"])) : null,
-    heading: Number.isFinite(Number(pick(o, ["heading", "direction", "bearing"]))) ? Number(pick(o, ["heading", "direction", "bearing"])) : null,
-    at: (() => { const t = pick(o, ["timestamp", "dateTime", "date_time", "gpsTime", "gps_time", "time", "lastUpdate", "last_update"]); const d = t ? new Date(String(t)) : null; return d && !isNaN(+d) ? d.toISOString() : null; })(),
+    heading: Number.isFinite(Number(pick(o, ["headingDegrees", "heading", "direction", "bearing"]))) ? Number(pick(o, ["headingDegrees", "heading", "direction", "bearing"])) : null,
+    at: (() => { const t = pick(o, ["eventTimeUTC", "timestamp", "dateTime", "date_time", "gpsTime", "gps_time", "time", "lastUpdate", "last_update"]); const d = t ? new Date(String(t)) : null; return d && !isNaN(+d) ? d.toISOString() : null; })(),
   })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng) && Math.abs(r.lat) <= 90 && Math.abs(r.lng) <= 180);
 }
 
@@ -209,8 +211,8 @@ Deno.serve(async (req) => {
     if (action === "positions") {
       const tr = await rest("trucks", "install_trucks?select=*&order=sort");
       let trucks = (tr.ok ? await tr.json().catch(() => []) : []) as Truck[];
-      const key = Deno.env.get("TITAN_ACCESS_KEY") ?? "", tok = Deno.env.get("TITAN_TOKEN") ?? "", api = Deno.env.get("TITAN_API_URL") ?? "";
-      if (!key || !tok || !api) return json({ ok: true, trucks, titan: "no_key" });
+      const key = Deno.env.get("TITAN_ACCESS_KEY") ?? "", tok = Deno.env.get("TITAN_TOKEN") ?? "", api = Deno.env.get("TITAN_API_URL") || "https://secure.certifiedtrackingsolutions.ca/api/v2/current-locations";
+      if (!key || !tok) return json({ ok: true, trucks, titan: "no_key" });
       const newest = Math.max(0, ...trucks.map((t) => t.polled_at ? Date.parse(t.polled_at) : 0));
       if (Date.now() - newest > 55000) {
         // claim the poll first, so phones looking at the same moment make one call
@@ -218,8 +220,7 @@ Deno.serve(async (req) => {
           { method: "PATCH", body: JSON.stringify({ polled_at: new Date().toISOString() }), headers: { Prefer: "return=minimal" } });
         try {
           const r = await call("titan current locations", api, { headers: {
-            Accept: "application/json", "X-Access-Key": key, "X-Token": tok, AccessKey: key, Token: tok,
-            Authorization: `Basic ${btoa(`${key}:${tok}`)}` } });
+            Accept: "application/json", Authorization: `Access-Key ${key}`, Token: tok } });
           if (r.ok) {
             const got = readTitan(await r.json().catch(() => null));
             for (const t of trucks) {
