@@ -34,7 +34,9 @@
 --                 pivot, 2 per double pivot. Barn: 1 single, 2 double.
 --    roller sets  extra sets only: a 3 door bypass needs one; a second
 --                 track brings two.
---    floor guide  2 per bypass system.
+--    floor guide  one where two doors overlap; one guide guides both (Andrew
+--                 23 Dec): 2 door = 1, 3 door = 2 (AB, BC), 4 door = 2
+--                 (AB and CD, nothing in the middle).
 --    finger pulls 4 for 2 or 3 bypass doors, 2 per door above that.
 --                 Square pulls go on the front only, round on the back.
 --    bifold knob  1 single, 2 double (Andrew 23 Dec), in the handle finish.
@@ -315,7 +317,7 @@ begin
       k := 'floor_guide|floor guide|';
       rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'floor_guide', 'item', 'Floor Guide',
                 'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
-      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 2));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + case when q <= 2 then 1 else 2 end));
       if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
       pulls := case when q <= 3 then 4 else 2 * q end;
       foreach p in array (case when ht = 'Finger Pull Square' then array['Square', 'Round'] else array['Round'] end) loop
