@@ -33,6 +33,8 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .top img{height:28px;background:#fff;border-radius:4px;padding:2px 6px}
 .top .t{font-weight:700;font-size:19px}
 .top .sp{flex:1}
+.top a img{display:block}
+.top .back{background:#fff;color:#14181f;font-size:14px;padding:8px 12px}
 .top input{width:min(420px,46vw);font-size:16px;padding:8px 12px;border-radius:9px;border:0}
 .wrap{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .card{background:#fff;border-radius:12px;padding:12px 14px}
@@ -117,7 +119,8 @@ input.txt{font-size:15px;padding:8px 10px;border-radius:8px;border:2px solid #cb
 </head>
 <body>
 <div class="top noprint">
-  <img src="/cutting/grinyer-logo.png" alt="Grinyer"><span class="t" id="title">Order Details</span>
+  <a href="/" title="Back to the tools menu"><img src="/cutting/grinyer-logo.png" alt="Grinyer"></a><span class="t" id="title">Order Details</span>
+  <a class="btn back" id="backBtn" href="#" style="display:none">&larr; Back To Orders</a>
   <span class="sp"></span>
   <input id="q" type="search" placeholder="Search job number, name, address" autocomplete="off">
 </div>
@@ -157,6 +160,7 @@ var KIND = {handle:'Handles', hinge:'Hinges', mag_catch:'Mag Catches', flush_bol
 
 /* ---------- routes: #, #o=5210, #p=5210 ---------- */
 function route(){ if(window.GidcOrderDrawing) GidcOrderDrawing.close();
+  $('backBtn').style.display = /^#[op]=/.test(location.hash) ? '' : 'none';
   var h = location.hash.slice(1), m = /^([op])=(\d+)$/.exec(h);
   stopCam();
   S.toast = null; S.cur = null; S.teach = null; S.err = '';
@@ -264,7 +268,7 @@ function drawOrder(){
     '<div><div class="no">' + esc(h.order_no) + '</div><div class="note">Access Job</div></div>' +
     '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + esc([h.address, h.phone, h.email].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="btns noprint">' + (h.dealer ? '' : '<a class="btn red" href="#p=' + h.order_id + '">Pick Hardware</a>') +
-      '<button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">All Orders</a></div>' +
+      '<button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">Back To Orders</a></div>' +
   '</div><div class="facts">' +
     f('Order Status', esc(h.status)) + f('Sold', day(h.sold)) + f('Schedule Cut Date', day(h.cut)) +
     f('Install Booked', h.install ? day(h.install) : 'Not Booked Yet') + f('Doors', L.length + ' Openings · ' + doors + ' Doors') +
@@ -335,7 +339,7 @@ function drawPick(){
   $('app').innerHTML =
   '<div class="card"><div class="hd"><div><div class="no">' + esc(h.order_no) + '</div><div class="note">Pick Hardware</div></div>' +
     '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + (d.doors || []).length + ' openings · Cut ' + day(h.cut) + ' · ' + (h.install ? 'Install ' + day(h.install) : 'Install Not Booked Yet') + '</div></div>' +
-    '<div class="btns noprint"><a class="btn grey" href="#o=' + h.order_id + '">Back To Order</a>' + (S.mayPick ? '<button class="grey" id="camBtn">' + (S.cam ? 'Stop Camera' : 'Use Camera') + '</button>' : '') +
+    '<div class="btns noprint"><a class="btn grey" href="#o=' + h.order_id + '">Back To Order</a><a class="btn grey" href="#">Back To Orders</a>' + (S.mayPick ? '<button class="grey" id="camBtn">' + (S.cam ? 'Stop Camera' : 'Use Camera') + '</button>' : '') +
       '<button class="grey" onclick="window.print()">Print Pick List</button></div></div></div>' +
   (S.mayPick ? '<div class="card scanbar noprint"><div id="scanbox">▍ Scan Box Listening</div>' + toast + '</div>' : '<div class="card scanbar">' + toast + '</div>') +
   '<div class="cam noprint" id="cam"' + (S.cam ? '' : ' hidden') + '><video id="video" playsinline muted autoplay></video><div class="aim"></div></div>' +
