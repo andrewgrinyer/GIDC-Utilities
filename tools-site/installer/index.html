@@ -203,7 +203,7 @@ var S = {
   chk: {}, odo: '', problem: {}, s1d: {}, plate: '', loc: '', tb: {topics: {}, present: {}, crew: {}}, showS1: false, majorSent: false, route: location.hash || '', last: null, latePrompt: null,
   done: {}, sigDirty: false, busy: {}, camOn: false
 };
-try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || S.tb; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
+try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || S.tb; S.done = keep.done || {}; S.truck = keep.truck || null; if(keep.odoSrc) S.odoSrc = keep.odoSrc; } catch(e) {}
 var _prog = null;
 function save(){
   if(M){ if(M.mode === 'practice'){ pData().state = {chk: S.chk, odo: S.odo, done: S.done, s1d: S.s1d, loc: S.loc, tb: S.tb}; pStore(); } return; }
@@ -211,7 +211,7 @@ function save(){
   clearTimeout(_prog); _prog = setTimeout(function(){ if(S.data && S.data.myday) rpc('install_progress_save', {p_day: S.day, p_done: S.done}).catch(function(){}); }, 1500);
   save0();
 }
-function save0(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, done: S.done, truck: S.truck, s1d: S.s1d, loc: S.loc, tb: S.tb})); try { if(S.truck) localStorage.setItem('gidc:installer:plate:' + S.truck, S.plate || ''); } catch(e) {} void(0); } catch(e) {} }
+function save0(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, odoSrc: S.odoSrc || null, done: S.done, truck: S.truck, s1d: S.s1d, loc: S.loc, tb: S.tb})); try { if(S.truck) localStorage.setItem('gidc:installer:plate:' + S.truck, S.plate || ''); } catch(e) {} void(0); } catch(e) {} }
 
 
 /* ---------- manager view (Andrew 23 Dec) ----------
@@ -418,7 +418,25 @@ function load(truck){
       })
         .catch(function(e){ S.orders[id] = {_at: Date.now(), _missing: e.status === 404 ? 'function' : 'error', _msg: e.message}; });
     }));
-  }).then(function(){ return etas(); });
+  }).then(function(){ odoFill(); return etas(); });
+}
+/* Andrew 23 Dec: the odometer fills in from Titan for the truck they picked,
+   again when they change trucks. Still typed over if the dash says otherwise.
+   No reading, or one over a day old: left blank to type in. */
+function odoFill(){
+  if((M && M.mode === 'view') || !S.truck || confirmed() || S.odoFor === S.truck) return;
+  var t = S.truck; S.odoFor = t;
+  if(S.odo && S.odoSrc === undefined) return;            // typed earlier today, kept
+  fn({action: 'positions'}).then(function(r){
+    if(S.truck !== t) return;
+    var k = ((r && r.trucks) || []).filter(function(x){ return x.truck === t; })[0];
+    if(k && k.odometer_km && k.odometer_at && Date.now() - Date.parse(k.odometer_at) < 86400000){
+      S.odo = String(Math.round(+k.odometer_km)); S.odoSrc = k.odometer_at; save(); draw();
+    } else if(S.odoSrc){ S.odo = ''; S.odoSrc = null; save(); draw(); }
+  }).catch(function(){});
+}
+function odoNote(){
+  return S.odoSrc && S.odo ? '<div class="sm" style="margin:2px 2px 6px">From Titan GPS, read ' + esc(hm(new Date(S.odoSrc))) + (ymd(new Date(S.odoSrc)) !== ymd(new Date()) ? ' yesterday' : '') + '. Check it against the dash and fix it if it is off.</div>' : '';
 }
 function jobs(){ return (S.data && S.data.jobs) || []; }
 function ev(appt, kind){ return ((S.data && S.data.events) || []).filter(function(e){ return e.appt_id === appt && (!kind || e.kind === kind); }); }
@@ -627,7 +645,7 @@ function screenStart(){
       '<button class="btn gh sm" id="s1copy" style="margin-top:8px">View The Schedule 1 Defect List</button>' +
       '<label class="f">Licence Plate</label><input id="plate" type="text" autocapitalize="characters" value="' + esc(S.plate) + '" placeholder="Ontario plate">' +
       '<label class="f">Where Inspected</label><input id="loc" type="text" value="' + esc(S.loc) + '" placeholder="Town or highway">' +
-      '<label class="f">Odometer</label><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '"></div>' +
+      '<label class="f">Odometer</label><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '">' + odoNote() + '</div>' +
       '<div class="card" style="padding:4px 10px">' + S1.parts.map(function(p){
         var v = S.chk['s1_' + p.n];
         var opts = [['none', 'OK', 'y']].concat(p.minor.length ? [['minor', 'Minor', 'x']] : []).concat(p.major.length ? [['major', 'Major', 'x']] : []).concat(p.na ? [['na', 'N/A', 'y']] : []);
@@ -644,7 +662,7 @@ function screenStart(){
     html += '<div class="sec">Quick Vehicle Check' + (S.truck ? ' · ' + esc(truckLabel(S.truck)) : '') + '</div><div class="card" style="padding:4px 10px">' +
       VEHICLE.map(function(i){ var v = S.chk[i.k]; return '<div class="ck" style="cursor:default">' + esc(i.t) + (i.mine ? ' <span class="mine">Added By Claude</span>' : '') +
         '<div class="yn"><button data-v="' + i.k + '" data-val="ok" class="' + (v === 'ok' ? 'y' : '') + '">OK</button><button data-v="' + i.k + '" data-val="problem" class="' + (v === 'problem' ? 'x' : '') + '">Problem</button></div></div>'; }).join('') +
-      '<div class="ck" style="cursor:default">Odometer<div class="yn"><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '" style="width:130px;text-align:right"></div></div></div>' +
+      '<div class="ck" style="cursor:default">Odometer<div class="yn"><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '" style="width:130px;text-align:right"></div></div>' + odoNote() + '</div>' +
       (st.problems.length ? '<div class="card"><label class="f" style="margin-top:0">What Is The Problem?</label><textarea id="pnote" rows="2" placeholder="Rear signal light out">' + esc(S.problem.note || '') + '</textarea>' +
         '<button class="btn gh sm" id="pphoto" style="margin-top:8px">' + (S.problem.image ? '\u2713 Photo Added' : '\ud83d\udcf7 Add A Photo') + '</button>' +
         '<div class="sm" style="margin-top:6px">The office gets this by email with the photo when you confirm.</div></div>' : '');
@@ -661,7 +679,9 @@ function screenStart(){
     '</div>';
   var label = st.ready ? 'Confirm And Lock My Day' : !S.truck ? 'Pick Your Truck' : st.major.length ? 'Major Defect: Do Not Drive' : 'Finish The Checklist';
   html += foot(st.major.length ? '<button class="btn org" id="majorTell">Major Defect: Tell The Office Now</button>' + (S.majorSent ? '<div class="sm" style="text-align:center">The office has been told. Pick another truck above, or wait for the office.</div>' : '')
-                               : '<button class="btn red" id="confirm"' + (st.ready ? '' : ' disabled') + '>' + label + '</button>');
+                               : '<button class="btn red" id="confirm"' + (st.ready ? '' : ' disabled') + '>' + label + '</button>' +
+                                 // Andrew 23 Dec: Practice only. Crews never skip; the server refuses a real day without the checks.
+                                 (M && M.mode === 'practice' && S.truck ? '<button class="btn" id="mSkip" style="margin-top:8px;background:var(--blue)">Skip Checklist (Practice)</button>' : ''));
   return html;
 }
 function s1Sheet(){
@@ -891,20 +911,34 @@ function erFrom(cb){
 }
 function erOpen(){
   S.er = {wait: true}; draw();
-  erFrom(function(at){ var n = GidcER.nearest(at); S.er = {at: at, n: n}; draw(); });
+  erFrom(function(at){
+    var n = GidcER.near(at);
+    if(!n){ S.er = {at: at, n: null}; return draw(); }
+    // the quickest drive of the closest three (Google, live traffic); straight line if that fails
+    var me = at.lat.toFixed(5) + ',' + at.lon.toFixed(5);
+    var legs = n.full.map(function(x){ return {key: 'er', from: me, to: x.h.lat + ',' + x.h.lon, at: new Date().toISOString()}; });
+    var done = false, pick = function(best, how){ if(done) return; done = true; S.er = {at: at, n: n, best: best, how: how}; draw(); };
+    setTimeout(function(){ pick(n.full[0], 'line'); }, 6000);
+    fn({action: 'eta', legs: legs}).then(function(r){
+      var best = null;
+      n.full.forEach(function(x, i){ var v = r.legs && r.legs[i]; if(v && v.seconds){ x.min = Math.round(v.seconds / 60); if(!best || x.min < best.min) best = x; } });
+      pick(best || n.full[0], best ? 'drive' : 'line');
+    }).catch(function(){ pick(n.full[0], 'line'); });
+  });
 }
 function erSheet(){
   var e = S.er; if(!e) return '';
-  if(e.wait) return '<div class="dim"><div class="sheet"><div class="sec">Nearest Hospital</div><div class="card">Finding where you are\u2026</div><button class="btn gh sm" id="erClose">Close</button></div></div>';
-  var n = e.n;
+  if(e.wait) return '<div class="dim"><div class="sheet"><div class="sec">Nearest Hospital</div><div class="card">Finding the closest emergency department\u2026</div><button class="btn gh sm" id="erClose">Close</button></div></div>';
+  var n = e.n, b = e.best, ca = n && n.callAhead && b && n.callAhead.km < b.km ? n.callAhead : null;
+  var away = function(x, how){ return how === 'drive' && x.min != null ? 'About ' + x.min + ' min drive from ' + esc(e.at.what) + ' with traffic.' : 'About ' + Math.max(1, Math.round(x.km)) + ' km in a straight line from ' + esc(e.at.what) + '.'; };
   return '<div class="dim"><div class="sheet"><div class="sec">Nearest Hospital Emergency Department</div>' +
-    (n ? '<div class="card"><div style="font-size:20px;font-weight:800">' + esc(n.h.name) + '</div><div style="margin-top:2px">' + esc(n.h.addr) + '</div>' +
-           '<div class="sm" style="margin-top:4px">About ' + Math.max(1, Math.round(n.km)) + ' km in a straight line from ' + esc(e.at.what) + '.</div></div>' +
-           '<a class="btn red" href="' + esc(GidcER.directions(n.h)) + '" target="_blank" rel="noopener">Open Directions</a>'
+    (b ? '<div class="card"><div style="font-size:20px;font-weight:800">' + esc(b.h.name) + '</div><div style="margin-top:2px">' + esc(b.h.addr) + '</div>' +
+           '<div class="sm" style="margin-top:4px">' + away(b, e.how) + '</div></div>' +
+           '<a class="btn red" href="' + esc(GidcER.directions(b.h)) + '" target="_blank" rel="noopener">Open Directions</a>' +
+           (ca ? '<div class="card" style="margin-top:10px"><span class="tag o">Call Ahead, May Close Overnight</span><div style="font-weight:800;margin-top:4px">' + esc(ca.h.name) + '</div><div class="sm">' + esc(ca.h.addr) + ' \u00b7 about ' + Math.max(1, Math.round(ca.km)) + ' km</div>' +
+                 '<a class="btn gh sm" style="margin-top:6px" href="' + esc(GidcER.directions(ca.h)) + '" target="_blank" rel="noopener">Directions To This One</a></div>' : '')
        : '<div class="card">No hospital on our list within 60 km of ' + esc(e.at.what) + '.</div>' +
            '<a class="btn red" href="' + esc(GidcER.search(e.at)) + '" target="_blank" rel="noopener">Search The Map For An Emergency Department</a>') +
-    '<a class="btn" href="tel:911" style="margin-top:8px">Call 911</a>' +
-    '<div class="sm" style="margin-top:8px;text-align:center">For a life threatening emergency call 911 first.</div>' +
     '<button class="btn gh sm" id="erClose" style="margin-top:8px">Close</button></div></div>';
 }
 /* ---------- drawing ---------- */
@@ -942,6 +976,11 @@ function wire(){
   if($('erClose')) $('erClose').onclick = function(){ S.er = null; draw(); };
   if($('mExit')) $('mExit').onclick = mExit;
   if($('mReset')) $('mReset').onclick = mReset;
+  if($('mSkip')) $('mSkip').onclick = function(){
+    if(!M || M.mode !== 'practice') return;
+    practiceRpc('installer_set_day', {p_day: S.day, p_truck: S.truck, p_checklist: {truck: S.truck, skipped: true, at: new Date().toISOString()}, p_odometer: +S.odo || null, p_confirm: true});
+    load().then(function(){ go('#today'); });
+  };
   Array.prototype.forEach.call(document.querySelectorAll('[data-mday]'), function(el){ el.onclick = function(){ S.mgrDay = el.getAttribute('data-mday'); S.tv = null; draw(); mLoadTruck(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mtruck]'), function(el){ el.onclick = function(){ S.mgrTruck = el.getAttribute('data-mtruck'); S.tv = null; draw(); mLoadTruck(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mview]'), function(el){ el.onclick = function(){ mStart('view', el.getAttribute('data-mview'), el.getAttribute('data-mname')); }; });
@@ -959,14 +998,14 @@ function wire(){
     // a different truck is a new vehicle check (crew, toolbox and On The Truck stay)
     VEHICLE.forEach(function(i){ delete S.chk[i.k]; });
     Object.keys(S.chk).forEach(function(k){ if(/^s1_/.test(k)) delete S.chk[k]; });
-    S.s1d = {}; S.odo = ''; S.loc = ''; S.problem = {}; save();
+    S.s1d = {}; S.odo = ''; S.odoSrc = null; S.loc = ''; S.problem = {}; save();
     rpc('installer_set_day', {p_day: S.day, p_truck: t})
       .then(function(){ return tell ? fn({action: 'truck_change', day: S.day, from: from, to: t, calendar: cal}).catch(function(){}) : null; })
       .then(function(){ return load(t); }).then(function(){ if(S.route !== '#start') go('#start'); else draw(); }).catch(function(e){ alertMsg(e.message); });
   }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-v]'), function(el){ el.onclick = function(){ S.chk[el.getAttribute('data-v')] = el.getAttribute('data-val'); save(); draw(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-c]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-c'); S.chk[k] = S.chk[k] ? '' : 'ok'; save(); draw(); }; });
-  if($('odo')) $('odo').oninput = function(){ S.odo = this.value; save(); refreshConfirm(); };
+  if($('odo')) $('odo').oninput = function(){ S.odo = this.value; S.odoSrc = null; save(); refreshConfirm(); };
   if($('plate')) $('plate').oninput = function(){ S.plate = this.value.toUpperCase(); save(); refreshConfirm(); };
   if($('loc')) $('loc').oninput = function(){ S.loc = this.value; save(); refreshConfirm(); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-s1]'), function(el){ el.onclick = function(){ var n = el.getAttribute('data-s1'); S.chk['s1_' + n] = el.getAttribute('data-val'); save(); draw(); }; });

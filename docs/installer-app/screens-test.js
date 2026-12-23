@@ -64,7 +64,7 @@ async function routes(page) {
       if (body.action === 'no_jobs') { state.nojobs = (state.nojobs || 0) + 1; return j({ ok: true }); }
       if (body.action === 'truck_change') { state.tc.push(body.from + '>' + body.to); return j({ ok: true, emailed: true }); }
       if (body.action === 'eta') return j({ ok: true, map: 'google', legs: body.legs.map((l, i) => ({ seconds: [38, 22, 31][i % 3] * 60, meters: 30000, traffic: true })) });
-      if (body.action === 'positions') return j({ ok: true, titan: 'on', trucks: [{ truck: 'GMC 1', lat: 43.55, lng: -80.25 }, { truck: 'GMC 2', lat: 43.47, lng: -80.52, located_at: new Date().toISOString() }, { truck: 'Ford', lat: 43.36, lng: -80.31 }, { truck: 'Muffin', lat: null }] });
+      if (body.action === 'positions') return j({ ok: true, titan: 'on', trucks: [{ truck: 'GMC 1', lat: 43.55, lng: -80.25 }, { truck: 'GMC 2', lat: 43.47, lng: -80.52, located_at: new Date().toISOString(), odometer_km: 263324.88, odometer_at: new Date(Date.now() - 3600000).toISOString() }, { truck: 'Ford', lat: 43.36, lng: -80.31 }, { truck: 'Muffin', lat: null }] });
       if (body.action === 'photo') { state.photos.push({ appt_id: body.appt, door_no: body.door, side: body.side }); return j({ ok: true }); }
       if (body.action === 'signoff') { state.signoffs.push({ appt_id: body.appt, signed_at: new Date().toISOString(), paid_in_full: body.paid_in_full }); return j({ ok: true }); }
       if (body.action === 'on_way') { state.events.push({ id: state.n++, appt_id: body.appt, kind: 'on_way', at: new Date().toISOString() }); return j({ ok: true, emailed: true }); }
@@ -198,6 +198,8 @@ async function routes(page) {
   await mg.goto('http://localhost:8781/installer/#start'); await mg.waitForSelector('[data-truck]'); await mg.click('[data-truck="Muffin"]'); await mg.waitForTimeout(400);
   await mg.click('[data-v="tires"][data-val="ok"]'); await mg.waitForTimeout(300); await mshot('27-practice-dan-switched-truck');
   const pd = await mg.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('practice')).map((k) => localStorage.getItem(k)).join(''));
+  await mg.waitForSelector('#mSkip'); await mshot('32-practice-skip-button'); await mg.click('#mSkip'); await mg.waitForSelector('.leave'); await mshot('33-practice-after-skip');
+  console.log('practice skip:', (await mg.$('#mExit')) && mg.url().includes('#today') ? 'PASS' : 'FAIL');
   console.log('practice kept on the phone:', pd.includes('Muffin') && pd.includes('"tires":"ok"') ? 'PASS' : 'FAIL');
   console.log('manager view: writes sent in view', viewWrites, 'in practice', writes.length - viewWrites, 'modes', modes.join(','), viewWrites + writes.length === 0 && modes[0] === 'view' ? 'PASS' : 'FAIL');
   await mg.close();
@@ -206,11 +208,28 @@ async function routes(page) {
   await er.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
   const ep = await er.newPage(); await routes(ep); ep.on('pageerror', (e) => errs.push(e.message));
   await ep.goto('http://localhost:8781/installer/#start'); await ep.waitForSelector('[data-er]'); await ep.screenshot({ path: `${OUT}/28-hospital-button.png`, clip: { x: 0, y: 0, width: 400, height: 160 } });
-  await ep.click('[data-er]'); await ep.waitForSelector('#erClose'); await ep.waitForSelector('a[href^="tel:911"]'); await ep.waitForTimeout(300);
+  await ep.click('[data-er]'); await ep.waitForSelector('a.btn.red[href*="maps"]'); await ep.waitForTimeout(300);
   await ep.screenshot({ path: `${OUT}/29-nearest-hospital.png` });
   const ern = await ep.textContent('.sheet');
-  console.log('nearest hospital:', /Grand River|St. Mary/.test(ern) ? 'PASS' : 'FAIL', ern.slice(0, 90));
+  console.log('nearest hospital:', /Grand River|St. Mary/.test(ern) && !(await ep.$('a[href^="tel:"]')) ? 'PASS' : 'FAIL', ern.slice(0, 120));
   await er.close();
+  const er2 = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, geolocation: { latitude: 43.98, longitude: -80.735 }, permissions: ['geolocation'] });
+  await er2.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); });
+  const ep2 = await er2.newPage(); await routes(ep2);
+  await ep2.goto('http://localhost:8781/installer/#start'); await ep2.waitForSelector('[data-er]'); await ep2.click('[data-er]'); await ep2.waitForSelector('a.btn.red[href*="maps"]'); await ep2.waitForTimeout(300);
+  await ep2.screenshot({ path: `${OUT}/30-hospital-call-ahead.png` });
+  console.log('call ahead second choice:', /Call Ahead, May Close Overnight/.test(await ep2.textContent('.sheet')) ? 'PASS' : 'FAIL');
+  await er2.close();
+  // ODOMETER FROM TITAN: a fresh phone on GMC 2 gets 263325 filled in
+  const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
+  await oc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); localStorage.setItem('gidc:installer:' + (function(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), JSON.stringify({ truck: 'GMC 2' })); });
+  const op = await oc.newPage(); await routes(op); op.on('pageerror', (e) => errs.push(e.message));
+  await op.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), myday: null }) }));
+  await op.goto('http://localhost:8781/installer/#start'); await op.waitForSelector('#odo'); await op.waitForTimeout(900);
+  const ov = await op.inputValue('#odo'); const el = await op.$('#odo'); await el.scrollIntoViewIfNeeded();
+  await op.evaluate(() => { document.querySelector('.foot').style.display = 'none'; }); const bb = await el.boundingBox(); await op.screenshot({ path: `${OUT}/31-odometer-from-titan.png`, fullPage: true, clip: { x: 0, y: Math.max(0, bb.y + (await op.evaluate(() => scrollY)) - 120), width: 400, height: 260 } });
+  console.log('odometer from titan:', ov === '263325' ? 'PASS' : 'FAIL ' + ov);
+  await oc.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });
