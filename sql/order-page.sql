@@ -40,6 +40,10 @@
 --    finger pulls 4 for 2 or 3 bypass doors, 2 per door above that.
 --                 Square pulls go on the front only, round on the back.
 --    bifold knob  1 single, 2 double (Andrew 23 Dec), in the handle finish.
+--    astragal     a Double Swing AST also gets an inactive (Dummy) handle for
+--                 the passive door when Access names only the active handle.
+--                 A blank or Customer Supplied handle type is normal (we do
+--                 not always sell handles): none counted, a calm note only.
 --  Dealer orders carry no hardware (Andrew 22 Dec).
 --
 --  WHAT IS HERE
@@ -223,6 +227,9 @@ begin
     -- handles
     if hn is not null and ht not in ('', 'Customer Supplied', 'Finger Pull Round', 'Finger Pull Square', 'BiFold Knob', 'None') then
       if position(' & ' in ht) > 0 then parts := string_to_array(ht, ' & ');
+      -- Andrew 23 Dec: a door with an astragal also has an inactive handle on
+      -- the passive door, even when Access names only the active one
+      elsif t = 8 and ht <> 'Dummy' then parts := array[ht, 'Dummy'];
       else parts := array_fill(ht, array[case when t in (2, 7, 10) then q else 1 end]); end if;
       foreach p in array parts loop
         k := lower('handle|' || hn || ' ' || p || case when coalesce(s->>'trim_style', 'Standard') not in ('', 'Standard') then ' ' || (s->>'trim_style') || ' rose' else '' end || '|' || fin);
@@ -391,6 +398,12 @@ begin
     'job', j, 'portal', f,
     'doors', o.lines,
     'picks', public.order_pick_lines(p_order),
+    'pick_notes', (select coalesce(jsonb_agg(jsonb_build_object('opening', l->>'opening', 'location', l->>'location',
+                      'note', case when coalesce(l->>'handle_type', '') = 'Customer Supplied' then 'Customer Supplied Handles' else 'No Handles Sold' end)
+                      order by e.i), '[]'::jsonb)
+                     from jsonb_array_elements(o.lines) with ordinality e(l, i)
+                    where coalesce((l->>'type_id')::int, 0) in (1, 2, 7, 8)
+                      and (coalesce(l->>'handle_type', '') in ('', 'Customer Supplied', 'None') or nullif(l->'sheet'->>'handle', '') is null)),
     'trims', trims);
 end $$;
 

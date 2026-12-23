@@ -109,3 +109,20 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
 select pg_temp.ok(public.can_see_order_detail(), 'sales with the Order Details tick may look');
 select pg_temp.ok(not public.can_pick_hardware(), 'the tick does not let them pick');
+
+-- astragal: inactive handle (Andrew 23 Dec)
+reset role;
+insert into public.cut_orders (access_order_id, order_no, client, cut_date, order_status, folder_found, lines, info) values
+(9101, '9101', 'Test, Astragal', current_date, 'In Production', true,
+ '[{"id":1,"qty":2,"type":"Double Swing AST","type_id":8,"opening":"1","location":"Den","handle_type":"Privacy","sheet":{"handle":"Latitude","handle_finish":"Satin Nickel","trim_style":"Standard"}},
+   {"id":2,"qty":2,"type":"Double Swing AST","type_id":8,"opening":"2","location":"Office","handle_type":"Privacy & Dummy","sheet":{"handle":"Latitude","handle_finish":"Satin Nickel","trim_style":"Standard"}},
+   {"id":3,"qty":2,"type":"Double Swing AST","type_id":8,"opening":"3","location":"Dining","handle_type":"","sheet":{"handle":null,"handle_finish":"Satin Nickel"}},
+   {"id":4,"qty":1,"type":"Single Swing","type_id":1,"opening":"4","location":"Bath","handle_type":"Customer Supplied","sheet":{"handle":null}}]', '{}');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+create temp table pa as select x from jsonb_array_elements(public.order_pick_lines(9101)) x;
+select pg_temp.ok((select (x->>'qty')::int from pa where x->>'item' = 'Latitude Dummy') = 2, 'AST Privacy gets an inactive handle; Privacy & Dummy not counted twice');
+select pg_temp.ok((select (x->>'qty')::int from pa where x->>'item' = 'Latitude Privacy') = 2, 'privacy 2 on the two AST lines');
+create temp table pn as select public.order_detail(9101)->'pick_notes' x;
+select pg_temp.ok((select jsonb_array_length(x) from pn) = 2, 'two notes: no handles sold, customer supplied');
+select pg_temp.ok((select x->0->>'note' from pn) = 'No Handles Sold' and (select x->1->>'note' from pn) = 'Customer Supplied Handles', 'calm notes');
