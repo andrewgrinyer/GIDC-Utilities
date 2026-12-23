@@ -188,6 +188,10 @@ create table if not exists public.install_signoffs (
   who_name         text
 );
 
+-- Andrew 23 Dec: the social media photo permission at the final sign off,
+-- worded as the Quotation Utility's contract tick. Unticked = No.
+alter table public.install_signoffs add column if not exists photos_ok boolean not null default false;
+
 create table if not exists public.install_tracking (
   token       text primary key,
   appt_id     integer not null,
@@ -410,7 +414,7 @@ begin
     'photos', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', p.appt_id, 'door_no', p.door_no, 'side', p.side)), '[]')
                  from install_photos p join install_jobs j on j.appt_id = p.appt_id where j.day = p_day),
     'signoffs', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', s.appt_id, 'signed_at', s.signed_at,
-                 'paid_in_full', s.paid_in_full, 'amount', s.amount_collected, 'method', s.payment_method,
+                 'paid_in_full', s.paid_in_full, 'photos_ok', s.photos_ok, 'amount', s.amount_collected, 'method', s.payment_method,
                  'needs_attention', s.needs_attention)), '[]')
                  from install_signoffs s join install_jobs j on j.appt_id = s.appt_id where j.day = p_day),
     'pulled_at', (select max(pulled_at) from install_jobs));

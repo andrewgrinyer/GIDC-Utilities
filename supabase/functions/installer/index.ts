@@ -403,7 +403,7 @@ Deno.serve(async (req) => {
         needs_attention: clean(body.needs_attention, 600) || null, signature_path: path,
         payment_method: clean(body.payment_method, 30) || null,
         amount_collected: Number.isFinite(amount) && amount >= 0 && amount < 1000000 ? Math.round(amount * 100) / 100 : null,
-        paid_in_full: body.paid_in_full === true, signed_at: new Date().toISOString(), who: user.id, who_name: myName,
+        paid_in_full: body.paid_in_full === true, photos_ok: body.photos === true, signed_at: new Date().toISOString(), who: user.id, who_name: myName,
       };
       const s = await rest("save the sign off", "install_signoffs?on_conflict=appt_id", { method: "POST",
         headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(row) });
