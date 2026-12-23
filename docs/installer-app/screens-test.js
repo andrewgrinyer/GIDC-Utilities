@@ -42,7 +42,7 @@ const ORDERS = {
 const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs: [], n: 1 };
 function day(t) {
   t = t || 'GMC 2';
-  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
+  return { day: D, truck: t, me: 'Mike Sample', manager: true, trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
     myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
 }
 async function routes(page) {
@@ -259,6 +259,10 @@ async function routes(page) {
   await pp.click('#mExit'); await pp.waitForSelector('[data-mperson]');
   console.log('pick an installer:', pw.length === 0 && /Dan Sample/.test(dan) ? 'PASS' : 'FAIL writes ' + pw.length);
   await pc.close();
+  const no = await ctx.newPage(); await routes(no);
+  await no.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), manager: false }) }));
+  await no.goto('http://localhost:8781/installer/'); await no.waitForTimeout(700);
+  console.log('crews see not open yet:', /Not Open Yet/.test(await no.textContent('#app')) ? 'PASS' : 'FAIL'); await no.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });

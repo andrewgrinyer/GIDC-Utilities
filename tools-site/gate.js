@@ -54,8 +54,10 @@
        email_verified_at   email-verification.sql
        active              the installer roles
        measure_tech        final-measure.sql (the Measure Tech tick, 10 Dec)
-       order_details       order-page.sql (Order Details tick, 23 Dec) */
-  var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech,order_details',
+       order_details       order-page.sql (Order Details tick, 23 Dec)
+       install_manager     installer.sql (Install Manager tick, 23 Dec) */
+  var ASK = ['id,name,role,dealer_role,active,email_verified_at,measure_tech,order_details,install_manager',
+             'id,name,role,dealer_role,active,email_verified_at,measure_tech,order_details',
              'id,name,role,dealer_role,active,email_verified_at,measure_tech',
              /* Tools 3.64, Andrew 21 Dec: email-verification.sql has not run,
                 so both asks with email_verified_at fail and the tick was lost

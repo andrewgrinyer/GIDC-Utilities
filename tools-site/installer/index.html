@@ -1234,6 +1234,8 @@ document.addEventListener('click', function(e){ if(e.target && e.target.id === '
 GIDCAuth.load();
 function boot(){
   load().then(function(){
+    // Andrew 23 Dec: not open to the crews yet, only admins and Install Managers while it is tested
+    if(!M && S.data && !S.data.manager){ S.data = null; $('app').innerHTML = '<div class="wrap"><div class="card" style="margin-top:30px;text-align:center"><div style="font-size:20px;font-weight:800">The Installer App Is Not Open Yet</div><div class="sm" style="margin-top:6px">It is being tested. The office will let you know when it is ready.</div><a class="btn gh" href="/" style="margin-top:14px">Back To Tools</a></div></div>'; return; }
     if(!S.route) S.route = confirmed() ? '#today' : '#start';
     draw();
   }).catch(function(e){ $('app').innerHTML = '<div class="wrap"><div class="err">Could not load your day: ' + esc(e.message) + (/installer_day/.test(e.message) || e.status === 404 ? '. The installer database (installer.sql) is not installed yet.' : '') + '</div></div>'; });
