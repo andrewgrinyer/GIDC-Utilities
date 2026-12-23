@@ -27,6 +27,13 @@
       '<line x1="' + x2 + '" y1="' + (y - 6) + '" x2="' + x2 + '" y2="' + (y + 6) + '" class="gl-d"/>' +
       '<text x="' + ((x1 + x2) / 2) + '" y="' + (y + 18) + '" text-anchor="middle" class="gl-r">' + esc(label) + '</text>';
   }
+  // Andrew 23 Dec: draw every opening to its true proportions (a 30" x 80"
+  // single is narrow), centred, inside a maxW x maxH box under 'top'.
+  function fit(ow, oh, maxW, maxH, top){
+    if(!(ow > 0 && oh > 0)) return {x0: 180 - maxW / 2, x1: 180 + maxW / 2, bot: top + maxH};
+    var k = Math.min(maxW / ow, maxH / oh);
+    return {x0: 180 - ow * k / 2, x1: 180 + ow * k / 2, bot: top + oh * k};
+  }
   function panelW(l, n){
     var w = +l.cut_w || +l.resized_w || +l.order_w || 0;
     if(w && w > (+l.open_w || 0) * 0.8 && n > 1) w = w / n;            // a whole set width
@@ -52,8 +59,8 @@
     var n = Math.max(2, (l.panels || []).length || Math.round(+l.qty) || 2);
     if(n >= 4) return bypassFour(l, n);
     var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, n), ph = +l.cut_h || +l.order_h || 0;
-    var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1);
-    var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, top = 78, bot = 400, out = CSS;
+    var top = 78, F = fit(ow, oh, 300, 322, top), x0 = F.x0, x1 = F.x1, bot = F.bot, sc = (x1 - x0) / (ow || 1);
+    var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, out = CSS, midY = top + (bot - top) * 0.47, pullY = bot - (bot - top) * 36 / (oh || 80);
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
     if(hasVal(l)) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="' + (+l.valance > 0 ? 'gl-s' : 'gl-r') + '">Valance ' + (+l.valance > 0 ? frac(l.valance) + '" long' : 'length missing') + ' · track under it</text>';
     out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (hasVal(l) ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
@@ -71,14 +78,14 @@
     order.forEach(function(i){
       var cls = rail[i] === 'Front' ? 'gl-b' : 'gl-f', y = rail[i] === 'Front' ? top + 4 : top;
       out += '<rect x="' + xs[i] + '" y="' + y + '" width="' + dw + '" height="' + (bot - y) + '" class="' + cls + '"/>';
-      out += '<text x="' + (xs[i] + dw / 2) + '" y="230" text-anchor="middle" class="gl-t">' + rail[i].toUpperCase() + ' (' + names[i] + ')</text>';
-      if(pw) out += '<text x="' + (xs[i] + dw / 2) + '" y="247" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
+      out += '<text x="' + (xs[i] + dw / 2) + '" y="' + midY + '" text-anchor="middle" class="gl-t">' + rail[i].toUpperCase() + ' (' + names[i] + ')</text>';
+      if(pw) out += '<text x="' + (xs[i] + dw / 2) + '" y="' + (midY + 17) + '" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
     });
     if(finger(l)){
       // Cutting's rule: A left, B right, C left, D right; the middle of three has none unless ticked
       var holes = n === 3 ? [[0, 'L'], [2, 'R']] : [[0, 'L'], [1, 'R']];
-      holes.forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12; out += pullMark(l, x, 250); });
-      if(squarePulls(l)) out += squareNote(272);
+      holes.forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12; out += pullMark(l, x, pullY); });
+      if(squarePulls(l)) out += squareNote(pullY + 22);
     }
     var cx = n === 3 ? [(xs[0] + dw + xs[1]) / 2, (xs[1] + dw + xs[2]) / 2] : [(xs[0] + dw + xs[1]) / 2];
     cx.forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + (bot - 2) + '" width="28" height="10" rx="2" fill="#C80000"/>' +
@@ -86,7 +93,7 @@
     out += '<text x="180" y="' + (bot + 32) + '" text-anchor="middle" class="gl-r">Floor Guide' + (cx.length > 1 ? 's' : '') + ' Centred On ' + (cx.length > 1 ? 'Each Overlap' : 'The Overlap') + '</text>';
     if(l.floor_strip) out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
     if(l.floor_strip) out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>';
-    out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    out += dim(x0, x1, bot + 78, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
     // Andrew 23 Dec: the bypass install steps, in his order.
     var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.', STUD];
     if(hasVal(l)) steps.push('Install the top valance, ' + valLen(l) + (+l.valance > 0 ? '.' : ': check with the office.'));
@@ -107,7 +114,7 @@
     var caulk = [hasVal(l) ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
     steps.push('Install the floor guide' + (cx.length > 1 ? 's' : '') + ' last, centred where the doors overlap (shown under the doors).');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (bot + 104) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
   // 4 door bypass (Andrew 23 Dec): A and D on the back track, B and C on the
@@ -116,7 +123,8 @@
   // keeps A and B on the left half and C and D on the right half.
   function bypassFour(l, n){
     var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, 4), ph = +l.cut_h || +l.order_h || 0;
-    var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1), top = 78, bot = 400, out = CSS;
+    var top = 78, F = fit(ow, oh, 300, 322, top), x0 = F.x0, x1 = F.x1, bot = F.bot, sc = (x1 - x0) / (ow || 1), out = CSS;
+    var midY = top + (bot - top) * 0.2, pullY = bot - (bot - top) * 36 / (oh || 80);
     var inner0 = x0 + (l.bump_stops ? 10 : 0), inner1 = x1 - (l.bump_stops ? 10 : 0), mid = (inner0 + inner1) / 2;
     var dw = pw ? pw * sc : (inner1 - inner0) / 4 * 1.08;
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
@@ -134,15 +142,15 @@
       out += '<rect x="' + x + '" y="' + y + '" width="' + dw + '" height="' + (bot - y) + '" class="' + (front ? 'gl-b' : 'gl-f') + '"/>';
       // back doors: label the part the front doors do not cover
       var lx = front ? x + dw / 2 : (d[0] === 'A' ? (inner0 + xs.B) / 2 : (xs.C + dw + inner1) / 2);
-      out += '<text x="' + lx + '" y="' + (front ? 250 : 210) + '" text-anchor="middle" class="gl-t">' + d[1].toUpperCase() + ' (' + d[0] + ')</text>';
-      if(pw) out += '<text x="' + lx + '" y="' + (front ? 266 : 226) + '" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
+      out += '<text x="' + lx + '" y="' + (front ? midY + 40 : midY) + '" text-anchor="middle" class="gl-t">' + d[1].toUpperCase() + ' (' + d[0] + ')</text>';
+      if(pw) out += '<text x="' + lx + '" y="' + (front ? midY + 56 : midY + 16) + '" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
     });
     // the stopper at the middle of the top track
     out += '<rect x="' + (mid - 5) + '" y="62" width="10" height="14" fill="#C80000"/><text x="' + mid + '" y="' + (hasVal(l) ? 31 : 58) + '" text-anchor="middle" class="gl-r">Stopper At The Middle</text>';
     if(finger(l)){
       [['A', 'L'], ['B', 'R'], ['C', 'L'], ['D', 'R']].forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12;
-        out += pullMark(l, x, 300); });
-      if(squarePulls(l)) out += squareNote(322);
+        out += pullMark(l, x, pullY); });
+      if(squarePulls(l)) out += squareNote(pullY + 22);
     }
     var g1 = (xs.A + dw + xs.B) / 2, g2 = (xs.C + dw + xs.D) / 2;
     [g1, g2].forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + (bot - 2) + '" width="28" height="10" rx="2" fill="#C80000"/>' +
@@ -150,7 +158,7 @@
     out += '<text x="180" y="' + (bot + 32) + '" text-anchor="middle" class="gl-r">Floor Guides A/B And C/D · None In The Middle</text>';
     if(l.floor_strip){ out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
       out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>'; }
-    out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    out += dim(x0, x1, bot + 78, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
     var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.', STUD];
     if(hasVal(l)) steps.push('Install the top valance, ' + valLen(l) + (+l.valance > 0 ? '.' : ': check with the office.'));
     steps.push('Install the track.', 'Fit the stopper in the top track at the middle, so A and B stay on the left half and C and D on the right half.',
@@ -165,22 +173,22 @@
     var caulk = [hasVal(l) ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
     steps.push('Install the two floor guides last: one where A and B overlap, one where C and D overlap. Nothing in the middle.');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (bot + 104) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
   function bifold(l){
     var n = (l.panels || []).length || ((+l.open_w || 0) > 40 ? 4 : 2);
     var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, n), ph = +l.cut_h || +l.order_h || 0;
-    var x0 = 24, x1 = 336, out = CSS, top = 74, bot = 394, gap = n === 4 ? 4 : 0;
+    var top = 74, F = fit(ow, oh, 312, 320, top), x0 = F.x0, x1 = F.x1, bot = F.bot, out = CSS, gap = n === 4 ? 4 : 0;
     var each = ((x1 - x0) - gap) / n, names = ['A', 'B', 'C', 'D'];
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · DOORS CLOSED</text>';
     out += '<rect x="' + x0 + '" y="40" width="' + (x1 - x0) + '" height="10" fill="#17171A"/>';
     out += '<text x="180" y="66" text-anchor="middle" class="gl-s">Top track ' + frac(ow) + '"' + (l.mini_valance ? ' · top mini valance over it' : '') + '</text>';
-    if(l.mini_valance) out += '<rect x="' + (x0 - 4) + '" y="30" width="' + (x1 - x0 + 8) + '" height="16" class="gl-f"/><text x="180" y="42" text-anchor="middle" class="gl-s">Top mini valance ' + frac(ow) + '" (full opening)</text>';
+    if(l.mini_valance) out += '<rect x="' + (x0 - 4) + '" y="30" width="' + (x1 - x0 + 8) + '" height="16" class="gl-f"/><text x="180" y="42" text-anchor="middle" class="gl-s">' + (x1 - x0 < 230 ? 'Mini valance ' + frac(ow) + '"' : 'Top mini valance ' + frac(ow) + '" (full opening)') + '</text>';
     for(var i = 0; i < n; i++){
       var x = x0 + i * each + (n === 4 && i >= 2 ? gap : 0);
       out += '<rect x="' + x + '" y="' + top + '" width="' + each + '" height="' + (bot - top) + '" class="gl-f"/>';
-      out += '<text x="' + (x + each / 2) + '" y="150" text-anchor="middle" class="gl-t">' + names[i] + '</text>';
+      out += '<text x="' + (x + each / 2) + '" y="' + (top + 76) + '" text-anchor="middle" class="gl-t">' + names[i] + '</text>';
     }
     var pins = [x0 + 9]; if(n === 4) pins.push(x1 - 9); else pins.push(null);
     pins.forEach(function(px){ if(px == null) return;
@@ -303,9 +311,9 @@
     return '<svg viewBox="0 0 ' + W + ' 364" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
 
-  // DRAFT (23 Dec): swing door install layouts. Andrew asked for single swing,
-  // double swing dummy and double swing with astragal. The steps are Claude's
-  // draft for Andrew to correct, so draw() shows them only with l._draft set.
+  // Swing door install layouts (23 Dec): single swing, double swing dummy and
+  // double swing with astragal, Andrew's steps. Not live until he OKs them, so
+  // draw() shows them only with l._draft set.
   function swing(l){
     var t = l.type_id, dbl = t === 2 || t === 7 || t === 8, ast = t === 8, dummy = t === 7;
     var sh = l.sheet || {}, hq = +sh.DoorHingeQuantity || 0, hs = sh.DoorHingeSize ? (sh.DoorHingeSize === '3.5' ? '3 1/2' : sh.DoorHingeSize) + '"' : '';
@@ -314,7 +322,7 @@
     // swing code from the order (Quotation Utility / Final Measure / portal):
     // LI, LO, RI, RO = hinge side LOOKING INTO THE ROOM, then swings In or Out
     var code = String(l.swing_code || '').toUpperCase(), side = code[0] === 'L' ? 'L' : code[0] === 'R' ? 'R' : '', way = code[1] === 'I' ? 'in' : code[1] === 'O' ? 'out' : '';
-    var x0 = 40, x1 = 320, top = 60, bot = 380, out = CSS, w = x1 - x0, leaf = dbl ? w / 2 : w;
+    var top = 60, F = fit(+l.open_w || 0, +l.open_h || 0, 280, 320, top), x0 = F.x0, x1 = F.x1, bot = F.bot, out = CSS, w = x1 - x0, leaf = dbl ? w / 2 : w;
     out += '<style>.gl-q{font:italic 700 11px Segoe UI,Arial,sans-serif;fill:#b06a00}</style>';
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE ROOM</text>';
     if(pre) out += '<rect x="' + (x0 - 10) + '" y="' + (top - 10) + '" width="' + (w + 20) + '" height="' + (bot - top + 10) + '" fill="#d6c7a8" stroke="#17171A"/>';
@@ -331,7 +339,7 @@
     leaves.forEach(function(lv){
       var x = lv.x, active = lv.role === 'Active';
       out += '<rect x="' + (x + 2) + '" y="' + top + '" width="' + (leaf - 4) + '" height="' + (bot - top - 3) + '" class="gl-f"/>';
-      out += '<text x="' + (x + leaf / 2) + '" y="190" text-anchor="middle" class="gl-t">' + lv.name + (dbl ? ' · ' + (dummy ? 'DUMMY' : lv.role.toUpperCase()) : '') + '</text>';
+      out += '<text x="' + (x + leaf / 2) + '" y="' + (top + 130) + '" text-anchor="middle" class="gl-t">' + lv.name + (dbl ? ' · ' + (dummy ? 'DUMMY' : lv.role.toUpperCase()) : '') + '</text>';
       if(lv.hinge){
         var hx = lv.hinge === 'L' ? x + 2 : x + leaf - 8;
         for(var h = 0; h < hn; h++){ var hy = top + 18 + h * (bot - top - 52) / Math.max(1, hn - 1); out += '<rect x="' + hx + '" y="' + hy + '" width="6" height="16" fill="#C80000"/>'; }
@@ -352,16 +360,25 @@
     if(side) line('Order: ' + code + ' = hinges ' + (side === 'L' ? 'left' : 'right') + (way ? ', swings ' + way + (way === 'in' ? ' (away from you)' : ' (toward you)') : ''));
     if(dbl && side) out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-q">Active door on the ' + (side === 'L' ? 'left' : 'right') + ' from the code (my reading)</text>';
     out += '<text x="180" y="' + (ly + 16 * li + 10) + '" text-anchor="middle" class="gl-r">Opening ' + frac(l.open_w) + '" x ' + frac(l.open_h) + '"</text>';
-    var steps = ['Remove the old door' + (dbl ? 's' : '') + '. Check the jamb is plumb and the head is level.'];
-    if(!side) steps.unshift('The hinge side is not on the order. Check with the office before hanging.');
-    if(pre) steps.push('Set the frame in the opening. Shim it plumb and level behind the hinges' + (dbl ? '' : ' and the strike') + ', then fasten through the shims.');
-    else steps.push('Check the hinge cuts on the door' + (dbl ? 's' : '') + ' line up with the jamb.');
-    steps.push(dbl ? 'Hang both doors on their hinges (' + hn + ' each).' : 'Hang the door on its ' + hn + ' hinges.');
-    steps.push('Check the gaps are even all round and the door' + (dbl ? 's do' : ' does') + ' not swing by ' + (dbl ? 'themselves' : 'itself') + '.');
-    if(dummy) steps.push('Install the 2 mag catches at the head, where the doors meet, so both doors hold closed.', 'Install the dummy handles on both doors at the same height.');
-    else if(ast) steps.push('Check the astragal on the passive door (P) covers the gap where the doors meet.', 'Install the flush bolt at the top of the passive door (P) and drill its hole in the head.', 'Install the handle on the active door (A) and the strike in the astragal. Check A latches onto P.');
-    else steps.push('Install the handle and the strike. Check the door latches cleanly.');
-    steps.push('Clean and test: open and close ' + (dbl ? 'both doors' : 'the door') + ' a few times.');
+    // Andrew 23 Dec (his steps, in his order). "Added:" = Claude's suggestion for him to keep or drop.
+    var D = dbl ? 'doors' : 'door', mags = dummy || (ast && l.mag_catch);
+    var steps = [];
+    if(!side) steps.push('The hinge side is not on the order. Check with the office before hanging.');
+    if(pre) steps.push('Pre hung: Andrew has not given the pre hung steps yet. Check with the office.');
+    steps.push('Added: Confirm the door number on the sticker and the hinge side against the order before taking the old ' + D + ' off.',
+      'Remove the old ' + D + '. Score the old paint around the hinges first so it does not chip.',
+      'Install the hinges on the new ' + D + ' at the truck, before carrying ' + (dbl ? 'them' : 'it') + ' in.',
+      (dbl ? 'Place each door in the opening' : 'Place the new door in the opening') + ': 1 screw in the top hinge, then 1 screw in the bottom hinge.',
+      'Check the alignment and shim where needed.',
+      'Add the remaining screws.',
+      'Recheck the reveal: straight across the top and the same gap width on both sides.');
+    if(dbl) steps.push('Check both doors meet at the same height, the top reveals match and both side reveals match.');
+    steps.push('Added: Check the ' + D + ' swing' + (dbl ? '' : 's') + ' freely and ' + (dbl ? 'do' : 'does') + ' not rub on the floor or carpet.');
+    if(dummy) steps.push('Install the dummy handles level and square.');
+    else if(ast) steps.push('Install the handle on the active door (A), level and square, and make sure it latches.', 'Install the flush bolt on the passive door (P), then drill and recess its catch plate.');
+    else steps.push('Install the handle and make sure it latches.', 'Added: Check the strike lines up with the latch.');
+    if(mags) steps.push('Drill and install the mag catches. Do not fill or remove any old ball catch plates: move the magnets so they miss them.');
+    steps.push('Added: Touch up any paint chips.', 'Added: Take the photos of both sides.', 'Added: Clean up and take the old ' + D + ' away.');
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (ly + 16 * li + 24) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps, draft: true};
   }
 
