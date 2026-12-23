@@ -303,9 +303,59 @@
     return '<svg viewBox="0 0 ' + W + ' 364" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
 
+  // DRAFT (23 Dec): swing door install layouts. Andrew asked for single swing,
+  // double swing dummy and double swing with astragal. The steps are Claude's
+  // draft for Andrew to correct, so draw() shows them only with l._draft set.
+  function swing(l){
+    var t = l.type_id, dbl = t === 2 || t === 7 || t === 8, ast = t === 8, dummy = t === 7;
+    var sh = l.sheet || {}, hq = +sh.DoorHingeQuantity || 0, hs = sh.DoorHingeSize ? (sh.DoorHingeSize === '3.5' ? '3 1/2' : sh.DoorHingeSize) + '"' : '';
+    var rad = +sh.DoorHingeRadius || 0, corner = rad ? frac(rad) + '" radius' : 'square';
+    var hn = hq ? (dbl ? Math.round(hq / 2) : hq) : 3, pre = !!l.jamb;
+    var x0 = 40, x1 = 320, top = 60, bot = 380, out = CSS, w = x1 - x0, leaf = dbl ? w / 2 : w;
+    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · FROM THE SIDE THE DOOR OPENS TOWARD</text>';
+    if(pre) out += '<rect x="' + (x0 - 10) + '" y="' + (top - 10) + '" width="' + (w + 20) + '" height="' + (bot - top + 10) + '" fill="#d6c7a8" stroke="#17171A"/>';
+    else out += '<path d="M' + (x0 - 8) + ' ' + bot + ' V' + (top - 8) + ' H' + (x1 + 8) + ' V' + bot + '" fill="none" stroke="#9a9aa2" stroke-width="6"/>';
+    out += '<text x="180" y="' + (top - 16) + '" text-anchor="middle" class="gl-s">' + (pre ? 'Pre hung: door in its own frame' : 'Slab: existing jamb') + '</text>';
+    var leaves = dbl ? [[x0, 'L'], [x0 + leaf, 'R']] : [[x0, 'L']];
+    leaves.forEach(function(lv, i){
+      var x = lv[0], name = dbl ? (i === 0 ? 'A' : 'B') : 'A';
+      var role = ast ? (i === 0 ? 'Passive' : 'Active') : (dummy ? 'Dummy' : '');
+      out += '<rect x="' + (x + 2) + '" y="' + top + '" width="' + (leaf - 4) + '" height="' + (bot - top - 3) + '" class="gl-f"/>';
+      out += '<text x="' + (x + leaf / 2) + '" y="190" text-anchor="middle" class="gl-t">' + name + (role ? ' · ' + role.toUpperCase() : '') + '</text>';
+      // hinges on the outside edge of each leaf
+      var hx = i === 0 ? x + 2 : x + leaf - 8;
+      for(var h = 0; h < hn; h++){ var hy = top + 18 + h * (bot - top - 52) / Math.max(1, hn - 1); out += '<rect x="' + hx + '" y="' + hy + '" width="6" height="16" fill="#C80000"/>'; }
+      // handle on the meeting / latch edge, 36" up shown for reference only
+      var kx = i === 0 ? x + leaf - 18 : x + 18, ky = bot - (bot - top) * 36 / 80;
+      if(!(ast && i === 0)) out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="#17171A"/>';
+      if(ast && i === 0) out += '<rect x="' + (x + leaf - 14) + '" y="' + (top + 6) + '" width="8" height="16" fill="#2563eb"/>';
+    });
+    if(dbl && dummy) [top + 4].forEach(function(y){ out += '<rect x="' + (x0 + leaf - 14) + '" y="' + y + '" width="10" height="6" fill="#0a7a3a"/><rect x="' + (x0 + leaf + 4) + '" y="' + y + '" width="10" height="6" fill="#0a7a3a"/>'; });
+    if(ast) out += '<rect x="' + (x0 + leaf - 3) + '" y="' + top + '" width="6" height="' + (bot - top - 3) + '" fill="#9aa5b4" stroke="#17171A"/>';
+    out += '<line x1="20" y1="' + bot + '" x2="340" y2="' + bot + '" stroke="#17171A" stroke-width="2"/>';
+    var ly = bot + 22;
+    out += '<text x="10" y="' + ly + '" class="gl-s"><tspan fill="#C80000">\u25a0</tspan> Hinges: ' + hn + (dbl ? ' per door' : '') + (hs ? ', ' + hs + ' ' + corner : '') + '</text>';
+    out += '<text x="10" y="' + (ly + 16) + '" class="gl-s"><tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door' : 'Handle, ' + (l.handle_type || 'as ordered')) + '</text>';
+    if(dummy) out += '<text x="10" y="' + (ly + 32) + '" class="gl-s"><tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet</text>';
+    if(ast) out += '<text x="10" y="' + (ly + 32) + '" class="gl-s"><tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door · grey = astragal</text>';
+    out += '<text x="10" y="' + (ly + 52) + '" class="gl-q" style="font:italic 700 11px Segoe UI,Arial;fill:#b06a00">Hinge side comes from the order (shown on the left)</text>';
+    out += '<text x="180" y="' + (ly + 74) + '" text-anchor="middle" class="gl-r">Opening ' + frac(l.open_w) + '" x ' + frac(l.open_h) + '"</text>';
+    var steps = ['Remove the old door' + (dbl ? 's' : '') + '. Check the jamb is plumb and the head is level.'];
+    if(pre) steps.push('Set the frame in the opening. Shim it plumb and level behind the hinges' + (dbl ? '' : ' and the strike') + ', then fasten through the shims.');
+    else steps.push('Check the hinge cuts on the door' + (dbl ? 's' : '') + ' line up with the jamb.');
+    steps.push(dbl ? 'Hang both doors on their hinges (' + hn + ' each).' : 'Hang the door on its ' + hn + ' hinges.');
+    steps.push('Check the gaps are even all round and the door' + (dbl ? 's do' : ' does') + ' not swing by ' + (dbl ? 'themselves' : 'itself') + '.');
+    if(dummy) steps.push('Install the 2 mag catches at the head, where the doors meet, so both doors hold closed.', 'Install the dummy handles on both doors at the same height.');
+    else if(ast) steps.push('Check the astragal on the passive door covers the gap where the doors meet.', 'Install the flush bolt at the top of the passive door and drill its hole in the head.', 'Install the handle on the active door and the strike in the astragal. Check the active door latches onto the passive one.');
+    else steps.push('Install the handle and the strike. Check the door latches cleanly.');
+    steps.push('Clean and test: open and close ' + (dbl ? 'both doors' : 'the door') + ' a few times.');
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (bot + 106) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps.map(function(x){ return x; }), draft: true};
+  }
+
   function draw(l){
     if(!l) return {svg: '', steps: []};
     if(l.type_id === 4) return l.build_down && hasVal(l) ? buildDown(bypass(l), l) : bypass(l);
+    if(l._draft && [1, 2, 7, 8].indexOf(l.type_id) >= 0) return swing(l);
     if(l.type_id === 3 || l.type_id === 11){ var r = bifold(l); if(l.mini_valance) r.svg += miniSection(); return r; }
     return {svg: '', steps: []};
   }
