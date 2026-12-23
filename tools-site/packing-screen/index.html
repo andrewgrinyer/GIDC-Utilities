@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Packing · GIDC</title>
+<!--
+  GIDC Packing screen (Tools 3.30, Andrew 18 Dec 2026)
+
+  Packs the dealer pallets, with a barcode scanner (a scanner is a keyboard:
+  it types the sticker number and Enter). Every door is scanned twice:
+
+    1  On     the packing list shows the next door. Its sticker is scanned
+              as it goes on the pallet and the row is ticked.
+    2  Check  once every row is on, every sticker is scanned again, in any
+              order, to make sure they all made it. When the last one is
+              checked the pallet is Packed, and the dealer portal pallet
+              gets a Packed time (pallets.packed_at).
+
+  Andrew OK'd (18 Dec): a door scanned out of order is ticked but flagged; a
+  bifold pair is one row and needs both panel stickers; a door from another
+  pallet is refused.
+
+  The pallets are the dealer portal's open pallets (not closed, not all
+  shipped). The packing order is the portal's own packing list
+  (packseq.js, copied from the portal). The stickers are the Access
+  DoorOrderPanelID, found through cut_orders by the order's Access link;
+  only a row with no sticker in Access can be ticked by tapping its box
+  (Andrew 18 Dec: the scan proves the door is there).
+  Tools 3.39 (Andrew 20 Dec 2026): a pallet can be seen but not scanned or
+  ticked until an admin presses Clear for Packing on it in the dealer portal,
+  so a partial pallet is never packed. Until then it shows Waiting for
+  Clearance. An order added to or taken off a pallet takes its clearance off.
+  Tools 3.40 (Andrew 20 Dec 2026): once every door is on and checked the
+  screen asks for the pallet's weight (whole pallet, lbs). It is kept on the
+  dealer portal pallet for the customs papers (pack_weight, pallets.weight_lbs).
+  Everything is kept in Supabase (sql/packing.sql). A packed pallet's door lines go to
+  Ready for Install in Access through the cutting server program (sql/door-status.sql, 19 Dec).
+-->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="./packseq.js?v=3.112"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{flex:0 0 auto;min-height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
+.scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+#scanbox{flex:0 0 200px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
+#scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
+#toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
+#toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}
+#toast.warn{background:#d97706;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
+.main{flex:1;display:flex;min-height:0}
+.side{width:280px;flex:0 0 280px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto;-webkit-overflow-scrolling:touch}
+.side h3{margin:2px 0 8px;font-size:16px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px;cursor:pointer}
+.o .n{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:6px}.o .m{color:#555;margin-top:2px}
+.o.on{border:3px solid #2563eb;background:#eff6ff}
+.chip{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff;white-space:nowrap}
+.c1{background:#64748b}.c5{background:#d97706}.c2{background:#2563eb}.c3{background:#7c3aed}.c4{background:#16a34a}
+.bar{height:9px;background:#e5e7eb;border-radius:5px;margin-top:7px;overflow:hidden;display:flex}.bar i{display:block;height:100%;background:#16a34a}.bar i.p{background:#7c3aed}
+.empty{color:#666;font-size:15px;padding:10px 4px}
+.pane{flex:1;display:flex;flex-direction:column;padding:10px;min-width:0;gap:8px}
+.ph{display:flex;align-items:center;gap:12px;background:#fff;border-radius:10px;padding:9px 12px}
+.ph .t{font-size:20px;font-weight:800}.ph .s{color:#555;font-size:14px}
+.steps{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
+.steps span{border-radius:10px;padding:8px 12px;font-weight:800;font-size:15px;background:#e5e7eb;color:#6b7280;white-space:nowrap}
+.steps span.on{background:#2563eb;color:#fff}.steps span.on.p{background:#7c3aed}.steps span.done{background:#dcfce7;color:#166534}
+.next{background:#fff;border:4px solid #2563eb;border-radius:14px;padding:12px 16px;display:flex;gap:18px;align-items:center}
+.next.wait{border-color:#d97706;background:#fffbeb}.next.wait .big{color:#b45309}
+.next.chk{border-color:#7c3aed}.next.fin{border-color:#16a34a;background:#f0fdf4}
+.next .big{font-size:15px;font-weight:800;color:#2563eb;text-transform:uppercase;letter-spacing:.5px}
+.next.chk .big{color:#7c3aed}.next.fin .big{color:#16a34a}
+.next .pk{font-size:54px;font-weight:900;line-height:1;min-width:84px;text-align:center}
+.next .who{font-size:26px;font-weight:800}.next .det{font-size:17px;color:#333;margin-top:3px}
+.next .sc{margin-left:auto;text-align:right;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.badge{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:800;font-size:15px}
+.b-sc{background:#111;color:#fff}.b-hc{background:#e5e7eb;color:#111}.b-n{background:#fef3c7;color:#92400e;border:1px solid #f59e0b}
+.b-x{background:#fee2e2;color:#991b1b;border:1px solid #dc2626}
+.list{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#fff;border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{position:sticky;top:0;background:#17171A;color:#fff;text-align:left;padding:8px;font-size:13px;font-weight:700;z-index:1}
+td{padding:7px 8px;border-top:1px solid #edf0f4}
+tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:13px;padding:5px 8px}
+tr.done td{background:#f0fdf4;color:#4b5563}
+tr.cur td{background:#dbeafe;font-weight:700}
+tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
+.tk{display:inline-block;min-width:30px;height:30px;border-radius:7px;border:2px solid #9aa5b4;text-align:center;line-height:26px;font-weight:900;color:#fff;cursor:pointer;padding:0 3px;font-size:15px}
+.tk.g{background:#16a34a;border-color:#16a34a}.tk.p{background:#7c3aed;border-color:#7c3aed}.tk.half{background:#fff;color:#16a34a;border-color:#16a34a}
+.tk.half.p2{color:#7c3aed;border-color:#7c3aed}
+.tk.off{cursor:default;opacity:.35}
+.flag{color:#b45309;font-weight:800;font-size:12.5px}
+.st{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:800;font-size:12.5px;white-space:nowrap}
+.st.big{font-size:15px;padding:4px 10px}
+.st-ok{background:#dcfce7;color:#166534;border:1px solid #16a34a}.st-paint{background:#e0f2fe;color:#075985;border:1px solid #0284c7}
+.st-early{background:#fef3c7;color:#92400e;border:1px solid #f59e0b}.st-hold{background:#fee2e2;color:#991b1b;border:1px solid #dc2626}
+.back{display:none;border:0;border-radius:10px;background:#e5e7eb;color:#111;font-weight:800;font-size:16px;padding:10px 12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+/* Andrew 19 Dec, phones and small iPads only (computers stay as they are): only Customer, Opening, Style, W, H, Status and
+   the two boxes; the pallet list hides while a pallet is open (a Pallets
+   button goes back to it) */
+@media (max-width: 1100px) and (pointer: coarse){
+  .xs{display:none}
+  body.palopen .side{display:none}
+  body.palopen .back{display:block}
+  .next .who{font-size:22px}
+}
+/* Andrew 19 Dec: phones get smaller text, and the tools bar (All tools,
+   who is signed in) is hidden to save room. Phone = a touch screen under
+   700 wide, or under 500 high (a phone on its side). */
+@media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 500px){
+  #gidc-bar{display:none !important}
+  .top{min-height:44px;padding:0 8px;gap:8px}
+  .logo{font-size:15px;gap:6px}.logo img{height:22px;padding:1px 4px}
+  #scanbox{flex:0 0 100px;width:100px;min-width:0;height:34px;font-size:12.5px;border-width:2px;padding:4px 6px}
+  .top{padding:4px 8px}
+  .logo{font-size:0}
+  .scan{gap:6px;min-width:0}
+  #toast{font-size:11.5px;line-height:1.25;padding:4px 7px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-height:38px}
+  #toast:not(.ok):not(.bad):not(.warn):not(.info){display:none}
+  .next>div:first-child{display:flex;align-items:baseline;gap:8px}
+  .side{width:100%;flex:1 1 auto;padding:8px}.side h3{font-size:14px}
+  .o{padding:8px;font-size:12.5px}.o .n{font-size:14px}.chip{font-size:11px}
+  .pane{padding:6px;gap:6px;overflow:auto;-webkit-overflow-scrolling:touch}
+  .list{flex:0 0 auto;overflow:visible}
+  .ph{padding:6px 8px;gap:8px;flex-wrap:wrap}.ph .t{font-size:15px}.ph .s{font-size:11.5px}
+  .back{font-size:13px;padding:7px 9px}
+  .steps{margin-left:0;gap:4px}.steps span{font-size:12px;padding:5px 8px}
+  .warnbox{font-size:11.5px;padding:5px 8px}
+  .next{padding:6px 10px;gap:10px;border-width:3px;flex-wrap:wrap}
+  .next .big{font-size:11px}.next .pk{font-size:30px;min-width:44px}
+  .next .who{font-size:15px}.next .det{font-size:12px}
+  .next .sc{margin-left:0;flex-direction:row;flex-wrap:wrap;gap:5px}
+  .badge,.st.big{font-size:11px;padding:3px 7px}
+  table{font-size:12px}th{font-size:11px;padding:5px 4px}td{padding:4px}
+  tr.band td{font-size:11px;padding:3px 4px}
+  .st{font-size:10.5px;padding:2px 5px}
+  .tk{min-width:24px;height:24px;line-height:20px;font-size:12px}
+  .foot{gap:6px}.foot button{font-size:13px;padding:7px 10px}.foot .hint{font-size:11px}
+}
+.nost{color:#991b1b;font-weight:700;font-size:12.5px}
+/* Tools 3.116 (Andrew 23 Dec): admin override for a sticker that will not scan */
+.ovrn{color:#6d28d9;font-weight:800;font-size:12.5px}
+#ovr{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:2147483640;padding:16px}
+#ovr.show{display:flex}
+#ovr .card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:20px 22px;border-top:8px solid #6d28d9;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#ovr h2{margin:0 0 8px;font-size:22px;color:#4c1d95}
+#ovr .d{font-size:18px;font-weight:800;margin:6px 0 10px}
+#ovr p{margin:6px 0;font-size:15px;color:#374151}
+#ovr .b{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+#ovr button{border:0;border-radius:10px;font-weight:800;font-size:17px;padding:13px 18px;cursor:pointer;font-family:inherit}
+#ovr .go{background:#6d28d9;color:#fff}#ovr .no{background:#e5e7eb;color:#111}
+.foot{display:flex;gap:10px;align-items:center}
+.wt{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.wt input{width:150px;height:52px;font-size:26px;font-weight:800;border:3px solid #d97706;border-radius:10px;padding:4px 10px;font-family:inherit}
+.wt button{border:0;border-radius:10px;font-weight:800;font-size:18px;padding:14px 18px;cursor:pointer;font-family:inherit;background:#16a34a;color:#fff}
+.wt button.lite{background:#e5e7eb;color:#111}
+.wt .u{font-size:20px;font-weight:800}
+.foot button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 16px;cursor:pointer;font-family:inherit;background:#e5e7eb;color:#374151}
+.foot button:disabled{opacity:.5}
+.foot .hint{color:#555;font-size:14px}
+.warnbox{background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;font-size:14px;color:#92400e;font-weight:600;cursor:pointer}
+.warnbox .wtog{text-decoration:underline;font-weight:800;margin-left:6px;white-space:nowrap}
+.warnbox.shut{padding:4px 12px;font-size:13px}
+.fsb{flex:0 0 auto;height:44px;border:0;border-radius:10px;background:#2b323d;color:#fff;font-weight:800;font-size:15px;padding:0 14px;cursor:pointer;font-family:inherit}
+/* Full Screen (Andrew 21 Dec): a much bigger view of the doors to pack */
+body.fs #gidc-bar,body.fs #gidc-verify,body.fs .side,body.fs .back,body.fs .logo{display:none !important}
+/* the top bar shrinks to a slim strip: scan box, message, Exit (Andrew 21 Dec) */
+body.fs .top{min-height:0;padding:4px 10px;gap:8px}
+body.fs #scanbox{flex:0 0 150px;height:32px;font-size:14px;border-width:2px;padding:3px 8px}
+body.fs #toast{padding:5px 10px;font-size:14px}
+body.fs .fsb{height:32px;font-size:13px;padding:0 10px}
+body.fs table{font-size:17px}
+body.fs th{font-size:14px;padding:8px 6px}
+body.fs td{padding:9px 6px}
+body.fs tr.band td{font-size:15px;padding:5px 6px}
+body.fs .tk{min-width:38px;height:38px;line-height:34px;font-size:19px;border-radius:8px}
+body.fs .st{font-size:14px;padding:3px 8px}
+body.fs .next .pk{font-size:60px}
+body.fs .next .who{font-size:28px}
+body.fs .next .det{font-size:18px}
+body.fs .ph .t{font-size:22px}
+body.fs .list{overflow-x:hidden}
+@media (pointer: coarse) and (max-width: 700px){ .fsb{display:none} }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="/cutting/grinyer-logo.png" alt="Grinyer">Packing</div>
+  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
+  <button id="fs" class="fsb" data-fs="1" title="Full screen: hides the pallet list and the browser bars, and makes the door list bigger">Full Screen</button>
+</div>
+<div id="ovr"></div>
+<div class="main">
+  <div class="side" id="side"></div>
+  <div class="pane" id="pane"></div>
+</div>
+<script>
+(function(){
+'use strict';
+var SEQ = window.GidcPackSeq;
+var DOUBLE = [2, 7, 8];
+var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false, admin: false, ovr: null };
+state.warnShut = {};
+try { state.warnShut = JSON.parse(localStorage.getItem('gidc:packing-warn') || '{}') || {}; } catch (e) {}
+/* Andrew 21 Dec: Full Screen, like the Cutting screen. Hides the pallet list
+   and the tools bar, asks the browser for full screen, and makes the door
+   list and the next door much bigger. Esc or the button brings it back. */
+function fullScreen(on){
+  document.body.classList.toggle('fs', on);
+  var b = document.getElementById('fs'); if (b) b.textContent = on ? 'Exit Full Screen' : 'Full Screen';
+  try {
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+  } catch (e) {}
+  state.scrollTo = true; render();
+}
+document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
+
+try { state.open = localStorage.getItem('gidc:packing') || null; } catch (e) {}
+function remember(){ try { localStorage.setItem('gidc:packing', state.open || ''); } catch (e) {} }
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+function rpc(fn, args){
+  return api('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); });
+}
+function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
+/* inches to the nearest sixteenth, as the packing list prints them */
+function frac(v){
+  if (v == null || v === '' || isNaN(v)) return '';
+  var n = Math.round(Number(v) * 16), w = Math.floor(n / 16), r = n % 16;
+  if (!r) return String(w);
+  var d = 16; while (r % 2 === 0) { r /= 2; d /= 2; }
+  return (w ? w + ' ' : '') + r + '/' + d;
+}
+function lc(s){ return String(s == null ? '' : s).trim().toLowerCase(); }
+
+/* ---------- one pallet: the packing list, its stickers and its ticks ---------- */
+function rowKey(r){ return r.orderId + ':' + r.line + ':' + (r.label || ''); }
+
+/* The Access line a portal line went in as. The order form's upload writes
+   the opening number when it is a plain number and the line number when it
+   is not (dealer-portal fillUploadDb), so the same rule finds it. An
+   opening typed exactly the same in Access is taken first. */
+function accessLines(o, r, i){
+  var ls = (o.access && o.access.lines) || [];
+  var open = String(r.opening || r.xmlOpen || '').trim();
+  var hit = ls.filter(function(l){ return String(l.opening || '').trim() === open && open !== ''; });
+  if (hit.length) return hit;
+  var no = /^\d+$/.test(open) ? Number(open) : i + 1;
+  return ls.filter(function(l){ return Number(l.opening) === no; });
+}
+
+function build(p){
+  var orders = p.orders || [];
+  var seq = orders.length ? SEQ.packSequence(orders) : [];
+  var byLine = {}, rows = [];
+  seq.forEach(function(r){
+    var k = r.orderId + ':' + r.line;
+    (byLine[k] = byLine[k] || []).push(r);
+    r.key = rowKey(r); r.stickers = []; rows.push(r);
+  });
+  /* hand the line's Access stickers to its rows in order: a bifold row takes
+     two, everything else one. A double swing's active leaf is A. */
+  var warn = [];
+  Object.keys(byLine).forEach(function(k){
+    var rs = byLine[k].slice().sort(function(a, b){ return String(a.label).localeCompare(String(b.label)); });
+    var o = orders.filter(function(x){ return x.id === rs[0].orderId; })[0];
+    var line = ((o.form && o.form.rows) || [])[rs[0].line] || {};
+    var ls = accessLines(o, line, rs[0].line), ps = [];
+    ls.forEach(function(l){
+      var q = (l.panels || []).slice();
+      if (DOUBLE.indexOf(l.type_id) !== -1) q.sort(function(a, b){ return (b.active ? 1 : 0) - (a.active ? 1 : 0); });
+      else q.sort(function(a, b){ return String(a.position || '').localeCompare(String(b.position || '')) || (a.number || 0) - (b.number || 0); });
+      q.forEach(function(x){ ps.push({ id: Number(x.id), pos: x.position || '', line: l, stage: x.stage == null ? null : Number(x.stage) }); });
+    });
+    var need = rs.reduce(function(s, r){ return s + (r.panels || 1); }, 0), at = 0;
+    rs.forEach(function(r){ for (var j = 0; j < (r.panels || 1) && at < ps.length; j++) r.stickers.push(ps[at++]); });
+    if (o.access && ps.length !== need) warn.push(r0(rs[0]) + ': Access has ' + plural(ps.length, 'door') + ', the packing list ' + need);
+  });
+  /* Andrew 23 Dec: the bifold tracks go on last, one row per track sticker
+     (line id + T1 or T2, printed by Cutting). A GDL bifold has no Access
+     sticker, so its track is ticked by hand. */
+  SEQ.packTracks(seq).forEach(function(r){
+    r.key = rowKey(r); r.stickers = []; rows.push(r);
+    var o = orders.filter(function(x){ return x.id === r.orderId; })[0];
+    var line = ((o && o.form && o.form.rows) || [])[r.line] || {};
+    var l = o ? accessLines(o, line, r.line).filter(function(a){ return (a.panels || []).length; })[0] : null;
+    if (l) r.stickers.push({ id: String(l.id) + 'T' + r.n, pos: '', line: l, stage: null, track: true });
+  });
+  function r0(r){ return r.customer + ' ' + r.opening; }
+  var noAccess = orders.filter(function(o){ return !o.access; }).map(function(o){ return (o.order_ref || o.customer_name || '').trim(); });
+
+  /* ticks: pass -> row key -> { panels: {id: mark}, hand: mark } */
+  var t = { on: {}, check: {} }, last = null;
+  (p.marks || []).forEach(function(m){
+    var b = t[m.pass][m.row_key] = t[m.pass][m.row_key] || { panels: {}, hand: null, list: [] };
+    if (m.panel_id) b.panels[m.panel_id] = m; else b.hand = m;
+    b.list.push(m); last = m;
+  });
+  function count(pass, r){
+    var b = t[pass][r.key]; if (!b) return 0;
+    if (b.hand) return r.stickers.length || 1;
+    return r.stickers.filter(function(s){ return b.panels[s.id]; }).length;
+  }
+  function full(pass, r){ var need = r.stickers.length || 1; return count(pass, r) >= need; }
+  rows.forEach(function(r){
+    stageRow(r);
+    r.on = full('on', r); r.chk = full('check', r);
+    r.onN = count('on', r); r.chkN = count('check', r);
+    r.flag = !!(t.on[r.key] && t.on[r.key].list.some(function(m){ return m.out_of_order; }));
+    r.marks = { on: t.on[r.key] ? t.on[r.key].list : [], check: t.check[r.key] ? t.check[r.key].list : [] };
+  });
+  var onN = rows.filter(function(r){ return r.on; }).length, chkN = rows.filter(function(r){ return r.chk; }).length;
+  /* Tools 3.39: nothing is scanned until an admin clears the pallet */
+  var phase = p.packed_at ? 'packed' : !rows.length ? 'empty' : !p.cleared_at ? 'wait' : onN < rows.length ? 'load' : chkN < rows.length ? 'check' : 'packed';
+  var customers = []; orders.forEach(function(o){ var c = (o.order_ref || o.customer_name || '').trim(); if (customers.indexOf(c) === -1) customers.push(c); });
+  return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
+           next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
+           doors: rows.reduce(function(s, r){ return s + (r.track ? 0 : r.panels || 1); }, 0) };
+}
+
+/* Tools 3.34 (Andrew 19 Dec): where each door is, the same stages as the
+   Finishing screen (finish_stage in sql/finishing.sql). A row of two panels
+   shows the one further behind. Before Cut, the Access status itself. */
+var WORD = ['Not Cut', 'Cut', 'Initial Sanded', 'Primed', 'Final Sanded', 'Painted', 'QC Passed', 'Quality Hold'];
+function stageRow(r){
+  var st = r.stickers.filter(function(x){ return x.stage != null; }).map(function(x){ return x.stage; });
+  if (!st.length) { r.stage = null; r.stageWord = ''; return; }
+  var hold = st.indexOf(7) !== -1;
+  r.stage = hold ? 7 : Math.min.apply(null, st);
+  r.stageWord = r.stage === 0 ? (String(r.stickers[0].line.status || '').trim() || WORD[0]) : WORD[r.stage];
+}
+function stageChip(r){
+  if (r.stage == null) return '';
+  var c = r.stage === 6 ? 'st-ok' : 'st-hold';   // Andrew 19 Dec: green for QC Passed, red for anything else
+  return '<span class="st ' + c + '">' + esc(r.stageWord) + '</span>';
+}
+
+var built = [], sticker = {};
+function index(){
+  built = state.pallets.map(build); sticker = {};
+  built.forEach(function(b){ b.rows.forEach(function(r){ r.stickers.forEach(function(s){ (sticker[s.id] = sticker[s.id] || []).push({ b: b, r: r, s: s }); }); }); });
+  if (state.open && !built.some(function(b){ return b.p.id === state.open; })) state.open = null;
+}
+function cur(){ for (var i = 0; i < built.length; i++) if (built[i].p.id === state.open) return built[i]; return null; }
+
+/* ---------- loading ------------------------------------------------------------- */
+function load(){
+  return rpc('pack_pallets').then(function(j){
+    state.pallets = j.pallets || []; state.rev = j.revision; state.loaded = true;
+    index(); render();
+  });
+}
+var lastFull = 0;
+function poll(){
+  api('/rest/v1/pack_state?select=revision&id=eq.1').then(function(r){ return r.ok ? r.json() : []; }).then(function(a){
+    var rev = a[0] && a[0].revision;
+    /* a pallet made or changed on the portal does not move the revision, so
+       the whole list is read again every minute as well */
+    if (rev !== state.rev || Date.now() - lastFull > 60000) { lastFull = Date.now(); return load(); }
+  }).catch(function(){});
+}
+
+/* ---------- drawing the page ------------------------------------------------------- */
+var CHIP = { empty: '<span class="chip c1">Empty</span>', wait: '<span class="chip c5">Waiting for Clearance</span>', load: '<span class="chip c2">Loading</span>',
+             check: '<span class="chip c3">Check scan</span>', packed: '<span class="chip c4">Packed \u2713</span>',
+             weigh: '<span class="chip c5">Packed, Weigh It</span>' };
+function render(){
+  document.body.classList.toggle('palopen', !!cur());
+  var h = '<h3>Pallets to pack</h3>';
+  if (!state.loaded) h += '<div class="empty">Reading the pallets\u2026</div>';
+  else if (!built.length) h += '<div class="empty">No open pallets on the dealer portal.</div>';
+  built.forEach(function(b){
+    var n = b.rows.length || 1, chip = b.phase === 'load' && !b.onN ? '<span class="chip c1">Not started</span>'
+      : b.phase === 'packed' && b.p.weight_lbs == null ? CHIP.weigh : CHIP[b.phase];
+    h += '<div class="o' + (b.p.id === state.open ? ' on' : '') + '" data-open="' + esc(b.p.id) + '"><div class="n">' + esc(b.p.name) + chip + '</div>' +
+      '<div class="m">' + esc(b.p.dealer || '') + '</div>' +
+      '<div class="m">' + plural(b.p.orders.length, 'order') + ' \u00b7 ' + plural(b.rows.length, 'row') + ' \u00b7 on ' + b.onN + ', checked ' + b.chkN + '</div>' +
+      '<div class="bar"><i style="width:' + (b.onN / n * 50) + '%"></i><i class="p" style="width:' + (b.chkN / n * 50) + '%"></i></div></div>';
+  });
+  if (built.length) h += '<div class="m" style="color:#666;font-size:13px;padding:4px">Open pallets from the dealer portal. A pallet drops off when it is closed or shipped.</div>';
+  document.getElementById('side').innerHTML = h;
+
+  var b = cur(), pane = document.getElementById('pane');
+  if (!b) { pane.innerHTML = '<div class="ph"><div><div class="t">Pick a pallet</div><div class="s">Tap a pallet on the left, or scan any door on it.</div></div></div>'; return; }
+  var N = b.rows.length;
+  var x = '<div class="ph"><button class="back" data-back="1">\u2039 Pallets</button><div><div class="t">Pallet ' + esc(b.p.name) + '</div><div class="s">' + esc(b.p.dealer || '') + ' \u00b7 ' + esc(b.customers.join(', ')) +
+    ' \u00b7 ' + plural(N, 'row') + ', ' + plural(b.doors, 'door') + '</div></div>' +
+    '<div class="steps"><span class="' + (b.phase === 'wait' ? 'on" style="background:#d97706' : 'done') + '">' + (b.phase === 'wait' ? 'Waiting for Clearance' : 'Cleared') + '</span>' +
+    '<span class="' + (b.phase === 'load' ? 'on' : b.onN === N && N ? 'done' : '') + '">1 Load ' + b.onN + '/' + N + '</span>' +
+    '<span class="' + (b.phase === 'check' ? 'on p' : b.phase === 'packed' ? 'done' : '') + '">2 Check ' + b.chkN + '/' + N + '</span>' +
+    '<span class="' + (b.phase === 'packed' ? 'done' : '') + '">Packed' + (b.phase === 'packed' ? ' \u2713' : '') + '</span></div></div>';
+  var notes = [];
+  if (b.noAccess.length) notes.push('No Access stickers found for ' + b.noAccess.join(', ') + ' (not linked to an Access order, or not on the cut schedule). Tap their boxes to tick them by hand.');
+  b.warn.forEach(function(w){ notes.push(w); });
+  /* Andrew 21 Dec: the warning can be collapsed to one line (kept per pallet) */
+  if (notes.length) {
+    var shut = !!state.warnShut[b.p.id];
+    x += '<div class="warnbox' + (shut ? ' shut' : '') + '" data-warn="' + esc(b.p.id) + '">' +
+      (shut ? '\u26a0 ' + plural(notes.length, 'warning') + ' <span class="wtog">Show</span>'
+            : notes.map(esc).join('<br>') + ' <span class="wtog">Hide</span>') + '</div>';
+  }
+
+  if (b.phase === 'wait') {
+    x += '<div class="next wait"><div><div class="big">Waiting</div><div class="pk">\u23f8</div></div>' +
+      '<div><div class="who">Waiting for Clearance. Do not pack this pallet yet.</div>' +
+      '<div class="det">An admin must press Clear for Packing on pallet ' + esc(b.p.name) + ' in the dealer portal before any door can be scanned. ' +
+      'The pallet may still be getting orders added.' + (b.onN ? ' Its clearance came off after packing started (an order was added or taken off); ' + b.onN + ' already on stay ticked.' : '') + '</div></div></div>';
+  } else if (b.phase === 'load' && b.next) {
+    var r = b.next;
+    if (r.track) x += '<div class="next"><div><div class="big">Next</div><div class="pk">' + r.pack + '</div></div>' +
+      '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.opening) + ' \u00b7 Bifold Track ' + esc(r.openLabel) + '</div>' +
+      '<div class="det">' + (r.location ? esc(r.location) + ' \u00b7 ' : '') + esc(r.dtype.replace(' Track', '')) + ' ' + frac(r.width) + ' \u00b7 ' + esc(r.trackOf) +
+      (r.stickers.length ? ' \u00b7 scan sticker ' + esc(r.stickers[0].id) : '') + '</div></div>' +
+      '<div class="sc"><span class="badge b-n">HARDWARE \u00b7 GOES ON LAST</span>' +
+      (!r.stickers.length ? '<span class="badge b-x">No sticker: tap its box</span>' : '') + '</div></div>';
+    else x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
+      '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.openLabel) + (r.location ? ' \u00b7 ' + esc(r.location) : '') + '</div>' +
+      '<div class="det">' + esc(r.dtype) + ' \u00b7 ' + esc(r.style) + ' \u00b7 ' + frac(r.width) + ' x ' + frac(r.height) + (r.paint ? ' \u00b7 Paint: ' + esc(r.paint) : '') +
+      (r.panels > 1 ? ' \u00b7 <b>' + r.panels + ' panels, scan both</b>' : '') + '</div></div>' +
+      '<div class="sc"><span class="badge ' + (r.core === 'SC' ? 'b-sc">SOLID CORE' : 'b-hc">HOLLOW CORE') + '</span>' +
+      (r.note ? '<span class="badge b-n">' + esc(r.note) + '</span>' : '') +
+      (r.stage != null ? stageChip(r).replace('class="st ', 'class="st big ') : '') +
+      (!r.stickers.length ? '<span class="badge b-x">No sticker: tap its box</span>' : '') + '</div></div>';
+  } else if (b.phase === 'check') {
+    var left = b.rows.filter(function(r){ return !r.chk; });
+    x += '<div class="next chk"><div><div class="big">Check scan</div><div class="pk">' + left.length + '</div><div class="big" style="text-align:center">left</div></div>' +
+      '<div><div class="who">Every door is on. Scan each sticker again.</div><div class="det">Any order. Still to check: ' +
+      esc(left.slice(0, 12).map(function(r){ return r.pack + ' ' + r.customer + ' ' + r.openLabel; }).join(', ')) + (left.length > 12 ? '\u2026' : '') + '</div></div></div>';
+  } else if (b.phase === 'packed') {
+    x += '<div class="next fin"><div><div class="big">Packed</div><div class="pk">\u2713</div></div><div><div class="who">Every door is on and checked.</div>' +
+      '<div class="det">' + (b.p.packed_at ? 'Packed ' + new Date(b.p.packed_at).toLocaleString() + (b.p.packed_by ? ' by ' + esc(b.p.packed_by) : '') + '. ' : '') +
+      'Undo the last check to open it again.</div>' + weightBox(b) + '</div></div>';
+  } else if (b.phase === 'empty') {
+    x += '<div class="next"><div><div class="who">This pallet has no door lines on it.</div></div></div>';
+  }
+
+  x += '<div class="list" id="list"><table><tr><th class="xs">#</th><th>Customer</th><th>Opening</th><th class="xs">Location</th><th class="xs">Type</th><th>Style</th><th>W</th><th>H</th><th class="xs">Core</th><th>Status</th><th class="xs">Note</th><th>On</th><th>Check</th></tr>';
+  var band = null;
+  b.rows.forEach(function(r){
+    if (r.hband !== band) { band = r.hband; x += '<tr class="band"><td colspan="13">' + esc(band) + '</td></tr>'; }
+    var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
+    var need = r.stickers.length || 1;
+    function box(pass, done, n){
+      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0 && !state.admin);
+      var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
+      return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
+        (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
+    }
+    x += '<tr class="' + cls + '" data-row="' + esc(r.key) + '"><td class="xs"><b>' + r.pack + '</b></td><td>' + esc(r.customer) + '</td><td><b>' + esc(r.openLabel) + '</b></td>' +
+      '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + (r.track ? '<b>Track ' + esc(r.openLabel) + '</b>' : esc(r.dtype)) + '</td><td>' + esc(r.track ? r.dtype.replace(' Track', '') : r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
+      '<td class="xs">' + esc(r.core) + '</td><td>' + stageChip(r) + '</td><td class="xs">' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
+      (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + ovrNote(r) + '</td>' +
+      '<td>' + box('on', r.on, r.onN) + '</td><td>' + box('check', r.chk, r.chkN) + '</td></tr>';
+  });
+  x += '</table></div>';
+  x += '<div class="foot"><button data-undo="1"' + (b.last ? '' : ' disabled') + '>Undo last</button><span class="hint">' +
+    (b.phase === 'wait' ? 'Waiting for Clearance from the office. Scans are refused until then.'
+     : b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
+     : b.phase === 'check' ? 'Scan every sticker again. When the last one is checked the pallet is Packed and the dealer portal pallet gets a Packed time.'
+     : '') + (state.admin && (b.phase === 'load' || b.phase === 'check') ? ' Admin: tap an empty box to tick a door whose sticker will not scan.' : '') +
+    (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
+
+  var keep = document.getElementById('list'), top = keep && state.lastPallet === b.p.id ? keep.scrollTop : null;
+  var wtFocus = document.activeElement && document.activeElement.id === 'wt';
+  pane.innerHTML = x;
+  if (wtFocus && document.getElementById('wt')) { var wi = document.getElementById('wt'); wi.focus(); wi.setSelectionRange(wi.value.length, wi.value.length); }
+  var list = document.getElementById('list'), want = document.querySelector('tr.just') || document.querySelector('tr.cur');
+  if (want && state.scrollTo) { want.scrollIntoView({ block: 'center' }); state.scrollTo = false; }
+  else if (top != null) list.scrollTop = top;
+  else if (want) want.scrollIntoView({ block: 'center' });
+  state.lastPallet = b.p.id;
+}
+/* Tools 3.40, Andrew 20 Dec: the whole pallet's weight once it is packed, for
+   the customs papers on the dealer portal. What is typed survives the screen
+   redrawing itself every few seconds. */
+function weightBox(b){
+  var w = b.p.weight_lbs, editing = state.wtEdit === b.p.id || w == null;
+  if (!editing) return '<div class="wt"><span class="u">Weight ' + esc(w) + ' lbs</span><span class="det">' +
+    (b.p.weight_by ? 'by ' + esc(b.p.weight_by) : '') + (b.p.weight_at ? ' ' + new Date(b.p.weight_at).toLocaleString() : '') +
+    '</span><button class="lite" data-wtedit="1">Change Weight</button></div>';
+  return '<div class="wt"><span class="u" style="color:#b45309">Weigh the pallet:</span>' +
+    '<input id="wt" inputmode="decimal" autocomplete="off" placeholder="lbs" value="' + esc(state.wtDraft != null ? state.wtDraft : (w == null ? '' : w)) + '">' +
+    '<span class="u">lbs</span><button data-wtsave="1">Save Weight</button>' +
+    (w != null ? '<button class="lite" data-wtcancel="1">Cancel</button>' : '') +
+    '<span class="det">The whole pallet, wrapped, on the scale. It goes on the dealer portal pallet for the customs papers.</span></div>';
+}
+function saveWeight(){
+  var b = cur(); if (!b) return Promise.resolve();
+  var el = document.getElementById('wt'), v = el ? el.value.trim() : '';
+  var n = Number(v.replace(/[^0-9.]/g, ''));
+  if (!v || !(n > 0)) { beep(false); toast('bad', 'Type the pallet weight in pounds'); return Promise.resolve(); }
+  return rpc('pack_weight', { p_pallet: b.p.id, p_lbs: n }).then(function(j){
+    if (!j.ok) { beep(false); return toast('bad', j.message); }
+    state.wtDraft = null; state.wtEdit = null; beep(true);
+    toast('ok', '\u2713 Pallet ' + b.p.name + ' weighs ' + j.lbs + ' lbs. Saved on the dealer portal pallet.');
+    return load();
+  });
+}
+
+function rowName(b, key){
+  var r = b.rows.filter(function(x){ return x.key === key; })[0];
+  return r ? r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel : 'a door';
+}
+
+/* ---------- actions --------------------------------------------------------------- */
+var box = document.getElementById('scanbox'), toastT = null;
+function toast(kind, msg){ var t = document.getElementById('toast'); t.className = kind; t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(function(){ t.className = ''; }, 12000); }
+var actx = null;
+function beep(ok){
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+    o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
+}
+function oops(e){ beep(false); toast('bad', e.message); }
+function desc(r){ if (r.track) return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 Bifold Track ' + r.trackOf.replace('Track ', ''); return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 ' + r.dtype + ' ' + frac(r.width) + ' x ' + frac(r.height); }
+
+/* after a tick: reload, then say what is next, and stamp the pallet Packed
+   when that was the last check */
+function ticked(b, r, pass, warn){
+  state.just = r.key; state.scrollTo = true;
+  return load().then(function(){
+    var nb = cur(); if (!nb) return;
+    var nr = nb.rows.filter(function(x){ return x.key === r.key; })[0] || r;
+    var part = (nr.panels > 1 && (pass === 'on' ? !nr.on : !nr.chk)) ? ' (' + (pass === 'on' ? nr.onN : nr.chkN) + ' of ' + (nr.stickers.length || 1) + ' panels)' : '';
+    if (pass === 'on') {
+      var msg = desc(nr) + ' on the pallet' + part + '.' + (nb.next ? ' Next: ' + nb.next.pack : ' All ' + nb.rows.length + ' on. Now scan every door again.');
+      beep(!warn); toast(warn ? 'warn' : 'ok', (warn ? '\u26a0 ' + warn + '. ' : '\u2713 ') + msg);
+    } else {
+      var left = nb.rows.length - nb.chkN;
+      beep(true); toast('ok', '\u2713 Checked ' + desc(nr) + part + '. ' + (left ? left + ' left' : 'All checked'));
+      if (!left && !nb.p.packed_at) {
+        return rpc('pack_done', { p_pallet: nb.p.id, p_rows: nb.rows.length }).then(function(j){
+          if (j.ok) { toast('ok', '\u2713 Pallet ' + nb.p.name + ' is packed. Now weigh it and type the weight.');
+            return load().then(function(){ var wi = document.getElementById('wt'); if (wi) wi.focus(); }); }
+          toast('bad', j.message);
+        });
+      }
+    }
+  });
+}
+
+function mark(b, r, pass, s, code, warn){
+  return rpc('pack_mark', { p_pallet: b.p.id, p_pass: pass, p_row: r.key, p_order: r.orderId, p_panel: s && !s.track ? s.id : null,
+                            p_code: code || null, p_out_of_order: !!warn }).then(function(j){
+    if (!j.ok) { beep(false); toast(j.already ? 'info' : 'bad', j.message + ': ' + desc(r)); return load(); }
+    return ticked(b, r, pass, warn);
+  });
+}
+
+function scan(code){
+  var tm = /^\s*(\d{1,9})T([1-9])\s*$/i.exec(code);   // a bifold track sticker, 8644T1
+  if (!tm && !/^\D{0,3}\d{1,9}\D{0,3}$/.test(code)) { beep(false); return toast('bad', 'That is not a sticker number: ' + code.slice(0, 40)); }
+  var n = tm ? tm[1] + 'T' + tm[2] : Number(code.replace(/\D/g, '')), hits = sticker[n] || [];
+  var b = cur();
+  if (!hits.length) { beep(false); return toast('bad', '\u2717 ' + n + ' is not on any open pallet'); }
+  if (!b) {            // no pallet picked yet: the door says which
+    state.open = hits[0].b.p.id; remember(); render(); b = cur();
+  }
+  var mine = hits.filter(function(h){ return h.b === b; })[0];
+  if (!mine) {
+    var o = hits[0];
+    beep(false);
+    return toast('bad', '\u2717 ' + n + ' is NOT on this pallet. It belongs to ' + o.b.p.name + ' (' + o.r.customer + ', opening ' + o.r.openLabel + '). Nothing was ticked.');
+  }
+  var r = mine.r, s = mine.s;
+  if (b.phase === 'packed') { beep(false); return toast('info', 'Pallet ' + b.p.name + ' is already packed'); }
+  if (b.phase === 'wait') { beep(false); return toast('bad', '\u2717 Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it. Nothing was ticked.'); }
+  if (b.phase === 'load') {
+    if (r.marks.on.some(function(m){ return m.panel_id === s.id; }) || r.on) {
+      beep(false); return toast('info', 'Already on: ' + desc(r) + '. The check scan starts when all ' + b.rows.length + ' are on.');
+    }
+    var warn = b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
+    return mark(b, r, 'on', s, code, warn);
+  }
+  if (r.marks.check.some(function(m){ return m.panel_id === s.id; }) || r.chk) { beep(false); return toast('info', 'Already checked: ' + desc(r)); }
+  return mark(b, r, 'check', s, code, '');
+}
+
+/* tapping a box: an empty box ticks the row by hand ONLY when Access has no
+   sticker for that door (Andrew 18 Dec: the scan proves the door is there);
+   a ticked box takes its ticks back */
+function tap(key, pass){
+  var b = cur(); if (!b) return Promise.resolve();
+  var r = b.rows.filter(function(x){ return x.key === key; })[0]; if (!r) return Promise.resolve();
+  var ms = r.marks[pass];
+  if (ms.length) {
+    var chain = Promise.resolve(), bad = null;
+    ms.slice().reverse().forEach(function(m){ chain = chain.then(function(){ return rpc('pack_undo', { p_mark: m.id }).then(function(j){ if (!j.ok) bad = j.message; }); }); });
+    return chain.then(function(){ toast(bad ? 'bad' : 'info', bad ? bad : 'Taken back: ' + desc(r)); state.just = r.key; return load(); });
+  }
+  if (b.phase === 'packed') { toast('info', 'Pallet ' + b.p.name + ' is packed. Undo the last check to open it again.'); return Promise.resolve(); }
+  if (b.phase === 'wait') { beep(false); toast('bad', 'Pallet ' + b.p.name + ' is Waiting for Clearance. Do not pack it until the office clears it.'); return Promise.resolve(); }
+  if (pass === 'check' && !r.on) { beep(false); toast('bad', 'Put ' + r.pack + ' on first'); return Promise.resolve(); }
+  if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
+  /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be
+     ticked by hand only when Access has no sticker for that door */
+  if (r.stickers.length) {
+    if (state.admin) { askOverride(b, r, pass); return Promise.resolve(); }
+    beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve();
+  }
+  var warn = pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
+  return mark(b, r, pass, null, null, warn);
+}
+
+/* ---------- admin override: a sticker that will not scan (Tools 3.116) ----------
+   Andrew 23 Dec 2026: no button for the shop; "an override that an admin can
+   use from their app only". Shown only when the database says this login is
+   an admin (can_override_pack); the database refuses it for anybody else.
+   One tick per sticker still to do on that pass, kept as an admin override
+   with the admin's name. */
+function ovrNote(r){
+  var names = [];
+  ['on', 'check'].forEach(function(p){ r.marks[p].forEach(function(m){ if (m.how === 'override') { var n = (p === 'on' ? 'On' : 'Check') + (m.by_name ? ' by ' + m.by_name : ''); if (names.indexOf(n) === -1) names.push(n); } }); });
+  return names.length ? '<br><span class="ovrn">Admin Override: ' + esc(names.join(', ')) + '</span>' : '';
+}
+function stillToDo(r, pass){
+  return r.stickers.filter(function(s){
+    return !r.marks[pass].some(function(m){ return s.track ? !m.panel_id : m.panel_id === s.id; });
+  });
+}
+function askOverride(b, r, pass){
+  var left = stillToDo(r, pass);
+  if (!left.length) return;
+  state.ovr = { pallet: b.p.id, key: r.key, pass: pass };
+  var o = document.getElementById('ovr');
+  o.innerHTML = '<div class="card"><h2>Sticker Won\u2019t Scan (Admin Override)</h2>' +
+    '<div class="d">' + esc(desc(r)) + '</div>' +
+    '<p>Tick this door <b>' + (pass === 'on' ? 'On The Pallet' : 'Checked') + '</b> without scanning it.' +
+    (left.length > 1 ? ' This ticks all ' + left.length + ' panels still to do.' : '') + '</p>' +
+    '<p>Only do this with the door in front of you. It is recorded as an Admin Override under your name.</p>' +
+    '<div class="b"><button class="go" data-ovrgo="1">Tick It</button><button class="no" data-ovrno="1">Cancel</button></div></div>';
+  o.classList.add('show');
+}
+function shutOverride(){ state.ovr = null; var o = document.getElementById('ovr'); o.classList.remove('show'); o.innerHTML = ''; }
+function doOverride(){
+  var w = state.ovr; shutOverride();
+  var b = cur(); if (!w || !b || b.p.id !== w.pallet) return Promise.resolve();
+  var r = b.rows.filter(function(x){ return x.key === w.key; })[0]; if (!r) return Promise.resolve();
+  var warn = w.pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
+  var chain = Promise.resolve(), bad = null;
+  stillToDo(r, w.pass).forEach(function(s){
+    chain = chain.then(function(){
+      if (bad) return;
+      return rpc('pack_override', { p_pallet: b.p.id, p_pass: w.pass, p_row: r.key, p_order: r.orderId,
+                                    p_panel: s.track ? null : s.id, p_out_of_order: !!warn })
+        .then(function(j){ if (!j.ok && !j.already) bad = j.message; });
+    });
+  });
+  return chain.then(function(){
+    if (bad) { beep(false); toast('bad', bad + ': ' + desc(r)); return load(); }
+    return ticked(b, r, w.pass, warn);
+  });
+}
+
+function undoLast(){
+  var b = cur(); if (!b || !b.last) return Promise.resolve();
+  var m = b.last;
+  return rpc('pack_undo', { p_mark: m.id }).then(function(j){
+    toast(j.ok ? 'info' : 'bad', j.ok ? 'Taken back: ' + (m.pass === 'on' ? 'on ' : 'check ') + rowName(b, m.row_key) : j.message);
+    state.just = m.row_key; state.scrollTo = true; return load();
+  });
+}
+
+box.addEventListener('keydown', function(e){
+  if (e.key === 'Enter') {
+    e.preventDefault(); var v = box.value.trim(); box.value = '';
+    if (!v) return;
+    if (state.busy) { beep(false); return toast('bad', 'Still saving the last scan. Scan ' + v + ' again.'); }
+    go(Promise.resolve().then(function(){ return scan(v); }));
+  }
+});
+// keystrokes anywhere go to the scan box (a scanner is a keyboard)
+document.addEventListener('keydown', function(e){
+  var t = e.target;
+  if (t && t.id === 'wt') { if (e.key === 'Enter') { e.preventDefault(); if (!state.busy) go(saveWeight()); } return; }
+  if (t === box || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
+});
+function keepFocus(){
+  if (document.activeElement && document.activeElement.id === 'wt') return;
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  box.classList.toggle('lost', !document.hasFocus());
+}
+setInterval(keepFocus, 700);
+window.addEventListener('blur', function(){ box.classList.add('lost'); });
+window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
+
+function go(p){ state.busy = true; var done = function(){ state.busy = false; }; return p.catch(oops).then(done, done); }
+document.addEventListener('input', function(e){ if (e.target && e.target.id === 'wt') state.wtDraft = e.target.value; });
+document.addEventListener('click', function(e){
+  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel],[data-ovrgo],[data-ovrno]');
+  if (!t) { if (e.target && e.target.id === 'ovr') shutOverride(); return; }
+  if (t.dataset.ovrno) return shutOverride();
+  if (t.dataset.ovrgo) { if (state.busy) return; return go(doOverride()); }
+  if (t.dataset.wtedit) { state.wtEdit = state.open; state.wtDraft = null; render(); var wi = document.getElementById('wt'); if (wi) wi.focus(); return; }
+  if (t.dataset.wtcancel) { state.wtEdit = null; state.wtDraft = null; return render(); }
+  if (t.dataset.wtsave) { if (state.busy) return; return go(saveWeight()); }
+  if (t.dataset.fs) return fullScreen(!document.body.classList.contains('fs'));
+  if (t.dataset.warn) { var k = t.dataset.warn; if (state.warnShut[k]) delete state.warnShut[k]; else state.warnShut[k] = 1;
+    try { localStorage.setItem('gidc:packing-warn', JSON.stringify(state.warnShut)); } catch (e2) {} return render(); }
+  if (t.dataset.back) { state.open = null; remember(); return render(); }
+  if (t.dataset.open) { state.open = t.dataset.open; state.just = null; state.wtDraft = null; state.wtEdit = null; state.scrollTo = true; remember(); return render(); }
+  if (state.busy) return;
+  if (t.dataset.tick) return go(tap(t.dataset.tick, t.dataset.pass));
+  if (t.dataset.undo) return go(undoLast());
+});
+
+/* ---------- start --------------------------------------------------------------------- */
+function start(){
+  if (!window.GIDCAuth) return;
+  GIDCAuth.load();
+  render();
+  /* Tools 3.116: the database says whether this login is an admin; anything
+     else (the shop's logins, an older database) shows no override */
+  rpc('can_override_pack', {}).then(function(j){ state.admin = j === true; if (state.admin) render(); }).catch(function(){ state.admin = false; });
+  load().then(function(){ lastFull = Date.now(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the pallets: ' + e.message); });
+  box.focus();
+}
+start();
+})();
+</script>
+</body>
+</html>

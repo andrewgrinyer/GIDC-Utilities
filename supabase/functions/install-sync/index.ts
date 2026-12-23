@@ -1,0 +1,154 @@
+// Supabase Edge Function: install-sync
+//
+// Installer App, Tools 3.113 (Andrew 23 Dec 2026). The door the always on
+// server program (gidc-installer-sync.ps1) pushes the truck appointments
+// through, with each customer's address, phone and email, for the
+// installer app. Built like production-board-sync: one secret, plain
+// HTTP, no imports.
+//
+// Deploy:  named exactly install-sync, Verify JWT OFF (the server sends its
+//          own key). Needs sql/installer.sql run first.
+// Secrets: KPI_IMPORT_KEY, the same one every server sync uses.
+//
+// ACCEPTS  POST with x-gidc-key, and either { "heartbeat": true }
+//          or { "from": "2026-12-22", "to": "2027-01-05", "jobs": [ ... ] }
+//          which replaces every appointment from "from" to "to".
+//          { "action": "files" }  the closet PDFs up here already (path, sha)
+//          { "action": "file", "order_id": 5210, "name": "Closet Design.pdf",
+//            "sha": "...", "data": "<base64>" }  one closet PDF from the
+//            customer's order folder (Andrew 23 Dec: "Customer order folder")
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-gidc-key",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json" },
+  });
+
+const DEADLINE_MS = 25000;
+const MAX_JOBS = 3000;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+async function call(what: string, url: string, init: RequestInit, ms = DEADLINE_MS) {
+  const started = Date.now();
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  try {
+    const r = await fetch(url, { ...init, signal: stop.signal });
+    console.log(`${what}: ${r.status} in ${Date.now() - started}ms`);
+    return r;
+  } catch (e) {
+    const how = (e as Error)?.name === "AbortError"
+      ? `gave up after ${ms}ms`
+      : `failed: ${(e as Error)?.message ?? e}`;
+    console.log(`${what}: ${how} (${Date.now() - started}ms)`);
+    throw new Error(`${what} ${how}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+const TRUCKS = new Set(["GMC 1", "GMC 2", "Ford", "Muffin"]);
+const txt = (v: unknown, n: number) => v == null ? null : String(v).trim().slice(0, n);
+const num = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : NaN; };
+const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  try {
+    const url = Deno.env.get("SUPABASE_URL") ?? "";
+    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const secret = Deno.env.get("KPI_IMPORT_KEY") ?? "";
+    if (!url || !service) return json({ error: "This function cannot see its own environment." }, 500);
+    if (!secret) return json({ error: "No import key is set up yet. Add KPI_IMPORT_KEY." }, 400);
+    const given = req.headers.get("x-gidc-key") ?? "";
+    if (!given || !sameSecret(given, secret)) {
+      console.log("refused: wrong or missing x-gidc-key");
+      return json({ error: "Not allowed" }, 401);
+    }
+    let b: Record<string, unknown>;
+    try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+    const asAdmin = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" };
+    const rpc = (args: unknown) => call("load", `${url}/rest/v1/rpc/install_jobs_load`,
+      { method: "POST", headers: asAdmin, body: JSON.stringify(args) });
+
+    if (b.action === "files") {
+      const r = await call("files", `${url}/rest/v1/install_closet_files?select=path,sha`, { headers: asAdmin });
+      if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
+      return json({ files: await r.json() });
+    }
+    if (b.action === "file") {
+      const id = num(b.order_id), name = String(b.name ?? "").trim(), sha = String(b.sha ?? "").toLowerCase();
+      if (!Number.isInteger(id) || id <= 0) return json({ error: "order_id" }, 400);
+      if (!/^[^\/\\:*?"<>|]{1,120}\.pdf$/i.test(name)) return json({ error: "name must be a PDF file name" }, 400);
+      if (!/^[0-9a-f]{64}$/.test(sha)) return json({ error: "sha" }, 400);
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(String(b.data ?? "")), (c) => c.charCodeAt(0)); } catch { return json({ error: "data must be base64" }, 400); }
+      if (!bytes.length || bytes.length > 20 * 1024 * 1024) return json({ error: "PDF empty or over 20 MB" }, 413);
+      const path = `${id}/${sha.slice(0, 12)}-${encodeURIComponent(name.replace(/\s+/g, " "))}`;
+      const up = await call("upload", `${url}/storage/v1/object/install-closets/${path}`, {
+        method: "POST", headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/pdf", "x-upsert": "true" }, body: new Blob([bytes as BlobPart]) });
+      if (!up.ok) return json({ error: "Upload failed", detail: await up.text() }, 500);
+      const row = await call("record", `${url}/rest/v1/install_closet_files?on_conflict=path`, {
+        method: "POST", headers: { ...asAdmin, Prefer: "resolution=merge-duplicates" },
+        body: JSON.stringify({ path, order_id: id, name, sha, bytes: bytes.length, saved_at: new Date().toISOString() }) });
+      if (!row.ok) return json({ error: "Could not record the file", detail: await row.text() }, 500);
+      // an older copy of the same file name for this order goes
+      await call("tidy", `${url}/rest/v1/install_closet_files?order_id=eq.${id}&name=eq.${encodeURIComponent(name)}&path=neq.${encodeURIComponent(path)}`,
+        { method: "DELETE", headers: asAdmin });
+      return json({ saved: path });
+    }
+    if (b.heartbeat === true) {
+      const r = await rpc({ p_jobs: null, p_from: null, p_to: null });
+      if (!r.ok) return json({ error: "Heartbeat refused", detail: await r.text() }, 500);
+      return json({ heartbeat: true });
+    }
+    const from = String(b.from ?? ""), to = String(b.to ?? "");
+    if (!DAY.test(from) || !DAY.test(to) || to < from) return json({ error: "from and to must be dates" }, 400);
+    const jobs = Array.isArray(b.jobs) ? b.jobs as Record<string, unknown>[] : null;
+    if (!jobs) return json({ error: "jobs must be a list" }, 400);
+    if (jobs.length > MAX_JOBS) return json({ error: `Too many in one go. Send at most ${MAX_JOBS}.` }, 413);
+
+    const dropped: string[] = [];
+    const good: Record<string, unknown>[] = [];
+    for (const a of jobs) {
+      const id = num(a.appt_id), at = String(a.starts_at ?? "").slice(0, 19);
+      if (!Number.isInteger(id) || id <= 0) { dropped.push(`appointment ${a.appt_id}`); continue; }
+      if (!STAMP.test(at) || at.slice(0, 10) < from || at.slice(0, 10) > to) { dropped.push(`appointment ${id}: time`); continue; }
+      const truck = txt(a.truck, 40) ?? "";
+      if (!TRUCKS.has(truck)) { dropped.push(`appointment ${id}: truck ${truck}`); continue; }
+      const mins = num(a.minutes), oid = num(a.order_id), doors = num(a.doors);
+      const email = txt(a.email, 160) ?? "";
+      good.push({
+        appt_id: id, truck, kind: txt(a.kind, 20), starts_at: at,
+        minutes: Number.isInteger(mins) && mins >= 0 && mins < 10000 ? mins : null,
+        order_id: Number.isInteger(oid) && oid > 0 ? oid : null, order_no: txt(a.order_no, 40),
+        client: txt(a.client, 160), first_name: txt(a.first_name, 80), last_name: txt(a.last_name, 80),
+        address: txt(a.address, 240), city: txt(a.city, 80), postal: txt(a.postal, 12),
+        phone: txt(a.phone, 40), email: EMAIL.test(email) ? email : null,
+        notes: txt(a.notes, 600), team: txt(a.team, 200),
+        doors: doors >= 0 && doors < 10000 ? doors : null, order_status: txt(a.order_status, 60),
+      });
+    }
+    const ran = await rpc({ p_jobs: good, p_from: from, p_to: to });
+    if (!ran.ok) return json({ error: "The appointments would not load", detail: await ran.text() }, 500);
+    return json({ sent: jobs.length, ...(await ran.json()), dropped: dropped.length ? dropped : undefined });
+  } catch (e) {
+    console.log("failed:", (e as Error)?.message ?? e);
+    return json({ error: (e as Error)?.message ?? "Something went wrong" }, 500);
+  }
+});

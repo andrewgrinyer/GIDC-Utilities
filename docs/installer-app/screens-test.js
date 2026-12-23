@@ -1,0 +1,269 @@
+// Installer app screen test (Tools 3.113). Serves tools-site and dealer-portal
+// from this repo, answers every Supabase call with SAMPLE data (made up
+// customers), walks the screens and saves pictures. Never talks to Supabase.
+//   node docs/installer-app/screens-test.js <out folder>
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '../..'), OUT = process.argv[2] || '/tmp/installer-shots';
+fs.mkdirSync(OUT, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
+function serve(dir, port) {
+  return new Promise((ok) => http.createServer((q, r) => {
+    let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(dir, p);
+    fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); r.end(b); });
+  }).listen(port, ok));
+}
+const today = new Date(); const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const D = ymd(today);
+const J = [
+  { appt_id: 1, day: D, starts_at: D + 'T08:30:00', minutes: 150, truck: 'GMC 2', kind: 'Install', access_order_id: 5210, order_no: '25123', client: 'Thompson, J', first_name: 'J', last_name: 'Thompson', address: '14 Sample Cres', city: 'Waterloo', phone: '519 555 0101', email: 'sample@example.com', notes: 'Side door, dog in the house. Remove old mirror bypass in primary closet.', team: 'Mike, Dan', doors: 4 },
+  { appt_id: 2, day: D, starts_at: D + 'T11:45:00', minutes: 180, truck: 'GMC 2', kind: 'Install', access_order_id: 5211, order_no: '25130', client: 'Patel, R', first_name: 'R', last_name: 'Patel', address: '88 Example St', city: 'Kitchener', phone: '519 555 0102', email: '', notes: '', team: 'Mike', doors: 2 },
+  { appt_id: 3, day: D, starts_at: D + 'T15:45:00', minutes: 75, truck: 'GMC 2', kind: 'Revisit', access_order_id: null, order_no: '', client: 'Chen, M', address: '5 Placeholder Rd', city: 'Guelph', phone: '', email: '', notes: 'Adjust bifold that rubs', team: 'Mike', doors: null },
+];
+const P = (id, pos) => ({ id, position: pos, style: '5 Panel Shaker' });
+const ORDERS = {
+  5210: { header: { order_id: 5210, order_no: '25123', client: 'Thompson, J' }, job: { closets: 0 },
+    doors: [
+      { id: 9001, opening: '1', location: 'Main Bath', type_id: 1, type: 'Single Swing', qty: 1, colour: 'Pure White', open_w: 32, open_h: 80, handle_type: 'Lever', panels: [P(15001, 'A')] },
+      { id: 9004, opening: '4', location: 'Front Hall', type_id: 3, type: 'BiFold', qty: 2, colour: 'Pure White', open_w: 48, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15004, 'A'), P(15005, 'B'), P(15006, 'C'), P(15007, 'D')] },
+      { id: 9006, opening: '6', location: 'Primary Closet', type_id: 4, type: 'ByPass', qty: 2, colour: 'Pure White', open_w: 72, open_h: 82, cut_w: 37, cut_h: 80, handle_type_id: 6, handle_type: 'Finger Pull Round', valance: 72, bump_stops: true, bump_l: 81.25, bump_r: 81.25, floor_strip: false, panels: [P(15008, 'A'), P(15009, 'B')] },
+      { id: 9007, opening: '7', location: 'Office', type_id: 3, type: 'BiFold', qty: 1, colour: 'Pure White', open_w: 24, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15010, 'A'), P(15011, 'B')] },
+    ],
+    picks: [
+      { line_key: '5210|hinge|3.5" square|satin nickel', item_key: 'hinge|3.5" square|satin nickel', kind: 'Hinges', item: '3.5" Square Hinge', colour: 'Satin Nickel', qty: 3, doors: ['1'] },
+      { line_key: '5210|handle|collins|chrome', item_key: 'handle|collins|chrome', kind: 'Handles', item: 'Collins Lever', colour: 'Chrome', qty: 1, doors: ['1'] },
+      { line_key: '5210|track|72|', item_key: 'track|72|', kind: 'Tracks', item: 'Bypass Track 72"', colour: '', qty: 1, doors: ['6'] },
+    ] },
+  5211: { header: { order_id: 5211, order_no: '25130', client: 'Patel, R' }, job: { closets: 2 },
+    doors: [{ id: 9101, opening: '1', location: 'Primary', type_id: 4, type: 'ByPass', qty: 3, colour: 'Black', open_w: 96, open_h: 80, cut_w: 33, cut_h: 79, handle_type_id: 6, valance: 96, bump_stops: true, bump_l: 79.25, bump_r: 79.25, floor_strip: true, panels: [P(15101, 'A'), P(15102, 'B'), P(15103, 'C')] }],
+    picks: [{ line_key: '5211|floor_guide|bypass|black', item_key: 'floor_guide|bypass|black', kind: 'Floor Guides', item: 'Bypass Floor Guide', colour: 'Black', qty: 2, doors: ['1'] }] },
+};
+const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs: [], n: 1 };
+function day(t) {
+  t = t || 'GMC 2';
+  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
+    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
+}
+async function routes(page) {
+  await page.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
+    const u = route.request().url(), body = route.request().postDataJSON ? (() => { try { return route.request().postDataJSON(); } catch { return {}; } })() : {};
+    const j = (x, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.includes('/rest/v1/profiles')) return j([{ id: 'u1', name: 'Mike Sample', role: 'admin', active: true, measure_tech: false }]);
+    if (u.includes('/rpc/installer_day')) return j(day(body.p_truck));
+    if (u.includes('/rpc/installer_set_day')) { const was = state.myday; state.myday = { day: D, truck: body.p_truck, switched_from: was && was.truck !== body.p_truck ? was.truck : null, confirmed_at: body.p_confirm ? new Date().toISOString() : (was && was.truck === body.p_truck ? was.confirmed_at : null) }; return j(state.myday); }
+    if (u.includes('/rpc/order_detail')) return j(ORDERS[body.p_order] || {});
+    if (u.includes('/rpc/install_load_scan')) { const r = { id: state.n++, appt_id: body.p_appt, item: body.p_item, qty: body.p_qty, at: new Date().toISOString() }; state.loads.push(r); return j(r); }
+    if (u.includes('/rpc/hw_code_match')) return j(body.p_code === 'G:00012345678905' ? { item_key: 'hinge|3.5" square|satin nickel', pack_qty: 2, title: 'Hinge 2 pack' } : null);
+    if (u.includes('/rpc/install_event')) { const r = { id: state.n++, appt_id: body.p_appt, kind: body.p_kind, at: new Date().toISOString(), detail: {} }; state.events.push(r); return j(r); }
+    if (u.includes('/rpc/install_office')) return j({ day: D, trucks: [], days: [{ truck: 'GMC 2', installer: 'Mike Sample', confirmed_at: new Date().toISOString(), odometer: 84512 }, { truck: 'Ford', installer: 'Sam Sample', confirmed_at: new Date().toISOString() }],
+      jobs: J.concat([{ appt_id: 9, truck: 'Ford', starts_at: D + 'T09:00:00', client: 'Lee, K', city: 'Cambridge' }, { appt_id: 10, truck: 'GMC 1', starts_at: D + 'T10:00:00', client: 'Singh, A', city: 'Guelph' }]),
+      loads: [{ truck: 'GMC 2', qty: 14 }], events: [{ id: 50, appt_id: 2, truck: 'GMC 2', kind: 'late', detail: { minutes: 25, note: 'Bypass track had to be shimmed' }, at: new Date().toISOString() }, { id: 51, truck: 'Ford', kind: 'checklist_problem', detail: { items: ['Lights And Signals Work'], note: 'Rear signal light out' }, who: 'Sam Sample', at: new Date().toISOString() }],
+      photos: [], signoffs: [{ appt_id: 1, paid_in_full: true, signed_at: new Date().toISOString() }] });
+    if (u.includes('/functions/v1/installer')) {
+      if (body.action === 'no_jobs') { state.nojobs = (state.nojobs || 0) + 1; return j({ ok: true }); }
+      if (body.action === 'truck_change') { state.tc.push(body.from + '>' + body.to); return j({ ok: true, emailed: true }); }
+      if (body.action === 'eta') return j({ ok: true, map: 'google', legs: body.legs.map((l, i) => ({ seconds: [38, 22, 31][i % 3] * 60, meters: 30000, traffic: true })) });
+      if (body.action === 'positions') return j({ ok: true, titan: 'on', trucks: [{ truck: 'GMC 1', lat: 43.55, lng: -80.25 }, { truck: 'GMC 2', lat: 43.47, lng: -80.52, located_at: new Date().toISOString(), odometer_km: 263324.88, odometer_at: new Date(Date.now() - 3600000).toISOString() }, { truck: 'Ford', lat: 43.36, lng: -80.31 }, { truck: 'Muffin', lat: null }] });
+      if (body.action === 'photo') { state.photos.push({ appt_id: body.appt, door_no: body.door, side: body.side }); return j({ ok: true }); }
+      if (body.action === 'signoff') { state.signoffs.push({ appt_id: body.appt, signed_at: new Date().toISOString(), paid_in_full: body.paid_in_full }); return j({ ok: true }); }
+      if (body.action === 'on_way') { state.events.push({ id: state.n++, appt_id: body.appt, kind: 'on_way', at: new Date().toISOString() }); return j({ ok: true, emailed: true }); }
+      return j({ ok: true });
+    }
+    if (u.includes('/functions/v1/install-track')) return j({ status: 'on_way', first: 'J', truck: { lat: 43.47, lng: -80.52, at: new Date().toISOString() }, minutes: 14 });
+    return j({});
+  });
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(path.join(ROOT, 'tools-site/icon-192.png')) }));
+}
+(async () => {
+  await serve(path.join(ROOT, 'tools-site'), 8781); await serve(path.join(ROOT, 'dealer-portal'), 8782);
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, hasTouch: true });
+  await ctx.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
+  const page = await ctx.newPage(); await routes(page);
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  const shot = async (n) => { await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+  await page.goto('http://localhost:8781/installer/'); await page.waitForSelector('.trucks'); await shot('01-start-my-day');
+  for (const k of ['tires', 'oil', 'lights', 'washer', 'brush', 'dash', 'straps']) await page.click(`[data-v="${k}"][data-val="ok"]`);
+  for (const k of ['materials', 'battery', 'paint', 'cleaner', 'visa', 'floor', 'vacuum', 'spares', 'firstaid']) await page.click(`[data-c="${k}"]`);
+  for (const k of ['jobs', 'ppe', 'lift', 'ladder', 'tools', 'dust', 'winter', 'drive', 'emerg']) await page.click(`[data-tb="${k}"]`);
+  for (const n of await page.$$eval('[data-crew]', els => els.map(e => e.getAttribute('data-crew')))) await page.click(`[data-crew="${n}"]`);
+  await page.fill('#odo', '84512'); await shot('02-start-checklist-done');
+  // Ford: full Schedule 1 daily inspection, one minor defect, then a major one blocks the day
+  await page.click('[data-truck="Ford"]'); await page.waitForSelector('[data-s1="1"]');
+  for (let n = 1; n <= 23; n++) { const na = await page.$(`[data-s1="${n}"][data-val="na"]`); await page.click(na ? `[data-s1="${n}"][data-val="na"]` : `[data-s1="${n}"][data-val="none"]`); }
+  await page.click('[data-s1="14"][data-val="minor"]'); await page.click('[data-s1d="14|minor|0"]');
+  await page.fill('#plate', 'AB12345'); await page.fill('#loc', 'Waterloo'); await page.fill('#odo', '201330');
+  await page.click('[data-c="s1_sign"]'); await shot('02b-ford-schedule1-minor');
+  await page.click('#s1copy'); await shot('02c-ford-schedule1-list'); await page.click('#s1close');
+  const mj = await page.$('[data-s1="17"][data-val="major"]'); await mj.click(); await page.click('[data-s1d="17|major|0"]'); await shot('02d-ford-major-blocks');
+  await page.click('[data-truck="GMC 2"]'); await page.waitForSelector('[data-v="tires"]');
+  for (const k of ['tires', 'oil', 'lights', 'washer', 'brush', 'dash', 'straps']) await page.click(`[data-v="${k}"][data-val="ok"]`);
+  await page.fill('#odo', '84512');
+  await page.click('#confirm'); await page.waitForSelector('.leave'); await shot('03-today');
+  await page.click('[data-go="#load"]'); await page.waitForSelector('#scanIn');
+  for (const c of ['15001', '15004', '15005', '15006', '15007', '9006V', '9006L']) { await page.fill('#scanIn', c); await page.press('#scanIn', 'Enter'); await page.waitForTimeout(150); }
+  await page.fill('#scanIn', '012345678905'); await page.press('#scanIn', 'Enter'); await page.waitForTimeout(200);
+  await shot('04-loading');
+  // load the rest so the trucks can leave
+  for (const c of ['9006R', '15008', '15009', '15010', '15011', '15101', '15102', '15103', '9101V', '9101L', '9101R', '9101F']) { await page.fill('#scanIn', c); await page.press('#scanIn', 'Enter'); await page.waitForTimeout(120); }
+  state.loads.push({ id: 900, appt_id: 1, item: '5210|hinge|3.5" square|satin nickel', qty: 1 }, { id: 901, appt_id: 1, item: '5210|handle|collins|chrome', qty: 1 }, { id: 902, appt_id: 1, item: '5210|track|72|', qty: 1 }, { id: 903, appt_id: 2, item: '5211|floor_guide|bypass|black', qty: 2 });
+  await page.evaluate(() => history.back()); await page.waitForTimeout(300);
+  await page.goto('http://localhost:8781/installer/#job/1'); await page.reload(); await page.waitForSelector('.dt'); await shot('05-job');
+  await page.click('[data-go="#layout/1/9006"]'); await page.waitForSelector('.draw svg'); await shot('06-layout-bypass');
+  await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
+  await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
+  await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('#leave'); await page.click('#leave'); await page.waitForSelector('#arrived'); await shot('09-job-on-the-way');
+  await page.click('#arrived'); await page.waitForTimeout(300);
+  await page.click('[data-go="#done/1"]'); await page.waitForSelector('[data-dc]');
+  for (const k of ['operate', 'gaps', 'touchup']) await page.click(`[data-dc="${k}"]`);
+  // three of eight photos: through the file picker with a small JPEG
+  const jpg = path.join(OUT, 'door.jpg');
+  await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#e9e3d6'; g.fillRect(0, 0, 300, 400); g.fillStyle = '#fff'; g.fillRect(90, 40, 120, 320); window.__jpg = c.toDataURL('image/jpeg', .8); });
+  fs.writeFileSync(jpg, Buffer.from((await page.evaluate(() => window.__jpg)).split(',')[1], 'base64'));
+  for (const k of ['1|1|outside', '1|1|inside', '1|4|outside']) {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-shot="${k}"]`)]); await fc.setFiles(jpg); await page.waitForTimeout(500);
+  }
+  await shot('10-completion-photos');
+  state.photos.push(...['4|inside', '6|outside', '6|inside', '7|outside', '7|inside'].map((x) => ({ appt_id: 1, door_no: x.split('|')[0], side: x.split('|')[1] })));
+  await page.click('[data-dc="clean"]'); await page.goto('http://localhost:8781/installer/#sign/1'); await page.reload(); await page.waitForSelector('#sigc');
+  await page.click('[data-st="complete"]'); await page.click('[data-st="care"]'); await page.click('[data-st="photos"]'); await page.click('[data-pm="visa"]'); await page.fill('#amt', '1240.00'); await page.click('[data-st="paid"]');
+  await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(300);
+  const box = await page.locator('#sigc').boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 50); await page.mouse.down();
+  for (let i = 0; i < 30; i++) await page.mouse.move(box.x + 30 + i * 9, box.y + 50 + Math.sin(i / 2) * 20);
+  await page.mouse.up();
+  await shot('11-sign-off');
+  await page.click('#signoff'); await page.waitForSelector('.leave'); await shot('12-today-after-job-1');
+  // TRUCK SWITCH partway through the day (Andrew 23 Dec): jobs must not change
+  const ids = async () => { await page.evaluate(() => { location.hash = '#today'; }); await page.waitForTimeout(400);
+    const r = await page.$$eval('[data-go^="#job/"]', els => [...new Set(els.map(e => e.getAttribute('data-go')))].join(','));
+    await page.evaluate(() => { location.hash = '#start'; }); await page.waitForSelector('.trucks'); return r; };
+  const before = await ids();
+  await page.evaluate(() => { location.hash = '#start'; }); await page.waitForSelector('.trucks');
+  await page.click('[data-truck="Ford"]'); await page.waitForSelector('[data-s1="1"]'); await page.waitForTimeout(300);
+  await shot('12b-switched-to-ford-mid-day'); const onFord = await ids();
+  await page.click('[data-truck="GMC 2"]'); await page.waitForSelector('[data-v="tires"]'); await page.waitForTimeout(300);
+  const back = await ids();
+  console.log('switch test: jobs before', before, 'on Ford', onFord, 'back on GMC 2', back, 'emails', state.tc.join(' '),
+    before === onFord && onFord === back ? 'PASS' : 'FAIL');
+  // re-check GMC 2 and lock the day again for the late test
+  for (const k of ['tires', 'oil', 'lights', 'washer', 'brush', 'dash', 'straps']) await page.click(`[data-v="${k}"][data-val="ok"]`);
+  await page.fill('#odo', '84530'); await page.click('#confirm'); await page.waitForSelector('.leave');
+  // running late: the clock pushed past Job 2's start
+  await page.evaluate(() => { const real = Date.now; const t = new Date(); t.setHours(11, 52, 0, 0); const off = +t - real(); Date.now = () => real() + off; const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now()); } static now() { return R.now(); } }; });
+  await page.evaluate(() => { const e = new Event('visibilitychange'); document.dispatchEvent(e); });
+  // a sign in on no invite list: no fallback schedule, office told
+  const nj = await ctx.newPage(); await routes(nj);
+  await nj.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 1'), me: 'New Person', jobs: [], by_invite: false, day_jobs: 3, calendar: null }) }));
+  await nj.goto('http://localhost:8781/installer/#today'); await nj.waitForSelector('.leave'); await nj.waitForTimeout(500);
+  await nj.screenshot({ path: `${OUT}/12c-no-installs-found.png` });
+  console.log('no jobs test:', (await nj.textContent('.leave')).includes('No Installs Found') ? 'PASS' : 'FAIL', 'office told:', state.nojobs || 0);
+  await nj.close();
+  // MANAGER VIEW (Andrew 23 Dec): pick a truck, see the team, open one, nothing saved
+  const mg = await ctx.newPage(); await routes(mg); mg.on('pageerror', (e) => errs.push(e.message));
+  const writes = [], modes = [];
+  const iso = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  const mikeDay = { ...day('GMC 2'), me: 'Mike Sample', mode: null, manager: true,
+    myday: { day: D, truck: 'GMC 2', confirmed_at: iso(7, 12), odometer: 84512, checklist: { truck: 'GMC 2', onTruck: { jobs: true, ppe: true, lift: true, materials: true }, vehicle: { tires: 'ok', oil: 'ok', lights: 'ok' },
+      toolbox: { topics: ['Lifting Doors Safely'], crew: [{ name: 'Mike Sample', at: iso(7, 5) }, { name: 'Dan Sample', at: iso(7, 6) }] } } },
+    loads: [{ id: 1, appt_id: 1, item: 'door|15001', qty: 1, at: iso(7, 20), who: 'Dan Sample' }, { id: 2, appt_id: 1, item: 'door|15004', qty: 1, at: iso(7, 21), who: 'Mike Sample' }],
+    events: [{ id: 7, appt_id: 1, kind: 'on_way', at: iso(7, 58), who: 'Mike Sample' }, { id: 8, appt_id: 1, kind: 'arrived', at: iso(8, 27), who: 'Mike Sample' }],
+    photos: [{ appt_id: 1, door_no: '1', side: 'inside', at: iso(9, 40), who: 'Dan Sample' }], signoffs: [] };
+  const danDay = { ...mikeDay, me: 'Dan Sample', jobs: [J[0]], myday: { day: D, truck: 'GMC 1', switched_from: 'GMC 2', switched_at: iso(7, 30), confirmed_at: null, checklist: {} }, events: [], loads: [], photos: [] };
+  const tv = { day: D, truck: 'GMC 2', trucks: [{ truck: 'GMC 1' }, { truck: 'GMC 2' }, { truck: 'Ford', unit: 'Isuzu' }, { truck: 'Muffin' }],
+    calendar: J.map((x) => ({ appt_id: x.appt_id, client: x.client, starts_at: x.starts_at, team: x.team })),
+    team: [{ id: 'u2', name: 'Dan Sample', scheduled: 'GMC 2', driving: 'GMC 1', switched_from: 'GMC 2', switched_at: iso(7, 30), app: { ...danDay, progress: {} } },
+           { id: 'u1', name: 'Mike Sample', scheduled: 'GMC 2', driving: 'GMC 2', confirmed_at: iso(7, 12), progress_at: iso(10, 2), app: { ...mikeDay, progress: { 1: { gaps: iso(9, 50), touchup: iso(10, 2) } } } }] };
+  await mg.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
+    const u = route.request().url(); let body = {}; try { body = route.request().postDataJSON() || {}; } catch {}
+    const j = (x) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.includes('/rpc/install_truck_view')) return j(tv);
+    if (u.includes('/rpc/install_mode_set')) { modes.push(body.p_mode); return j(body.p_mode); }
+    if (u.includes('/rpc/installer_day')) return j({ ...day('GMC 2'), manager: true, myday: null, jobs: [] });
+    if (/rpc\/(installer_set_day|install_load_scan|install_load_undo|install_event|install_progress_save)/.test(u) || (u.includes('/functions/v1/installer') && !['eta', 'closet', 'positions'].includes(body.action))) { writes.push(u.split('/').pop() + ' ' + (body.action || '')); return j({}); }
+    return route.fallback();
+  });
+  const mshot = async (n) => { await mg.waitForTimeout(450); await mg.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+  await mg.goto('http://localhost:8781/installer/#manage'); await mg.waitForSelector('[data-mtruck]'); await mshot('20-manager-pick-truck');
+  await mg.click('[data-mtruck="GMC 2"]'); await mg.waitForSelector('[data-mview]'); await mshot('21-manager-gmc2-team');
+  await mg.click('[data-mview="u1"]'); await mg.waitForSelector('#mExit'); await mg.waitForSelector('.leave'); await mshot('22-view-only-mike-today');
+  await mg.goto('http://localhost:8781/installer/#start'); await mg.waitForSelector('.trucks'); await mshot('23-view-only-mike-start');
+  await mg.click('[data-truck="Ford"]'); await mg.waitForTimeout(200); await mshot('23b-view-only-tap-blocked');
+  await mg.goto('http://localhost:8781/installer/#done/1'); await mg.waitForSelector('[data-dc]'); await mg.click('[data-dc]'); await mshot('24-view-only-mike-job1-ticks');
+  const viewWrites = writes.length;
+  await mg.click('#mExit'); await mg.waitForSelector('[data-mprac]');
+  await mg.click('[data-mprac="u2"]'); await mg.waitForSelector('#mReset'); await mshot('25-practice-dan-start');
+  await mg.goto('http://localhost:8781/installer/#job/1'); await mg.waitForSelector('.dt'); await mshot('26-practice-dan-job');
+  await mg.goto('http://localhost:8781/installer/#start'); await mg.waitForSelector('[data-truck]'); await mg.click('[data-truck="Muffin"]'); await mg.waitForTimeout(400);
+  await mg.click('[data-v="tires"][data-val="ok"]'); await mg.waitForTimeout(300); await mshot('27-practice-dan-switched-truck');
+  const pd = await mg.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('practice')).map((k) => localStorage.getItem(k)).join(''));
+  await mg.waitForSelector('#mSkip'); await mshot('32-practice-skip-button'); await mg.click('#mSkip'); await mg.waitForSelector('.leave'); await mshot('33-practice-after-skip');
+  console.log('practice skip:', (await mg.$('#mExit')) && mg.url().includes('#today') ? 'PASS' : 'FAIL');
+  console.log('practice kept on the phone:', pd.includes('Muffin') && pd.includes('"tires":"ok"') ? 'PASS' : 'FAIL');
+  console.log('manager view: writes sent in view', viewWrites, 'in practice', writes.length - viewWrites, 'modes', modes.join(','), viewWrites + writes.length === 0 && modes[0] === 'view' ? 'PASS' : 'FAIL');
+  await mg.close();
+  // NEAREST HOSPITAL (Andrew 23 Dec): phone in Kitchener, button on every screen, sheet names it first
+  const er = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, hasTouch: true, geolocation: { latitude: 43.452, longitude: -80.49 }, permissions: ['geolocation'] });
+  await er.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
+  const ep = await er.newPage(); await routes(ep); ep.on('pageerror', (e) => errs.push(e.message));
+  await ep.goto('http://localhost:8781/installer/#start'); await ep.waitForSelector('[data-er]'); await ep.screenshot({ path: `${OUT}/28-hospital-button.png`, clip: { x: 0, y: 0, width: 400, height: 160 } });
+  await ep.click('[data-er]'); await ep.waitForSelector('a.btn.red[href*="maps"]'); await ep.waitForTimeout(300);
+  await ep.screenshot({ path: `${OUT}/29-nearest-hospital.png` });
+  const ern = await ep.textContent('.sheet');
+  console.log('nearest hospital:', /Grand River|St. Mary/.test(ern) && !(await ep.$('a[href^="tel:"]')) ? 'PASS' : 'FAIL', ern.slice(0, 120));
+  await er.close();
+  const er2 = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, geolocation: { latitude: 43.98, longitude: -80.735 }, permissions: ['geolocation'] });
+  await er2.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); });
+  const ep2 = await er2.newPage(); await routes(ep2);
+  await ep2.goto('http://localhost:8781/installer/#start'); await ep2.waitForSelector('[data-er]'); await ep2.click('[data-er]'); await ep2.waitForSelector('a.btn.red[href*="maps"]'); await ep2.waitForTimeout(300);
+  await ep2.screenshot({ path: `${OUT}/30-hospital-call-ahead.png` });
+  console.log('call ahead second choice:', /Call Ahead, May Close Overnight/.test(await ep2.textContent('.sheet')) ? 'PASS' : 'FAIL');
+  await er2.close();
+  // ODOMETER FROM TITAN: a fresh phone on GMC 2 gets 263325 filled in
+  const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
+  await oc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); localStorage.setItem('gidc:installer:' + (function(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), JSON.stringify({ truck: 'GMC 2' })); });
+  const op = await oc.newPage(); await routes(op); op.on('pageerror', (e) => errs.push(e.message));
+  await op.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), myday: null, toolbox_week: { day: (function(){ const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), at: new Date(Date.now() - 2 * 86400000).toISOString(), crew: ['Mike Sample', 'Dan Sample'] } }) }));
+  await op.goto('http://localhost:8781/installer/#start'); await op.waitForSelector('#odo'); await op.waitForTimeout(900);
+  const ov = await op.inputValue('#odo'); const el = await op.$('#odo'); await el.scrollIntoViewIfNeeded();
+  await op.evaluate(() => { document.querySelector('.foot').style.display = 'none'; }); const bb = await el.boundingBox(); await op.screenshot({ path: `${OUT}/31-odometer-from-titan.png`, fullPage: true, clip: { x: 0, y: Math.max(0, bb.y + (await op.evaluate(() => scrollY)) - 120), width: 400, height: 260 } });
+  console.log('odometer from titan:', ov === '263325' ? 'PASS' : 'FAIL ' + ov);
+  await op.evaluate(() => { const e = [...document.querySelectorAll('.sec')].find((x) => /Toolbox/.test(x.textContent)); e.scrollIntoView(); });
+  await op.screenshot({ path: `${OUT}/35-safety-meeting-weekly.png` });
+  console.log('weekly meeting:', /Done This Week/.test(await op.textContent('#app')) && !(await op.$('[data-tb]')) ? 'PASS' : 'FAIL');
+  await oc.close();
+  // PICK AN INSTALLER on a computer (Andrew 23 Dec): one click in, Skip in the bar, switch, exit
+  const pc = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await pc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
+  const pp = await pc.newPage(); await routes(pp); pp.on('pageerror', (e) => errs.push(e.message));
+  const pw = [];
+  await pp.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
+    const u = route.request().url(); let body = {}; try { body = route.request().postDataJSON() || {}; } catch {}
+    const j = (x) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.includes('/rpc/install_installers')) return j([{ id: 'u2', name: 'Dan Sample', jobs: 0, next_day: ymd(new Date(Date.now() + 5 * 86400000)) }, { id: 'u1', name: 'Mike Sample', jobs: 3, trucks: 'GMC 2' }]);
+    if (u.includes('/rpc/install_person_view')) return j({ ...day('GMC 2'), me: body.p_uid === 'u2' ? 'Dan Sample' : 'Mike Sample', myday: null, jobs: body.p_uid === 'u2' ? [J[1]] : J, loads: [], events: [], photos: [], signoffs: [], progress: {} });
+    if (u.includes('/rpc/install_mode_set')) return j(body.p_mode);
+    if (u.includes('/rpc/installer_day')) return j({ ...day('GMC 2'), manager: true, myday: null, jobs: [] });
+    if (/rpc\/(installer_set_day|install_load_scan|install_load_undo|install_event|install_progress_save)/.test(u) || (u.includes('/functions/v1/installer') && !['eta', 'closet', 'positions'].includes(body.action))) { pw.push(u); return j({}); }
+    return route.fallback();
+  });
+  const pshot = async (n) => { await pp.waitForTimeout(450); await pp.screenshot({ path: `${OUT}/${n}.png` }); };
+  await pp.goto('http://localhost:8781/installer/'); await pp.waitForSelector('a[href="#people"]'); await pshot('40-pc-entry-bar');
+  await pp.click('a[href="#people"]'); await pp.waitForSelector('[data-mperson]'); await pshot('41-pc-pick-installer');
+  await pp.click('[data-mperson="u1"]'); await pp.waitForSelector('#mSkip'); await pshot('42-pc-mike-start');
+  await pp.click('#mSkip'); await pp.waitForSelector('.leave'); await pshot('43-pc-mike-today-after-skip');
+  await pp.click('.job'); await pp.waitForTimeout(400); await pshot('44-pc-mike-job');
+  await pp.click('button[data-go="#people"]'); await pp.waitForSelector('[data-mperson="u2"]'); await pp.click('[data-mperson="u2"]'); await pp.waitForSelector('#mExit'); await pp.waitForTimeout(500); await pshot('45-pc-switched-to-dan');
+  const dan = await pp.textContent('#app');
+  await pp.click('#mExit'); await pp.waitForSelector('[data-mperson]');
+  console.log('pick an installer:', pw.length === 0 && /Dan Sample/.test(dan) ? 'PASS' : 'FAIL writes ' + pw.length);
+  await pc.close();
+  console.log('errors:', errs.length ? errs : 'none');
+  // office view and customer page on a laptop and phone
+  const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });
+  await o.goto('http://localhost:8781/installs/'); await o.waitForSelector('.alert'); await o.waitForTimeout(800); await o.screenshot({ path: `${OUT}/13-office-installs-today.png` });
+  const t = await ctx.newPage(); await routes(t);
+  await t.goto('http://localhost:8782/track.html?t=' + 'a'.repeat(36)); await t.waitForSelector('.eta'); await t.waitForTimeout(600); await t.screenshot({ path: `${OUT}/14-customer-tracking.png` });
+  await b.close(); process.exit(errs.length ? 1 : 0);
+})();

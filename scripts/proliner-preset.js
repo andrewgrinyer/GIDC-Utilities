@@ -32,7 +32,10 @@ const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
 const inFile = r => /swing/i.test(r.doorType || '') && !/pre[\s-]*hung/i.test(r.doorType || '') &&
   !(((r.sold || {}).cond || r.cond) === 'Rough Opening');
 const isDouble = r => /double/i.test(r.doorType || '');
-const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+/* Final Measure 1.29.1, Andrew 19 Dec: door thickness from the product type
+   (1.75 thick ones 1.750, every other 1.375), unless picked on Final Measure */
+const thickOfType = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+const thick = r => { const t = (r.final || {}).thick; return t === '1.375' || t === '1.750' ? t : thickOfType(r); };
 // our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
 function swingOf(r){
   const s = String((r.final && r.final.swing) || r.swing || (r.sold && r.sold.swing) || '').toUpperCase();
@@ -47,12 +50,16 @@ const stockHinge = (t, dflt) => { const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.ex
 const STOCK_HINGE = '3.0_R0.2500';
 /* Final Measure 1.6, Andrew 10 Dec: the tech picks hinge size and radius,
    hinge backset and the handle (lock) at the house from the library's own
-   lists; reveal 0.094 all round, floor 0.5, measured from Carpet. */
+   lists; reveal 0.0938 all round on the stock library (0.094 would not load; GIDC Options 5.0 keeps 0.094, Andrew 14 Dec), floor 0.5, measured from Carpet. */
 const STOCK_HINGE_SIZES = ['3.0', '3.5', '4.0', '4.5'], STOCK_HINGE_RADII = ['0.2500', '0.6250'];
 const STOCK_BACKSETS = ['0.1563', '0.1875', '0.2188', '0.2500', '0.2813', '0.3125'], STOCK_BACKSET = '0.2500';
 const STOCK_LOCKS = ['Standard_lock', 'None'], STOCK_LOCK = 'Standard_lock';
 // Final Measure 1.9, Andrew 10 Dec: the astragal on a double is picked from the library, 0 unless picked
 const STOCK_ASTRAGALS = ['0.0000', '0.2500', '0.3750', '0.5000'];
+// Final Measure 1.15, Andrew 14 Dec: the floor reveal (gap under the door) is a quick pick
+// per door, 0.5 (his standard) unless picked. The values are a guess, asked Andrew.
+const FLOOR_REVEALS = ['0.2500', '0.3750', '0.5000', '0.6250', '0.7500', '1.0000'], FLOOR_REVEAL = '0.5000';
+const floorRevealOf = r => { const v = (r.final && r.final.floorReveal) || ''; return v !== '' && FLOOR_REVEALS.some(k => +k === +v) ? (+v).toFixed(4) : FLOOR_REVEAL; };
 const astragalOf = (r, list) => { const a = (r.final && r.final.astragal) || ''; return list.some(v => +v === +a) && a !== '' ? (+a).toFixed(4) : '0.0000'; };
 const stockBackset = r => { const b = (r.final && r.final.hBackset) || ''; return STOCK_BACKSETS.indexOf(b) >= 0 ? b : STOCK_BACKSET; };
 const stockLock = r => { const l = (r.final && r.final.lock) || ''; return STOCK_LOCKS.indexOf(l) >= 0 ? l : STOCK_LOCK; };
@@ -97,8 +104,8 @@ function stockMeasurement(r){
     I(5) + '<Handing>' + hand + '</Handing>\n' +
     I(5) + '<Style>' + stockStyle(r) + '</Style>\n' +
     I(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
-    I(5) + '<Reveal>0.0940</Reveal>\n' + I(5) + '<TopReveal>0.0940</TopReveal>\n' +
-    I(5) + '<FloorReveal>0.5000</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    I(5) + '<Reveal>0.0938</Reveal>\n' + I(5) + '<TopReveal>0.0938</TopReveal>\n' +
+    I(5) + '<FloorReveal>' + floorRevealOf(r) + '</FloorReveal>\n' + I(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     I(5) + '<FloorReference>Carpet</FloorReference>\n' +
     I(5) + '<Hinges>\n' + I(6) + '<Measure>Yes</Measure>\n' + (dbl ? '' : I(6) + '<Side>' + side + '</Side>\n') +
       I(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + I(6) + '<Backset>' + stockBackset(r) + '</Backset>\n' +
@@ -154,8 +161,20 @@ function gidcHinge(t){
   const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || ''); if(!m) return GIDC.hinge;
   return GIDC.hinges.find(h => { const k = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/.exec(h); return +k[1] === +m[1] && +k[2] === +m[2]; }) || GIDC.hinge;
 }
+/* Final Measure 1.28.2, Andrew 19 Dec: a double swing sold with a Dummy handle
+   (the handle type as changed at the house, else as sold) has the active door
+   default to Dummy Sch STD 2.375 BKST too, not the standard lock */
+const handleTypeOf = r => { const f = r.final || {}; return String((f.handle === 'changed' && f.newHandle && f.newHandle.handleType) || (r.sold || {}).handleType || r.handleType || ''); };
+const gidcActiveDefault = r => isDouble(r) && /^\s*dummy\s*$/i.test(handleTypeOf(r)) ? GIDC.passive : GIDC.lock;
 const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
-  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : GIDC.lock; };
+  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : gidcActiveDefault(r); };
+/* Final Measure 1.31.1, Andrew 22 Dec: a double swing gets a handle height
+   field. The Proliner measures a single's handle on the door, but not a
+   double's, so the height typed in Final Measure goes into the opening's
+   LockPos field (GIDC Options 5.0), where the measured files carry 36 or 37.
+   Singles are left as they were. */
+const LOCK_HEIGHTS = ['34', '35', '36', '37', '38'], LOCK_HEIGHT = '36';
+const lockHeight = r => { const v = String((r.final || {}).lockH || ''); return LOCK_HEIGHTS.indexOf(v) >= 0 ? v : LOCK_HEIGHT; };
 const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
 function gidcMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
@@ -179,7 +198,7 @@ function gidcMeasurement(r){
     T(5) + '<Style>' + x(r.location || '') + '</Style>\n' +
     T(5) + '<Thickness>' + thick(r) + '</Thickness>\n' +
     T(5) + '<Reveal>0.0940</Reveal>\n' + T(5) + '<TopReveal>0.0940</TopReveal>\n' +
-    T(5) + '<FloorReveal>0.5000</FloorReveal>\n' + T(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
+    T(5) + '<FloorReveal>' + floorRevealOf(r) + '</FloorReveal>\n' + T(5) + '<FloorOffset>0.0000</FloorOffset>\n' +
     T(5) + '<FloorReference>' + GIDC.floorRef + '</FloorReference>\n' +
     T(5) + '<Hinges>\n' + T(6) + '<Quantity>' + x(hinges) + '</Quantity>\n' + T(6) + '<Backset>' + backset + '</Backset>\n' +
       T(6) + '<Type>' + x(gidcHinge(f.hSize || r.hSize)) + '</Type>\n' + T(6) + '<Measure>Yes</Measure>\n' +
@@ -192,7 +211,7 @@ function gidcMeasurement(r){
            T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
-    T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
+    T(4) + '<HingePos/>\n' + T(4) + (dbl ? '<LockPos>' + lockHeight(r) + '</LockPos>\n' : '<LockPos/>\n') +
     T(3) + '</Measurement>\n';
 }
 function gidcPreset(o, when){

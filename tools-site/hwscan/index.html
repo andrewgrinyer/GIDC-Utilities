@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Hardware Scan Test</title>
+
+<!-- gidc-guard
+     who: admin, user and manufacturing (the shop), like Cutting.
+     Tools 3.94, Andrew 22 Dec 2026: "a hardware scanning test tool that we
+     can use to see if it's reading and identifying properly. Then we can
+     build this into the hardware tool we need."
+     A test only. It changes no stock, no orders and nothing in Access. The
+     only thing it saves is a code staff teach it (sql/hardware-scan-test.sql,
+     can_use_hw_scan()), kept apart from the official Schlage list
+     (./schlage-codes.json). It never guesses a match. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="./scan-core.js"></script>
+<script src="./zxing-library-0.21.3.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
+.top{background:#14181f;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;position:sticky;top:0;z-index:5}
+.top img{height:26px;background:#fff;border-radius:4px;padding:2px 5px}
+.wrap{padding:12px;max-width:680px;margin:0 auto}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid #d5dbe3}
+h2{font-size:17px;margin:0 0 8px}
+.big{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:19px;font-weight:800;color:#fff;background:#2563eb;margin-bottom:10px;cursor:pointer}
+.big.stop{background:#dc2626}.big.go{background:#16a34a}.big.gray{background:#64748b;font-size:16px;padding:12px}
+.big:disabled{opacity:.5}
+.ready{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px}
+.dot{width:16px;height:16px;border-radius:50%;background:#16a34a;flex:0 0 16px;box-shadow:0 0 0 4px #dcfce7}
+.dot.off{background:#94a3b8;box-shadow:0 0 0 4px #e2e8f0}
+.muted{color:#666;font-size:14px}
+.cam{position:relative;border-radius:12px;overflow:hidden;background:#000;margin-bottom:10px}
+.cam video{display:block;width:100%;max-height:60vh;object-fit:cover}
+.cam .aim{position:absolute;left:8%;right:8%;top:35%;bottom:35%;border:3px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 2000px rgba(0,0,0,.25)}
+.cam .how{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000}
+.verdict{border-radius:12px;padding:14px;color:#fff;font-weight:800;font-size:22px;margin-bottom:10px}
+.verdict small{display:block;font-size:14px;font-weight:600;opacity:.92;margin-top:3px}
+.v-ok{background:#16a34a}.v-taught{background:#d97706}.v-no{background:#dc2626}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
+.grid .k{color:#555}.grid .v{font-weight:700;word-break:break-all}
+.raw{font-family:Consolas,Menlo,monospace;background:#f1f5f9;border-radius:6px;padding:2px 6px}
+.bad{color:#dc2626}.good{color:#16a34a}
+select,input[type=text]{width:100%;font-size:16px;padding:9px;border-radius:8px;border:2px solid #cbd5e1;margin-top:4px;background:#fff}
+label{display:block;font-size:13px;font-weight:700;color:#444;margin-top:10px;text-transform:uppercase;letter-spacing:.03em}
+.packs{display:flex;gap:8px;margin-top:4px}
+.packs button{flex:1;border:2px solid #cbd5e1;background:#fff;border-radius:10px;padding:10px;font-size:16px;font-weight:700;cursor:pointer}
+.packs button.on{border-color:#2563eb;background:#dbeafe;color:#1e3a8a}
+.log{width:100%;border-collapse:collapse;font-size:13.5px}
+.log td,.log th{border-top:1px solid #e5e7eb;padding:6px 4px;text-align:left;vertical-align:top}
+.log th{font-size:12px;color:#555;text-transform:uppercase}
+.tag{display:inline-block;font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff}
+.g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
+.lnk{background:none;border:0;color:#2563eb;font-weight:700;font-size:14px;padding:4px 0;cursor:pointer}
+.err{background:#fee2e2;color:#991b1b;border-color:#fca5a5;font-weight:600}
+.flash{animation:fl .5s}
+@keyframes fl{from{box-shadow:0 0 0 6px #2563eb}to{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="top"><img src="/cutting/grinyer-logo.png" alt="Grinyer"><span>Hardware Scan Test</span></div>
+<div class="wrap">
+
+  <div class="card">
+    <div class="ready"><span class="dot" id="dot"></span><span id="readyTxt">Ready For The Hand Scanner. Scan A Box Now.</span></div>
+    <div class="muted" id="lists" style="margin-top:8px">Loading the code lists…</div>
+  </div>
+
+  <button class="big" id="camBtn">Use Phone Camera</button>
+  <div class="cam" id="cam" hidden>
+    <video id="video" playsinline muted autoplay></video>
+    <div class="aim"></div>
+    <div class="how" id="camHow">Hold the bar code inside the box</div>
+  </div>
+
+  <div id="result"></div>
+
+  <div class="card">
+    <h2>Type A Code</h2>
+    <div class="muted">To test without a scanner, or to check a code printed on the box.</div>
+    <div class="row2" style="margin-top:6px">
+      <input type="text" id="typed" inputmode="text" autocomplete="off" placeholder="Bar code or Schlage item number">
+      <button class="big gray" id="typedGo" style="flex:0 0 110px;margin:4px 0 0">Check</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:8px"><h2 style="margin:0;flex:1">Scans On This Device</h2>
+      <button class="lnk" id="csv">Download</button><button class="lnk" id="clear">Clear</button></div>
+    <div id="log" class="muted" style="margin-top:6px">Nothing scanned yet.</div>
+  </div>
+
+  <div class="card">
+    <h2>Codes Taught By Staff</h2>
+    <div class="muted">Kept apart from the official Schlage list. Check them against the box.</div>
+    <div id="taught" style="margin-top:6px"></div>
+  </div>
+
+  <div class="muted" style="text-align:center;margin:14px 0 30px">A test only. Nothing here changes stock, orders or Access.</div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var C = window.GidcScan;
+
+/* The same names the Quotation Utility uses (measurement-app LISTS), so a
+   taught code reads like the order it will be matched against later. */
+var TRIMS_R = ['Standard','Camelot','Century','Collins','Upland'];
+var TRIMS_C = ['Standard','Alden','Kinsler','Camelot','Century','Collins','Upland','Rosewood'];
+var STYLES = [].concat(
+  ['Latitude','Bowery','Broadway','Accent','Bell','Georgian','Orbit','Plymouth','Siena','Manhattan','Andover','Merano','Northbrook']
+    .reduce(function(a, h){ return a.concat(TRIMS_R.map(function(t){ return 'R - ' + h + ' ' + t; })); }, []),
+  ['Alexandria','Andover','Bowery','Dempsey','Eller','Georgian','Hobson','Latitude','Northbrook','Plymouth','Whitney']
+    .reduce(function(a, h){ return a.concat(TRIMS_C.map(function(t){ return 'C - ' + h + ' ' + t; })); }, []));
+var FUNCS = ['Passage','Privacy','Dummy','Keyed'];
+var FINISHES = ['Satin Nickel','Matte Black','Chrome','Satin Brass','Bright Brass','Aged Bronze'];
+
+var S = { official: {}, officialN: 0, officialOk: false, taught: [], taughtMap: {}, log: [], last: null,
+          teach: null, cam: null, msg: '' };
+try { S.log = JSON.parse(localStorage.getItem('gidc-hwscan-log') || '[]'); } catch(e) { S.log = []; }
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function when(t){ var d = new Date(t), h = d.getHours();
+  return d.getDate() + ' ' + MO[d.getMonth()] + ', ' + ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') +
+    ':' + String(d.getSeconds()).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); }
+/* Show hidden characters the scanner sent, so a stray prefix or suffix is seen. */
+function showRaw(s){
+  return esc(s).replace(/[\u0000-\u001f\u007f]/g, function(c){
+    var n = c.charCodeAt(0); return n === 13 ? '[Enter]' : n === 10 ? '[Line]' : n === 9 ? '[Tab]' : n === 29 ? '[GS]' : '[' + n + ']'; });
+}
+
+/* ---------- code lists ---------- */
+function loadOfficial(){
+  return fetch('./schlage-codes.json', {cache: 'no-cache'}).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      var list = (j && j.codes) || [];
+      S.official = C.index(list); S.officialN = list.length; S.officialOk = !!j; S.officialDate = j && j.updated;
+    }).catch(function(){ S.officialOk = false; });
+}
+function loadTaught(){
+  return api('/rest/v1/hw_scan_learned?select=*&order=learned_at.desc').then(function(r){
+    if(!r.ok){ S.taughtErr = r.status === 404 ? 'The taught codes table is not installed yet.' : 'Could not load the taught codes.'; return []; }
+    S.taughtErr = ''; return r.json();
+  }).catch(function(){ S.taughtErr = 'Could not load the taught codes.'; return []; })
+    .then(function(rows){ S.taught = rows || []; S.taughtMap = {}; S.taught.forEach(function(t){ S.taughtMap[t.code] = t; }); });
+}
+function drawLists(){
+  $('lists').innerHTML = (S.officialOk
+      ? '<b>' + S.officialN + '</b> official Schlage code' + (S.officialN === 1 ? '' : 's') + ' loaded' + (S.officialDate ? ' (' + esc(S.officialDate) + ')' : '') +
+        (S.officialN ? '' : '. <span class="bad">The Schlage list is not in yet, so every code will show Not Known.</span>')
+      : '<span class="bad">The official Schlage list could not be loaded.</span>') +
+    '<br><b>' + S.taught.length + '</b> code' + (S.taught.length === 1 ? '' : 's') + ' taught by staff' + (S.taughtErr ? ' <span class="bad">' + esc(S.taughtErr) + '</span>' : '');
+}
+
+/* ---------- identify ---------- */
+function identify(raw, how, extra){
+  var r = C.readCode(raw);
+  if(!r.clean){ return; }
+  var off = C.find(S.official, r), taught = null;
+  if(!off){ for(var i = 0; i < r.keys.length; i++) if(S.taughtMap[r.keys[i]]){ taught = S.taughtMap[r.keys[i]]; break; } }
+  var hit = {at: Date.now(), raw: r.raw, read: r, how: how, extra: extra || {},
+             verdict: off ? 'ok' : taught ? 'taught' : 'no', off: off, taught: taught};
+  S.last = hit; S.teach = null; S.msg = '';
+  S.log.unshift({at: hit.at, raw: r.raw, clean: r.clean, kind: extra && extra.format ? extra.format : r.kind,
+    check: r.valid === null ? '' : r.valid ? 'OK' : 'WRONG', how: how, verdict: hit.verdict,
+    what: off ? describe(off) : taught ? describe(taught) : ''});
+  S.log = S.log.slice(0, 200);
+  try { localStorage.setItem('gidc-hwscan-log', JSON.stringify(S.log)); } catch(e) {}
+  beep(hit.verdict);
+  drawResult(); drawLog();
+  $('result').classList.remove('flash'); void $('result').offsetWidth; $('result').classList.add('flash');
+}
+function describe(x){
+  return [x.handle_style || x.handle || x.style, x.function_name || x.function, x.finish, x.pack].filter(Boolean).join(', ');
+}
+
+var actx = null;
+function beep(v){
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = v === 'ok' ? 1200 : v === 'taught' ? 800 : 300;
+    g.gain.value = 0.15; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + (v === 'no' ? 0.4 : 0.12));
+  } catch(e) {}
+  if(navigator.vibrate) navigator.vibrate(v === 'no' ? [80, 60, 80] : 60);
+}
+
+function field(k, v){ return '<div class="k">' + k + '</div><div class="v">' + v + '</div>'; }
+function drawResult(){
+  var h = S.last, el = $('result');
+  if(!h){ el.innerHTML = ''; return; }
+  var r = h.read, m = h.off || h.taught, out = '';
+  if(h.verdict === 'ok') out += '<div class="verdict v-ok">Identified<small>On the official Schlage list</small></div>';
+  else if(h.verdict === 'taught') out += '<div class="verdict v-taught">Taught Code, Not Official<small>Taught by ' +
+      esc(h.taught.learned_name || 'staff') + ' on ' + esc(when(h.taught.learned_at)) + '. Check it against the box.</small></div>';
+  else out += '<div class="verdict v-no">Not Known<small>This code is not on the Schlage list' +
+      (S.officialN ? '' : ' (the list is not in yet)') + ' and nobody has taught it. Nothing was guessed.</small></div>';
+
+  out += '<div class="card"><div class="grid">';
+  if(m){
+    out += field('Handle', esc(m.handle_style || m.handle || m.style || '')) +
+           field('Function', esc(m.function_name || m.function || '')) +
+           field('Finish', esc(m.finish || '')) +
+           field('Pack', esc(m.pack || '')) +
+           (m.item ? field('Schlage Item', esc(m.item)) : '') +
+           (m.description ? field('Description', esc(m.description)) : '') +
+           (m.note ? field('Note', esc(m.note)) : '');
+  }
+  out += field('What Was Read', '<span class="raw">' + showRaw(r.raw) + '</span>') +
+         field('Type', esc(h.extra.format || r.kind)) +
+         (r.valid === null ? '' : field('Check Digit', r.valid ? '<span class="good">Correct</span>'
+                                                         : '<span class="bad">Wrong, the code was misread</span>')) +
+         (r.upca ? field('As Full UPC', esc(r.upca)) : '') +
+         field('Read By', esc(h.how) + (h.extra.ms != null ? ' <span class="muted">(' + h.extra.ms + ' ms)</span>' : '')) +
+         field('Time', esc(when(h.at)));
+  out += '</div></div>';
+
+  if(h.verdict !== 'ok'){
+    if(S.teach) out += teachForm();
+    else out += '<button class="big gray" id="teachBtn">' + (h.taught ? 'Change What This Code Is' : 'Teach This Code') + '</button>';
+  }
+  if(S.msg) out += '<div class="card err">' + esc(S.msg) + '</div>';
+  el.innerHTML = out;
+  var tb = $('teachBtn');
+  if(tb) tb.onclick = function(){
+    var t = h.taught || {};
+    S.teach = {handle_style: t.handle_style || '', function_name: t.function_name || '', finish: t.finish || '',
+               pack: t.pack || 'Box Pack', note: t.note || ''};
+    drawResult();
+  };
+  if(S.teach) wireTeach();
+}
+function opts(list, v){ return '<option value="">Pick…</option>' + list.map(function(x){
+  return '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); }
+function teachForm(){
+  var t = S.teach;
+  return '<div class="card"><h2>Teach This Code</h2>' +
+    '<div class="muted">Look at the box and pick what is in it. This is saved apart from the official list.</div>' +
+    '<label>Handle</label><select id="tStyle">' + opts(STYLES, t.handle_style) + '</select>' +
+    '<label>Function</label><select id="tFunc">' + opts(FUNCS, t.function_name) + '</select>' +
+    '<label>Finish</label><select id="tFin">' + opts(FINISHES, t.finish) + '</select>' +
+    '<label>Pack</label><div class="packs"><button data-p="Box Pack" class="' + (t.pack === 'Box Pack' ? 'on' : '') + '">Box Pack</button>' +
+      '<button data-p="Visual Pack" class="' + (t.pack === 'Visual Pack' ? 'on' : '') + '">Visual Pack</button></div>' +
+    '<label>Note (Optional)</label><input type="text" id="tNote" value="' + esc(t.note) + '">' +
+    '<div class="row2" style="margin-top:12px"><button class="big gray" id="tCancel">Cancel</button>' +
+    '<button class="big go" id="tSave">Save</button></div></div>';
+}
+function wireTeach(){
+  var t = S.teach;
+  $('tStyle').onchange = function(){ t.handle_style = this.value; };
+  $('tFunc').onchange = function(){ t.function_name = this.value; };
+  $('tFin').onchange = function(){ t.finish = this.value; };
+  $('tNote').oninput = function(){ t.note = this.value; };
+  Array.prototype.forEach.call(document.querySelectorAll('.packs button'), function(b){
+    b.onclick = function(){ t.pack = b.getAttribute('data-p'); drawResult(); };
+  });
+  $('tCancel').onclick = function(){ S.teach = null; S.msg = ''; drawResult(); };
+  $('tSave').onclick = function(){
+    if(!t.handle_style || !t.function_name || !t.finish){ S.msg = 'Pick the handle, the function and the finish first.'; drawResult(); return; }
+    var h = S.last, key = h.read.keys[0];
+    this.disabled = true;
+    api('/rest/v1/hw_scan_learned?on_conflict=code', {method: 'POST',
+      headers: Object.assign(GIDCAuth.headers(true), {Prefer: 'resolution=merge-duplicates,return=representation'}),
+      body: JSON.stringify({code: key, raw: h.read.raw, symbology: h.extra.format || h.read.kind,
+        handle_style: t.handle_style, function_name: t.function_name, finish: t.finish, pack: t.pack, note: t.note || null})
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok) throw new Error(r.status === 404 ? 'The taught codes table is not installed yet.' : (j.message || 'Could not save'));
+        return j;
+      });
+    }).then(function(){
+      return loadTaught();
+    }).then(function(){
+      drawLists(); drawTaught();
+      S.teach = null; identifyAgain(h);
+    }).catch(function(e){ S.msg = e.message; drawResult(); });
+  };
+}
+function identifyAgain(h){
+  var keep = S.log.shift();   // the re-check replaces the scan in the log, not adds one
+  identify(h.raw, h.how, h.extra);
+  S.log[0].at = keep ? keep.at : S.log[0].at; drawLog();
+}
+
+/* ---------- log ---------- */
+function drawLog(){
+  if(!S.log.length){ $('log').innerHTML = 'Nothing scanned yet.'; return; }
+  var tag = {ok: '<span class="tag g">Identified</span>', taught: '<span class="tag o">Taught</span>', no: '<span class="tag r">Not Known</span>'};
+  $('log').innerHTML = '<table class="log"><tr><th>Time</th><th>Read</th><th>Result</th></tr>' +
+    S.log.slice(0, 50).map(function(x){
+      return '<tr><td>' + esc(when(x.at)) + '<br><span class="muted">' + esc(x.how) + '</span></td>' +
+        '<td><span class="raw">' + showRaw(x.raw) + '</span><br><span class="muted">' + esc(x.kind) +
+        (x.check ? ', check digit ' + (x.check === 'OK' ? 'correct' : '<b class="bad">wrong</b>') : '') + '</span></td>' +
+        '<td>' + tag[x.verdict] + (x.what ? '<br>' + esc(x.what) : '') + '</td></tr>';
+    }).join('') + '</table>' + (S.log.length > 50 ? '<div class="muted">Showing the last 50 of ' + S.log.length + '. Download has them all.</div>' : '');
+}
+$('clear').onclick = function(){ S.log = []; try { localStorage.removeItem('gidc-hwscan-log'); } catch(e) {} drawLog(); };
+$('csv').onclick = function(){
+  var q = function(s){ return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
+  var lines = [['Time','What Was Read','Cleaned','Type','Check Digit','Read By','Result','Matched To'].map(q).join(',')]
+    .concat(S.log.map(function(x){
+      return [when(x.at), showRaw(x.raw), x.clean, x.kind, x.check, x.how,
+              {ok: 'Identified', taught: 'Taught', no: 'Not Known'}[x.verdict], x.what].map(q).join(',');
+    }));
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], {type: 'text/csv'}));
+  a.download = 'Hardware Scan Test ' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+};
+
+function drawTaught(){
+  if(!S.taught.length){ $('taught').innerHTML = '<div class="muted">None yet.</div>'; return; }
+  $('taught').innerHTML = '<table class="log"><tr><th>Code</th><th>Is</th><th></th></tr>' + S.taught.map(function(t){
+    return '<tr><td><span class="raw">' + esc(t.raw) + '</span></td><td>' + esc(describe(t)) +
+      '<br><span class="muted">' + esc(t.learned_name || '') + ', ' + esc(when(t.learned_at)) + '</span></td>' +
+      '<td><button class="lnk" data-del="' + esc(t.code) + '" style="color:#dc2626">Remove</button></td></tr>';
+  }).join('') + '</table>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-del]'), function(b){
+    b.onclick = function(){
+      var code = b.getAttribute('data-del');
+      if(b.textContent !== 'Sure?'){ b.textContent = 'Sure?'; return; }
+      api('/rest/v1/hw_scan_learned?code=eq.' + encodeURIComponent(code), {method: 'DELETE'})
+        .then(loadTaught).then(function(){ drawLists(); drawTaught(); if(S.last) identifyAgain(S.last); });
+    };
+  });
+}
+
+/* ---------- hand scanner ----------
+   A hand scanner types the code very fast and ends it with Enter (or Tab).
+   The page listens all the time it is in front, like Cutting. Typing by a
+   person is far slower, so it is not taken for a scan unless Enter ends it. */
+var buf = '', t0 = 0, tLast = 0, idle = null;
+function inField(e){ var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA'); }
+function finish(byEnter){
+  clearTimeout(idle);
+  var s = buf, ms = tLast - t0; buf = '';
+  if(!s) return;
+  var fast = s.length > 1 && ms / (s.length - 1) < 45;
+  if(!byEnter && !(fast && s.length >= 6)) return;
+  identify(s, fast ? 'Hand Scanner' : 'Keyboard', {ms: ms});
+}
+document.addEventListener('keydown', function(e){
+  if(inField(e)) return;
+  if(e.key === 'Enter' || e.key === 'Tab'){ if(buf){ e.preventDefault(); finish(true); } return; }
+  if(e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey){
+    var now = performance.now();
+    if(!buf || now - tLast > 300){ buf = ''; t0 = now; }
+    buf += e.key; tLast = now;
+    clearTimeout(idle); idle = setTimeout(function(){ finish(false); }, 150);
+    e.preventDefault();
+  }
+});
+
+/* ---------- typed ---------- */
+$('typedGo').onclick = function(){ var v = $('typed').value; if(v.trim()){ identify(v, 'Typed'); $('typed').value = ''; $('typed').blur(); } };
+$('typed').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); $('typedGo').onclick(); } });
+
+/* ---------- phone camera ----------
+   The phone's own bar code reader where the browser has one (Chrome on
+   Android), otherwise ZXing running on the phone (iPhone Safari has no
+   built in reader). Nothing is sent anywhere to be read. */
+var NATIVE = ['upc_a','upc_e','ean_13','ean_8','code_128','code_39','itf','qr_code','data_matrix'];
+var NAMES = {upc_a:'UPC-A', upc_e:'UPC-E', ean_13:'EAN-13', ean_8:'EAN-8', code_128:'Code 128', code_39:'Code 39',
+             itf:'ITF', qr_code:'QR Code', data_matrix:'Data Matrix'};
+var lastCam = {text: '', at: 0};
+function camHit(text, fmt, engine){
+  var now = Date.now();
+  if(text === lastCam.text && now - lastCam.at < 2500){ lastCam.at = now; return; }
+  lastCam = {text: text, at: now};
+  identify(text, 'Phone Camera (' + engine + ')', {format: fmt});
+}
+function stopCam(){
+  var c = S.cam; S.cam = null;
+  if(c){
+    c.stop = true;
+    if(c.reader) try { c.reader.reset(); } catch(e) {}
+    if(c.stream) c.stream.getTracks().forEach(function(t){ t.stop(); });
+  }
+  var v = $('video'); if(v.srcObject){ try { v.srcObject.getTracks().forEach(function(t){ t.stop(); }); } catch(e) {} v.srcObject = null; }
+  $('cam').hidden = true; $('camBtn').textContent = 'Use Phone Camera'; $('camBtn').className = 'big';
+  $('dot').className = 'dot'; $('readyTxt').textContent = 'Ready For The Hand Scanner. Scan A Box Now.';
+}
+function camError(e){
+  stopCam();
+  S.last = null; drawResult();
+  $('result').innerHTML = '<div class="card err">The camera could not start' +
+    (e && e.name === 'NotAllowedError' ? ': camera permission was refused. Allow the camera for tools.gidc.ca in the phone settings and try again.'
+                                       : (e && e.message ? ': ' + esc(e.message) : '.')) + '</div>';
+}
+function startCam(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ camError({message: 'this browser has no camera access'}); return; }
+  var c = S.cam = {stop: false};
+  $('cam').hidden = false; $('camBtn').textContent = 'Stop Camera'; $('camBtn').className = 'big stop';
+  $('dot').className = 'dot'; $('readyTxt').textContent = 'Camera On. The Hand Scanner Still Works Too.';
+  var video = $('video');
+  var useNative = 'BarcodeDetector' in window
+    ? BarcodeDetector.getSupportedFormats().then(function(f){ return f.indexOf('upc_a') >= 0 && f.indexOf('ean_13') >= 0 ? f : null; }).catch(function(){ return null; })
+    : Promise.resolve(null);
+  var cons = {audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}}};
+  useNative.then(function(fmts){
+    if(c.stop) return;
+    return navigator.mediaDevices.getUserMedia(cons).then(function(stream){
+      if(c.stop){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      c.stream = stream; video.srcObject = stream;
+      var p = video.play(); if(p && p.catch) p.catch(function(){});
+      if(fmts){
+        var det = new BarcodeDetector({formats: NATIVE.filter(function(f){ return fmts.indexOf(f) >= 0; })});
+        $('camHow').textContent = 'Hold the bar code inside the box (phone reader)';
+        (function loop(){
+          if(c.stop) return;
+          if(video.readyState < 2){ setTimeout(loop, 150); return; }
+          det.detect(video).then(function(codes){
+            if(codes && codes.length) camHit(codes[0].rawValue, NAMES[codes[0].format] || codes[0].format, 'Phone Reader');
+          }).catch(function(){}).then(function(){ setTimeout(loop, 120); });
+        })();
+        return;
+      }
+      /* ZXing on the phone: each frame is copied to a canvas and read. Every
+         other frame is turned a quarter, so a box held upright reads too. */
+      var Z = window.ZXing, hints = new Map();
+      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.EAN_13,
+        Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF,
+        Z.BarcodeFormat.QR_CODE, Z.BarcodeFormat.DATA_MATRIX]);
+      hints.set(Z.DecodeHintType.TRY_HARDER, true);
+      var reader = new Z.MultiFormatReader(); reader.setHints(hints);
+      var ZN = {UPC_A: 'UPC-A', UPC_E: 'UPC-E', EAN_13: 'EAN-13', EAN_8: 'EAN-8', CODE_128: 'Code 128', CODE_39: 'Code 39',
+                ITF: 'ITF', QR_CODE: 'QR Code', DATA_MATRIX: 'Data Matrix'};
+      var canvas = document.createElement('canvas'), g = canvas.getContext('2d', {willReadFrequently: true}), turn = false;
+      $('camHow').textContent = 'Hold the bar code inside the box';
+      (function loop(){
+        if(c.stop) return;
+        var w = video.videoWidth, h = video.videoHeight;
+        if(video.readyState < 2 || !w){ setTimeout(loop, 150); return; }
+        var sc = Math.min(1, 1280 / Math.max(w, h)), cw = Math.round(w * sc), ch = Math.round(h * sc);
+        turn = !turn;
+        if(turn){ canvas.width = cw; canvas.height = ch; g.drawImage(video, 0, 0, cw, ch); }
+        else { canvas.width = ch; canvas.height = cw; g.save(); g.translate(ch, 0); g.rotate(Math.PI / 2); g.drawImage(video, 0, 0, cw, ch); g.restore(); }
+        try {
+          var res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas))));
+          var f = res.getBarcodeFormat(), name = '';
+          Object.keys(ZN).forEach(function(k){ if(Z.BarcodeFormat[k] === f) name = ZN[k]; });
+          camHit(res.getText(), name, 'ZXing');
+        } catch(e) { /* nothing in this frame */ }
+        reader.reset();
+        setTimeout(loop, 100);
+      })();
+    });
+  }).catch(camError);
+}
+$('camBtn').onclick = function(){ if(S.cam) stopCam(); else startCam(); };
+document.addEventListener('visibilitychange', function(){ if(document.hidden && S.cam) stopCam(); });
+
+/* ---------- start ---------- */
+drawLog();
+GIDCAuth.load();
+Promise.all([loadOfficial(), loadTaught()]).then(function(){ drawLists(); drawTaught(); });
+})();
+</script>
+</body>
+</html>

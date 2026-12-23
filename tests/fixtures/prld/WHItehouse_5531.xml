@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProlinerDoor Version="1.0" Unit="inch">
+	<Project Name="WHItehouse 5531" DateTime="09-09-2026 16:06:11">
+		<Measurements>
+			<Measurement Name="1">
+				<CornerPoints>No</CornerPoints>
+				<Interior>
+					<TemplateName/>
+					<OpeningTolerance Approved="Yes">0.5000</OpeningTolerance>
+					<OpeningBottomTolerance>1.0000</OpeningBottomTolerance>
+					<OpeningTopTolerance>0.5000</OpeningTopTolerance>
+					<DoorTolerance Approved="Yes">1.0000</DoorTolerance>
+					<DoorBottomTolerance>1.0000</DoorBottomTolerance>
+					<DoorTopTolerance>1.0000</DoorTopTolerance>
+					<ProlinerPosition>Outside</ProlinerPosition>
+					<SwingDirection>Outside</SwingDirection>
+					<Handing>Left</Handing>
+					<Style>SC</Style>
+					<Thickness>1.375</Thickness>
+					<Reveal>0.0940</Reveal>
+					<TopReveal>0.0940</TopReveal>
+					<FloorReveal>0.1250</FloorReveal>
+					<FloorOffset>0.0000</FloorOffset>
+					<FloorReference>Timber</FloorReference>
+					<Hinges>
+						<Quantity>3</Quantity>
+						<Backset>0.2188</Backset>
+						<Type>3.5_R0.6250</Type>
+						<Measure>Yes</Measure>
+						<Side>Left</Side>
+					</Hinges>
+					<Locks>
+						<Quantity>1</Quantity>
+						<Backset/>
+						<Type>Standard_lock</Type>
+						<Measure>Yes</Measure>
+					</Locks>
+					<BlankDoor Name="32x80" Type="Active" Width="32.0000" Height="80.0000"/>
+				</Interior>
+				<MeasurementData DateTime="2026-09-09 12:11">
+					<Layer Name="Opening">
+						<Contour Name="Active">
+							<Move>-0.0065,0.2626</Move>
+							<Line>-0.0027,15.6708</Line>
+							<Line>0.0445,37.8198</Line>
+							<Line>-0.0014,60.5915</Line>
+							<Line>-0.0449,79.8694</Line>
+							<Line>14.4852,79.8957</Line>
+							<Line>32.0449,79.8289</Line>
+							<Line>32.0332,65.9900</Line>
+							<Line>32.0106,48.4554</Line>
+							<Line>32.0087,30.5129</Line>
+							<Line>32.0065,0.1043</Line>
+							<Line>-0.0065,0.2626</Line>
+						</Contour>
+					</Layer>
+					<Layer Name="Hinges">
+						<Contour Name="Active">
+							<Point>32.0374,70.9465</Point>
+							<Point>32.0099,41.6651</Point>
+							<Point>32.0074,12.4112</Point>
+						</Contour>
+					</Layer>
+					<Layer Name="Locks">
+						<Contour>
+							<Point>0.0405,39.8363</Point>
+						</Contour>
+					</Layer>
+					<BlankDoor Name="32x80" Type="Active" Width="32.0000" Height="80.0000"/>
+					<BlankDoor Name="Minimum" Type="Active" Width="31.9619" Height="79.5663"/>
+				</MeasurementData>
+				<Location>Garage</Location>
+				<ProductionProfile>Production1</ProductionProfile>
+				<BlankDoor>32x80</BlankDoor>
+			</Measurement>
+		</Measurements>
+		<ProjectNumber/>
+		<Customer/>
+		<Street/>
+		<City/>
+		<Phone/>
+		<SiteContact/>
+	</Project>
+</ProlinerDoor>
+

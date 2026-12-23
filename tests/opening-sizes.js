@@ -52,9 +52,11 @@ const CASES = [
     {blankW:24, blankH:80, per:2, reStile:false, exportW:48, exportH:80}],
   ['bifold 30 x 84 1/2: a 7/0 bifold is stock (2.46)', 'Bifold', '1.375 Hollow', 'Kingston', 30, 84.5, 1,
     {blankW:30, blankH:84, exportH:84}],
-  ['bifold 30 x 96 1/2: an 8/0 bifold (2.47)', 'Bifold', '1.375 Hollow', 'Kingston', 30, 96.5, 1,
+  // 2.99.17: Bonneville, as Kingston 8/0 is special order on Andrew's bifold sheet
+  ['bifold 30 x 96 1/2: an 8/0 bifold (2.47)', 'Bifold', '1.375 Hollow', 'Bonneville', 30, 96.5, 1,
     {blankW:30, blankH:96, exportH:96}],
-  ['bifold 24 1/4 x 84 1/4: a stock 24 x 84 on the workbook, no check (2.48)', 'Bifold', '1.375 Hollow', 'Aberdeen', 24.25, 84.25, 1,
+  // 2.99.17: Kingston, as Aberdeen 7/0 is special order on Andrew's bifold sheet
+  ['bifold 24 1/4 x 84 1/4: a stock 24 x 84 on the workbook, no check (2.48)', 'Bifold', '1.375 Hollow', 'Kingston', 24.25, 84.25, 1,
     {blankW:24, blankH:84, exportW:24, exportH:84}],
   // 2.50, Andrew: an "80" bifold is really 79 tall
   ['bifold 30 x 80 3/4: the 79 tall door, uncut (2.51: 1/4 allowance)', 'Bifold', '1.375 Hollow', 'Kingston', 30, 80.75, 1,

@@ -1,0 +1,72 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Receiving mockup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
+.top{background:#14181f;color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px}
+.top .b{margin-left:auto;font-size:13px;background:#334155;border-radius:8px;padding:6px 10px;font-weight:600}
+.wrap{padding:12px}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid #d5dbe3}
+h2{font-size:17px;margin:0 0 8px}
+.big{display:block;width:100%;border:0;border-radius:14px;padding:18px;font-size:20px;font-weight:800;color:#fff;background:#2563eb;margin-bottom:10px}
+.go{background:#16a34a}.gray{background:#64748b;font-size:16px;padding:12px}
+.photo{height:230px;border-radius:12px;background:linear-gradient(160deg,#cbd5e1,#94a3b8);display:flex;align-items:center;justify-content:center;color:#1e293b;font-weight:700;font-size:15px;border:3px dashed #475569;margin-bottom:10px;text-align:center;padding:10px}
+.k{color:#555;font-size:13px}.v{font-weight:700;font-size:16px}
+.row{display:flex;gap:8px;align-items:flex-start;border-top:1px solid #e5e7eb;padding:9px 0}
+.row:first-of-type{border-top:0}
+.tick{flex:0 0 30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:18px}
+.t1{background:#16a34a}.t2{background:#d97706}.t3{background:#dc2626}
+.d{flex:1;min-width:0;font-size:14px}.d b{font-size:15px}
+.q{font-size:13px;color:#444;margin-top:2px}
+.tag{display:inline-block;font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;color:#fff;margin-top:4px}
+.g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}
+select{width:100%;font-size:15px;padding:7px;border-radius:8px;border:2px solid #dc2626;margin-top:5px}
+.st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}.st span{background:#e2e8f0;border-radius:8px;padding:5px 9px}.st .n{background:#dcfce7;color:#166534}
+.ok{font-size:40px;text-align:center}
+.list .row{font-size:14px}
+</style></head><body>
+<div id="s1">
+ <div class="top">Receiving <span class="b">Production</span></div>
+ <div class="wrap">
+  <div class="photo">Point the camera at the Elmira packing slip.<br>Whole page, flat, good light.</div>
+  <button class="big">Take Photo of Packing Slip</button>
+  <button class="big gray">Choose a Photo Already Taken</button>
+  <div class="card list"><h2>Back Orders Still Open</h2>
+   <div class="row"><div class="tick t2">2</div><div class="d"><b>SFD Andruczyk 2685</b><div class="q">2 doors back ordered on slip 32098, 3 Dec</div></div></div>
+   <div class="row"><div class="tick t2">1</div><div class="d"><b>Smith 44 (Grinyer)</b><div class="q">1 door back ordered on slip 32140, 12 Dec</div></div></div>
+  </div>
+ </div>
+</div>
+<div id="s2">
+ <div class="top">Check the Slip <span class="b">Retake</span></div>
+ <div class="wrap">
+  <div class="card">
+   <div class="k">P.O. No. on the slip</div><div class="v">CDC MUKHOPADHYAYA 1110</div>
+   <div class="k" style="margin-top:6px">Matched Access order</div><div class="v">CDC Mukhopadhyaya, 1110 &nbsp;·&nbsp; Job 5288</div>
+   <div class="k" style="margin-top:6px">Elmira Packing Slip 32161, 10 Jul</div>
+  </div>
+  <div class="card"><h2>Doors on the Slip</h2>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>1 Panel Primed Shaker 26 x 96</b><div class="q">Ordered 1, Shipped 1 · Door 1</div><span class="tag g">Received</span></div></div>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>1 Panel Primed Shaker 28 x 96</b><div class="q">Ordered 6, Shipped 6 · Doors 2, 3, 4, 7, 8, 9</div><span class="tag g">Received</span></div></div>
+   <div class="row"><div class="tick t2">!</div><div class="d"><b>1 Panel Primed Shaker 30 x 96</b><div class="q">Ordered 3, Shipped 2 · Doors 5, 6 received</div><span class="tag o">1 Back Ordered: Door 10 stays Ordered</span></div></div>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>1 Panel Primed Shaker 32 x 96</b><div class="q">Ordered 8, Shipped 8 · Doors 11 to 18</div><span class="tag g">Received</span></div></div>
+   <div class="row"><div class="tick t3">?</div><div class="d"><b>1 Panel Primed Shaker 34 x 96</b><div class="q">Ordered 1, Shipped 1 · no door this size on the order</div>
+     <select><option>Pick the door this is for...</option></select><span class="tag r">Not Matched</span></div></div>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>1 Panel Primed Shaker 36 x 96</b><div class="q">Ordered 2, Shipped 2 · Doors 19, 20</div><span class="tag g">Received</span></div></div>
+  </div>
+  <div class="card"><h2>Order Status</h2><div class="st"><span>Ordered</span> → <span class="n">In Production</span></div></div>
+  <button class="big go">Receive 19 Doors</button>
+ </div>
+</div>
+<div id="s3">
+ <div class="top">Receiving <span class="b">Production</span></div>
+ <div class="wrap">
+  <div class="card" style="text-align:center"><div class="ok">✅</div><h2>CDC Mukhopadhyaya Received</h2>
+   <div class="q">19 doors set to Received, order set to In Production.<br>1 door back ordered (Door 10).<br>Access is updated by the server within a minute.</div></div>
+  <div class="card list"><h2>Received Today</h2>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>CDC Mukhopadhyaya 1110</b><div class="q">19 received, 1 back ordered · Kevin, 9:14 AM · Written to Access ✓</div></div></div>
+   <div class="row"><div class="tick t1">✓</div><div class="d"><b>Jones 12 (Grinyer)</b><div class="q">7 received · Kevin, 8:40 AM · Written to Access ✓</div></div></div>
+  </div>
+  <button class="big">Next Packing Slip</button>
+ </div>
+</div>
+</body></html>
