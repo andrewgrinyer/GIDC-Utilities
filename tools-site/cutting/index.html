@@ -27,7 +27,7 @@
 <script src="/guard.js"></script>
 <script src="drawings.js?v=3.102"></script>
 <script src="door-photos.js"></script>
-<script src="stickers.js?v=3.112"></script>
+<script src="stickers.js?v=3.128"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -36,7 +36,7 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .top{flex:0 0 auto;height:68px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 16px;gap:16px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px}.logo img{height:34px;background:#fff;border-radius:4px;padding:2px 6px}
 .day{display:flex;align-items:center;gap:8px}.day button,.today{background:#2b323d;color:#fff;border:0;border-radius:8px;font-size:20px;height:44px;min-width:44px;cursor:pointer}
-.today{font-size:15px;padding:0 12px}.day .d{font-size:21px;font-weight:700;min-width:230px;text-align:center}
+.today{font-size:15px;padding:0 12px}.today.dayp{background:#166534;font-weight:700}.today.dayp.done{background:#e5e7eb;color:#6b7280}.day .d{font-size:21px;font-weight:700;min-width:230px;text-align:center}
 .scan{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
 #scanbox{flex:0 0 300px;height:46px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:20px;padding:6px 12px;outline:none}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
@@ -196,7 +196,7 @@ tr .bore{background:#C2410C;color:#fff;border-radius:5px;padding:0 5px;font-size
 <body>
 <div class="top">
   <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Cutting</div>
-  <div class="day"><button id="prev" title="Earlier day">&#9664;</button><div class="d" id="dayname"></div><button id="next" title="Later day">&#9654;</button><button class="today" id="today">Today</button></div>
+  <div class="day"><button id="prev" title="Earlier day">&#9664;</button><div class="d" id="dayname"></div><button id="next" title="Later day">&#9654;</button><button class="today" id="today">Today</button><button class="today dayp" id="daystk" title="Print every sticker for this day, one print job per order">Day Stickers</button><button class="today dayp" id="daybs" title="Print the build sheets for this day">Day Build Sheets</button></div>
   <button class="today" id="fs" title="Full screen: hides the cut schedule and the browser bars">Full Screen</button>
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="numeric"><div id="toast"></div></div>
 </div>
@@ -423,6 +423,10 @@ function poll(){
 /* ---------- drawing the page ------------------------------------------------ */
 function render(){
   document.getElementById('dayname').textContent = nice(state.day);
+  var dos = dayOrders();
+  document.getElementById('daystk').classList.toggle('done', !!dos.length && dos.every(function(o){ return !stickersOf(o).length || stickersDone(o); }));
+  var dbs = dos.filter(function(o){ return (o.lines || []).length; });
+  document.getElementById('daybs').classList.toggle('done', !!dbs.length && dbs.every(function(o){ return sheetDone(o); }));
   document.getElementById('schedhead').textContent = 'Cut Schedule · ' + nice(state.day).replace(/ \d{4}$/, '');
   /* Andrew 18 Dec: search every order the screen holds (12 weeks back, 4 ahead), any day */
   var words = String(state.q || '').toLowerCase().split(/\s+/).filter(Boolean), list;
@@ -432,7 +436,7 @@ function render(){
       return words.every(function(w){ return hay.indexOf(w) >= 0; });
     }).sort(function(a, b){ return String(b.cut_date).localeCompare(String(a.cut_date)); });
     document.getElementById('schedhead').textContent = 'Search · ' + list.length + ' found';
-  } else list = state.orders.filter(function(o){ return o.cut_date === state.day; });
+  } else list = dayOrders();
   var h = list.length ? '' : '<div class="empty">' + (words.length ? 'No order on the cut schedules matches.' : 'Nothing on the cut schedule this day.') + '</div>';
   list.forEach(function(o){
     var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
@@ -880,7 +884,7 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 /* ---------- clicks ------------------------------------------------------------- */
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-bs],[data-stk],[data-stk1],#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,[data-bore],[data-bgot],[data-bcancel],#boresend,#boreclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  var t = e.target.closest('[data-bs],[data-stk],[data-stk1],#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,[data-bore],[data-bgot],[data-bcancel],#boresend,#boreclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today,#daystk,#daybs');
   if (!t) return;
   if (t.dataset.bs) { e.stopPropagation(); return printBuildSheet(t.dataset.bs); }
   if (t.dataset.stk) { e.stopPropagation(); return printStickers(t.dataset.stk, null); }
@@ -897,6 +901,8 @@ document.addEventListener('click', function(e){
   if (t.id === 'boreclose') return boreClose();
   if (t.dataset.bgot || t.dataset.bcancel) return boreSettle(t.dataset.bgot ? 'got' : 'cancel', Number(t.dataset.bgot || t.dataset.bcancel));
   if (t.dataset.mdone || t.dataset.mcancel) return misSettle(t.dataset.mdone ? 'done' : 'cancel', Number(t.dataset.mdone || t.dataset.mcancel));
+  if (t.id === 'daystk') return printDayStickers();
+  if (t.id === 'daybs') return printDayBuildSheets();
   if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
   if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
   if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
@@ -1081,6 +1087,45 @@ var BS_CSS = '@page{size:8.5in 11in;margin:.35in}body{font-family:Arial,Helvetic
   '.nt{font-weight:700;background:#eee;padding:1px 4px;margin-bottom:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
   '.fs{display:grid;grid-template-columns:repeat(3,1fr);column-gap:10px}.f{display:flex;gap:5px;white-space:nowrap;overflow:hidden}.f span{color:#444}' +
   '.dr{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:2px;padding-top:2px;border-top:1px solid #ccc}.dr i{font-style:normal;color:#555;font-size:7.5pt}';
+/* ---------- a whole production day (Andrew 23 Dec) -------------------------------
+   Day Stickers: every sticker for the day, one print job per order in schedule
+   order, so the Brother cuts between jobs (driver: Auto Cut off, Cut at End
+   on). Orders already printed are left out; when every order is printed it
+   asks before printing the whole day again. Day Build Sheets: one document,
+   each order on its own page(s). */
+function dayOrders(){ return state.orders.filter(function(o){ return o.cut_date === state.day; }); }
+function printDayStickers(){
+  var dos = dayOrders().filter(function(o){ return stickersOf(o).length; });
+  if (!dos.length || !window.GIDC_STICKERS) { toast('bad', 'No stickers to print on this day.'); return; }
+  var todo = dos.filter(function(o){ return !stickersDone(o); }), again = false;
+  if (!todo.length) {
+    modal = true; again = confirm('Every sticker for ' + nice(state.day) + ' has already been printed.\n\nPrint the whole day again?'); modal = false; box.focus();
+    if (!again) return; todo = dos;
+  }
+  var jobs = todo.map(function(o){
+    var all = stickersOf(o), list = all;
+    if (!again) { var left = all.filter(function(s){ return !(state.printed || {})[o.access_order_id + '|' + s.code]; });
+      if (left.length && left.length < all.length && left.every(function(s){ return s.kind === 'track'; })) list = left; }
+    return { o: o, list: list, job: GIDC_STICKERS.stickerJob('Stickers ' + o.order_no + ' ' + stickerName(o), list) };
+  });
+  var n = jobs.reduce(function(s, j){ return s + j.list.length; }, 0);
+  toast('info', 'Printing ' + n + ' stickers for ' + jobs.length + (jobs.length === 1 ? ' order' : ' orders') + ', one job per order' + (todo.length < dos.length ? ' (' + (dos.length - todo.length) + ' already printed left out)' : ''));
+  GIDC_STICKERS.printJobs(jobs.map(function(j){ return j.job; }));
+  Promise.all(jobs.map(function(j){ return rpc('cut_stickers_printed', { p_order: j.o.access_order_id, p_codes: j.list.map(function(s){ return s.code; }) }); }))
+    .then(function(){ load(); }).catch(function(e){ toast('info', 'Printed, but not all recorded: ' + e.message); });
+}
+function printDayBuildSheets(){
+  var dos = dayOrders().filter(function(o){ return (o.lines || []).length; });
+  if (!dos.length || !window.GIDC_STICKERS) { toast('bad', 'Nothing on the cut schedule this day.'); return; }
+  if (dos.every(function(o){ return sheetDone(o); })) {
+    modal = true; var ok = confirm('The build sheets for ' + nice(state.day) + ' have already been printed.\n\nPrint them again?'); modal = false; box.focus();
+    if (!ok) return;
+  }
+  GIDC_STICKERS.printDoc('Build Sheets ' + state.day, BS_CSS + '.pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}',
+    dos.map(function(o){ return '<div class="pg">' + buildSheetHtml(o) + '</div>'; }).join(''));
+  Promise.all(dos.map(function(o){ return rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: ['BUILD'] }); }))
+    .then(function(){ load(); }).catch(function(){});
+}
 function printBuildSheet(side){
   var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
   if (sheetDone(o) && !printedAgain('build sheets', sheetDone(o))) return;

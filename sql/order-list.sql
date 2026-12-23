@@ -1,5 +1,5 @@
 -- =====================================================================
--- GIDC · Order Details list: every retail order   (Tools 3.128, 23 Dec 2026)
+-- GIDC · Order Details list: every retail order   (Tools 3.129, 23 Dec 2026)
 -- SAFE TO RUN TWICE. Needs sql/cutting.sql and sql/order-page.sql first.
 --
 -- Andrew, 23 Dec 2026: "the order board needs to have all orders, doors,
