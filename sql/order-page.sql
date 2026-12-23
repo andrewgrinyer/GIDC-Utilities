@@ -1041,6 +1041,77 @@ end $$;
 revoke all on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) from public, anon;
 grant execute on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) to authenticated;
 
+-- ---------- 7e. teach hinge bar codes (Andrew 23 Dec) ----------------
+-- "We need the option to teach hinges, it does not recognize the Onward
+-- codes, so let's do this through the inventory tool. Once scan and it goes
+-- in. We can use the photo from the UPC code site." On Order Supplies,
+-- Hardware: scan a hinge box once, say its size, corner and finish, and the
+-- code is saved in hw_codes, so Pick Hardware ticks it by itself from then
+-- on. Teaching changes no stock. Matte Black hinges stand in for Aged
+-- Bronze, so Aged Bronze is never a hinge colour here.
+create or replace function public.hw_hinge_choices()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select case when public.can_pick_hardware() then jsonb_build_object(
+    'sizes', jsonb_build_array('3', '3 1/2', '4'),
+    'corners', jsonb_build_array('Square', '1/4" Radius', '5/8" Radius'),
+    'finishes', (select jsonb_agg(f order by f) from (
+        select distinct f from (
+          select unnest(array['Matte Black', 'Satin Nickel', 'Chrome', 'Bright Brass']) f
+          union
+          select nullif(btrim(l->'sheet'->>'handle_finish'), '') from public.cut_orders c, jsonb_array_elements(c.lines) l
+        ) a where f is not null and f <> 'Aged Bronze') b)) end;
+$$;
+revoke all on function public.hw_hinge_choices() from public, anon;
+grant execute on function public.hw_hinge_choices() to authenticated;
+
+-- codes scanned on Pick Hardware that nothing knows yet, newest first, with
+-- what barcodelookup.com said, so they can be taught without a new scan
+create or replace function public.hw_teach_waiting()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select case when public.can_pick_hardware() then (
+    select coalesce(jsonb_agg(x order by x->>'last' desc), '[]'::jsonb) from (
+      select jsonb_build_object('code', s.code, 'digits', ltrim(substring(s.code from 3), '0'), 'times', count(*), 'last', max(s.made_at),
+               'title', l.title, 'mpn', l.mpn, 'photo_url', l.photo_url, 'found', l.found,
+               'hinge', coalesce(l.title ~* 'hinge|charni', false)) x
+        from public.hw_pick_scans s
+        left join lateral (select * from public.hw_lookups h where lpad(h.code, 14, '0') = substring(s.code from 3) order by h.looked_up_at desc limit 1) l on true
+       where s.code ~ '^G:\d{14}$' and s.result in ('unknown', 'not_found', 'cant_tell') and s.made_at > now() - interval '60 days'
+         and not exists (select 1 from public.hw_codes c where c.code = s.code)
+       group by s.code, l.title, l.mpn, l.photo_url, l.found) q) end;
+$$;
+revoke all on function public.hw_teach_waiting() from public, anon;
+grant execute on function public.hw_teach_waiting() to authenticated;
+
+-- the hinge codes taught so far
+create or replace function public.hw_hinges_taught()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select case when public.can_pick_hardware() then (
+    select coalesce(jsonb_agg(jsonb_build_object('code', code, 'digits', ltrim(substring(code from 3), '0'), 'item', item, 'colour', colour,
+             'pack', pack_qty, 'title', title, 'photo_url', photo_url, 'by', taught_name, 'at', taught_at) order by taught_at desc), '[]'::jsonb)
+      from public.hw_codes where kind = 'hinge') end;
+$$;
+revoke all on function public.hw_hinges_taught() from public, anon;
+grant execute on function public.hw_hinges_taught() to authenticated;
+
+-- save one hinge code: the item is written exactly as the pick rows write it
+-- (section 4), so the two always meet
+create or replace function public.hw_teach_hinge(p_code text, p_size text, p_corner text, p_finish text, p_pack integer default 2)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare ch jsonb := public.hw_hinge_choices(); lk record;
+begin
+  if ch is null then raise exception 'not allowed'; end if;
+  if coalesce(p_code, '') !~ '^G:\d{14}$' then raise exception 'scan the bar code on the box first'; end if;
+  if not ch->'sizes' ? p_size then raise exception 'pick the hinge size'; end if;
+  if not ch->'corners' ? p_corner then raise exception 'pick the hinge corner'; end if;
+  if not ch->'finishes' ? p_finish then raise exception 'pick the hinge finish'; end if;
+  if coalesce(p_pack, 0) not between 1 and 50 then raise exception 'hinges in one box: 1 to 50'; end if;
+  select * into lk from public.hw_lookups h where lpad(h.code, 14, '0') = substring(p_code from 3) and h.found order by h.looked_up_at desc limit 1;
+  return public.hw_teach(p_code, ltrim(substring(p_code from 3), '0'), 'hinge', p_size || '" Hinge · ' || p_corner, p_finish, p_pack,
+                         lk.title, lk.photo_url, 'taught');
+end $$;
+revoke all on function public.hw_teach_hinge(text, text, text, text, integer) from public, anon;
+grant execute on function public.hw_teach_hinge(text, text, text, text, integer) to authenticated;
+
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
 returns jsonb language plpgsql security definer set search_path = public as $$

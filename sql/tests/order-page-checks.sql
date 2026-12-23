@@ -204,3 +204,18 @@ reset role;
 insert into public.hw_label_reads (order_id, photo, by_id, status) select 9220, 'eeee', '00000000-0000-0000-0000-00000000000a', 'done' from generate_series(1, 60);
 set role authenticated;
 select pg_temp.ok((public.hw_label_read_start(9220, 'ffffffffffffffffffffffffffffffff')->>'ok')::boolean = false, 'daily limit for one person stops the reads');
+
+-- teach hinge codes in the inventory tool (Andrew 23 Dec)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok(not (public.hw_hinge_choices()->'finishes') ? 'Aged Bronze' and (public.hw_hinge_choices()->'finishes') ? 'Matte Black', 'hinge finishes: Matte Black, never Aged Bronze');
+select pg_temp.ok(exists (select 1 from jsonb_array_elements(public.hw_teach_waiting()) x where x->>'code' = 'G:00000000000780' and (x->>'hinge')::boolean), 'unknown hinge scanned on an order is waiting to be taught');
+select pg_temp.ok((public.hw_teach_hinge('G:00000000000780', '3', '1/4" Radius', 'Matte Black', 2)->>'item') = '3" Hinge · 1/4" Radius', 'hinge taught');
+select pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.hw_teach_waiting()) x where x->>'code' = 'G:00000000000780'), 'taught code leaves the waiting list');
+create temp table th as select public.hw_pick_scan(9219, 'G:00000000000780') x;
+select pg_temp.ok((select x->>'ok' from th) = 'true' and (select x->>'picked' from th) = '2', 'taught hinge now ticks by itself, 2 a box (Aged Bronze door gets Matte Black)');
+select pg_temp.ok((select x->>'title' from jsonb_array_elements(public.hw_hinges_taught()) x where x->>'code' = 'G:00000000000780') = 'Door Hinge Matte Black', 'taught list keeps the lookup name');
+do $$ begin perform public.hw_teach_hinge('G:00000000000780', '3', 'Round', 'Matte Black', 2); raise notice 'FAIL odd corner taken'; exception when others then raise notice 'PASS odd corner refused'; end $$;
+do $$ begin perform public.hw_teach_hinge('G:00000000000780', '3', 'Square', 'Aged Bronze', 2); raise notice 'FAIL aged bronze hinge taken'; exception when others then raise notice 'PASS aged bronze hinge refused'; end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select pg_temp.ok(public.hw_teach_waiting() is null, 'a login that cannot pick sees no waiting codes');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
