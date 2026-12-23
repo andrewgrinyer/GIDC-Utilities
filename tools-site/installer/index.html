@@ -22,6 +22,7 @@
 <script src="/guard.js"></script>
 <script src="../hwscan/scan-core.js"></script>
 <script src="../hwscan/zxing-library-0.21.3.min.js"></script>
+<script src="hospitals.js?v=3.126"></script>
 <script src="layouts.js?v=3.123.1"></script>
 <script src="schedule1.js?v=3.115"></script>
 <style>
@@ -31,6 +32,7 @@ body{margin:0;background:var(--paper);font-family:"Segoe UI",-apple-system,Arial
 .top{background:#fff;border-bottom:1px solid var(--rule);padding:9px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:31px;z-index:20}
 .top img{height:22px}.top .t{font-weight:700;font-size:17px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top .who{font-size:12px;color:var(--mut);text-align:right}
+.top .er{flex:none;background:#fff;color:var(--red);border:1.5px solid var(--red);border-radius:99px;padding:3px 8px;font:800 11.5px inherit;font-family:inherit;cursor:pointer;white-space:nowrap}
 .back{font-size:24px;color:var(--red);font-weight:700;line-height:1;background:none;border:0;padding:0 6px 0 0;cursor:pointer}
 .wrap{max-width:720px;margin:0 auto;padding:12px}
 .leave{background:var(--red);color:#fff;border-radius:16px;padding:12px 14px;margin-bottom:10px}
@@ -561,7 +563,7 @@ function stopCam(){ if(CAM){ CAM.stop = true; if(CAM.stream) CAM.stream.getTrack
 /* ---------- screens ---------- */
 function top(title, sub, backTo){
   return mBanner() + '<div class="top">' + (backTo != null ? '<button class="back" data-go="' + esc(backTo) + '">\u2039</button>' : '<img src="/cutting/grinyer-logo.png" alt="">') +
-    '<div class="t">' + esc(title) + '</div><div class="who">' + sub + '</div></div>';
+    '<div class="t">' + esc(title) + '</div><button class="er" data-er="1" title="Directions to the nearest hospital emergency department">\u271A Hospital</button><div class="who">' + sub + '</div></div>';
 }
 function foot(inner){ return '<div class="foot"><div class="in">' + inner + '</div></div>'; }
 
@@ -873,6 +875,38 @@ function screenSign(appt){
     '</div>' + foot('<button class="btn red" id="signoff"' + (ok ? '' : ' disabled') + '>Finish Job</button>');
 }
 
+
+/* ---------- Nearest Hospital (Andrew 23 Dec) ----------
+   Works on every screen, before the checklist, in View Only and Practice.
+   Where from: this phone's location, else the truck's GPS (Titan), else the
+   shop. Shows the hospital before the map opens. */
+function erFrom(cb){
+  var tk = S.data && S.data.position;
+  var fall = function(){ cb(tk && tk.lat ? {lat: +tk.lat, lon: +tk.lng, what: 'the truck\u2019s GPS'} : {lat: GidcER.shop.lat, lon: GidcER.shop.lon, what: 'the shop (location is off)'}); };
+  if(HERE && Date.now() - HERE.at < 5 * 60000) return cb({lat: HERE.lat, lon: HERE.lon, what: 'your location'});
+  if(!navigator.geolocation) return fall();
+  var done = false, t = setTimeout(function(){ if(!done){ done = true; fall(); } }, 4000);
+  try { navigator.geolocation.getCurrentPosition(function(p){ if(done) return; done = true; clearTimeout(t); HERE = {lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now()}; cb({lat: HERE.lat, lon: HERE.lon, what: 'your location'}); },
+    function(){ if(!done){ done = true; clearTimeout(t); fall(); } }, {enableHighAccuracy: false, maximumAge: 120000, timeout: 3500}); } catch(e) { if(!done){ done = true; fall(); } }
+}
+function erOpen(){
+  S.er = {wait: true}; draw();
+  erFrom(function(at){ var n = GidcER.nearest(at); S.er = {at: at, n: n}; draw(); });
+}
+function erSheet(){
+  var e = S.er; if(!e) return '';
+  if(e.wait) return '<div class="dim"><div class="sheet"><div class="sec">Nearest Hospital</div><div class="card">Finding where you are\u2026</div><button class="btn gh sm" id="erClose">Close</button></div></div>';
+  var n = e.n;
+  return '<div class="dim"><div class="sheet"><div class="sec">Nearest Hospital Emergency Department</div>' +
+    (n ? '<div class="card"><div style="font-size:20px;font-weight:800">' + esc(n.h.name) + '</div><div style="margin-top:2px">' + esc(n.h.addr) + '</div>' +
+           '<div class="sm" style="margin-top:4px">About ' + Math.max(1, Math.round(n.km)) + ' km in a straight line from ' + esc(e.at.what) + '.</div></div>' +
+           '<a class="btn red" href="' + esc(GidcER.directions(n.h)) + '" target="_blank" rel="noopener">Open Directions</a>'
+       : '<div class="card">No hospital on our list within 60 km of ' + esc(e.at.what) + '.</div>' +
+           '<a class="btn red" href="' + esc(GidcER.search(e.at)) + '" target="_blank" rel="noopener">Search The Map For An Emergency Department</a>') +
+    '<a class="btn" href="tel:911" style="margin-top:8px">Call 911</a>' +
+    '<div class="sm" style="margin-top:8px;text-align:center">For a life threatening emergency call 911 first.</div>' +
+    '<button class="btn gh sm" id="erClose" style="margin-top:8px">Close</button></div></div>';
+}
 /* ---------- drawing ---------- */
 var drawing = false;
 function draw(){
@@ -891,7 +925,7 @@ function draw(){
   }
   var keepScan = document.activeElement && document.activeElement.id === 'scanIn';
   var y = window.scrollY;
-  $('app').innerHTML = html + (S.latePrompt ? lateSheet() : '') + (S.showS1 && r === '#start' ? s1Sheet() : '');
+  $('app').innerHTML = html + (S.er ? erSheet() : S.latePrompt ? lateSheet() : '') + (S.showS1 && r === '#start' ? s1Sheet() : '');
   window.scrollTo(0, S.scrollReset ? 0 : y); S.scrollReset = false;
   wire();
   if($('scanIn') && (keepScan || r === '#load') && !S.camOn) setTimeout(function(){ if($('scanIn')) $('scanIn').focus({preventScroll: true}); }, 30);
@@ -904,6 +938,8 @@ window.addEventListener('popstate', function(){ S.route = location.hash; S.scrol
 function alertMsg(t){ S.last = {ok: false, text: t}; draw(); }
 
 function wire(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-er]'), function(el){ el.onclick = function(e){ e.preventDefault(); erOpen(); }; });
+  if($('erClose')) $('erClose').onclick = function(){ S.er = null; draw(); };
   if($('mExit')) $('mExit').onclick = mExit;
   if($('mReset')) $('mReset').onclick = mReset;
   Array.prototype.forEach.call(document.querySelectorAll('[data-mday]'), function(el){ el.onclick = function(){ S.mgrDay = el.getAttribute('data-mday'); S.tv = null; draw(); mLoadTruck(); }; });

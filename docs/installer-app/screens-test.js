@@ -201,6 +201,16 @@ async function routes(page) {
   console.log('practice kept on the phone:', pd.includes('Muffin') && pd.includes('"tires":"ok"') ? 'PASS' : 'FAIL');
   console.log('manager view: writes sent in view', viewWrites, 'in practice', writes.length - viewWrites, 'modes', modes.join(','), viewWrites + writes.length === 0 && modes[0] === 'view' ? 'PASS' : 'FAIL');
   await mg.close();
+  // NEAREST HOSPITAL (Andrew 23 Dec): phone in Kitchener, button on every screen, sheet names it first
+  const er = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, hasTouch: true, geolocation: { latitude: 43.452, longitude: -80.49 }, permissions: ['geolocation'] });
+  await er.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
+  const ep = await er.newPage(); await routes(ep); ep.on('pageerror', (e) => errs.push(e.message));
+  await ep.goto('http://localhost:8781/installer/#start'); await ep.waitForSelector('[data-er]'); await ep.screenshot({ path: `${OUT}/28-hospital-button.png`, clip: { x: 0, y: 0, width: 400, height: 160 } });
+  await ep.click('[data-er]'); await ep.waitForSelector('#erClose'); await ep.waitForSelector('a[href^="tel:911"]'); await ep.waitForTimeout(300);
+  await ep.screenshot({ path: `${OUT}/29-nearest-hospital.png` });
+  const ern = await ep.textContent('.sheet');
+  console.log('nearest hospital:', /Grand River|St. Mary/.test(ern) ? 'PASS' : 'FAIL', ern.slice(0, 90));
+  await er.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });
