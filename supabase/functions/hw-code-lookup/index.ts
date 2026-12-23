@@ -63,9 +63,14 @@ Deno.serve(async (req) => {
     // install Action with the service key, or a signed in admin. Nothing is
     // saved; the answer is just shown.
     if (typeof body?.search === "string" && body.search.trim()) {
-      const isServer = auth === `Bearer ${service}`;
+      // Verify JWT is on, so the gateway has checked the token's signature: a
+      // service role token (the install Action) is read from its own claim.
+      let claim: any = {};
+      try { const b64 = (auth.split(" ")[1] || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+            claim = JSON.parse(atob(b64 + "=".repeat((4 - b64.length % 4) % 4))); } catch { /* not a JWT */ }
+      const isServer = auth === `Bearer ${service}` || claim?.role === "service_role";
       if (!isServer) {
-        const me = await call("who", `${url}/rest/v1/profiles?select=role&id=eq.${encodeURIComponent(JSON.parse(atob(auth.split(".")[1] || "e30=")).sub || "")}`,
+        const me = await call("who", `${url}/rest/v1/profiles?select=role&id=eq.${encodeURIComponent(claim?.sub || "")}`,
           { headers: { apikey: anon, Authorization: auth } });
         const role = me.ok ? (await me.json())[0]?.role : null;
         if (role !== "admin") return json({ error: "Admins only" }, 403);

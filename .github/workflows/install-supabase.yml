@@ -212,7 +212,7 @@ jobs:
           echo "::add-mask::$key"
           IFS=';' read -ra QS <<< "$SEARCH"
           for q in "${QS[@]}"; do
-            by=search; case "$q" in mpn:*) by=mpn; q="${q#mpn:}";; esac
+            by=search; case "$q" in mpn:*|barcode:*|title:*|search:*) by="${q%%:*}"; q="${q#*:}";; esac
             body=$(jq -cn --arg s "$q" --arg b "$by" '{search: $s, by: $b}')
             echo "=== $by: $q"
             curl -sS -X POST "https://$PROJECT_REF.supabase.co/functions/v1/hw-code-lookup" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "$body" | jq -c . | head -c 8000
