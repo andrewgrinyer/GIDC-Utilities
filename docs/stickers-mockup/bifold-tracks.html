@@ -7,7 +7,7 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:20px 0 8px}.note{font-
 .q{background:#fff7d6;border:1px solid #e8c95a;border-radius:8px;padding:10px 14px;font-size:14px;line-height:1.5;margin-top:18px}
 </style></head><body>
 <h1>Bifold Track Stickers (mockup)</h1>
-<p class="note">Same 3.5 x 1.1 inch label as the other stickers, printed with them from Cutting. One track sticker for a single bifold opening, two for a double. Dealer and Grinyer orders alike. Barcode is the line number with T1 or T2 on the end, so it never clashes with a door barcode (numbers only) or the trim letters V, L, R, F, and hardware can scan it later when picking and loading.</p>
+<p class="note">Same 3.5 x 1.1 inch label as the other stickers, printed with them from Cutting. One track sticker for a single bifold opening, two for a double. The big mark is the door number with its panel letters: a single at door 2 is 2AB, a double at door 2 is 2AB and 2CD. Dealer and Grinyer orders alike. Barcode is the line number with T1 or T2 on the end, so it never clashes with a door barcode (numbers only) or the trim letters V, L, R, F, and hardware can scan it later when picking and loading.</p>
 <h2>Grinyer order, single bifold (1 sticker)</h2><div class="row" id="a"></div>
 <h2>Dealer order, double bifold (2 stickers)</h2><div class="row" id="b"></div>
 <div class="q"><b>Questions</b><br>1. Premium bifolds: same rule, one for a single and two for a double?<br>2. Bottom right shows the opening width. Should it show a cut track length instead, and on a double is each track half the opening?</div>
@@ -15,8 +15,9 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:20px 0 8px}.note{font-
 <script>
 var S = GIDC_STICKERS; document.getElementById('css').textContent = S.CSS;
 S.TRIM.T = 'Bifold Track';
+</script><style>.stk.trim .big{font-size:20pt;top:.56in}</style><script>
 function track(o, n, of) { return { kind: 'trim', part: 'T', code: o.id + 'T' + n, client: o.client, order: o.order, openings: o.openings,
-  location: o.location, type: o.type, colour: 'Hardware', big: 'TRK ' + n + '/' + of, opening: o.opening + (of > 1 ? '   Track ' + n + ' of ' + of : ''), size: o.size }; }
+  location: o.location, type: o.type, colour: 'Hardware', big: o.opening + (n == 1 ? 'AB' : 'CD'), opening: o.opening + '   Track ' + n + ' of ' + of, size: o.size }; }
 function put(id, list) { document.getElementById(id).innerHTML = list.map(function (s) {
   return '<div class="lab">' + S.sticker(s) + '<span>Barcode ' + s.code + '</span></div>'; }).join(''); }
 var a = { id: 8601, client: 'KENDALL 15', order: '5241', openings: '6', location: 'Front Hall Clst', type: 'BiFold', colour: 'Extra White', opening: '3', size: '30' };
