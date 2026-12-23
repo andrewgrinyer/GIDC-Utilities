@@ -3,7 +3,7 @@
    as SVG, every panel to scale, finished panel width and height on every
    panel. Rules from Andrew, 18 Dec 2026:
    - Bifold: no holes. Single = A B, double = A B C D, all on one page.
-     Taking off up to 1 inch per pair (2 inch on a double): the same amount
+     Taking off up to 3/4 inch per pair (1 1/2 on a double; Andrew 23 Dec, was 1 and 2): the same amount
      off ONE edge of every panel, left of A, right of B, left of C, right of D
      (Andrew 21 Dec: doubles follow the single rule, every panel trimmed).
      More than that: equally off both edges of every panel.
@@ -30,7 +30,7 @@
   // blankW = width of the stock blank(s) together, finishedW = the finished bifold.
   function bifoldCuts(panels, blankW, finishedW) {
     var off = Math.max(0, blankW - finishedW);
-    var limit = panels === 4 ? 2 : 1;
+    var limit = panels === 4 ? 1.5 : 0.75;   // Andrew 23 Dec: 3/8" is the safe most off one side of a panel (was 1" single, 2" double)
     var cuts = [];
     for (var i = 0; i < panels; i++) cuts.push({ left: 0, right: 0 });
     if (off <= limit + 1e-9) {
