@@ -1041,76 +1041,92 @@ end $$;
 revoke all on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) from public, anon;
 grant execute on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) to authenticated;
 
--- ---------- 7e. teach hinge bar codes (Andrew 23 Dec) ----------------
+-- ---------- 7e. bar codes on hinge items (Andrew 23 Dec) -------------
 -- "We need the option to teach hinges, it does not recognize the Onward
--- codes, so let's do this through the inventory tool. Once scan and it goes
--- in. We can use the photo from the UPC code site." On Order Supplies,
--- Hardware: scan a hinge box once, say its size, corner and finish, and the
--- code is saved in hw_codes, so Pick Hardware ticks it by itself from then
--- on. Teaching changes no stock. Matte Black hinges stand in for Aged
--- Bronze, so Aged Bronze is never a hinge colour here.
-create or replace function public.hw_hinge_choices()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select case when public.can_pick_hardware() then jsonb_build_object(
-    'sizes', jsonb_build_array('3', '3 1/2', '4'),
-    'corners', jsonb_build_array('Square', '1/4" Radius', '5/8" Radius'),
-    'finishes', (select jsonb_agg(f order by f) from (
-        select distinct f from (
-          select unnest(array['Matte Black', 'Satin Nickel', 'Chrome', 'Bright Brass']) f
-          union
-          select nullif(btrim(l->'sheet'->>'handle_finish'), '') from public.cut_orders c, jsonb_array_elements(c.lines) l
-        ) a where f is not null and f <> 'Aged Bronze') b)) end;
-$$;
-revoke all on function public.hw_hinge_choices() from public, anon;
-grant execute on function public.hw_hinge_choices() to authenticated;
+-- codes, so let's do this through the inventory tool", then "the add bar
+-- code ... is a nightmare. no need for a camera scanner, need a simple
+-- button and then a text field to enter the scan and a save button showing
+-- it worked", and "add the photo of the hardware item to the displayed
+-- box". On Order Supplies, Hardware, every hinge item has Add Barcode: the
+-- item already says size, corner and finish, so the code is saved straight
+-- into hw_codes in the words the pick rows use (section 4) and Pick Hardware
+-- ticks that box by itself. A code already on another item is never moved
+-- quietly. The photo is barcodelookup.com's (hw_lookups, copied into
+-- hw_codes.photo_url, so it all clears with their data if we ever stop).
+-- No stock changes. Matte Black hinges stand in for Aged Bronze, so an
+-- Aged Bronze or Black hinge item is the Matte Black pick row.
+drop function if exists public.hw_hinge_choices();
+drop function if exists public.hw_teach_waiting();
+drop function if exists public.hw_hinges_taught();
+drop function if exists public.hw_teach_hinge(text, text, text, text, integer);
 
--- codes scanned on Pick Hardware that nothing knows yet, newest first, with
--- what barcodelookup.com said, so they can be taught without a new scan
-create or replace function public.hw_teach_waiting()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select case when public.can_pick_hardware() then (
-    select coalesce(jsonb_agg(x order by x->>'last' desc), '[]'::jsonb) from (
-      select jsonb_build_object('code', s.code, 'digits', ltrim(substring(s.code from 3), '0'), 'times', count(*), 'last', max(s.made_at),
-               'title', l.title, 'mpn', l.mpn, 'photo_url', l.photo_url, 'found', l.found,
-               'hinge', coalesce(l.title ~* 'hinge|charni', false)) x
-        from public.hw_pick_scans s
-        left join lateral (select * from public.hw_lookups h where lpad(h.code, 14, '0') = substring(s.code from 3) order by h.looked_up_at desc limit 1) l on true
-       where s.code ~ '^G:\d{14}$' and s.result in ('unknown', 'not_found', 'cant_tell') and s.made_at > now() - interval '60 days'
-         and not exists (select 1 from public.hw_codes c where c.code = s.code)
-       group by s.code, l.title, l.mpn, l.photo_url, l.found) q) end;
-$$;
-revoke all on function public.hw_teach_waiting() from public, anon;
-grant execute on function public.hw_teach_waiting() to authenticated;
-
--- the hinge codes taught so far
-create or replace function public.hw_hinges_taught()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select case when public.can_pick_hardware() then (
-    select coalesce(jsonb_agg(jsonb_build_object('code', code, 'digits', ltrim(substring(code from 3), '0'), 'item', item, 'colour', colour,
-             'pack', pack_qty, 'title', title, 'photo_url', photo_url, 'by', taught_name, 'at', taught_at) order by taught_at desc), '[]'::jsonb)
-      from public.hw_codes where kind = 'hinge') end;
-$$;
-revoke all on function public.hw_hinges_taught() from public, anon;
-grant execute on function public.hw_hinges_taught() to authenticated;
-
--- save one hinge code: the item is written exactly as the pick rows write it
--- (section 4), so the two always meet
-create or replace function public.hw_teach_hinge(p_code text, p_size text, p_corner text, p_finish text, p_pack integer default 2)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare ch jsonb := public.hw_hinge_choices(); lk record;
+-- 'size=3.5; corner=5/8 radius; finish=Black' -> {item: '3 1/2" Hinge · 5/8" Radius', colour: 'Matte Black'}
+create or replace function public.hw_hinge_of_spec(p_spec text)
+returns jsonb language plpgsql immutable as $$
+declare sz text; cr text; fin text;
 begin
-  if ch is null then raise exception 'not allowed'; end if;
-  if coalesce(p_code, '') !~ '^G:\d{14}$' then raise exception 'scan the bar code on the box first'; end if;
-  if not ch->'sizes' ? p_size then raise exception 'pick the hinge size'; end if;
-  if not ch->'corners' ? p_corner then raise exception 'pick the hinge corner'; end if;
-  if not ch->'finishes' ? p_finish then raise exception 'pick the hinge finish'; end if;
-  if coalesce(p_pack, 0) not between 1 and 50 then raise exception 'hinges in one box: 1 to 50'; end if;
-  select * into lk from public.hw_lookups h where lpad(h.code, 14, '0') = substring(p_code from 3) and h.found order by h.looked_up_at desc limit 1;
-  return public.hw_teach(p_code, ltrim(substring(p_code from 3), '0'), 'hinge', p_size || '" Hinge · ' || p_corner, p_finish, p_pack,
-                         lk.title, lk.photo_url, 'taught');
+  sz := btrim((regexp_match(coalesce(p_spec, ''), 'size=([^;]+)'))[1]);
+  cr := lower(btrim((regexp_match(coalesce(p_spec, ''), 'corner=([^;]+)'))[1]));
+  fin := btrim((regexp_match(coalesce(p_spec, ''), 'finish=([^;]+)'))[1]);
+  sz := case sz when '3' then '3' when '3.5' then '3 1/2' when '4' then '4' else null end;
+  cr := case when cr = 'square' then 'Square' when cr ~ '^1/4' then '1/4" Radius' when cr ~ '^5/8' then '5/8" Radius' else null end;
+  fin := case when fin in ('Black', 'Aged Bronze', 'Matte Black') then 'Matte Black' else nullif(fin, '') end;
+  if sz is null or cr is null or fin is null then return null; end if;
+  return jsonb_build_object('item', sz || '" Hinge · ' || cr, 'colour', fin,
+    'key', public.hw_norm_key('hinge|' || sz || '" Hinge · ' || cr || '|' || fin));
 end $$;
-revoke all on function public.hw_teach_hinge(text, text, text, text, integer) from public, anon;
-grant execute on function public.hw_teach_hinge(text, text, text, text, integer) to authenticated;
+
+-- every hinge item on the list with its bar codes and photo
+create or replace function public.hw_item_codes()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare out jsonb;
+begin
+  if not public.can_pick_hardware() then return null; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('item_id', i.id, 'pick', h.v->>'item', 'colour', h.v->>'colour',
+           'codes', coalesce((select jsonb_agg(jsonb_build_object('code', c.code, 'digits', coalesce(c.raw, ltrim(substring(c.code from 3), '0')),
+                      'pack', c.pack_qty, 'title', c.title, 'photo_url', c.photo_url, 'by', c.taught_name) order by c.taught_at)
+                      from public.hw_codes c where c.item_key = h.v->>'key'), '[]'::jsonb))), '[]'::jsonb)
+    into out
+    from public.supply_items i cross join lateral (select public.hw_hinge_of_spec(i.spec) v) h
+   where i.category = 'hardware' and i.uses = 'hinge' and h.v is not null;
+  return out;
+end $$;
+revoke all on function public.hw_item_codes() from public, anon;
+grant execute on function public.hw_item_codes() to authenticated;
+
+create or replace function public.hw_item_code_add(p_item uuid, p_scan text, p_pack integer default 2)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare h jsonb; d text; k text; old record; lk record;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  select public.hw_hinge_of_spec(spec) into h from public.supply_items where id = p_item and category = 'hardware' and uses = 'hinge';
+  if h is null then return jsonb_build_object('ok', false, 'message', 'This item does not say its hinge size, corner and finish, so a bar code cannot go on it.'); end if;
+  d := regexp_replace(coalesce(p_scan, ''), '\D', '', 'g');
+  if length(d) not in (8, 12, 13, 14) then
+    return jsonb_build_object('ok', false, 'message', 'That is not a box bar code (' || left(btrim(coalesce(p_scan, '')), 30) || '). Scan the bar code with the long number under it.');
+  end if;
+  k := 'G:' || lpad(d, 14, '0');
+  select * into old from public.hw_codes where code = k;
+  if found and old.item_key <> h->>'key' then
+    return jsonb_build_object('ok', false, 'message', 'Bar Code ' || d || ' Is Already On ' || old.item || ' · ' || old.colour || '. Remove It There First If That Is Wrong.');
+  end if;
+  if found then return jsonb_build_object('ok', true, 'already', true, 'digits', d, 'message', 'Already Saved On This Hinge.'); end if;
+  select * into lk from public.hw_lookups x where lpad(x.code, 14, '0') = lpad(d, 14, '0') and x.found order by x.looked_up_at desc limit 1;
+  perform public.hw_teach(k, d, 'hinge', h->>'item', h->>'colour', greatest(1, least(50, coalesce(p_pack, 2))), lk.title, lk.photo_url, 'taught');
+  return jsonb_build_object('ok', true, 'digits', d, 'title', lk.title, 'photo_url', lk.photo_url, 'message', 'Saved.');
+end $$;
+revoke all on function public.hw_item_code_add(uuid, text, integer) from public, anon;
+grant execute on function public.hw_item_code_add(uuid, text, integer) to authenticated;
+
+create or replace function public.hw_item_code_remove(p_code text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  delete from public.hw_codes where code = p_code and kind = 'hinge';
+  return jsonb_build_object('ok', found);
+end $$;
+revoke all on function public.hw_item_code_remove(text) from public, anon;
+grant execute on function public.hw_item_code_remove(text) to authenticated;
 
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')

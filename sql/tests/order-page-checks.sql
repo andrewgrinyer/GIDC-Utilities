@@ -205,17 +205,29 @@ insert into public.hw_label_reads (order_id, photo, by_id, status) select 9220, 
 set role authenticated;
 select pg_temp.ok((public.hw_label_read_start(9220, 'ffffffffffffffffffffffffffffffff')->>'ok')::boolean = false, 'daily limit for one person stops the reads');
 
--- teach hinge codes in the inventory tool (Andrew 23 Dec)
+-- bar codes on hinge items, Order Supplies Hardware (Andrew 23 Dec)
+reset role;
+create table if not exists public.supply_items (id uuid primary key default gen_random_uuid(), category text, shop_name text, uses text, spec text);
+insert into public.supply_items (id, category, shop_name, uses, spec) values
+ ('11111111-1111-1111-1111-111111111111', 'hardware', 'Hinge 3" 1/4 radius Aged Bronze', 'hinge', 'size=3; corner=1/4 radius; finish=Aged Bronze'),
+ ('22222222-2222-2222-2222-222222222222', 'hardware', 'Hinge 3" 5/8 radius Black', 'hinge', 'size=3; corner=5/8 radius; finish=Black'),
+ ('33333333-3333-3333-3333-333333333333', 'hardware', 'Track 72', 'track', 'length=72');
+grant select on public.supply_items to authenticated;
+set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
-select pg_temp.ok(not (public.hw_hinge_choices()->'finishes') ? 'Aged Bronze' and (public.hw_hinge_choices()->'finishes') ? 'Matte Black', 'hinge finishes: Matte Black, never Aged Bronze');
-select pg_temp.ok(exists (select 1 from jsonb_array_elements(public.hw_teach_waiting()) x where x->>'code' = 'G:00000000000780' and (x->>'hinge')::boolean), 'unknown hinge scanned on an order is waiting to be taught');
-select pg_temp.ok((public.hw_teach_hinge('G:00000000000780', '3', '1/4" Radius', 'Matte Black', 2)->>'item') = '3" Hinge · 1/4" Radius', 'hinge taught');
-select pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.hw_teach_waiting()) x where x->>'code' = 'G:00000000000780'), 'taught code leaves the waiting list');
+select pg_temp.ok((public.hw_hinge_of_spec('size=3.5; corner=5/8 radius; finish=Black')->>'item') = '3 1/2" Hinge · 5/8" Radius', 'spec to pick item');
+select pg_temp.ok((public.hw_hinge_of_spec('size=3; corner=square; finish=Aged Bronze')->>'colour') = 'Matte Black', 'Aged Bronze hinge item is Matte Black');
+select pg_temp.ok((public.hw_item_code_add('11111111-1111-1111-1111-111111111111', '000000000780', 2)->>'ok')::boolean, 'scan saved on the hinge item');
+select pg_temp.ok((public.hw_item_code_add('11111111-1111-1111-1111-111111111111', ' 000000000780', 2)->>'already')::boolean, 'same code again: already saved');
+select pg_temp.ok((public.hw_item_code_add('22222222-2222-2222-2222-222222222222', '000000000780', 2)->>'message') like '%Already On 3" Hinge · 1/4" Radius%', 'code on another hinge: says which, never moved');
+select pg_temp.ok((public.hw_item_code_add('22222222-2222-2222-2222-222222222222', 'ABC', 2)->>'ok')::boolean = false, 'not a bar code refused');
+select pg_temp.ok((public.hw_item_code_add('33333333-3333-3333-3333-333333333333', '000000000779', 2)->>'ok')::boolean = false, 'not a hinge item: refused');
+select pg_temp.ok((select jsonb_array_length(x->'codes') from jsonb_array_elements(public.hw_item_codes()) x where x->>'item_id' = '11111111-1111-1111-1111-111111111111') = 1, 'the hinge item lists its code');
+select pg_temp.ok((select x->'codes'->0->>'title' from jsonb_array_elements(public.hw_item_codes()) x where x->>'item_id' = '11111111-1111-1111-1111-111111111111') = 'Door Hinge Matte Black', 'with the lookup name');
 create temp table th as select public.hw_pick_scan(9219, 'G:00000000000780') x;
-select pg_temp.ok((select x->>'ok' from th) = 'true' and (select x->>'picked' from th) = '2', 'taught hinge now ticks by itself, 2 a box (Aged Bronze door gets Matte Black)');
-select pg_temp.ok((select x->>'title' from jsonb_array_elements(public.hw_hinges_taught()) x where x->>'code' = 'G:00000000000780') = 'Door Hinge Matte Black', 'taught list keeps the lookup name');
-do $$ begin perform public.hw_teach_hinge('G:00000000000780', '3', 'Round', 'Matte Black', 2); raise notice 'FAIL odd corner taken'; exception when others then raise notice 'PASS odd corner refused'; end $$;
-do $$ begin perform public.hw_teach_hinge('G:00000000000780', '3', 'Square', 'Aged Bronze', 2); raise notice 'FAIL aged bronze hinge taken'; exception when others then raise notice 'PASS aged bronze hinge refused'; end $$;
+select pg_temp.ok((select x->>'ok' from th) = 'true' and (select x->>'picked' from th) = '2', 'saved hinge now ticks by itself on Pick Hardware, 2 a box');
+select pg_temp.ok((public.hw_item_code_remove('G:00000000000780')->>'ok')::boolean, 'a wrong code can be removed');
+select pg_temp.ok((select jsonb_array_length(x->'codes') from jsonb_array_elements(public.hw_item_codes()) x where x->>'item_id' = '11111111-1111-1111-1111-111111111111') = 0, 'removed from the item');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
-select pg_temp.ok(public.hw_teach_waiting() is null, 'a login that cannot pick sees no waiting codes');
+select pg_temp.ok(public.hw_item_codes() is null, 'a login that cannot pick sees nothing');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
