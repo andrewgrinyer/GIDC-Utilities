@@ -2479,7 +2479,8 @@ async function contractPdf(job, opts){
     text(pg, fitText(tc(parts[0] || ''), FB, 11, 584 - x - 10), x, y - 35, {size:11, font:FB});
     parts.slice(1).forEach((w, i) => text(pg, fitText(tc(w), F, 9, 584 - x - 10), x, y - 49 - i * 12, {size:9, color:CHAR}));
     y -= bh + 14;
-    para(pg, "Artist's Rendering For Illustration Only. Your Doors Are Made To Your Exact Measurements In Our Factory. Final Colour, Sheen, Hardware And Proportions May Look Slightly Different From These Pictures.",
+    // 2.99.29, Andrew 23 Dec: the picture is labelled as AI made, and the signed contract, not the picture, says what is bought
+    para(pg, "AI Generated Picture For Illustration Only. This Picture Was Made By A Computer From A Photo Of Your Room. Your Doors Are Made To Your Exact Measurements In Our Factory, And The Finished Doors, Colour, Sheen, Hardware And Proportions May Differ. Your Signed Contract, Not This Picture, Describes What You Are Buying.",
       28, y, 556, {size:7.5, color:GREY});
     foot(pg, PW);
   };
@@ -2526,8 +2527,10 @@ async function contractPdf(job, opts){
     kicker(pg, 'Terms', 28, y); y -= 4;
     const terms = ['Payment: a ' + Q.depPct + ' deposit (' + money(Q.dep) + ') confirms the order; the balance of ' +
         money(Q.bal) + ' is due at installation.',
-      'This estimate is valid until ' + Q.validText + '. Prices are the totals for each category above; HST is included in the total.',
-      'Doors are measured digitally before ordering. Special order items are made for the order and cannot be returned or refunded.'];
+      // 2.99.29, Andrew 23 Dec: estimate wording from the legal draft; prices and the workbook are untouched
+      'This Estimate Is Valid Until ' + Q.validText + '. After That Date, Prices May Change. Prices are the totals for each category above; HST is included in the total.',
+      'Prices Are Based On The Measurements Taken At Your Visit. Before We Order, A Grinyer Measure Technician Confirms Every Opening. If The Final Measure Finds An Opening Needs A Different Size Or Product, We Will Show You A Written Change Order With The New Price Before Anything Is Ordered. Nothing Changes Without Your Signature.',
+      'Your Order Starts Only When You Sign And Pay The Deposit.'];   // the estimate itself can be signed, so it never says it is not a contract
     terms.forEach(t => { const words = safe(t).split(' '); let line = '';
       words.forEach(w => { const tryL = line ? line + ' ' + w : w;
         if(F.widthOfTextAtSize(tryL, 8.5) > PW - 64){ text(pg, line, 34, y - 11, {size:8.5}); y -= 12; line = w; } else line = tryL; });
@@ -10736,6 +10739,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.28 · 23 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.29 · 23 Dec 2026</div>
 </body>
 </html>

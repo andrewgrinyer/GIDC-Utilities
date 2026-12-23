@@ -254,7 +254,7 @@ body.padding{overflow:hidden}
 <script src="prld-convert.js?v=1.31.1"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.31.2 · 23 Dec 2026';
+const VERSION = 'Final Measure 1.31.3 · 23 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1587,7 +1587,8 @@ function viewList(){
       '<div class="sub">' + esc([(o.form.rows || []).length + ' doors', fj.sold_on ? 'Sold ' + fmtDate(fj.sold_on) : '', fj.rep ? 'by ' + fj.rep : ''].filter(Boolean).join(' · ')) + '</div></button>';
   });
   h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + '<br>' + esc(VERSION) +
-    '<br><span style="font-size:11px;opacity:.8">© 2026 Andrew Grinyer. All Rights Reserved.</span></p>';
+    '<br><span style="font-size:11px;opacity:.8"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. ' +
+    'Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</span></p>';
   return h;
 }
 function viewJob(){

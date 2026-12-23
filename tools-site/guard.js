@@ -16,8 +16,11 @@
     /* Andrew 23 Dec: a copyright line on every page. It sits in this bar,
        which every tool already has, so it takes no room from the work. */
     '#gidc-bar .cr{margin-left:auto;font-size:11px;color:#9A9AA2;white-space:nowrap}' +
-    '#gidc-bar .cr .s{display:none}' +
-    '@media (max-width:620px){#gidc-bar .cr .l{display:none}#gidc-bar .cr .s{display:inline}}';
+    '#gidc-bar .cr .s,#gidc-bar .cr .m{display:none}' +
+    /* Tools 3.111, Andrew 23 Dec: the confidential line sits beside the
+       copyright, shorter as the screen gets narrower. */
+    '@media (max-width:1100px){#gidc-bar .cr .l{display:none}#gidc-bar .cr .m{display:inline}}' +
+    '@media (max-width:620px){#gidc-bar .cr .m{display:none}#gidc-bar .cr .s{display:inline}#gidc-bar .cr{font-size:10px}}';
   document.head.appendChild(css);
 
   var hold = document.createElement('div');
@@ -30,8 +33,10 @@
     var b = document.createElement('div');
     b.id = 'gidc-bar';
     b.innerHTML = '<a href="/">← All tools</a>' +
-      '<span class="cr"><span class="l">© 2026 Andrew Grinyer. All Rights Reserved.</span>' +
-      '<span class="s">© 2026 Andrew Grinyer</span></span>' +
+      '<span class="cr"><span class="l">Confidential. For Authorized Grinyer Users Only. Use Is Recorded. ' +
+      '© 2026 Andrew Grinyer. All Rights Reserved.</span>' +
+      '<span class="m">Confidential. Authorized Grinyer Users Only. © 2026 Andrew Grinyer</span>' +
+      '<span class="s">Confidential. © 2026 Andrew Grinyer</span></span>' +
       '<span class="who">' + String(name||'').replace(/[&<>"]/g, function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }) + '</span>';
     document.body.insertBefore(b, document.body.firstChild);
