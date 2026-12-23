@@ -1,4 +1,4 @@
-// Supabase Edge Function: order-list-sync   (Tools 3.129, 23 Dec 2026)
+// Supabase Edge Function: order-list-sync   (Tools 3.131, 23 Dec 2026)
 //
 // Andrew, 23 Dec 2026: "the order board needs to have all orders, doors,
 // gdl's and closets...just not show the dealer orders". The server program

@@ -224,7 +224,7 @@ function save0(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.str
    email, tracking link, CompanyCam photo or saved tick can leave by mistake. */
 var M = null;
 try { M = JSON.parse(sessionStorage.getItem('gidc:installer:mgr') || 'null'); } catch(e) { M = null; }
-function mSave(){ try { if(M) sessionStorage.setItem('gidc:installer:mgr', JSON.stringify({mode: M.mode, day: M.day, truck: M.truck, uid: M.uid, name: M.name})); else sessionStorage.removeItem('gidc:installer:mgr'); } catch(e) {} }
+function mSave(){ try { if(M) sessionStorage.setItem('gidc:installer:mgr', JSON.stringify({mode: M.mode, day: M.day, truck: M.truck, uid: M.uid, name: M.name, from: M.from})); else sessionStorage.removeItem('gidc:installer:mgr'); } catch(e) {} }
 function pKey(){ return 'gidc:installer:practice:' + M.day + ':' + M.uid; }
 function pData(){ if(!M.pd){ try { M.pd = JSON.parse(localStorage.getItem(pKey()) || 'null'); } catch(e) {} M.pd = M.pd || {state: null, myday: null, loads: [], events: [], photos: [], signoffs: [], undone: []}; } return M.pd; }
 function pStore(){ try { localStorage.setItem(pKey(), JSON.stringify(M.pd)); } catch(e) {} }
@@ -269,11 +269,13 @@ function practiceFn(b){
 }
 /* one person's day as their phone shows it, from the manager view */
 function managerDay(){
-  return rpc0('install_truck_view', {p_day: M.day, p_truck: M.truck}).then(function(tv){
+  var src = M.truck ? rpc0('install_truck_view', {p_day: M.day, p_truck: M.truck}).then(function(tv){
     M.tv = tv;
     var p = (tv.team || []).filter(function(x){ return x.id === M.uid; })[0];
     if(!p) throw new Error(M.name + ' is no longer on ' + M.truck + ' for this day');
-    var d = p.app; d.me = p.name;
+    var d = p.app; d.me = p.name; return d; })
+    : rpc0('install_person_view', {p_day: M.day, p_uid: M.uid});
+  return src.then(function(d){
     if(M.mode === 'practice'){
       var pd = pData();
       if(pd.myday) d.myday = pd.myday;
@@ -302,9 +304,10 @@ function fromRecord(d){
   (tb.crew || []).forEach(function(x){ S.tb.present[x.name] = x.at; S.tb.crew[x.name] = 1; });
   S.done = (d.progress && typeof d.progress === 'object') ? JSON.parse(JSON.stringify(d.progress)) : {};
 }
-function mStart(mode, uid, name){
+function mStart(mode, uid, name, day, byPerson){
   return rpc0('install_mode_set', {p_mode: mode}).then(function(){
-    M = {mode: mode, day: S.mgrDay || S.day, truck: S.mgrTruck, uid: uid, name: name}; mSave();
+    M = {mode: mode, day: day || S.mgrDay || S.day, truck: byPerson ? null : S.mgrTruck, uid: uid, name: name, from: byPerson ? '#people' : '#manage'}; mSave();
+    S.chk = {}; S.odo = ''; S.odoSrc = null; S.odoFor = null; S.s1d = {}; S.loc = ''; S.tb = {topics: {}, present: {}, crew: {}}; S.done = {}; S.problem = {};
     S.day = M.day; S.orders = {}; S.eta = {}; S.truck = null; S.data = null;
     return load();
   }).then(function(){
@@ -314,27 +317,49 @@ function mStart(mode, uid, name){
   }).catch(function(e){ alertMsg(e.message); });
 }
 function mExit(){
-  M = null; mSave(); S.day = ymd(new Date()); S.orders = {}; S.eta = {}; S.data = null;
+  var back = (M && M.from) || '#manage'; M = null; mSave(); S.day = ymd(new Date()); S.orders = {}; S.eta = {}; S.data = null;
   return rpc0('install_mode_set', {p_mode: null}).catch(function(){}).then(function(){
     try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || {topics: {}, present: {}, crew: {}}; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
     return load();
-  }).then(function(){ go('#manage'); }).catch(function(e){ alertMsg(e.message); });
+  }).then(function(){ go(back); if(back === '#people') mPeople(); }).catch(function(e){ alertMsg(e.message); });
 }
 function mReset(){
   if(!M || M.mode !== 'practice' || !confirm('Wipe this practice day and start again?')) return;
   try { localStorage.removeItem(pKey()); } catch(e) {}
   M.pd = null; S.data = null; load().then(function(){ go('#start'); });
 }
+var MB = 'border:0;border-radius:7px;padding:4px 9px;font:700 12.5px inherit;font-family:inherit;cursor:pointer;background:#fff;color:var(--ink)';
 function mBanner(){
-  if(!M) return (S.data && S.data.manager && S.route !== '#manage') ? '<a href="#manage" data-go="#manage" style="display:block;background:var(--ink);color:#fff;padding:7px 12px;font-size:13.5px;font-weight:700;text-decoration:none">Manager View \u203a <span style="font-weight:500">See what any truck sees</span></a>' : '';
+  if(!M) return (S.data && S.data.manager && S.route !== '#manage' && S.route !== '#people')
+    ? '<div style="display:flex;gap:14px;background:var(--ink);color:#fff;padding:6px 12px;font-size:13px;font-weight:700">' +
+      '<a href="#people" data-go="#people" style="color:#fff;text-decoration:none">\ud83d\udc41 See What Someone Sees \u203a</a>' +
+      '<a href="#manage" data-go="#manage" style="color:#c9c9cf;text-decoration:none;font-weight:600;margin-left:auto">By Truck</a></div>' : '';
   var p = M.mode === 'practice';
-  return '<div style="position:sticky;top:0;z-index:30;background:' + (p ? 'var(--blue)' : 'var(--warn)') + ';color:#fff;padding:7px 12px;font-size:13.5px;font-weight:700;display:flex;gap:8px;align-items:center">' +
-    '<span style="flex:1">' + (p ? 'Practice' : 'View Only') + ' · ' + esc(truckLabel(M.truck)) + ' · ' + esc(M.name) + ' · ' + esc(dayLabel(at(M.day + 'T12:00:00'))) +
-    '<br><span style="font-weight:500;font-size:12px">' + (p ? 'Nothing is sent or saved for real. No emails, no tracking, no CompanyCam.' : 'Exactly what ' + esc(M.name.split(' ')[0]) + ' sees. Nothing can be changed.') + '</span></span>' +
-    (p ? '<button id="mReset" style="background:#fff;color:var(--blue);border:0;border-radius:8px;padding:6px 9px;font:700 13px inherit">Reset</button>' : '') +
-    '<button id="mExit" style="background:#fff;color:var(--ink);border:0;border-radius:8px;padding:6px 9px;font:700 13px inherit">Exit</button></div>';
+  return '<div style="position:sticky;top:0;z-index:30;background:' + (p ? 'var(--blue)' : 'var(--warn)') + ';color:#fff;padding:5px 10px;font-size:12.5px;font-weight:700;display:flex;gap:6px;align-items:center;flex-wrap:wrap" title="' +
+      (p ? 'Everything can be clicked. Nothing is saved or sent: no emails, no tracking, no CompanyCam.' : 'Exactly what they see. Nothing can be changed.') + '">' +
+    '<span style="flex:1;min-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (p ? 'Seeing' : 'View Only') + ': ' + esc(M.name) + ' \u00b7 ' + esc(dayLabel(at(M.day + 'T12:00:00'))) + ' \u00b7 nothing is saved</span>' +
+    (p && S.data && !confirmed() ? '<button id="mSkip" style="' + MB + '">Skip Checklist</button>' : '') +
+    '<button data-go="#people" style="' + MB + '">Switch</button>' +
+    (p ? '<button id="mReset" style="' + MB + '">Reset</button>' : '') +
+    '<button id="mExit" style="' + MB + '">Exit</button></div>';
 }
+/* pick an installer (Andrew 23 Dec): one click into what they see */
+function screenPeople(){
+  var L = S.people, html = top('See What Someone Sees', 'Pick an<br>installer', M ? null : '#today') + '<div class="wrap">' +
+    '<div class="sm" style="margin:2px 2px 10px">Opens their app exactly as they see it, for their day. You can click through everything, Skip Checklist is in the bar at the top, and nothing is saved or sent.</div>';
+  if(!L) return html + '<div class="card muted">Loading\u2026</div></div>';
+  if(!L.length) return html + '<div class="card muted">No installers found on the People screen.</div></div>';
+  return html + L.map(function(x){
+    var d = x.jobs ? S.day : (x.next_day || S.day);
+    var what = x.jobs ? x.jobs + ' install' + (x.jobs === 1 ? '' : 's') + ' today' + (x.trucks ? ' \u00b7 ' + esc(x.trucks) : '')
+                      : x.next_day ? 'No installs today \u00b7 opens ' + esc(dayLabel(at(x.next_day + 'T12:00:00'))) : 'No installs in the next two weeks';
+    return '<button class="card" data-mperson="' + esc(x.id) + '" data-mname="' + esc(x.name) + '" data-mpday="' + esc(d) + '" style="display:flex;width:100%;text-align:left;align-items:center;gap:10px;cursor:pointer;font-family:inherit;font-size:15px' + (M && M.uid === x.id ? ';border-color:var(--blue)' : '') + '">' +
+      '<div style="flex:1"><div style="font-weight:800;font-size:17px">' + esc(x.name) + '</div><div class="sm">' + what + (x.driving ? ' \u00b7 driving ' + esc(truckLabel(x.driving)) : '') + '</div></div>' +
+      '<div style="color:var(--red);font-weight:800">See \u203a</div></button>'; }).join('') + '</div>';
+}
+function mPeople(){ S.people = null; rpc0('install_installers', {p_day: ymd(new Date())}).then(function(l){ S.people = l || []; draw(); }).catch(function(e){ S.people = []; alertMsg(e.message); }); }
 function tickCount(prog){ var n = 0, last = ''; Object.keys(prog || {}).forEach(function(a){ var o = prog[a] || {}; Object.keys(o).forEach(function(k){ if(o[k]){ n++; if(typeof o[k] === 'string' && o[k] > last) last = o[k]; } }); }); return {n: n, last: last}; }
+function viewDay(){ return M && M.day ? at(M.day + 'T12:00:00') : new Date(); }
 function tm(iso){ return iso ? hm(new Date(iso)) : ''; }
 /* the picker: a day, a truck, then the team on it */
 function screenManage(){
@@ -629,7 +654,7 @@ function screenStart(){
   var d = S.data, trucks = (d && d.trucks) || [], st = startState();
   var paints = {}; jobs().forEach(function(j){ doorsOf(j).forEach(function(l){ if(l.colour) paints[l.colour] = 1; }); });
   var paintList = Object.keys(paints).join(', ');
-  var html = top('Start My Day', esc(dayLabel(new Date())) + '<br>' + st.done + ' of ' + st.total, null) +
+  var html = top('Start My Day', esc(dayLabel(viewDay())) + '<br>' + st.done + ' of ' + st.total, null) +
     '<div class="wrap">' +
     '<div class="sec">Which Truck Are You In Today?</div><div class="trucks">' +
     trucks.map(function(t){ return '<button data-truck="' + esc(t.truck) + '" class="' + (t.truck === S.truck ? 'on' : '') + '">' + esc(truckLabel(t.truck)) +
@@ -687,8 +712,7 @@ function screenStart(){
   var label = st.ready ? 'Confirm And Lock My Day' : !S.truck ? 'Pick Your Truck' : st.major.length ? 'Major Defect: Do Not Drive' : 'Finish The Checklist';
   html += foot(st.major.length ? '<button class="btn org" id="majorTell">Major Defect: Tell The Office Now</button>' + (S.majorSent ? '<div class="sm" style="text-align:center">The office has been told. Pick another truck above, or wait for the office.</div>' : '')
                                : '<button class="btn red" id="confirm"' + (st.ready ? '' : ' disabled') + '>' + label + '</button>' +
-                                 // Andrew 23 Dec: Practice only. Crews never skip; the server refuses a real day without the checks.
-                                 (M && M.mode === 'practice' && S.truck ? '<button class="btn" id="mSkip" style="margin-top:8px;background:var(--blue)">Skip Checklist (Practice)</button>' : ''));
+''); // Skip Checklist lives in the Practice bar at the top (Andrew 23 Dec): crews never skip
   return html;
 }
 function s1Sheet(){
@@ -749,7 +773,7 @@ function screenToday(){
   }).join('');
   var locked = !confirmed();
   var mapNote = S.map === 'no_key' ? '<div class="note">Drive times are estimates of ' + FALLBACK_DRIVE + ' min until the Google Maps key is added.</div>' : '';
-  return top('Today', esc(dayLabel(new Date())) + '<br>' + esc(truckLabel(S.truck)) + ' · ' + esc((S.data && S.data.me) || ''), null) +
+  return top('Today', esc(dayLabel(viewDay())) + '<br>' + esc(truckLabel(S.truck)) + ' · ' + esc((S.data && S.data.me) || ''), null) +
     '<div class="wrap">' + head + mapNote + list +
     '<button class="btn gh sm" data-go="#start" style="margin-top:6px">Change Truck Or Checklist</button></div>' +
     foot(locked ? '<button class="btn red" data-go="#start">Start My Day</button>'
@@ -898,7 +922,7 @@ function screenSign(appt){
     '<div class="ck" data-st="paid" style="margin-top:6px"><div class="box ' + (f.paid ? 'on' : '') + '">' + (f.paid ? '\u2713' : '') + '</div><div>Paid In Full<div class="sm">The Thank You email with the paid invoice goes once this is ticked. Balance Owing holds it until the office records the payment.</div></div></div></div>' +
     '<div class="card" style="padding:4px 10px"><div class="ck" data-st="photos"><div class="box ' + (f.ticks.photos ? 'on' : '') + '">' + (f.ticks.photos ? '\u2713' : '') + '</div><div>' + esc(PHOTO_OK) + '<div class="sm">Optional. Leave it unticked for No.</div></div></div></div>' +
     '<label class="f">Customer Name</label><input id="sname" type="text" value="' + esc(f.name) + '">' +
-    '<label class="f">Customer Signature</label><div class="sig"><canvas id="sigc"></canvas><div class="ln">' + esc(f.name || 'Customer') + ' · ' + esc(dayLabel(new Date())) + '</div><button class="clr" id="sigclr">Clear</button></div>' +
+    '<label class="f">Customer Signature</label><div class="sig"><canvas id="sigc"></canvas><div class="ln">' + esc(f.name || 'Customer') + ' · ' + esc(dayLabel(viewDay())) + '</div><button class="clr" id="sigclr">Clear</button></div>' +
     '</div>' + foot('<button class="btn red" id="signoff"' + (ok ? '' : ' disabled') + '>Finish Job</button>');
 }
 
@@ -953,7 +977,8 @@ var drawing = false;
 function draw(){
   var r = S.route || '', html;
   if(!S.data) return;
-  if(r === '#manage' && !M && S.data.manager){ html = screenManage(); }
+  if(r === '#people' && (M || S.data.manager)){ html = screenPeople(); if(!S.people) mPeople(); }
+  else if(r === '#manage' && !M && S.data.manager){ html = screenManage(); }
   else {
   if(!confirmed() && r !== '#start' && !/^#job\//.test(r) && r !== '#today') r = '#start';
   if(r === '#start') html = screenStart();
@@ -985,11 +1010,13 @@ function wire(){
   if($('mReset')) $('mReset').onclick = mReset;
   if($('mSkip')) $('mSkip').onclick = function(){
     if(!M || M.mode !== 'practice') return;
-    practiceRpc('installer_set_day', {p_day: S.day, p_truck: S.truck, p_checklist: {truck: S.truck, skipped: true, at: new Date().toISOString()}, p_odometer: +S.odo || null, p_confirm: true});
+    var tk = S.truck || ((S.data && S.data.calendar) || '').split(', ')[0] || 'GMC 1'; S.truck = tk;
+    practiceRpc('installer_set_day', {p_day: S.day, p_truck: tk, p_checklist: {truck: S.truck, skipped: true, at: new Date().toISOString()}, p_odometer: +S.odo || null, p_confirm: true});
     load().then(function(){ go('#today'); });
   };
   Array.prototype.forEach.call(document.querySelectorAll('[data-mday]'), function(el){ el.onclick = function(){ S.mgrDay = el.getAttribute('data-mday'); S.tv = null; draw(); mLoadTruck(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mtruck]'), function(el){ el.onclick = function(){ S.mgrTruck = el.getAttribute('data-mtruck'); S.tv = null; draw(); mLoadTruck(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mperson]'), function(el){ el.onclick = function(){ mStart('practice', el.getAttribute('data-mperson'), el.getAttribute('data-mname'), el.getAttribute('data-mpday'), true); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mview]'), function(el){ el.onclick = function(){ mStart('view', el.getAttribute('data-mview'), el.getAttribute('data-mname')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mprac]'), function(el){ el.onclick = function(){ mStart('practice', el.getAttribute('data-mprac'), el.getAttribute('data-mname')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function(el){ el.onclick = function(e){ e.preventDefault(); go(el.getAttribute('data-go')); }; });
