@@ -577,7 +577,7 @@ function screenJob(id){
   var st = loadState(), loaded = st.total === 0 || st.got >= st.total || ((S.data && S.data.events) || []).some(function(e){ return e.kind === 'leaving_short'; });
   var nav = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(addr(j));
   var rows = ds.map(function(l){
-    var lay = l.type_id === 3 || l.type_id === 4 || l.type_id === 11;
+    var lay = [1, 2, 3, 4, 7, 8, 11].indexOf(l.type_id) >= 0;
     var size = l.open_w ? frac(l.open_w) + ' x ' + frac(l.open_h) : '';
     return '<tr class="' + (lay ? 'tap' : '') + '"' + (lay ? ' data-go="#layout/' + j.appt_id + '/' + l.id + '"' : '') + '><td><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td>' + esc(l.type || '') +
       (l.handle_type ? '<div class="sm">' + esc(l.handle_type) + '</div>' : '') + '</td><td>' + esc(size) + '</td><td>' + (lay ? 'Layout \u203a' : '') + '</td></tr>';
@@ -616,7 +616,7 @@ function screenJob(id){
 function screenLayout(appt, lineId){
   var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
   var ds = doorsOf(j), l = ds.filter(function(x){ return String(x.id) === String(lineId); })[0]; if(!l) return screenJob(appt);
-  var lays = ds.filter(function(x){ return x.type_id === 3 || x.type_id === 4 || x.type_id === 11; }), k = lays.indexOf(l);
+  var lays = ds.filter(function(x){ return [1, 2, 3, 4, 7, 8, 11].indexOf(x.type_id) >= 0; }), k = lays.indexOf(l);
   var lay = window.GidcLayouts ? GidcLayouts.draw(l) : {svg: '', steps: []};
   return top('Door ' + (l.opening || '') + ' · ' + (l.location || ''), esc(l.type || ''), '#job/' + appt) +
     '<div class="wrap"><div class="draw">' + lay.svg + '</div>' +
