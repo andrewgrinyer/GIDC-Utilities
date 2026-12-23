@@ -225,7 +225,7 @@ Deno.serve(async (req) => {
             const got = readTitan(await r.json().catch(() => null));
             for (const t of trucks) {
               const unit = (t.titan_unit ?? t.truck).toLowerCase();
-              const hit = got.find((g) => g.unit.toLowerCase() === unit) ?? got.find((g) => g.unit.toLowerCase().includes(unit));
+              const hit = got.find((g) => g.unit.trim().toLowerCase() === unit.trim()) ?? got.find((g) => g.unit.toLowerCase().includes(unit.trim()));
               if (!hit) continue;
               await rest(`position ${t.truck}`, `install_trucks?truck=eq.${encodeURIComponent(t.truck)}`, { method: "PATCH",
                 body: JSON.stringify({ lat: hit.lat, lng: hit.lng, speed_kmh: hit.speed, heading: hit.heading,

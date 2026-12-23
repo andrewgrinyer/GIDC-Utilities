@@ -115,6 +115,13 @@ alter table public.install_trucks add column if not exists share_url text;
 insert into public.install_trucks (truck, sort) values
   ('GMC 1', 1), ('GMC 2', 2), ('Ford', 3), ('Muffin', 4)
   on conflict (truck) do nothing;
+-- Titan unit names (Titan check 23 Dec 2026): GMC 1 and GMC 2 have the same
+-- names in Titan. Andrew 23 Dec: "the ford is used for isuzu", so the Ford
+-- calendar is the truck Titan calls Isuzu. Only filled when still empty,
+-- so a unit an admin sets on the Installs Today screen is kept.
+update public.install_trucks set titan_unit = 'GMC 1' where truck = 'GMC 1' and titan_unit is null;
+update public.install_trucks set titan_unit = 'GMC 2' where truck = 'GMC 2' and titan_unit is null;
+update public.install_trucks set titan_unit = 'Isuzu' where truck = 'Ford' and titan_unit is null;
 
 create table if not exists public.install_days (
   id             bigserial primary key,
