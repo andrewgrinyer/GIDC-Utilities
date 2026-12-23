@@ -36,6 +36,7 @@
 
   function bypass(l){
     var n = Math.max(2, (l.panels || []).length || Math.round(+l.qty) || 2);
+    if(n >= 4) return bypassFour(l, n);
     var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, n), ph = +l.cut_h || +l.order_h || 0;
     var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1);
     var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, top = 78, bot = 400, out = CSS;
@@ -91,6 +92,32 @@
     var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
     steps.push('Install the floor guide' + (cx.length > 1 ? 's' : '') + ' last, centred where the doors overlap (shown under the doors).');
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+  }
+
+  // 4 door bypass: which doors go on the back and front tracks is not
+  // settled yet (asked 23 Dec), so no door positions are guessed.
+  function bypassFour(l, n){
+    var ow = +l.open_w || 0, oh = +l.open_h || 0, out = CSS;
+    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
+    out += '<rect x="30" y="78" width="300" height="322" fill="#f6f6f7" stroke="#17171A" stroke-dasharray="5 4"/>';
+    out += '<text x="180" y="220" text-anchor="middle" class="gl-t">' + n + ' Door Bypass</text>';
+    out += '<text x="180" y="242" text-anchor="middle" class="gl-r">Check With The Office Which Doors</text>';
+    out += '<text x="180" y="258" text-anchor="middle" class="gl-r">Go On The Back And Front Tracks</text>';
+    out += dim(30, 330, 452, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    var steps = ['Check with the office which doors go on the back track and which on the front track before hanging.',
+      'Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
+    if(l.valance > 0) steps.push('Install the top valance, ' + frac(l.valance) + '" long.');
+    steps.push('Install the track.', 'Hang the back doors level, then the front doors level, as the office says.');
+    if(l.bump_stops) steps.push('Work out the level location of the bump stops.');
+    if(l.bump_stops || l.floor_strip) steps.push('Mark and remove the baseboard.');
+    if(l.floor_strip) steps.push('Install the floor strip.');
+    if(l.bump_stops) steps.push('Install the bump stops (left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '"): nails at the top and bottom, double sided tape in the middle. Fill the nail holes and touch up with paint.');
+    if(finger(l)) steps.push('Install the finger pulls as the office says.');
+    steps.push('Clean and test the doors so they do not ghost (roll open or closed by themselves).');
+    var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
+    if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
+    steps.push('Install the floor guides last, centred where the doors overlap.');
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
