@@ -224,6 +224,8 @@ while ($true) {
       Say "Would send $($snap.jobs.Count) appointments $($snap.from) to $($snap.to) (read $read s): $sum" "Cyan"
       $noEmail = @($snap.jobs | Where-Object { -not $_.email }).Count; $noPhone = @($snap.jobs | Where-Object { -not $_.phone }).Count
       Say "  without an email: $noEmail, without a phone: $noPhone, without an address: $(@($snap.jobs | Where-Object { -not $_.address }).Count)"
+      # staff names only (who is invited), so the app's name matching can be checked
+      Say ("  invited lists seen: " + ((@($snap.jobs | ForEach-Object { $_.team } | Where-Object { $_ } | Sort-Object -Unique) | Select-Object -First 15) -join "  |  "))
     } elseif ($hash -ne $lastHash) {
       $r = Api @{ from = $snap.from; to = $snap.to; jobs = @($snap.jobs) }
       $lastHash = $hash; $lastBeat = Get-Date
