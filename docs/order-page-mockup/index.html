@@ -123,18 +123,21 @@ function hardware(o){
     if(swing && s.DoorHingeQuantity){ const hq=+s.DoorHingeQuantity; const hf= fin==='Aged Bronze'?'Matte Black':fin;
       add('Hinges',`${s.DoorHingeSize}" Hinge · ${frac(s.DoorHingeRadius)}" Radius`,hf,hq*q,n,{unit:'Box of 2',swap:fin==='Aged Bronze'}); }
     if(l.flush_bolt) add('Flush Bolts','Flush Bolt · 6" Radius Bottom',fin,1,n);
-    if(l.mag_catch) add('Mag Catches','Mag Catch','',0,n,{wait:'How many per dummy door? Asked Andrew.'});
-    if(t===3||t===11) add('Bifold Hardware','Bifold Knob'+(l.handle_type==='BiFold Knob'?'':' ('+l.handle_type+')'),fin,0,n,{wait:'Bifold kit and knob count waiting on Andrew.'});
-    if(t===9||t===10) add('Pivot Hardware','Pivot Set','',0,n,{wait:'Waiting on Andrew.'});
-    if(t===5) add('Barn Hardware','Barn Track Kit','',0,n,{wait:'Waiting on Andrew.'});
+    // Andrew 23 Dec: our counting rules win over the Access numbers
+    if(t===7) add('Mag Catches','Mag Catch','',2,n,{note:'2 per dummy door set'});
+    if(t===9||t===10){ const k=t===9?1:2; add('Mag Catches','Mag Catch','',k,n,{note:k===1?'1 per single pivot':'2 per double pivot'});
+      add('Tracks','Premium Bifold Track','',k,n,{note:k===1?'1 per single pivot':'2 per double pivot'}); }
+    if(t===5) add('Tracks','Barn Door Track','',q,n,{note:q>1?'2 per double barn':'1 per single barn'});
+    if(t===3||t===11){ add('Tracks',t===11?'Premium Bifold Track':'Bifold Track','',q,n,{note:q>1?'2 per double bifold':'1 per single bifold'});
+      add('Bifold Hardware','Bifold Knob','',0,n,{wait:'Knob count waiting on Andrew.'}); }
     if(t===4){ const w=+l.open_w; const tr=tracksFor(w);
-      for(const x of tr) add('Tracks',`Bypass Track ${x}"`,'',1,n,{note:`Opening ${frac(w)}". Access Track Length ${frac(s.DoorTrackLength)}, Track Number ${s.DoorTrackNumber}`});
+      for(const x of tr) add('Tracks',`Bypass Track ${x}"`,'',1,n,{note:`Opening ${frac(w)}", shortest track that covers it`});
       const extra=Math.max(0,(q-2)-(tr.length-1)*2);
-      add('Rollers','Extra Roller Set','',extra,n,{note:`Two sets come with each track. Access Roller Sets says ${s.DoorRollerSetNumber}`,zero:extra===0});
-      add('Floor Guides','Floor Guide','',2,n,{note:`2 per system. Access Floor Guides says ${s.DoorFloorGuideNumber}`});
+      add('Rollers','Extra Roller Set','',extra,n,{zero:extra===0});
+      add('Floor Guides','Floor Guide','',2,n,{note:'2 per bypass system'});
       const pulls=q<=3?4:2*q; const sq=l.handle_type==='Finger Pull Square';
       if(sq){ add('Finger Pulls','Finger Pull Square (Front)',fin,pulls/2,n); add('Finger Pulls','Finger Pull Round (Back)',fin,pulls/2,n,{unit:'Pairs'}); }
-      else add('Finger Pulls','Finger Pull Round',fin,pulls,n,{unit:'Ordered In Pairs',note:`Access Finger Pulls says ${s.DoorFingerPullNumber}`});
+      else add('Finger Pulls','Finger Pull Round',fin,pulls,n,{unit:'Ordered In Pairs'});
     }
   }
   const order=['Handles','Hinges','Mag Catches','Flush Bolts','Tracks','Rollers','Floor Guides','Finger Pulls','Bifold Hardware','Pivot Hardware','Barn Hardware'];
@@ -210,7 +213,7 @@ function orderPage(o){
         <tr class="band"><td colspan="2">From The Quotation Utility Job (Not On This Mockup Yet)</td></tr>
         <tr><td colspan="2" class="note">Tear Out, Floor Gap, Install Photos, Final Measure Notes, Signed Contract. These live on the Quotation Utility job and the dealer portal order, not in Access; the build would show them here.</td></tr>
       </table>
-      <div class="ask" style="margin-top:10px"><b>Waiting On Andrew:</b> mag catches per dummy door, and what hardware goes with bifold, pivot and barn doors. Those lines stay yellow until he says.</div>
+      <div class="ask" style="margin-top:10px"><b>Waiting On Andrew:</b> how many bifold knobs per bifold. That line stays yellow until he says. Counting rules here win over the numbers typed in Access (Andrew 23 Dec).</div>
     </div>
   </div>`;
 }
@@ -250,7 +253,7 @@ function pickPage(o, wrong){
     </div>
   </div>
   <div class="card scanbar"><div id="scanbox">▍ Scan Box Listening</div>${toast}</div>
-  <div class="card prog"><span class="big">${got} of ${need} Picked</span><div class="bar"><i style="width:${pct}%"></i></div><span class="note">${hw.filter(i=>i.wait).length} lines waiting on Andrew</span></div>
+  <div class="card prog"><span class="big">${got} of ${need} Picked</span><div class="bar"><i style="width:${pct}%"></i></div><span class="note">${(k=>k+(k===1?" line":" lines"))(hw.filter(i=>i.wait).length)} waiting on Andrew</span></div>
   <div class="card" style="padding:0;overflow:hidden"><table class="pick">${body}</table></div>
   <div class="card foot"><div class="hint">Every scan counts one. A box that holds more than one (hinges come 2 to a box) counts its whole box. A code we have never seen asks for Teach This Code. A short item emails Ashley and shows SHORT on the order and the installer's loading list.</div>
     <button class="grey">Teach This Code</button><button class="green" style="opacity:.45">Hardware Picked (All Scanned)</button></div>`;
