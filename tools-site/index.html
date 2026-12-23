@@ -850,6 +850,9 @@ function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech
    administrator) decide the change orders that come in from the final
    measure: Approve No Price Change, Approve and Send to Sign, or Decline,
    on the job in the Quotation Utility (profiles.change_order). */
+/* Install Manager tick (Andrew 23 Dec): opens the Manager View in the
+   installer app (profiles.install_manager). Administrators always can. */
+function hasImCol(){ return PEOPLE.rows.some(function(u){ return 'install_manager' in u; }); }
 function hasCoCol(){ return PEOPLE.rows.some(function(u){ return 'change_order' in u; }); }
 /* Tools 3.82, Andrew 22 Dec: Employees, Dealers and Suppliers. A supplier
    login carries its supplier company's name (profiles.supplier_name, from
@@ -1071,7 +1074,7 @@ function drawPeople(loading, err){
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
   var tech = hasTechCol(), coCol = hasCoCol(), supCol = hasSupCol();
-  var nCols = 4 + (tech ? 1 : 0) + (coCol ? 1 : 0) + (PEOPLE.verify !== null ? 1 : 0) + (PEOPLE.seen ? 1 : 0);
+  var nCols = 4 + (tech ? 1 : 0) + (coCol ? 1 : 0) + (hasImCol() ? 1 : 0) + (PEOPLE.verify !== null ? 1 : 0) + (PEOPLE.seen ? 1 : 0);
   h += '<div class="find"><input id="ppl-q" type="search" autocomplete="off" spellcheck="false" ' +
     'placeholder="Search name, email or company" value="' + esc(PEOPLE.q || '') + '">' +
     '<span class="sub">Tap Employees, Dealers or Suppliers to open or close the group.</span></div>';
@@ -1080,6 +1083,7 @@ function drawPeople(loading, err){
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
     (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
     (coCol ? '<th title="Decides the change orders that come in from the final measure">Change Orders</th>' : '') +
+    (hasImCol() ? '<th title="Opens the Manager View in the installer app: see what any truck sees">Install Manager</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
     (PEOPLE.seen ? '<th title="When they last signed in, and whether they have chosen a password">Last sign in</th>' : '') +
     '<th></th></tr></thead><tbody>';
@@ -1152,6 +1156,9 @@ function personRow(u, g, co, tech, coCol, supCol){
       (coCol ? '<td class="tick" data-l="Change Orders"><label><input type="checkbox" data-cotick="' + esc(u.id) + '"' +
         (u.change_order || u.role === 'admin' ? ' checked' : '') + (u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
         '><span class="lbl"> Change Order Group</span></label></td>' : '') +
+      (hasImCol() ? '<td class="tick" data-l="Install Manager"><label><input type="checkbox" data-imtick="' + esc(u.id) + '"' +
+        (u.install_manager || u.role === 'admin' ? ' checked' : '') + (u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
+        '><span class="lbl"> Install Manager</span></label></td>' : '') +
       '<td data-l="Dealer access"><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
@@ -1440,11 +1447,12 @@ document.addEventListener('change', function(e){
     if(PEOPLE.noEmail){ $('nu-dealerrole').value = ''; }
     return;
   }
-  var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick;
+  var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick || d.imtick;
   if(!id) return;
   var u = rowOf(id), change;
   if(d.mtech !== undefined) change = {measure_tech: !!t.checked};
   if(d.cotick !== undefined) change = {change_order: !!t.checked};
+  if(d.imtick !== undefined) change = {install_manager: !!t.checked};
 
   if(d.team !== undefined) change = {role: t.value || null};
   if(d.dealerrole !== undefined){
@@ -1551,7 +1559,9 @@ GIDCAuth.whoami().then(function(me){
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
 <!-- Tools 3.119, Andrew 23 Dec: installer bifold layout puts the knob on the lead door, hinge side, 36" up, centred on the stile (pattern) or 2" in (flat). -->
 <!-- Tools 3.120, Andrew 23 Dec: installer bypass steps in his order, stud finder note, valance on every GIDC bypass, 4 door A/D back B/C front with stopper, oversize valance build down section, square pulls, one floor guide per overlap. -->
-<div class="gidc-build">Tools 3.122.1 · 23 Dec 2026</div>
+<!-- Tools 3.124, Andrew 23 Dec: installer Manager View (pick a day and truck, the team on it by name, what each sees and ticked, who and when), View Only and Practice (server refuses every write), Install Manager tick on People. -->
+<div class="gidc-build">Tools 3.124 · 23 Dec 2026</div>
+<!-- Tools 3.123, Andrew 23 Dec: installer swing layouts (single, double dummy, double AST) with his steps, every drawing to true proportions, AST inactive handle on the pick list. -->
 <!-- Tools 3.122.1, Andrew 23 Dec: sign in boxes on every tool page when signed out (shop TV has no cursor), arrow keys and Enter move through sign in. -->
 <!-- Tools 3.122, Andrew 23 Dec: Shop TV Board Only login role, opens only the Production Board and lands there after sign in. -->
 <!-- Tools 3.121, Andrew 23 Dec: installer bifold layout shows the top mini valance and a section drawing when the order has the mini valance tick. -->

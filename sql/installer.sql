@@ -72,6 +72,66 @@ revoke all on function public.can_see_install_office() from public, anon;
 grant execute on function public.can_use_installer() to authenticated;
 grant execute on function public.can_see_install_office() to authenticated;
 
+-- Andrew 23 Dec: a manager view. can_manage_installs() = admins, or anyone
+-- with the Install Manager tick (profiles.install_manager, set by an admin).
+alter table public.profiles add column if not exists install_manager boolean not null default false;
+create or replace function public.can_manage_installs()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+                  where p.id = auth.uid() and coalesce(p.active, true)
+                    and (p.role = 'admin' or (p.install_manager and p.role in ('admin','user','installer'))));
+$$;
+revoke all on function public.can_manage_installs() from public, anon;
+grant execute on function public.can_manage_installs() to authenticated;
+
+-- only an administrator ticks or unticks it (the SQL editor has no auth.uid() and may)
+create or replace function public.profiles_install_manager_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if ((tg_op = 'INSERT' and new.install_manager)
+      or (tg_op = 'UPDATE' and new.install_manager is distinct from old.install_manager))
+     and auth.uid() is not null and not public.is_admin() then
+    raise exception 'Only an administrator can change Install Manager';
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_install_manager_guard_trg on public.profiles;
+create trigger profiles_install_manager_guard_trg
+  before insert or update on public.profiles
+  for each row execute function public.profiles_install_manager_guard();
+
+-- The People screen reads portal_users: the tick is added to the view as it
+-- stands now (whatever columns and options the other files gave it). The
+-- other files that rebuild the view keep the column when it is there.
+do $$
+declare def text; opts text[];
+begin
+  select c.reloptions, pg_get_viewdef(c.oid) into opts, def from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relname = 'portal_users' and c.relkind = 'v';
+  if def is null or def ~ 'install_manager' then return; end if;
+  def := regexp_replace(rtrim(def, E'; \n'), E'\\s+FROM\\s', E',\n    p.install_manager\n   FROM ', '');
+  execute 'drop view public.portal_users';
+  execute format('create view public.portal_users %s as %s',
+                 case when opts is null then '' else 'with (' || array_to_string(opts, ', ') || ')' end, def);
+  execute 'grant select on public.portal_users to authenticated';
+end $$;
+
+-- While a manager is Viewing As a truck, or Practising, the server refuses
+-- every write from that login (here and in the installer edge function):
+-- nothing is saved, nothing is emailed, nothing goes to CompanyCam.
+create table if not exists public.install_modes (
+  user_id uuid primary key,
+  mode    text not null check (mode in ('view', 'practice')),
+  since   timestamptz not null default now()
+);
+alter table public.install_modes enable row level security;
+create or replace function public.install_in_mode()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.install_modes where user_id = auth.uid());
+$$;
+revoke all on function public.install_in_mode() from public, anon;
+grant execute on function public.install_in_mode() to authenticated;
+
 -- ---------- 2. tables -------------------------------------------------
 create table if not exists public.install_jobs (
   appt_id         integer primary key,       -- Access Appointments.ApptID
@@ -143,6 +203,10 @@ create table if not exists public.install_days (
 -- installs they were invited to, whatever calendar those are booked in.
 alter table public.install_days add column if not exists switched_from text;
 alter table public.install_days add column if not exists switched_at timestamptz;
+-- the steps ticked on each job (the app kept them on the phone only), so the
+-- manager view can show what has been checked off and when
+alter table public.install_days add column if not exists progress jsonb not null default '{}'::jsonb;
+alter table public.install_days add column if not exists progress_at timestamptz;
 
 create table if not exists public.install_loads (
   id          bigserial primary key,
@@ -299,27 +363,33 @@ end $$;
 
 -- The truck for today: the one they already confirmed, else the truck
 -- with the most installs they are invited to (ties: earliest start).
-create or replace function public.installer_suggest_truck(p_day date)
+create or replace function public.installer_suggest_truck_for(p_day date, p_uid uuid)
 returns text language sql stable security definer set search_path = public as $$
   select coalesce(
-    (select d.truck from install_days d where d.day = p_day and d.installer = auth.uid()),
+    (select d.truck from install_days d where d.day = p_day and d.installer = p_uid),
     (select j.truck from install_jobs j, profiles p
-      where p.id = auth.uid() and j.day = p_day and install_invited(j.team, p.name)
+      where p.id = p_uid and j.day = p_day and install_invited(j.team, p.name)
       group by j.truck order by count(*) desc, min(j.starts_at), j.truck limit 1));
+$$;
+revoke all on function public.installer_suggest_truck_for(date, uuid) from public, anon, authenticated;
+create or replace function public.installer_suggest_truck(p_day date)
+returns text language sql stable security definer set search_path = public as $$
+  select public.installer_suggest_truck_for(p_day, auth.uid());
 $$;
 revoke all on function public.install_invited(text, text) from public, anon;
 revoke all on function public.installer_suggest_truck(date) from public, anon;
 grant execute on function public.installer_suggest_truck(date) to authenticated;
 
-create or replace function public.installer_day(p_day date, p_truck text default null)
+-- One person's day, as their app sees it. Not callable from outside: the
+-- app calls installer_day (themselves), a manager install_truck_view.
+create or replace function public.installer_day_for(p_day date, p_truck text, p_uid uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t text; me record; r jsonb; ids integer[]; invited boolean;
 begin
-  if not can_use_installer() then raise exception 'not allowed'; end if;
   -- t = the truck they drive today: asked for, else confirmed, else the
   -- calendar their invited installs are in
-  t := coalesce(nullif(p_truck, ''), installer_suggest_truck(p_day));
-  select id, name into me from profiles where id = auth.uid();
+  t := coalesce(nullif(p_truck, ''), installer_suggest_truck_for(p_day, p_uid));
+  select id, name into me from profiles where id = p_uid;
   -- the jobs: every install today they are invited to, on any truck's
   -- calendar (Andrew 23 Dec), whatever truck they drive.
   select array_agg(j.appt_id) into ids from install_jobs j where j.day = p_day and install_invited(j.team, me.name);
@@ -336,7 +406,7 @@ begin
                  'invited', (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck
                                and install_invited(j.team, me.name))) order by sort), '[]')
                  from install_trucks k),
-    'myday', (select to_jsonb(d) from install_days d where d.day = p_day and d.installer = auth.uid()),
+    'myday', (select to_jsonb(d) from install_days d where d.day = p_day and d.installer = p_uid),
     'jobs', (select coalesce(jsonb_agg(to_jsonb(j) - 'pulled_at' order by j.starts_at, j.appt_id), '[]')
                from install_jobs j where j.appt_id = any(ids)),
     'loads', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'appt_id', l.appt_id, 'item', l.item,
@@ -345,10 +415,11 @@ begin
     'events', (select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'appt_id', e.appt_id, 'kind', e.kind,
                  'detail', e.detail, 'at', e.at, 'who', e.who_name) order by e.at), '[]')
                  from install_events e where e.appt_id = any(ids)),
-    'photos', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', p.appt_id, 'door_no', p.door_no, 'side', p.side)), '[]')
+    'photos', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', p.appt_id, 'door_no', p.door_no, 'side', p.side,
+                 'at', p.at, 'who', (select name from profiles where id = p.who))), '[]')
                  from install_photos p where p.appt_id = any(ids)),
     'signoffs', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', s.appt_id, 'signed_at', s.signed_at,
-                 'paid_in_full', s.paid_in_full, 'needs_attention', s.needs_attention)), '[]')
+                 'paid_in_full', s.paid_in_full, 'needs_attention', s.needs_attention, 'who', s.who_name, 'signed_name', s.signed_name)), '[]')
                  from install_signoffs s where s.appt_id = any(ids)),
     'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample)
                    from install_trucks where truck = t),
@@ -359,8 +430,69 @@ begin
   ) into r;
   return r;
 end $$;
+revoke all on function public.installer_day_for(date, text, uuid) from public, anon, authenticated;
+
+create or replace function public.installer_day(p_day date, p_truck text default null)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not can_use_installer() then raise exception 'not allowed'; end if;
+  return installer_day_for(p_day, p_truck, auth.uid()) || jsonb_build_object('mode', (select mode from install_modes where user_id = auth.uid()), 'manager', can_manage_installs());
+end $$;
 revoke all on function public.installer_day(date, text) from public, anon;
 grant execute on function public.installer_day(date, text) to authenticated;
+
+-- The steps ticked on the jobs, sent as they are ticked.
+create or replace function public.install_progress_save(p_day date, p_done jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not can_use_installer() then raise exception 'not allowed'; end if;
+  if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
+  if jsonb_typeof(coalesce(p_done, 'null'::jsonb)) <> 'object' or length(p_done::text) > 60000 then raise exception 'bad progress'; end if;
+  update install_days set progress = p_done, progress_at = now(), updated_at = now()
+   where day = p_day and installer = auth.uid();
+end $$;
+revoke all on function public.install_progress_save(date, jsonb) from public, anon;
+grant execute on function public.install_progress_save(date, jsonb) to authenticated;
+
+-- A manager turns View As or Practice on (p_mode 'view' or 'practice') or
+-- off (null). Only managers may turn one on; anyone may turn theirs off.
+create or replace function public.install_mode_set(p_mode text)
+returns text language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(p_mode, '') = '' then delete from install_modes where user_id = auth.uid(); return null; end if;
+  if not can_manage_installs() then raise exception 'managers only'; end if;
+  if p_mode not in ('view', 'practice') then raise exception 'no such mode'; end if;
+  insert into install_modes (user_id, mode) values (auth.uid(), p_mode)
+  on conflict (user_id) do update set mode = excluded.mode, since = now();
+  return p_mode;
+end $$;
+revoke all on function public.install_mode_set(text) from public, anon;
+grant execute on function public.install_mode_set(text) to authenticated;
+
+-- The manager view (Andrew 23 Dec): pick a truck and a day, see the team on
+-- it by name and what each one's app shows, with what they have ticked.
+-- Team = everyone invited to an install in that truck's calendar that day,
+-- plus anyone driving that truck today. Read only.
+create or replace function public.install_truck_view(p_day date, p_truck text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not can_manage_installs() then raise exception 'managers only'; end if;
+  return jsonb_build_object('day', p_day, 'truck', p_truck,
+    'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'unit', titan_unit) order by sort), '[]') from install_trucks),
+    'calendar', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', j.appt_id, 'client', j.client, 'starts_at', j.starts_at, 'team', j.team) order by j.starts_at), '[]')
+                   from install_jobs j where j.day = p_day and j.truck = p_truck),
+    'team', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name,
+               'scheduled', (select string_agg(distinct j.truck, ', ') from install_jobs j where j.day = p_day and install_invited(j.team, p.name)),
+               'driving', d.truck, 'switched_from', d.switched_from, 'switched_at', d.switched_at,
+               'confirmed_at', d.confirmed_at, 'progress_at', d.progress_at,
+               'app', installer_day_for(p_day, null, p.id) || jsonb_build_object('progress', coalesce(d.progress, '{}'::jsonb)))
+             order by p.name), '[]')
+             from profiles p left join install_days d on d.day = p_day and d.installer = p.id
+             where coalesce(p.active, true) and p.role in ('admin','user','installer')
+               and (d.truck = p_truck or exists (select 1 from install_jobs j where j.day = p_day and j.truck = p_truck and install_invited(j.team, p.name)))));
+end $$;
+revoke all on function public.install_truck_view(date, text) from public, anon;
+grant execute on function public.install_truck_view(date, text) to authenticated;
 
 -- Pick or change the truck (Andrew 23 Dec: "an option to change/confirm
 -- which truck they're using"), and, with p_confirm, the morning checklist.
@@ -372,6 +504,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare nm text; r install_days;
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
+  if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   if not exists (select 1 from install_trucks where truck = p_truck) then raise exception 'no such truck'; end if;
   if p_day < current_date - 1 or p_day > current_date + 1 then raise exception 'only today'; end if;
   select name into nm from profiles where id = auth.uid();
@@ -402,6 +535,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare j install_jobs; nm text; r install_loads;
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
+  if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   select * into j from install_jobs where appt_id = p_appt;
   if not found then raise exception 'no such job'; end if;
   if coalesce(p_item, '') = '' or p_qty is null or p_qty < 1 or p_qty > 500 then raise exception 'bad scan'; end if;
@@ -418,6 +552,7 @@ create or replace function public.install_load_undo(p_id bigint)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
+  if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   delete from install_loads where id = p_id and day >= current_date - 1;
 end $$;
 revoke all on function public.install_load_undo(bigint) from public, anon;
@@ -430,6 +565,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare j install_jobs; nm text; r install_events;
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
+  if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   if p_kind not in ('arrived','started','note','leaving_short') then raise exception 'not from here'; end if;
   select * into j from install_jobs where appt_id = p_appt;
   if not found then raise exception 'no such job'; end if;

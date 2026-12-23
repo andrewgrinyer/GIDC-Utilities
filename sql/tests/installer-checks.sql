@@ -114,3 +114,37 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
 select jsonb_array_length(r->'jobs') as jobs, r->>'by_invite' as by_invite, r->>'day_jobs' as day_jobs from installer_day(current_date, 'GMC 2') r;
 reset role;
+
+\echo -- MANAGER VIEW (Andrew 23 Dec)
+\echo -- installer cannot use the manager view or turn a mode on (want 2 errors)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select install_truck_view(current_date, 'GMC 2');
+select install_mode_set('view');
+\echo -- Sam saves progress (want t)
+select install_progress_save(current_date, '{"3:arrive":true}'::jsonb);
+reset role;
+select (progress->>'3:arrive')::boolean as saved from install_days where day = current_date and installer = md5('sam')::uuid;
+set role authenticated;
+\echo -- admin views Ford: team Sam (driving Muffin, scheduled Ford), his job 3 and progress
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select x->>'name' as name, x->>'scheduled' as scheduled, x->>'driving' as driving,
+       (select string_agg(j->>'appt_id', ',') from jsonb_array_elements(x->'app'->'jobs') j) as jobs, x->'app'->'progress' as progress
+  from jsonb_array_elements((install_truck_view(current_date, 'Ford'))->'team') x;
+\echo -- admin views Muffin: Sam shows (driving it)
+select x->>'name' as name from jsonb_array_elements((install_truck_view(current_date, 'Muffin'))->'team') x;
+\echo -- admin turns View on: every write refused (want 4 errors), mode shows in installer_day
+select install_mode_set('view');
+select installer_set_day(current_date, 'GMC 1');
+select install_event(1, 'note', '{}'::jsonb);
+select install_load_scan(1, 'x', 1, null);
+select install_progress_save(current_date, '{}'::jsonb);
+select r->>'mode' as mode from installer_day(current_date) r;
+\echo -- off again: write works (want GMC 1)
+select install_mode_set(null);
+select (installer_set_day(current_date, 'GMC 1'))->>'truck' as truck;
+reset role;
+\echo -- not callable from outside: installer_day_for (want error)
+set role authenticated;
+select installer_day_for(current_date, null, md5('sam')::uuid);
+reset role;

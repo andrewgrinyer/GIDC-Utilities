@@ -159,6 +159,14 @@ Deno.serve(async (req) => {
     const myName = clean(prof.name || user.email, 80);
     const myEmail = String(user.email ?? "").trim().toLowerCase();
 
+    // Andrew 23 Dec: a manager Viewing As a truck, or Practising, sends nothing:
+    // no emails, no tracking links, no CompanyCam, nothing saved. Reads still work.
+    if (!["closet", "eta", "positions"].includes(action)) {
+      const md = await call("their mode", `${url}/rest/v1/install_modes?select=mode&user_id=eq.${encodeURIComponent(user.id)}`, { headers: asService });
+      const mode = md.ok ? ((await md.json().catch(() => [])) as { mode: string }[])[0]?.mode : undefined;
+      if (mode) return json({ error: mode === "practice" ? "Practice: nothing was sent" : "View only: nothing was sent", mode }, 409);
+    }
+
     const rest = (what: string, path: string, init: RequestInit = {}) =>
       call(what, `${url}/rest/v1/${path}`, { ...init, headers: { ...sj, ...(init.headers ?? {}) } });
     const one = async <T>(what: string, path: string): Promise<T | undefined> => {
