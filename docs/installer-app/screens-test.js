@@ -61,6 +61,7 @@ async function routes(page) {
       loads: [{ truck: 'GMC 2', qty: 14 }], events: [{ id: 50, appt_id: 2, truck: 'GMC 2', kind: 'late', detail: { minutes: 25, note: 'Bypass track had to be shimmed' }, at: new Date().toISOString() }, { id: 51, truck: 'Ford', kind: 'checklist_problem', detail: { items: ['Lights And Signals Work'], note: 'Rear signal light out' }, who: 'Sam Sample', at: new Date().toISOString() }],
       photos: [], signoffs: [{ appt_id: 1, paid_in_full: true, signed_at: new Date().toISOString() }] });
     if (u.includes('/functions/v1/installer')) {
+      if (body.action === 'no_jobs') { state.nojobs = (state.nojobs || 0) + 1; return j({ ok: true }); }
       if (body.action === 'truck_change') { state.tc.push(body.from + '>' + body.to); return j({ ok: true, emailed: true }); }
       if (body.action === 'eta') return j({ ok: true, map: 'google', legs: body.legs.map((l, i) => ({ seconds: [38, 22, 31][i % 3] * 60, meters: 30000, traffic: true })) });
       if (body.action === 'positions') return j({ ok: true, titan: 'on', trucks: [{ truck: 'GMC 1', lat: 43.55, lng: -80.25 }, { truck: 'GMC 2', lat: 43.47, lng: -80.52, located_at: new Date().toISOString() }, { truck: 'Ford', lat: 43.36, lng: -80.31 }, { truck: 'Muffin', lat: null }] });
@@ -152,6 +153,13 @@ async function routes(page) {
   // running late: the clock pushed past Job 2's start
   await page.evaluate(() => { const real = Date.now; const t = new Date(); t.setHours(11, 52, 0, 0); const off = +t - real(); Date.now = () => real() + off; const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now()); } static now() { return R.now(); } }; });
   await page.evaluate(() => { const e = new Event('visibilitychange'); document.dispatchEvent(e); });
+  // a sign in on no invite list: no fallback schedule, office told
+  const nj = await ctx.newPage(); await routes(nj);
+  await nj.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 1'), me: 'New Person', jobs: [], by_invite: false, day_jobs: 3, calendar: null }) }));
+  await nj.goto('http://localhost:8781/installer/#today'); await nj.waitForSelector('.leave'); await nj.waitForTimeout(500);
+  await nj.screenshot({ path: `${OUT}/12c-no-installs-found.png` });
+  console.log('no jobs test:', (await nj.textContent('.leave')).includes('No Installs Found') ? 'PASS' : 'FAIL', 'office told:', state.nojobs || 0);
+  await nj.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });

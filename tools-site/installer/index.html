@@ -208,6 +208,11 @@ function save(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stri
 function load(truck){
   return rpc('installer_day', {p_day: S.day, p_truck: truck || S.truck || null}).then(function(d){
     S.data = d; S.truck = d.truck || null; save();
+    // invited to nothing while installs are booked: tell the office once a day
+    if(d.by_invite === false && d.day_jobs && !(d.jobs || []).length){
+      var k = 'gidc:installer:nojobs:' + S.day;
+      try { if(!localStorage.getItem(k)){ localStorage.setItem(k, '1'); fn({action: 'no_jobs', day: S.day, truck: S.truck || ''}).catch(function(){ localStorage.removeItem(k); }); } } catch(e) {}
+    }
     var ids = {};
     (d.jobs || []).forEach(function(j){ if(j.access_order_id) ids[j.access_order_id] = 1; });
     return Promise.all(Object.keys(ids).map(function(id){
@@ -399,7 +404,7 @@ function screenStart(){
       if(d && d.calendar && d.by_invite && d.calendar.split(', ').indexOf(S.truck) < 0)
         return 'Your installs are booked in the ' + esc(d.calendar) + ' calendar. You are driving the ' + esc(S.truck) + ', so tracking uses its GPS. Your jobs stay the same, and Sanchita has been told.';
       var why = inv.length > 1 ? 'You are invited to installs on ' + inv.map(function(t){ return t.truck; }).join(' and ') + ' today. Your jobs show from both. Pick the truck you are driving. '
-              : inv.length ? 'Picked from the installs you are invited to in Access. ' : 'You are not invited to any install today, so pick your truck. ';
+              : inv.length ? 'Picked from the installs you are invited to in Access. ' : (d && d.day_jobs ? 'No installs found for you today: call the office (they have been told). ' : 'No installs today. ');
       return why + 'Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.'; })() + '</div>' +
     '<div class="prog"><i style="width:' + Math.round(100 * st.done / st.total) + '%"></i></div>';
   if(isFull()){
@@ -459,7 +464,10 @@ function screenToday(){
   var pending = js.filter(function(j){ return !isDone(j); });
   var head = '';
   if(!js.length){
-    head = '<div class="leave ink"><div class="k">' + esc(S.truck || '') + '</div><div class="v" style="font-size:26px">No Jobs Today</div><div class="s">Nothing is booked on this truck\u2019s calendar for today.</div></div>';
+    var d0 = S.data || {};
+    head = (d0.by_invite === false && d0.day_jobs)
+      ? '<div class="leave"><div class="k">' + esc(d0.me || '') + '</div><div class="v" style="font-size:24px">No Installs Found For You Today</div><div class="s">Call the office. You are not on the invite list of any install today, or your name is spelled differently in Access. The office has been told.</div></div>'
+      : '<div class="leave ink"><div class="k">' + esc(S.truck || '') + '</div><div class="v" style="font-size:26px">No Jobs Today</div><div class="s">Nothing is booked for you today.</div></div>';
   } else if(!pending.length){
     var sd = drive('home');
     head = '<div class="leave green"><div class="k">All Done</div><div class="v" style="font-size:28px">Every Job Signed Off</div><div class="s">Thank you. Head back to the shop.</div></div>';

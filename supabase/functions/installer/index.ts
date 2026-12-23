@@ -309,6 +309,21 @@ Deno.serve(async (req) => {
       return json({ ok: true, emailed: sent });
     }
 
+    // ---------------- invited to nothing (coordinator + Andrew 23 Dec) ----------------
+    // The app never falls back to a truck's calendar. A sign in that is on
+    // no invite list today sees "call the office", and the office is told
+    // so the name gets fixed in Access or on the People screen.
+    if (action === "no_jobs") {
+      const day = clean(body.day, 10);
+      const sent = await mail(office, `Installer App: No Installs Found For ${myName}`, page(`No Installs Found For ${myName}`,
+        `<p style="font-size:15px;line-height:1.5"><b>${esc(myName)}</b> opened the installer app on ${esc(day)} and is not on the invite list of any install that day.</p>` +
+        `<p style="font-size:15px;line-height:1.5">Check the appointment invites in Access. The app matches the whole name from the People screen, or the first name when nobody else shares it.</p>`));
+      await rest("log the event", "install_events", { method: "POST", body: JSON.stringify({
+        appt_id: null, day: /^\d{4}-\d\d-\d\d$/.test(day) ? day : new Date().toISOString().slice(0, 10), truck: clean(body.truck, 20) || null,
+        kind: "no_jobs", detail: {}, who: user.id, who_name: myName, emailed_at: sent ? new Date().toISOString() : null }) });
+      return json({ ok: true, emailed: sent });
+    }
+
     let j = await jobOf(body.appt);
     if (!j && action !== "problem") return json({ error: "That job is not on the schedule" }, 404);
     // the truck they are really driving today, not the calendar it is booked in

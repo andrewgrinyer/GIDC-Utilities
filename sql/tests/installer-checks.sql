@@ -67,6 +67,7 @@ reset role;
 select truck, titan_unit from install_trucks order by sort;
 
 -- invited matching (Andrew 23 Dec: the truck follows who was invited); want t f f t t
+-- then: two Mikes in People = first name alone no longer enough (want f), whole name still (want t), Mike twice in a list (want f)
 select install_invited('Mike, Dan', 'Dan Sample') as dan,
        install_invited('Mike, Daniel', 'Dan Sample') as not_daniel,
        install_invited('Jordan', 'Dan Sample') as not_jordan,
@@ -100,4 +101,16 @@ select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',') from jsonb
 \echo -- office sees who switched
 select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
 select x->>'installer' as who, x->>'truck' as driving, x->>'switched_from' as from_truck, x->'jobs' as jobs from jsonb_array_elements((install_office(current_date))->'days') x order by 1;
+reset role;
+reset role;
+insert into auth.users(id,email) values (md5('mike2')::uuid,'m2@x.ca') on conflict do nothing;
+insert into profiles(id) values (md5('mike2')::uuid) on conflict do nothing;
+update profiles set name='Mike Other', role='installer' where id=md5('mike2')::uuid;
+select install_invited('Mike, Dan', 'Mike Sample') as two_mikes_first_only,
+       install_invited('Mike Sample, Dan', 'Mike Sample') as two_mikes_whole,
+       install_invited('Mike, Mike', 'Zed Sample') as twice;
+\echo -- Mike now invited to nothing by first name: no jobs, no fallback (want 0, by_invite false)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select jsonb_array_length(r->'jobs') as jobs, r->>'by_invite' as by_invite, r->>'day_jobs' as day_jobs from installer_day(current_date, 'GMC 2') r;
 reset role;

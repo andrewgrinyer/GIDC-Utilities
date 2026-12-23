@@ -166,7 +166,7 @@ create table if not exists public.install_events (
 );
 alter table public.install_events drop constraint if exists install_events_kind_ok;
 alter table public.install_events add constraint install_events_kind_ok check (kind in
-  ('on_way','arrived','started','done','late','checklist_problem','leaving_short','note','truck_change'));
+  ('on_way','arrived','started','done','late','checklist_problem','leaving_short','note','truck_change','no_jobs'));
 create index if not exists install_events_day on public.install_events (day, truck);
 
 create table if not exists public.install_photos (
@@ -272,14 +272,22 @@ exception when undefined_object then null; end $$;
 -- Andrew 23 Dec: "which truck displays on each installer app needs to pull
 -- from who was invited to that install". The people invited to an
 -- appointment in Access are its ApptTeamMembers. A sign in is invited when
--- its whole profile name is in that list, or its first name is there as a
--- whole word (so "Dan" never matches "Daniel" or "Jordan").
+-- its whole profile name is in that list. Its first name alone counts only
+-- when it is a whole word there ("Dan" never matches "Daniel"), appears
+-- once in that list, and nobody else in People has the same first name.
 create or replace function public.install_invited(p_team text, p_name text)
-returns boolean language sql immutable set search_path = public as $$
-  select coalesce(trim(p_name), '') <> '' and coalesce(p_team, '') <> '' and (
-    position(lower(trim(p_name)) in lower(p_team)) > 0
-    or lower(p_team) ~ ('(^|[^a-z])' || regexp_replace(lower(split_part(trim(p_name), ' ', 1)), '[^a-z]', '', 'g') || '($|[^a-z])'));
-$$;
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare nm text := lower(trim(coalesce(p_name, ''))); fn text; team text := lower(coalesce(p_team, ''));
+begin
+  if nm = '' or team = '' then return false; end if;
+  if position(nm in team) > 0 then return true; end if;
+  fn := regexp_replace(split_part(nm, ' ', 1), '[^a-z]', '', 'g');
+  if length(fn) < 2 then return false; end if;
+  if (select count(*) from regexp_matches(team, '(^|[^a-z])' || fn || '($|[^a-z])', 'g')) <> 1 then return false; end if;
+  return not exists (select 1 from profiles p
+                      where lower(trim(coalesce(p.name, ''))) <> nm
+                        and regexp_replace(split_part(lower(trim(coalesce(p.name, ''))), ' ', 1), '[^a-z]', '', 'g') = fn);
+end $$;
 
 -- The truck for today: the one they already confirmed, else the truck
 -- with the most installs they are invited to (ties: earliest start).
@@ -305,17 +313,15 @@ begin
   t := coalesce(nullif(p_truck, ''), installer_suggest_truck(p_day));
   select id, name into me from profiles where id = auth.uid();
   -- the jobs: every install today they are invited to, on any truck's
-  -- calendar (Andrew 23 Dec). Only when they are invited to none, the
-  -- calendar of the truck they picked, so a name Access spells
-  -- differently still sees a day.
+  -- calendar (Andrew 23 Dec), whatever truck they drive.
   select array_agg(j.appt_id) into ids from install_jobs j where j.day = p_day and install_invited(j.team, me.name);
+  -- No fallback (Andrew: the app must never show a different schedule).
+  -- Invited to nothing: no jobs, the app says call the office and tells them.
   invited := ids is not null;
-  if not invited then
-    select array_agg(j.appt_id) into ids from install_jobs j where j.day = p_day and j.truck = t;
-  end if;
   ids := coalesce(ids, '{}');
   select jsonb_build_object(
     'day', p_day, 'truck', t, 'me', me.name, 'by_invite', invited,
+    'day_jobs', (select count(*) from install_jobs j where j.day = p_day),
     'calendar', (select string_agg(distinct j.truck, ', ') from install_jobs j where j.appt_id = any(ids)),
     'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'jobs',
                  (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck),
