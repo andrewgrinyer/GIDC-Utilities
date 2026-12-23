@@ -411,6 +411,20 @@ const APPS = [
     badge: 'sup_gdl_waiting_count'
   },
   {
+    /* Tools 3.113, Andrew 23 Dec: Order Details. One page per order with
+       every door, the hardware and the install details, laid out like the
+       Access door order screen, and Pick Hardware: the order's hardware as
+       a checklist ticked off by scanning each box. Reads the cut schedule
+       (cut_orders). can_see_order_detail() / can_pick_hardware() in
+       sql/order-page.sql. Installers may look, not pick. */
+    name: 'Order Details',
+    group: 'Project Management',
+    desc: 'Every door, the hardware and the install details of an order on one page, and Pick Hardware: scan each box as it is picked.',
+    url:  './orders/',
+    icon: 'list',
+    who:  ['admin', 'user', 'manufacturing', 'installer']
+  },
+  {
     /* Tools 3.94, Andrew 22 Dec: Hardware Scan Test. Scan a Schlage box with
        a hand scanner or the phone camera and see what was read and which
        handle it is. A test only: no stock, orders or Access. Taught codes in
@@ -423,7 +437,7 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
-    /* Tools 3.113, Andrew 22 and 23 Dec: the installer app. The day's jobs
+    /* Tools 3.115, Andrew 22 and 23 Dec: the installer app. The day's jobs
        from the confirmed truck's calendar, Leave By with traffic, morning
        checklist, loading scans, layouts, door photos, sign off, live
        tracking email. can_use_installer() in the database. */
@@ -435,7 +449,7 @@ const APPS = [
     who:  ['admin', 'user', 'installer']
   },
   {
-    /* Tools 3.113: the office side. Every truck on the Titan map, late
+    /* Tools 3.115: the office side. Every truck on the Titan map, late
        alerts, checklist problems. can_see_install_office(). */
     name: 'Installs Today',
     group: 'Installation',
@@ -1511,10 +1525,12 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.108, Andrew 22 Dec: Supplier Door Orders list uses the whole screen, the whole page scrolls, headings stay in view (no small box). -->
 <!-- Tools 3.109, Andrew 22 Dec: Concept SGA GDL Orders shows what was ordered per door (type, style, panels, sizes, frame, insert, extras, note); whole page scrolls. -->
 <!-- Tools 3.110, Andrew 23 Dec: copyright line "© 2026 Andrew Grinyer. All Rights Reserved." on every page (tool top bar, foot of this page). -->
-<!-- Tools 3.113, Andrew 23 Dec: Installer app (truck calendar jobs, Leave By, checklist, loading scans, layouts, photos, sign off, tracking email) and Installs Today office view. -->
+<!-- Tools 3.113, Andrew 23 Dec: Order Details page + Pick Hardware (orders/, sql/order-page.sql, fn hw-code-lookup). -->
+<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware. -->
+<!-- Tools 3.115, Andrew 22 and 23 Dec: Installer app (truck calendar jobs, Leave By, Ford Schedule 1 inspection, short truck check, toolbox meeting, loading scans, layouts, photos, sign off with photo permission, tracking email) and Installs Today office view. -->
 <!-- Tools 3.112, Andrew 23 Dec: bifold track stickers from Cutting (2AB, 2CD; barcode line id + T1/T2), tracks last on the Packing screen. -->
 <!-- Tools 3.111, Andrew 23 Dec: confidential line beside the copyright (tool top bar, foot of this page) and an agree line on the sign in box. -->
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
-<div class="gidc-build">Tools 3.113 · 23 Dec 2026</div>
+<div class="gidc-build">Tools 3.115 · 23 Dec 2026</div>
 </body>
 </html>

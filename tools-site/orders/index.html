@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Order Details</title>
+
+<!-- gidc-guard
+     who: admin, user, manufacturing and installer may open an order;
+     picking (scans, ticks, teaching codes) is admin, user and manufacturing
+     only. The database holds both: can_see_order_detail() and
+     can_pick_hardware() in sql/order-page.sql.
+     Tools 3.113, Andrew 22 and 23 Dec 2026: "an order summary/detail page.
+     All doors, hardware and install details ... an option to open the pick
+     hardware and it will list everything the order needs ... with their
+     colour ... a checklist ... scanned as picked with a bar code reader.
+     It will somewhat mirror what the door order page in Access looks like."
+     Reads Access only through what the cutting sync already sends
+     (cut_orders). Nothing here writes to Access. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing', 'installer']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="/hwscan/scan-core.js"></script>
+<script src="/hwscan/zxing-library-0.21.3.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
+.top{background:#14181f;color:#fff;display:flex;align-items:center;padding:8px 14px;gap:12px;position:sticky;top:0;z-index:5}
+.top img{height:28px;background:#fff;border-radius:4px;padding:2px 6px}
+.top .t{font-weight:700;font-size:19px}
+.top .sp{flex:1}
+.top input{width:min(420px,46vw);font-size:16px;padding:8px 12px;border-radius:9px;border:0}
+.wrap{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card{background:#fff;border-radius:12px;padding:12px 14px}
+.hd{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center}
+.hd .no{font-size:30px;font-weight:900;color:#C80000;line-height:1}
+.hd .nm{font-size:24px;font-weight:800}
+.hd .ad{color:#444;font-size:15px;margin-top:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+button,.btn{border:0;border-radius:10px;font-weight:800;font-size:15px;padding:11px 15px;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-block}
+button:disabled{opacity:.45;cursor:default}
+.red{background:#C80000;color:#fff}.blue{background:#2563eb;color:#fff}.grey{background:#e5e7eb;color:#374151}.green{background:#16a34a;color:#fff}.amber{background:#d97706;color:#fff}
+.sm{padding:7px 10px;font-size:13px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.f{background:#F6F6F7;border-radius:8px;padding:6px 9px}
+.f .k{font-size:11.5px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+.f .v{font-size:15px;font-weight:700;margin-top:1px}
+h2{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h2 .n{font-size:13px;color:#6b7280;font-weight:600}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{background:#17171A;color:#fff;text-align:left;padding:7px;font-size:12px;font-weight:700;white-space:nowrap}
+td{padding:6px 7px;border-top:1px solid #edf0f4;vertical-align:top}
+td.num{text-align:right;white-space:nowrap}
+tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;padding:5px 8px;text-transform:uppercase}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:800;margin:1px 2px 1px 0;white-space:nowrap}
+.t-on{background:#dcfce7;color:#166534}.t-warn{background:#fee2e2;color:#991b1b}.t-info{background:#e0e7ff;color:#3730a3}.t-ask{background:#fef3c7;color:#92400e;border:1px dashed #f59e0b}
+.st{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
+.grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
+@media (max-width:1000px){.grid2{grid-template-columns:1fr}.hd{grid-template-columns:auto 1fr}.hd .btns{grid-column:1/-1;justify-content:flex-start}}
+.sw{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid #0003}
+.note{font-size:12.5px;color:#555}
+.muted{color:#6b7280}
+.list tr{cursor:pointer}.list tr:hover td{background:#f8fafc}
+.list td{font-size:14.5px;padding:9px 8px}
+.err{background:#fee2e2;color:#991b1b;border-radius:10px;padding:10px 12px;font-weight:600}
+/* pick */
+.scanbar{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+#scanbox{flex:0 0 230px;min-height:48px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:16px;padding:6px 10px;display:flex;align-items:center;font-weight:700}
+#scanbox.off{border-color:#94a3b8;color:#cbd5e1;background:#1f2937}
+.toast{flex:1;min-width:260px;border-radius:10px;padding:11px 14px;font-size:17px;font-weight:800;display:flex;align-items:center;gap:10px}
+.toast img{height:40px;border-radius:6px;background:#fff}
+.toast.ok{background:#16a34a;color:#fff}.toast.bad{background:#dc2626;color:#fff}.toast.warn{background:#d97706;color:#fff}.toast.idle{background:#F6F6F7;color:#555;font-weight:600}
+.prog{display:flex;align-items:center;gap:12px}
+.bar{flex:1;height:14px;background:#e5e7eb;border-radius:7px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.big{font-size:22px;font-weight:900}
+.pick td{font-size:15.5px;padding:9px 8px;vertical-align:middle}
+.pick tr.done td{background:#f0fdf4;color:#4b5563}
+.pick tr.cur td{background:#dbeafe}
+.pick tr.bad td{background:#fee2e2}
+.pick tr.wait td{background:#fffbeb}
+.pick tr.short td{background:#fff1f2}
+.tk{display:inline-block;width:30px;height:30px;border-radius:8px;border:2px solid #9aa5b4;text-align:center;line-height:26px;font-weight:900;color:#fff;font-size:17px}
+.tk.g{background:#16a34a;border-color:#16a34a}.tk.q{border-style:dashed;border-color:#f59e0b;color:#d97706}.tk.r{border-color:#dc2626;color:#dc2626}
+.cnt{font-size:20px;font-weight:900;white-space:nowrap}
+.cnt small{font-size:13px;color:#6b7280;font-weight:700}
+.code{font-size:12px;color:#6b7280}
+.code.no{color:#b45309;font-weight:700}
+.pm{display:flex;gap:6px;justify-content:flex-end}
+.pm button{min-width:38px}
+.foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.foot .hint{color:#555;font-size:14px;flex:1;min-width:240px}
+.cam{position:relative;border-radius:12px;overflow:hidden;background:#000;max-width:520px}
+.cam video{display:block;width:100%;max-height:40vh;object-fit:cover}
+.cam .aim{position:absolute;left:8%;right:8%;top:35%;bottom:35%;border:3px solid rgba(255,255,255,.85);border-radius:10px}
+.teach{border:3px solid #d97706}
+.teach .rows button{display:block;width:100%;text-align:left;margin:6px 0;background:#F6F6F7;color:#111;border:2px solid #e5e7eb}
+.teach .rows button.on{border-color:#2563eb;background:#dbeafe}
+.teach img{max-height:110px;border-radius:8px;background:#fff;border:1px solid #e5e7eb}
+input.txt{font-size:15px;padding:8px 10px;border-radius:8px;border:2px solid #cbd5e1}
+@media print{.top,#gidc-bar,.noprint,.scanbar,.foot{display:none!important}body{background:#fff}.card{padding:4px 0}}
+</style>
+</head>
+<body>
+<div class="top noprint">
+  <img src="/cutting/grinyer-logo.png" alt="Grinyer"><span class="t" id="title">Order Details</span>
+  <span class="sp"></span>
+  <input id="q" type="search" placeholder="Search job number, name, address" autocomplete="off">
+</div>
+<div class="wrap" id="app"><div class="card muted">Loading…</div></div>
+
+<script>
+(function(){
+'use strict';
+var C = window.GidcScan;
+var S = {list: null, q: '', d: null, mayPick: false, toast: null, cur: null, teach: null, busy: false, err: ''};
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function rpc(name, args){
+  return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(args || {})}).then(function(r){
+    return r.json().catch(function(){ return null; }).then(function(j){
+      if(!r.ok) throw new Error(r.status === 404 ? 'The order page database is not installed yet.' : (j && j.message) || ('Error ' + r.status));
+      return j; });
+  });
+}
+function frac(v){ if(v == null || v === '') return ''; v = +v; if(isNaN(v)) return '';
+  var w = Math.floor(v), f = Math.round((v - w) * 16); if(f === 16){ w++; f = 0; }
+  if(!f) return String(w); var n = f, d = 16; while(n % 2 === 0){ n /= 2; d /= 2; }
+  return (w ? w + ' ' : '') + n + '/' + d; }
+function sz(w, h){ return frac(w) + ' x ' + frac(h); }
+function ft(h){ h = +h; if(!h) return ''; return Math.floor(h / 12) + '/' + Math.round(h % 12); }   // 80 = 6/8, feet/inches (Andrew 22 Dec)
+var MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function day(d){ if(!d) return ''; var x = new Date(String(d).slice(0, 10) + 'T12:00:00'); if(isNaN(x)) return esc(d);
+  return WD[x.getDay()] + ' ' + x.getDate() + ' ' + MO[x.getMonth()] + ' ' + x.getFullYear(); }
+var FIN = {'Matte Black':'#1b1b1b','Aged Bronze':'#5a4636','Satin Nickel':'#b9bcbd','Satin Brass':'#c9a64b','Bright Chrome':'#e6e8ea','Chrome':'#e6e8ea','Bright Brass':'#d4af37'};
+function sw(f){ return f ? '<span class="sw" style="background:' + (FIN[f] || '#fff') + '"></span>' + esc(f) : ''; }
+var HCODE = {Latitude:'LAT', Andover:'AND', Bowery:'BWE', Northbrook:'NBK', Accent:'ACC', Dempsey:'DMP', Plymouth:'PLY', Seville:'SEV', Merano:'MER', Broadway:'BWY', Georgian:'GEO', Siena:'SIE'};
+var FCODE = {'Matte Black':'622','Aged Bronze':'716','Satin Nickel':'619','Satin Brass':'608','Bright Chrome':'625','Bright Brass':'605'};
+function part(p){ if(p.kind !== 'handle' || !p.part) return ''; var h = String(p.item).split(' ')[0];
+  return HCODE[h] && FCODE[p.colour] ? p.part + ' ' + HCODE[h] + ' ' + FCODE[p.colour] : ''; }
+var KIND = {handle:'Handles', hinge:'Hinges', mag_catch:'Mag Catches', flush_bolt:'Flush Bolts', track:'Tracks', roller:'Rollers',
+            floor_guide:'Floor Guides', finger_pull:'Finger Pulls', bifold_knob:'Bifold Knobs'};
+
+/* ---------- routes: #, #o=5210, #p=5210 ---------- */
+function route(){
+  var h = location.hash.slice(1), m = /^([op])=(\d+)$/.exec(h);
+  stopCam();
+  S.toast = null; S.cur = null; S.teach = null; S.err = '';
+  if(!m){ S.d = null; $('title').textContent = 'Order Details'; loadList(); return; }
+  S.view = m[1]; S.order = +m[2];
+  $('title').textContent = S.view === 'p' ? 'Pick Hardware' : 'Order Details';
+  loadOrder();
+}
+window.addEventListener('hashchange', route);
+
+function loadList(){
+  $('app').innerHTML = '<div class="card muted">Loading the orders…</div>';
+  rpc('order_detail_list', {p_q: S.q || null}).then(function(rows){ S.list = rows || []; drawList(); })
+    .catch(function(e){ $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+var qt = null;
+$('q').addEventListener('input', function(){ S.q = this.value.trim(); clearTimeout(qt);
+  qt = setTimeout(function(){ if(location.hash) location.hash = ''; else loadList(); }, 300); });
+
+function drawList(){
+  var L = S.list;
+  $('app').innerHTML = '<div class="card"><h2>' + (S.q ? 'Orders Matching "' + esc(S.q) + '"' : 'Orders On The Cut Schedule') +
+    ' <span class="n">' + L.length + ' orders' + (S.q ? '' : ', cut in the last 3 weeks or later') + '. Orders reach this page once Access has a Schedule Cut Date.</span></h2>' +
+    (L.length ? '<div class="tw"><table class="list"><tr><th>Job</th><th>Client</th><th>Address</th><th>Order Status</th><th>Cut Date</th><th>Openings</th><th>Hardware Picked</th></tr>' +
+      L.map(function(o){ return '<tr data-o="' + o.order_id + '"><td><b>' + esc(o.order_no) + '</b></td><td><b>' + esc(o.client) + '</b>' +
+        (o.dealer ? ' <span class="tag t-info">Dealer</span>' : '') + '</td><td>' + esc(o.address || '') + '</td><td><span class="st">' + esc(o.status) + '</span></td>' +
+        '<td>' + day(o.cut) + '</td><td class="num">' + o.openings + '</td><td>' + (o.dealer ? '<span class="muted">No Hardware</span>' :
+        (o.picked ? o.picked + ' picked' : '<span class="muted">Not Started</span>') + (o.short ? ' <span class="tag t-warn">' + o.short + ' Short</span>' : '')) + '</td></tr>'; }).join('') +
+      '</table></div>' : '<div class="muted">No orders.</div>') + '</div>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-o]'), function(tr){
+    tr.onclick = function(){ location.hash = 'o=' + tr.getAttribute('data-o'); }; });
+}
+
+function loadOrder(){
+  $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
+  Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {})]).then(function(r){
+    S.d = r[0]; S.mayPick = r[1] === true;
+    if(!S.d){ $('app').innerHTML = '<div class="err">That order is not on the cut schedule this page reads.</div>'; return; }
+    draw();
+  }).catch(function(e){ $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+function reloadPicks(){
+  return rpc('order_detail', {p_order: S.order}).then(function(d){ if(d){ S.d = d; draw(); } });
+}
+function draw(){ if(S.view === 'p') drawPick(); else drawOrder(); }
+
+/* ---------- order page ---------- */
+function tags(l){ var s = l.sheet || {}, t = [];
+  if(l.restile) t.push('<span class="tag t-warn">ReStile</span>');
+  if(l.rerail) t.push('<span class="tag t-warn">ReRail</span>');
+  if(l.router) t.push('<span class="tag t-info">Cut On Router</span>');
+  if(l.router_stop) t.push('<span class="tag t-info">Router And Stop</span>');
+  if(l.bore) t.push('<span class="tag t-info">Bore Handle</span>');
+  if(l.mag_catch || l.type_id === 7) t.push('<span class="tag t-on">Mag Catch</span>');
+  if(l.astragal) t.push('<span class="tag t-on">Astragal</span>');
+  if(l.flush_bolt) t.push('<span class="tag t-on">Flush Bolt</span>');
+  if(l.bump_stops) t.push('<span class="tag t-on">Bump Stops L ' + frac(l.bump_l) + ' R ' + frac(l.bump_r) + '</span>');
+  if(+l.valance) t.push('<span class="tag t-on">Valance ' + frac(l.valance) + '</span>');
+  if(s.DoorAddPine) t.push('<span class="tag t-on">Pine</span>');
+  if(l.floor_strip) t.push('<span class="tag t-on">Floor Strip</span>');
+  if(l.jamb) t.push('<span class="tag t-on">Jamb ' + esc(l.jamb_thick) + '</span>');
+  if(s.DoorBarnTrack) t.push('<span class="tag t-on">Barn Track</span>');
+  return t.join(''); }
+function panels(l){ return (l.panels || []).map(function(p){ return frac(p.number) + (p.position || '') + (p.active ? '*' : '') + (p.pin ? 'p' : ''); }).join(' '); }
+function portalRow(n){ var P = S.d.portal; if(!P || !P.rows) return null;
+  for(var i = 0; i < P.rows.length; i++) if(String(P.rows[i].opening) === String(n)) return P.rows[i]; return null; }
+function pickedTotals(){ var need = 0, got = 0, wait = 0, short = 0;
+  (S.d.picks || []).forEach(function(p){ if(p.wait){ wait++; return; } need += +p.qty; got += Math.min(+p.picked, +p.qty); if(p.short) short++; });
+  return {need: need, got: got, wait: wait, short: short}; }
+function drawOrder(){
+  var d = S.d, h = d.header, L = d.doors || [], j = d.job || {}, P = d.picks || [];
+  var doors = L.reduce(function(a, l){ return a + (+l.qty || 1); }, 0), T = pickedTotals();
+  var hw = P.map(function(p){ return '<tr><td>' + esc(KIND[p.kind] || p.kind) + '</td><td><b>' + esc(p.item) + '</b>' +
+      (p.note ? '<div class="note">' + esc(p.note) + '</div>' : '') + (part(p) ? '<div class="note">' + part(p) + '</div>' : '') + '</td>' +
+      '<td>' + (p.colour ? sw(p.colour) : '<span class="note">Any</span>') + '</td>' +
+      '<td class="num">' + (p.wait ? '<span class="tag t-ask">Waiting On Andrew</span>' : '<b>' + p.qty + '</b>' + (p.unit ? '<div class="note">' + esc(p.unit) + '</div>' : '')) + '</td>' +
+      '<td class="num">' + (p.wait ? '' : (Math.min(p.picked, p.qty) + ' of ' + p.qty) + (p.short ? ' <span class="tag t-warn">Short</span>' : '')) + '</td>' +
+      '<td class="note">' + esc((p.doors || []).join(', ')) + '</td></tr>'; }).join('');
+  var notes = L.filter(function(l){ return l.note; }).map(function(l){ return 'Door ' + esc(l.opening) + ' ' + esc(l.location) + ': ' + esc(l.note); }).join('<br>');
+  var trims = (d.trims || []).map(function(t){ return 'Door ' + esc(t.opening) + ' ' + esc(t.location) + ': ' +
+      [t.bump_stops ? '2 Bump Stops (L ' + frac(t.bump_l) + ', R ' + frac(t.bump_r) + ')' : '', +t.valance ? 'Valance ' + frac(t.valance) : '',
+       t.floor_strip ? 'Floor Strip' : ''].filter(Boolean).join(', '); }).join('<br>');
+  var handing = L.map(function(l){ var r = portalRow(l.opening); return r && (r.handing || r.swing) ? 'Door ' + esc(l.opening) + ': ' + esc([r.handing, r.swing].filter(Boolean).join(', ')) : ''; }).filter(Boolean).join('<br>');
+  $('app').innerHTML =
+  '<div class="card"><div class="hd">' +
+    '<div><div class="no">' + esc(h.order_no) + '</div><div class="note">Access Job</div></div>' +
+    '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + esc([h.address, h.phone, h.email].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<div class="btns noprint">' + (h.dealer ? '' : '<a class="btn red" href="#p=' + h.order_id + '">Pick Hardware</a>') +
+      '<a class="btn grey" href="/cutting/">Drawings On Cutting</a><button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">All Orders</a></div>' +
+  '</div><div class="facts">' +
+    f('Order Status', esc(h.status)) + f('Sold', day(h.sold)) + f('Schedule Cut Date', day(h.cut)) +
+    f('Install Booked', h.install ? day(h.install) : 'Not Booked Yet') + f('Doors', L.length + ' Openings · ' + doors + ' Doors') +
+    f('Hardware Ordered', h.dealer ? 'Dealer Order, No Hardware' : esc(h.hardware_ordered || 'Not Set')) +
+    f('Hardware Picked', h.dealer ? 'None Needed' : T.need ? T.got + ' of ' + T.need + (T.short ? ', ' + T.short + ' Short' : '') : 'Nothing To Pick') +
+    (j.sales_rep ? f('Sold By', esc(j.sales_rep)) : '') +
+  '</div></div>' +
+  '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
+    '<tr><th>#</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
+    L.map(function(l){ var s = l.sheet || {};
+      return '<tr><td><b>' + esc(l.opening) + '</b></td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
+        '<td>' + esc(l.type) + (l.gdl ? ' <span class="tag t-info">GDL</span>' : '') + '</td><td class="num">' + esc(l.qty) + '</td>' +
+        '<td class="num">' + sz(l.open_w, l.open_h) + '</td><td class="num">' + (l.order_w ? sz(l.order_w, l.order_h) + '<div class="note">' + ft(l.order_w) + ' x ' + ft(l.order_h) + '</div>' : '') + '</td>' +
+        '<td class="num">' + (+l.cut_w ? sz(l.cut_w, l.cut_h) : '') + '</td>' +
+        '<td>' + esc(l.style_list || '') + (s.frame ? '<div class="note">' + esc([s.frame, s.insert_type, s.insert].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
+        '<td>' + esc(l.core || '') + ' ' + esc(String(l.thick || '').replace(' "', '"')) + '</td><td>' + esc(l.colour || '') + '</td>' +
+        '<td>' + esc(l.handle_type || '') + (s.handle ? '<div class="note">' + esc(s.handle) + ' · ' + sw(s.handle_finish) + (s.trim_style ? ' · ' + esc(s.trim_style) : '') + '</div>'
+                 : (s.handle_finish && l.handle_type && l.handle_type !== 'Customer Supplied' ? '<div class="note">' + sw(s.handle_finish) + '</div>' : '')) + '</td>' +
+        '<td>' + (s.DoorHingeQuantity && [1,2,7,8].indexOf(l.type_id) >= 0 ? esc(s.DoorHingeQuantity) + ' x ' + esc(s.DoorHingeSize) + '" · ' + (+s.DoorHingeRadius ? frac(s.DoorHingeRadius) + '" R' : 'Square') : '') + '</td>' +
+        '<td>' + tags(l) + (l.note ? '<div class="note"><b>Note:</b> ' + esc(l.note) + '</div>' : '') + '</td>' +
+        '<td><span class="st">' + esc(l.status || '') + '</span></td></tr>'; }).join('') +
+  '</table></div></div>' +
+  '<div class="grid2">' +
+    '<div class="card"><h2>Hardware For This Order <span class="n">Worked out from the door lines with our counting rules</span></h2>' +
+      (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + '</div>' +
+    '<div class="card"><h2>Install Details</h2><table>' +
+      row('Site', esc(h.address || '')) + row('Phone', esc(h.phone || '')) + (h.email ? row('Email', esc(h.email)) : '') +
+      (j.condo ? row('Building', 'Condo') : '') + (j.note ? row('Job Note', esc(j.note)) : '') +
+      row('Door Notes', notes || 'None') + row('Trim Pieces', trims || 'None') + (handing ? row('Handing', handing) : '') +
+      row('Closets', j.closets ? j.closets + ' On This Job (drawings in the job folder)' : 'None On This Job') +
+      (j.doc_type ? row('Contract', esc(j.doc_type)) : '') +
+    '</table></div>' +
+  '</div>' +
+  '<div class="note" style="text-align:center">From Access as the server read it ' + (h.pulled_at ? esc(new Date(h.pulled_at).toLocaleString()) : '') + '. Nothing here changes Access.</div>';
+  function f(k, v){ return '<div class="f"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>'; }
+  function row(k, v){ return '<tr><td style="white-space:nowrap"><b>' + k + '</b></td><td>' + v + '</td></tr>'; }
+}
+
+/* ---------- pick hardware ---------- */
+function drawPick(){
+  var d = S.d, h = d.header, P = d.picks || [], T = pickedTotals(), pct = T.need ? Math.round(100 * T.got / T.need) : 0;
+  if(h.dealer){ $('app').innerHTML = '<div class="err">Dealer orders carry no hardware. <a href="#o=' + h.order_id + '">Back to the order</a></div>'; return; }
+  var t = S.toast;
+  var toast = t ? '<div class="toast ' + t.cls + '">' + (t.photo ? '<img src="' + esc(t.photo) + '" alt="">' : '') + '<span>' + esc(t.text) + '</span></div>'
+                : '<div class="toast idle">' + (S.mayPick ? 'Scan a box. Each scan counts it off the list.' : 'You can look at this list. Picking is for the office and the shop.') + '</div>';
+  var body = '', lastK = '';
+  P.forEach(function(p, i){
+    if(p.kind !== lastK){ body += '<tr class="band"><td colspan="6">' + esc(KIND[p.kind] || p.kind) + '</td></tr>'; lastK = p.kind; }
+    var got = Math.min(+p.picked, +p.qty), done = !p.wait && got >= +p.qty;
+    var cls = p.wait ? 'wait' : p.short && !done ? 'short' : done ? 'done' : S.cur === p.line_key ? (S.curBad ? 'bad' : 'cur') : '';
+    var codeTxt = (part(p) ? part(p) + ' · ' : '') + (S.known[p.item_key] ? '<b>' + S.known[p.item_key] + ' code' + (S.known[p.item_key] > 1 ? 's' : '') + ' saved</b>' : '<span class="code no">No Bar Code Yet: Scan It And Teach It Once</span>');
+    body += '<tr class="' + cls + '"><td style="width:44px"><span class="tk ' + (done ? 'g' : p.wait ? 'q' : p.short ? 'r' : '') + '">' + (done ? '✓' : p.wait ? '?' : p.short ? '!' : '') + '</span></td>' +
+      '<td><b>' + esc(p.item) + '</b><div class="code">' + codeTxt + '</div>' + (p.note ? '<div class="note">' + esc(p.note) + '</div>' : '') +
+        (p.short ? '<div class="note" style="color:#b91c1c"><b>SHORT</b>' + (p.short_note ? ': ' + esc(p.short_note) : '') + '</div>' : '') + '</td>' +
+      '<td>' + (p.colour ? sw(p.colour) : '<span class="note">Any</span>') + '</td>' +
+      '<td class="note">Doors ' + esc((p.doors || []).join(', ')) + '</td>' +
+      '<td class="num">' + (p.wait ? '<span class="tag t-ask">Waiting On Andrew</span>' : '<span class="cnt">' + got + ' <small>of</small> ' + p.qty + '</span>' +
+        (p.kind === 'hinge' ? '<div class="note">' + Math.ceil(p.qty / 2) + ' boxes of 2</div>' : '')) + '</td>' +
+      '<td>' + (S.mayPick && !p.wait ? '<div class="pm noprint"><button class="grey sm" data-m="' + i + '">−</button><button class="grey sm" data-p="' + i + '">+</button>' +
+        '<button class="' + (p.short ? 'red' : 'grey') + ' sm" data-s="' + i + '">' + (p.short ? 'Not Short' : 'Short') + '</button></div>' : '') + '</td></tr>';
+  });
+  $('app').innerHTML =
+  '<div class="card"><div class="hd"><div><div class="no">' + esc(h.order_no) + '</div><div class="note">Pick Hardware</div></div>' +
+    '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + (d.doors || []).length + ' openings · Cut ' + day(h.cut) + ' · ' + (h.install ? 'Install ' + day(h.install) : 'Install Not Booked Yet') + '</div></div>' +
+    '<div class="btns noprint"><a class="btn grey" href="#o=' + h.order_id + '">Back To Order</a>' + (S.mayPick ? '<button class="grey" id="camBtn">' + (S.cam ? 'Stop Camera' : 'Use Camera') + '</button>' : '') +
+      '<button class="grey" onclick="window.print()">Print Pick List</button></div></div></div>' +
+  (S.mayPick ? '<div class="card scanbar noprint"><div id="scanbox">▍ Scan Box Listening</div>' + toast + '</div>' : '<div class="card scanbar">' + toast + '</div>') +
+  '<div class="cam noprint" id="cam"' + (S.cam ? '' : ' hidden') + '><video id="video" playsinline muted autoplay></video><div class="aim"></div></div>' +
+  (S.teach ? teachCard() : '') +
+  '<div class="card prog"><span class="big">' + T.got + ' of ' + T.need + ' Picked</span><div class="bar"><i style="width:' + pct + '%"></i></div>' +
+    '<span class="note">' + (T.wait ? T.wait + (T.wait === 1 ? ' line' : ' lines') + ' waiting on Andrew' : '') + (T.short ? ' · ' + T.short + ' short' : '') + '</span></div>' +
+  (P.length ? '<div class="card" style="padding:0;overflow:hidden"><table class="pick">' + body + '</table></div>' : '<div class="card muted">No hardware on this order.</div>') +
+  (S.err ? '<div class="err">' + esc(S.err) + '</div>' : '') +
+  '<div class="card foot noprint"><div class="hint">Every scan counts one; a box that holds more (hinges come 2 to a box) counts its whole box. A code the system has never seen is looked up once and you say which row it is. The minus and plus buttons change a count by hand. Short marks a row as missing.</div>' +
+    '<div class="big" style="color:' + (T.need && T.got >= T.need && !T.short ? '#16a34a' : '#9ca3af') + '">' + (T.need && T.got >= T.need ? (T.short ? 'Picked, With Shorts' : 'All Hardware Picked') : 'Still To Pick: ' + (T.need - T.got)) + '</div></div>';
+  wirePick();
+}
+function wirePick(){
+  var P = S.d.picks || [];
+  Array.prototype.forEach.call(document.querySelectorAll('[data-p],[data-m]'), function(b){
+    b.onclick = function(){ var p = P[+(b.getAttribute('data-p') || b.getAttribute('data-m'))], plus = b.hasAttribute('data-p');
+      var n = Math.max(0, Math.min(+p.qty, +p.picked + (plus ? 1 : -1)));
+      setRow(p, n, null, null); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-s]'), function(b){
+    b.onclick = function(){ var p = P[+b.getAttribute('data-s')];
+      if(p.short){ setRow(p, null, false, null); return; }
+      S.shortFor = p; drawShort(); }; });
+  var cb = $('camBtn'); if(cb) cb.onclick = function(){ if(S.cam) stopCam(); else startCam(); draw(); };
+  if(S.teach) wireTeach();
+  if(S.cam && $('video') && S.cam.stream && $('video').srcObject !== S.cam.stream){ $('video').srcObject = S.cam.stream; var pl = $('video').play(); if(pl && pl.catch) pl.catch(function(){}); }
+}
+function drawShort(){
+  var p = S.shortFor;
+  var el = document.createElement('div'); el.className = 'card teach noprint';
+  el.innerHTML = '<h2>Short: ' + esc(p.item) + ' ' + esc(p.colour) + '</h2><div class="note">What is missing? (optional)</div>' +
+    '<input class="txt" id="shortNote" style="width:100%;margin:8px 0" placeholder="For example: only 2 in stock">' +
+    '<div class="btns" style="justify-content:flex-start"><button class="red" id="shortGo">Mark Short</button><button class="grey" id="shortNo">Cancel</button></div>';
+  $('app').insertBefore(el, $('app').children[2] || null);
+  $('shortNote').focus();
+  $('shortGo').onclick = function(){ setRow(p, null, true, $('shortNote').value.trim() || null); S.shortFor = null; };
+  $('shortNo').onclick = function(){ S.shortFor = null; draw(); };
+}
+function setRow(p, qty, short, note){
+  rpc('hw_pick_set', {p_order: S.order, p_line_key: p.line_key, p_qty: qty, p_short: short, p_note: note})
+    .then(function(){ S.err = ''; return reloadPicks(); }).catch(function(e){ S.err = e.message; draw(); });
+}
+
+/* known codes per item, for the "code saved" line */
+S.known = {};
+function loadKnown(){
+  return GIDCAuth.api('/rest/v1/hw_codes?select=code,item_key').then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(rows){ S.known = {}; (rows || []).forEach(function(c){ S.known[c.item_key] = (S.known[c.item_key] || 0) + 1; }); })
+    .catch(function(){});
+}
+
+/* ---------- a scan ---------- */
+function say(cls, text, photo){ S.toast = {cls: cls, text: text, photo: photo || null}; }
+function beep(ok){
+  try { var a = beep.a = beep.a || new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = ok ? 1200 : 300; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? 0.12 : 0.45)); } catch(e) {}
+  if(navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+}
+function scanned(raw, how){
+  if(S.view !== 'p' || !S.d || !S.mayPick || S.busy) return;
+  var r = C.readCode(raw); if(!r.clean) return;
+  var key = r.keys[0];
+  S.busy = true;
+  rpc('hw_pick_scan', {p_order: S.order, p_code: key, p_how: how}).then(function(res){
+    S.busy = false; S.err = '';
+    if(res.result === 'unknown'){ beep(false); say('warn', 'New Bar Code ' + r.clean + '. Looking it up…'); startTeach(r, how); return; }
+    S.cur = res.line_key || null; S.curBad = !res.ok;
+    beep(res.ok);
+    say(res.ok ? 'ok' : 'bad', (res.ok ? '✓ ' : '✗ ') + res.message + (res.ok && res.doors ? ' · Doors ' + res.doors.join(', ') : ''), res.photo_url);
+    return reloadPicks();
+  }).catch(function(e){ S.busy = false; S.err = e.message; draw(); });
+}
+
+/* ---------- teach a new code ---------- */
+function startTeach(r, how){
+  S.teach = {read: r, how: how, look: null, pick: null, pack: 1};
+  draw();
+  if(!r.digits){ S.teach.look = {found: false, reason: 'Not a product bar code number.'}; draw(); return; }
+  GIDCAuth.api('/functions/v1/hw-code-lookup', {method: 'POST', body: JSON.stringify({code: r.digits})})
+    .then(function(x){ return x.json().catch(function(){ return {found: false, reason: 'No answer'}; }); })
+    .catch(function(){ return {found: false, reason: 'The lookup could not be reached. Teach it from the box.'}; })
+    .then(function(look){ if(!S.teach || S.teach.read !== r) return; S.teach.look = look;
+      if(look && look.found) say('warn', 'New Bar Code: ' + (look.title || r.clean) + '. Say which row it is.', look.photo_url);
+      else say('warn', 'New Bar Code ' + r.clean + '. Say which row it is.');
+      draw(); });
+}
+function teachCard(){
+  var t = S.teach, L = t.look, P = (S.d.picks || []).filter(function(p){ return !p.wait; });
+  return '<div class="card teach noprint"><h2>Teach This Code <span class="n">' + esc(t.read.clean) + ', said once and it is known for good</span></h2>' +
+    (L == null ? '<div class="note">Looking it up on barcodelookup.com…</div>' :
+      L.found ? '<div style="display:flex;gap:12px;align-items:center">' + (L.photo_url ? '<img src="' + esc(L.photo_url) + '" alt="">' : '') +
+        '<div><b>' + esc(L.title || '') + '</b><div class="note">' + esc([L.brand, L.mpn].filter(Boolean).join(' · ')) + ' · from barcodelookup.com</div></div></div>'
+      : '<div class="note">' + esc(L.reason || 'Not found on barcodelookup.com.') + '</div>') +
+    '<div class="note" style="margin-top:8px"><b>Look at the box. Which row of this order is it?</b></div><div class="rows">' +
+    P.map(function(p, i){ return '<button data-t="' + i + '" class="' + (t.pick === i ? 'on' : '') + '">' + esc(p.item) + ' · ' + (p.colour ? sw(p.colour) : 'Any Colour') + '</button>'; }).join('') +
+    '</div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="note"><b>How many in one box?</b></span>' +
+      '<input class="txt" id="tPack" type="number" min="1" max="500" value="' + t.pack + '" style="width:90px">' +
+      '<button class="green" id="tSave"' + (t.pick == null ? ' disabled' : '') + '>Save And Count It</button><button class="grey" id="tCancel">Cancel</button></div>' +
+    '<div class="note" style="margin-top:6px">Not on this order? Cancel, put it back, and teach it on an order that has it.</div></div>';
+}
+function wireTeach(){
+  var t = S.teach, P = (S.d.picks || []).filter(function(p){ return !p.wait; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function(b){
+    b.onclick = function(){ t.pick = +b.getAttribute('data-t'); if(P[t.pick].kind === 'hinge' && t.pack === 1) t.pack = 2; draw(); }; });
+  var pk = $('tPack'); if(pk) pk.oninput = function(){ t.pack = Math.max(1, Math.min(500, parseInt(this.value, 10) || 1)); };
+  $('tCancel').onclick = function(){ S.teach = null; S.toast = null; draw(); };
+  $('tSave').onclick = function(){
+    var p = P[t.pick]; if(!p) return; this.disabled = true;
+    var L = t.look || {};
+    rpc('hw_teach', {p_code: t.read.keys[0], p_raw: t.read.raw, p_kind: p.kind, p_item: p.item, p_colour: p.colour || '',
+                     p_pack_qty: t.pack, p_title: L.found ? L.title : null, p_photo: L.found ? L.photo_url : null,
+                     p_source: L.found ? 'barcodelookup' : 'taught'})
+      .then(function(){ var raw = t.read.raw, how = t.how; S.teach = null; return loadKnown().then(function(){ scanned(raw, how); }); })
+      .catch(function(e){ S.err = e.message; draw(); });
+  };
+}
+
+/* ---------- hand scanner: always listening while Pick Hardware is open (as Cutting) ---------- */
+var buf = '', t0 = 0, tLast = 0, idle = null;
+function inField(e){ var x = e.target; return x && (x.tagName === 'INPUT' || x.tagName === 'SELECT' || x.tagName === 'TEXTAREA'); }
+function finish(byEnter){
+  clearTimeout(idle); var s = buf, ms = tLast - t0; buf = ''; if(!s) return;
+  var fast = s.length > 1 && ms / (s.length - 1) < 45;
+  if(!byEnter && !(fast && s.length >= 6)) return;
+  scanned(s, fast ? 'Hand Scanner' : 'Keyboard');
+}
+document.addEventListener('keydown', function(e){
+  if(S.view !== 'p' || inField(e)) return;
+  if(e.key === 'Enter' || e.key === 'Tab'){ if(buf){ e.preventDefault(); finish(true); } return; }
+  if(e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey){
+    var now = performance.now(); if(!buf || now - tLast > 300){ buf = ''; t0 = now; }
+    buf += e.key; tLast = now; clearTimeout(idle); idle = setTimeout(function(){ finish(false); }, 150); e.preventDefault();
+  }
+});
+
+/* ---------- camera (phone or iPad), the same readers as the Hardware Scan Test ---------- */
+var lastCam = {text: '', at: 0};
+function camHit(text){ var now = Date.now(); if(text === lastCam.text && now - lastCam.at < 2500){ lastCam.at = now; return; }
+  lastCam = {text: text, at: now}; scanned(text, 'Camera'); }
+function stopCam(){ var c = S.cam; S.cam = null; if(!c) return; c.stop = true;
+  if(c.stream) c.stream.getTracks().forEach(function(t){ t.stop(); }); }
+function startCam(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ S.err = 'This browser has no camera access.'; return; }
+  var c = S.cam = {stop: false};
+  var native = 'BarcodeDetector' in window ? BarcodeDetector.getSupportedFormats().then(function(f){ return f.indexOf('upc_a') >= 0 ? f : null; }).catch(function(){ return null; }) : Promise.resolve(null);
+  native.then(function(fmts){
+    return navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}}}).then(function(stream){
+      if(c.stop){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      c.stream = stream; draw();
+      var canvas = document.createElement('canvas'), g = canvas.getContext('2d', {willReadFrequently: true}), Z = window.ZXing, reader = null, det = null, turn = false;
+      if(fmts) det = new BarcodeDetector({formats: ['upc_a','upc_e','ean_13','ean_8','code_128','code_39','itf','qr_code'].filter(function(f){ return fmts.indexOf(f) >= 0; })});
+      else { var hints = new Map(); hints.set(Z.DecodeHintType.TRY_HARDER, true); reader = new Z.MultiFormatReader(); reader.setHints(hints); }
+      (function loop(){
+        if(c.stop) return; var v = $('video');
+        if(!v || v.readyState < 2 || !v.videoWidth){ setTimeout(loop, 150); return; }
+        if(det){ det.detect(v).then(function(cs){ if(cs && cs.length) camHit(cs[0].rawValue); }).catch(function(){}).then(function(){ setTimeout(loop, 120); }); return; }
+        var w = v.videoWidth, h = v.videoHeight, sc = Math.min(1, 1280 / Math.max(w, h)), cw = Math.round(w * sc), ch = Math.round(h * sc);
+        turn = !turn;
+        if(turn){ canvas.width = cw; canvas.height = ch; g.drawImage(v, 0, 0, cw, ch); }
+        else { canvas.width = ch; canvas.height = cw; g.save(); g.translate(ch, 0); g.rotate(Math.PI / 2); g.drawImage(v, 0, 0, cw, ch); g.restore(); }
+        try { camHit(reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText()); } catch(e) {}
+        reader.reset(); setTimeout(loop, 100);
+      })();
+    });
+  }).catch(function(e){ stopCam(); S.err = 'The camera could not start' + (e && e.name === 'NotAllowedError' ? ': camera permission was refused.' : '.'); draw(); });
+}
+document.addEventListener('visibilitychange', function(){ if(document.hidden && S.cam){ stopCam(); draw(); } });
+
+/* ---------- start ---------- */
+GIDCAuth.load();
+loadKnown().then(route);
+})();
+</script>
+</body>
+</html>
