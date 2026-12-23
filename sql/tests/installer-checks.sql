@@ -1,0 +1,67 @@
+-- TEST ONLY. Run by installer.sh against the throwaway database.
+\set ON_ERROR_STOP 0
+\pset footer off
+insert into auth.users(id,email) values (md5('inst')::uuid,'i@x.ca'), (md5('shop')::uuid,'s@x.ca'), (md5('boss')::uuid,'b@x.ca'), (md5('dealer')::uuid,'d@x.ca') on conflict do nothing;
+insert into profiles(id) select id from auth.users where id in (md5('inst')::uuid, md5('shop')::uuid, md5('boss')::uuid, md5('dealer')::uuid) on conflict do nothing;
+update profiles set name='Mike Sample', role='installer' where id=md5('inst')::uuid;
+update profiles set name='Shop Guy', role='manufacturing' where id=md5('shop')::uuid;
+update profiles set name='Andrew', role='admin' where id=md5('boss')::uuid;
+update profiles set name='Dealer', role='dealer' where id=md5('dealer')::uuid;
+set role service_role;
+select install_jobs_load(jsonb_build_array(
+  jsonb_build_object('appt_id',1,'starts_at',current_date||'T08:30:00','minutes',150,'truck','GMC 2','kind','Install','order_id',5210,'order_no','25123','client','Thompson, J','address','14 Sample Cres','city','Waterloo','email','j@example.com','team','Mike, Dan'),
+  jsonb_build_object('appt_id',2,'starts_at',current_date||'T11:45:00','minutes',180,'truck','GMC 2','kind','Install','order_id',5211,'client','Patel, R','team','Mike'),
+  jsonb_build_object('appt_id',3,'starts_at',current_date||'T09:00:00','minutes',60,'truck','Ford','kind','Revisit','client','Chen, M','team','Sam')),
+  current_date, current_date + 13);
+select install_jobs_load(null, null, null) as heartbeat;
+reset role;
+
+\echo -- shop and dealer: refused (want 2 errors)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('shop')::uuid::text, false);
+select installer_day(current_date);
+select set_config('request.jwt.claim.sub', md5('dealer')::uuid::text, false);
+select install_office(current_date);
+reset role;
+
+\echo -- installer: truck suggested from the team (want GMC 2, 2 jobs)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select r->>'truck' as truck, jsonb_array_length(r->'jobs') as jobs, r->'jobs'->0->>'email' as email
+  from installer_day(current_date) r;
+\echo -- installer changes to Ford, then confirms the checklist
+select truck, confirmed_at is null as not_confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'Ford'));
+select truck, confirmed_at is not null as confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'Ford', '{"tires":"ok"}', 84512, null, true));
+select r->>'truck' as now_truck, jsonb_array_length(r->'jobs') as jobs from installer_day(current_date) r;
+\echo -- back to GMC 2: a new truck needs a new check (want not confirmed)
+select truck, confirmed_at is null as not_confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'GMC 2'));
+\echo -- a truck that is not one of the four (want error)
+select installer_set_day(current_date, 'Bike');
+\echo -- scan, undo, events
+select (install_load_scan(1, '5210|hinge|3.5 sq|satin nickel', 2, '0123'))->>'qty' as scanned;
+select jsonb_array_length((installer_day(current_date, 'GMC 2'))->'loads') as loads;
+select install_load_undo(((installer_day(current_date, 'GMC 2'))->'loads'->0->>'id')::bigint);
+select jsonb_array_length((installer_day(current_date, 'GMC 2'))->'loads') as loads_after_undo;
+\echo -- late is only from the edge function (want error)
+select install_event(1, 'late', '{}');
+reset role;
+insert into install_tracking(token, appt_id, truck, expires_at) values ('tok', 1, 'GMC 2', now() + interval '4 hours');
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select (install_event(1, 'arrived'))->>'kind' as arrived;
+reset role;
+select ended_at is not null as tracking_ended from install_tracking where token = 'tok';
+
+\echo -- installer cannot read the tables straight (want 0 rows or error)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select count(*) from install_jobs;
+reset role;
+
+\echo -- office: admin sees all trucks
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select jsonb_array_length(r->'jobs') as jobs, jsonb_array_length(r->'trucks') as trucks, jsonb_array_length(r->'events') as events from install_office(current_date) r;
+select install_truck_unit('GMC 1', 'Unit 1001');
+reset role;
+select truck, titan_unit from install_trucks order by sort;
