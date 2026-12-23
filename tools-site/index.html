@@ -437,6 +437,28 @@ const APPS = [
     who:  ['admin', 'user', 'manufacturing']
   },
   {
+    /* Tools 3.115, Andrew 22 and 23 Dec: the installer app. The day's jobs
+       from the confirmed truck's calendar, Leave By with traffic, morning
+       checklist, loading scans, layouts, door photos, sign off, live
+       tracking email. can_use_installer() in the database. */
+    name: 'Installer',
+    group: 'Installation',
+    desc: 'Today\u2019s jobs for your truck, the morning checklist, loading scans, install layouts, door photos and the customer sign off.',
+    url:  './installer/',
+    icon: 'calendar',
+    who:  ['admin', 'user', 'installer']
+  },
+  {
+    /* Tools 3.115: the office side. Every truck on the Titan map, late
+       alerts, checklist problems. can_see_install_office(). */
+    name: 'Installs Today',
+    group: 'Installation',
+    desc: 'Every truck on the map, running late alerts with a call to the next customer, and each job\u2019s progress.',
+    url:  './installs/',
+    icon: 'map',
+    who:  ['admin', 'user']
+  },
+  {
     name: 'Go Backs',
     group: 'Installation',
     desc: 'Every installation somebody has to return to, and whether the repair is booked or done.',
@@ -1504,10 +1526,14 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.109, Andrew 22 Dec: Concept SGA GDL Orders shows what was ordered per door (type, style, panels, sizes, frame, insert, extras, note); whole page scrolls. -->
 <!-- Tools 3.110, Andrew 23 Dec: copyright line "© 2026 Andrew Grinyer. All Rights Reserved." on every page (tool top bar, foot of this page). -->
 <!-- Tools 3.113, Andrew 23 Dec: Order Details page + Pick Hardware (orders/, sql/order-page.sql, fn hw-code-lookup). -->
-<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware; Order Details: Open Drawing per door (no Cutting link), door/GDL/handle order status + ETA, tile moved to Production, Order Details tick (Nick). -->
+<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware. -->
+<!-- Tools 3.117, 23 Dec: one install of 3.114 (bifold knobs), 3.115 (installer app) and 3.116 (Packing admin override). -->
+<!-- Tools 3.115, Andrew 22 and 23 Dec: Installer app (truck calendar jobs, Leave By, Ford Schedule 1 inspection, short truck check, toolbox meeting, loading scans, layouts, photos, sign off with photo permission, tracking email) and Installs Today office view. -->
+<!-- Tools 3.118, Andrew 23 Dec: Order Details: Open Drawing per door (no Cutting link), door/GDL/handle order status + ETA, tile moved to Production, Order Details tick (Nick). -->
 <!-- Tools 3.112, Andrew 23 Dec: bifold track stickers from Cutting (2AB, 2CD; barcode line id + T1/T2), tracks last on the Packing screen. -->
 <!-- Tools 3.111, Andrew 23 Dec: confidential line beside the copyright (tool top bar, foot of this page) and an agree line on the sign in box. -->
+<!-- Tools 3.116, Andrew 23 Dec: Packing admin override for a sticker that will not scan (admins only, own login; sql/packing.sql pack_override). -->
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
-<div class="gidc-build">Tools 3.114 · 23 Dec 2026</div>
+<div class="gidc-build">Tools 3.118 · 23 Dec 2026</div>
 </body>
 </html>

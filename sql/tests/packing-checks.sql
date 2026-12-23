@@ -101,3 +101,23 @@ insert into pack_marks(pallet_id, pass, row_key) values (md5('p1')::uuid, 'on', 
 reset role;
 select name, packed_at is not null as packed from pallets where name = 'SFD 1';
 select pass, row_key, panel_id, how, out_of_order, by_name, state from pack_marks order by id;
+
+\echo -- Tools 3.116 admin override (Andrew 23 Dec): the shop cannot hand tick a sticker (refused message), cannot override (error), cannot call pack_mark_do (error)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
+select pack_mark(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374, null)->>'message' o;
+select pack_override(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374);
+select pack_mark_do(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374, null, false, 'override');
+select can_override_pack() as shop_can_override;
+\echo -- an admin can: checks 15374 by override (ok, then already), and the pallet can be packed again
+select set_config('request.jwt.claim.sub', md5('admin3')::uuid::text, false);
+select can_override_pack() as admin_can_override;
+select pack_override(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374)->>'ok' p;
+select pack_override(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374)->>'message' q;
+select pack_done(md5('p1')::uuid, 3)->>'message' r;
+\echo -- an override needs the door On first, like a scan
+select pack_undo((select max(id) from pack_marks where pass = 'check' and state = 'ok'))->>'ok' s;
+select pack_undo((select id from pack_marks where row_key = 'k:1:' and pass = 'on' and state = 'ok'))->>'ok' t;
+select pack_override(md5('p1')::uuid, 'check', 'k:1:', md5('o1')::uuid, 15374)->>'message' u;
+reset role;
+select pass, row_key, panel_id, how, code, by_name, state from pack_marks where how = 'override' order by id;

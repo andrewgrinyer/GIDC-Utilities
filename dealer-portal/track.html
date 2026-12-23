@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Your Grinyer Installers Are On Their Way</title>
+<!-- Installer App, Tools 3.115 (Andrew 23 Dec 2026): the customer's live
+     tracking page, opened from the On Our Way email. No sign in: the private
+     link in the email is the key, and it stops when the truck arrives or
+     after 6 hours. It shows only the truck's position and the time left,
+     never an address or another job (install-track edge function). When
+     Titan gives us its own share link for the truck (Andrew: "they offer one
+     that we can build onto a Grinyer themed form"), that map sits inside this
+     page instead of ours. -->
+<link rel="stylesheet" href="track-leaflet.css">
+<script src="track-leaflet.js"></script>
+<style>
+:root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--paper);font-family:Inter,"Segoe UI",-apple-system,Arial,sans-serif;color:var(--ink)}
+body{display:flex;flex-direction:column}
+header{background:#fff;border-bottom:3px solid var(--red);padding:12px 16px}
+header .w{font-size:22px;font-weight:800;letter-spacing:.08em;color:var(--red)}
+header .s{font-size:12px;color:var(--mut)}
+.card{background:#fff;margin:12px 12px 0;border:1px solid var(--rule);border-radius:16px;padding:14px 16px}
+.card h1{font-size:21px;margin:0 0 4px}
+.eta{font-size:40px;font-weight:800;color:var(--red);line-height:1.05}
+.sm{font-size:13px;color:var(--mut)}
+#map,#share{flex:1;min-height:320px;margin:12px;border-radius:16px;overflow:hidden;border:1px solid var(--rule);background:#e8ecef}
+#share iframe{width:100%;height:100%;border:0}
+.done{margin:auto;max-width:460px;text-align:center;padding:40px 20px}
+.done .big{font-size:26px;font-weight:800;margin-bottom:8px}
+footer{font-size:11px;color:var(--mut);text-align:center;padding:4px 12px calc(12px + env(safe-area-inset-bottom))}
+.truck{background:var(--red);color:#fff;font-weight:800;font-size:12px;border-radius:9px;padding:5px 9px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<header><div class="w">GRINYER</div><div class="s">Interior Doors &amp; Closets</div></header>
+<div id="top" class="card"><h1>Finding your installers…</h1></div>
+<div id="map" hidden></div>
+<div id="share" hidden></div>
+<footer>Grinyer Interior Doors &amp; Closets · This private link stops working once your installers arrive.</footer>
+<script>
+(function(){
+'use strict';
+var FN = 'https://baakegbtuygtldksmant.supabase.co/functions/v1/install-track';
+var KEY = 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj';
+var t = (new URLSearchParams(location.search)).get('t') || '';
+var map = null, mark = null, timer = null;
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function hm(d){ var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + ('0' + m).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+function end(title, text){
+  if(timer) clearInterval(timer);
+  document.getElementById('map').hidden = true; document.getElementById('share').hidden = true;
+  document.getElementById('top').outerHTML = '<div class="done"><div class="big">' + esc(title) + '</div><div class="sm" style="font-size:15px">' + esc(text) + '</div></div>';
+}
+function look(){
+  fetch(FN, {method: 'POST', headers: {apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json'}, body: JSON.stringify({t: t})})
+    .then(function(r){ return r.json().catch(function(){ return {}; }); })
+    .then(function(d){
+      var hi = d.first ? 'Hi ' + d.first + ', ' : '';
+      if(d.status === 'arrived') return end('Your Installers Have Arrived', hi + 'thank you for choosing Grinyer.');
+      if(d.status === 'ended') return end('This Tracking Link Has Ended', 'Please call the office if you have a question about your installation.');
+      if(d.status !== 'on_way') return end('This Link Is Not Working', 'Please check the link in your email, or call the office.');
+      var eta = d.minutes != null ? new Date(Date.now() + d.minutes * 60000) : null;
+      document.getElementById('top').innerHTML = '<h1>' + esc(hi) + 'Your Installers Are On Their Way</h1>' +
+        (eta ? '<div class="eta">About ' + d.minutes + ' Min</div><div class="sm">Expected around ' + hm(eta) + ', depending on traffic.</div>'
+             : '<div class="sm">They have left and are heading to you now.</div>') +
+        (d.truck && d.truck.at ? '<div class="sm" style="margin-top:4px">Truck position from ' + hm(new Date(d.truck.at)) + '.</div>' : '');
+      if(d.share_url){
+        var s = document.getElementById('share');
+        if(s.hidden){ s.hidden = false; s.innerHTML = '<iframe src="' + esc(d.share_url) + '" title="Live map" referrerpolicy="no-referrer"></iframe>'; }
+        return;
+      }
+      if(!d.truck) return;
+      var m = document.getElementById('map'); m.hidden = false;
+      var ll = [d.truck.lat, d.truck.lng];
+      if(!map){
+        map = L.map('map', {zoomControl: true, attributionControl: true}).setView(ll, 13);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap'}).addTo(map);
+        mark = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="truck">Grinyer</div>', iconSize: [64, 24], iconAnchor: [32, 12]})}).addTo(map);
+      } else { mark.setLatLng(ll); map.panTo(ll); }
+    })
+    .catch(function(){ /* try again on the next look */ });
+}
+if(!/^[0-9a-f]{36}$/.test(t)) end('This Link Is Not Working', 'Please check the link in your email, or call the office.');
+else { look(); timer = setInterval(look, 30000); }
+})();
+</script>
+</body>
+</html>

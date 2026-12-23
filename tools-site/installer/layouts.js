@@ -1,0 +1,121 @@
+/* Installer App install layouts (Tools 3.115, Andrew 22 Dec 2026): "look at
+   drawings similar to the cut screen for bifold and bypass doors to get the
+   correct installation layouts."
+
+   GidcLayouts.draw(line) takes one door line as the Cutting screen has it
+   (cut_orders.lines, through order_detail) and gives back {svg, steps}: a
+   front view looking into the opening, with the same numbers Cutting cut
+   to (finished panel width and height, valance, bump stops, floor strip,
+   finger pull edges A left, B right, C left, D right), and plain steps.
+   The step wording is a first draft for Andrew to change. */
+(function(root){
+  'use strict';
+  function frac(v){
+    v = +v; if(!isFinite(v) || v <= 0) return '';
+    var w = Math.floor(v + 1e-9), r = Math.round((v - w) * 32);
+    if(r === 32){ w++; r = 0; } if(!r) return String(w);
+    var d = 32; while(r % 2 === 0){ r /= 2; d /= 2; } return (w ? w + ' ' : '') + r + '/' + d;
+  }
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  var W = 360, H = 480;
+  var CSS = '<style>.gl-f{fill:#fff;stroke:#17171A;stroke-width:1.6}.gl-b{fill:#f3f3f5;stroke:#17171A;stroke-width:1.6}' +
+    '.gl-d{stroke:#C80000;stroke-width:1.2;fill:none}.gl-t{font:700 12px Segoe UI,Arial,sans-serif;fill:#17171A}' +
+    '.gl-r{font:700 12px Segoe UI,Arial,sans-serif;fill:#C80000}.gl-s{font:11px Segoe UI,Arial,sans-serif;fill:#6E6E76}</style>';
+  function dim(x1, x2, y, label){
+    return '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" class="gl-d"/>' +
+      '<line x1="' + x1 + '" y1="' + (y - 6) + '" x2="' + x1 + '" y2="' + (y + 6) + '" class="gl-d"/>' +
+      '<line x1="' + x2 + '" y1="' + (y - 6) + '" x2="' + x2 + '" y2="' + (y + 6) + '" class="gl-d"/>' +
+      '<text x="' + ((x1 + x2) / 2) + '" y="' + (y + 18) + '" text-anchor="middle" class="gl-r">' + esc(label) + '</text>';
+  }
+  function panelW(l, n){
+    var w = +l.cut_w || +l.resized_w || +l.order_w || 0;
+    if(w && w > (+l.open_w || 0) * 0.8 && n > 1) w = w / n;            // a whole set width
+    return w;
+  }
+  function finger(l){ return l.handle_type_id === 6 || l.handle_type_id === 7 || /finger/i.test(l.handle_type || ''); }
+
+  function bypass(l){
+    var n = Math.max(2, (l.panels || []).length || Math.round(+l.qty) || 2);
+    var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, n), ph = +l.cut_h || +l.order_h || 0;
+    var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1);
+    var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, top = 78, bot = 400, out = CSS;
+    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
+    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long</text>';
+    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/><text x="' + (x1 - 2) + '" y="66" text-anchor="end" class="gl-s">Track</text>';
+    if(l.bump_stops){
+      out += '<rect x="' + x0 + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
+      out += '<rect x="' + (x1 - 10) + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
+      out += '<text x="' + (x0 + 2) + '" y="' + (bot + 14) + '" class="gl-s">Bump stop L ' + frac(l.bump_l) + '"</text>';
+      out += '<text x="' + (x1 - 2) + '" y="' + (bot + 14) + '" text-anchor="end" class="gl-s">Bump stop R ' + frac(l.bump_r) + '"</text>';
+    }
+    var inner0 = x0 + (l.bump_stops ? 10 : 0), inner1 = x1 - (l.bump_stops ? 10 : 0);
+    var names = ['A', 'B', 'C'], xs = n === 3 ? [inner0, (inner0 + inner1 - dw) / 2, inner1 - dw] : [inner0, inner1 - dw];
+    var order = n === 3 ? [0, 2, 1] : [0, 1];   // back doors first, the front one over them
+    var rail = n === 3 ? ['Back', 'Back', 'Front'] : ['Back', 'Front'];
+    if(n === 3) rail = ['Back', 'Front', 'Back'];
+    order.forEach(function(i){
+      var cls = rail[i] === 'Front' ? 'gl-b' : 'gl-f', y = rail[i] === 'Front' ? top + 4 : top;
+      out += '<rect x="' + xs[i] + '" y="' + y + '" width="' + dw + '" height="' + (bot - y) + '" class="' + cls + '"/>';
+      out += '<text x="' + (xs[i] + dw / 2) + '" y="230" text-anchor="middle" class="gl-t">' + rail[i].toUpperCase() + ' (' + names[i] + ')</text>';
+      if(pw) out += '<text x="' + (xs[i] + dw / 2) + '" y="247" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
+    });
+    if(finger(l)){
+      // Cutting's rule: A left, B right, C left, D right; the middle of three has none unless ticked
+      var holes = n === 3 ? [[0, 'L'], [2, 'R']] : [[0, 'L'], [1, 'R']];
+      holes.forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12; out += '<circle cx="' + x + '" cy="250" r="6" fill="none" stroke="#17171A" stroke-width="1.6"/>'; });
+    }
+    var cx = n === 3 ? [(xs[0] + dw + xs[1]) / 2, (xs[1] + dw + xs[2]) / 2] : [(xs[0] + dw + xs[1]) / 2];
+    cx.forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + bot + '" width="28" height="7" fill="#17171A"/>'; });
+    out += '<text x="180" y="' + (bot + 32) + '" text-anchor="middle" class="gl-r">Floor Guide' + (cx.length > 1 ? 's' : '') + ' Centred On ' + (cx.length > 1 ? 'Each Overlap' : 'The Overlap') + '</text>';
+    if(l.floor_strip) out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
+    out += dim(x0, x1, 452, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    var steps = [];
+    if(l.valance > 0) steps.push('Fasten the valance, ' + frac(l.valance) + '" long, level across the head.');
+    steps.push('Track tight under the head, centred in the opening.');
+    if(l.bump_stops) steps.push('Bump stops both sides: left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '".');
+    steps.push(n === 3 ? 'Hang the two back doors on the back rail, then the middle door on the front rail.' : 'Hang the back door on the back rail first, then the front door.');
+    steps.push((cx.length > 1 ? 'Floor guides' : 'Floor guide') + ' centred where the doors overlap, doors plumb.');
+    if(l.floor_strip) steps.push('Floor strip across the opening under the doors.');
+    if(finger(l)) steps.push('Finger pulls: door A on its left edge, ' + (n === 3 ? 'door C' : 'door B') + ' on its right edge.');
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+  }
+
+  function bifold(l){
+    var n = (l.panels || []).length || ((+l.open_w || 0) > 40 ? 4 : 2);
+    var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, n), ph = +l.cut_h || +l.order_h || 0;
+    var x0 = 24, x1 = 336, out = CSS, top = 74, bot = 394, gap = n === 4 ? 4 : 0;
+    var each = ((x1 - x0) - gap) / n, names = ['A', 'B', 'C', 'D'];
+    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · DOORS CLOSED</text>';
+    out += '<rect x="' + x0 + '" y="40" width="' + (x1 - x0) + '" height="10" fill="#17171A"/>';
+    out += '<text x="180" y="66" text-anchor="middle" class="gl-s">Top track ' + frac(ow) + '"' + (l.mini_valance ? ' · top mini valance over it' : '') + '</text>';
+    for(var i = 0; i < n; i++){
+      var x = x0 + i * each + (n === 4 && i >= 2 ? gap : 0);
+      out += '<rect x="' + x + '" y="' + top + '" width="' + each + '" height="' + (bot - top) + '" class="gl-f"/>';
+      out += '<text x="' + (x + each / 2) + '" y="236" text-anchor="middle" class="gl-t">' + names[i] + '</text>';
+    }
+    var pins = [x0 + 9]; if(n === 4) pins.push(x1 - 9); else pins.push(null);
+    pins.forEach(function(px){ if(px == null) return;
+      out += '<circle cx="' + px + '" cy="' + (top + 8) + '" r="4" fill="#C80000"/><circle cx="' + px + '" cy="' + (bot - 8) + '" r="4" fill="#C80000"/>';
+      out += '<rect x="' + (px - 9) + '" y="' + bot + '" width="18" height="9" fill="#C80000"/>'; });
+    if(n === 2) out += '<circle cx="' + (x0 + 2 * each - 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/>';
+    else { out += '<circle cx="' + (x0 + 2 * each - 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/><circle cx="' + (x0 + 2 * each + gap + 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/>'; }
+    out += '<text x="10" y="424" class="gl-s"><tspan fill="#C80000">\u25cf</tspan> Pivot pins and floor bracket' + (n === 4 ? 's (both jambs)' : ' (jamb side)') + '</text>';
+    out += '<text x="10" y="440" class="gl-s"><tspan fill="#2563eb">\u25cf</tspan> Guide wheel' + (n === 4 ? 's' : '') + ' in the track</text>';
+    out += '<text x="180" y="466" text-anchor="middle" class="gl-r">' + (pw ? 'Each panel ' + frac(pw) + '" x ' + frac(ph) + '" · ' : '') + 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"</text>';
+    var steps = ['Top track tight to the head jamb, centred.',
+      'Floor bracket' + (n === 4 ? 's' : '') + ' plumb under the top pivot' + (n === 4 ? 's' : '') + '.',
+      n === 4 ? 'Hang A and B, then C and D. Set the height at the pivots.' : 'Hang A and B. Set the height at the pivot.',
+      n === 4 ? 'Aligners on the back of B and C so the pair closes flush.' : 'Knob on panel B.'];
+    if(l.mini_valance) steps.push('Top mini valance over the track, full opening width.');
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+  }
+
+  function draw(l){
+    if(!l) return {svg: '', steps: []};
+    if(l.type_id === 4) return bypass(l);
+    if(l.type_id === 3 || l.type_id === 11) return bifold(l);
+    return {svg: '', steps: []};
+  }
+  var api = {draw: draw, frac: frac};
+  if(typeof module !== 'undefined' && module.exports) module.exports = api; else root.GidcLayouts = api;
+})(this);

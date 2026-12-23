@@ -142,6 +142,17 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
   .foot{gap:6px}.foot button{font-size:13px;padding:7px 10px}.foot .hint{font-size:11px}
 }
 .nost{color:#991b1b;font-weight:700;font-size:12.5px}
+/* Tools 3.116 (Andrew 23 Dec): admin override for a sticker that will not scan */
+.ovrn{color:#6d28d9;font-weight:800;font-size:12.5px}
+#ovr{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:2147483640;padding:16px}
+#ovr.show{display:flex}
+#ovr .card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:20px 22px;border-top:8px solid #6d28d9;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#ovr h2{margin:0 0 8px;font-size:22px;color:#4c1d95}
+#ovr .d{font-size:18px;font-weight:800;margin:6px 0 10px}
+#ovr p{margin:6px 0;font-size:15px;color:#374151}
+#ovr .b{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+#ovr button{border:0;border-radius:10px;font-weight:800;font-size:17px;padding:13px 18px;cursor:pointer;font-family:inherit}
+#ovr .go{background:#6d28d9;color:#fff}#ovr .no{background:#e5e7eb;color:#111}
 .foot{display:flex;gap:10px;align-items:center}
 .wt{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .wt input{width:150px;height:52px;font-size:26px;font-weight:800;border:3px solid #d97706;border-radius:10px;padding:4px 10px;font-family:inherit}
@@ -182,6 +193,7 @@ body.fs .list{overflow-x:hidden}
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
   <button id="fs" class="fsb" data-fs="1" title="Full screen: hides the pallet list and the browser bars, and makes the door list bigger">Full Screen</button>
 </div>
+<div id="ovr"></div>
 <div class="main">
   <div class="side" id="side"></div>
   <div class="pane" id="pane"></div>
@@ -191,7 +203,7 @@ body.fs .list{overflow-x:hidden}
 'use strict';
 var SEQ = window.GidcPackSeq;
 var DOUBLE = [2, 7, 8];
-var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false };
+var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false, admin: false, ovr: null };
 state.warnShut = {};
 try { state.warnShut = JSON.parse(localStorage.getItem('gidc:packing-warn') || '{}') || {}; } catch (e) {}
 /* Andrew 21 Dec: Full Screen, like the Cutting screen. Hides the pallet list
@@ -436,7 +448,7 @@ function render(){
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
-      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
+      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0 && !state.admin);
       var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
       return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
@@ -444,7 +456,7 @@ function render(){
     x += '<tr class="' + cls + '" data-row="' + esc(r.key) + '"><td class="xs"><b>' + r.pack + '</b></td><td>' + esc(r.customer) + '</td><td><b>' + esc(r.openLabel) + '</b></td>' +
       '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + (r.track ? '<b>Track ' + esc(r.openLabel) + '</b>' : esc(r.dtype)) + '</td><td>' + esc(r.track ? r.dtype.replace(' Track', '') : r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
       '<td class="xs">' + esc(r.core) + '</td><td>' + stageChip(r) + '</td><td class="xs">' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
-      (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + '</td>' +
+      (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + ovrNote(r) + '</td>' +
       '<td>' + box('on', r.on, r.onN) + '</td><td>' + box('check', r.chk, r.chkN) + '</td></tr>';
   });
   x += '</table></div>';
@@ -452,7 +464,8 @@ function render(){
     (b.phase === 'wait' ? 'Waiting for Clearance from the office. Scans are refused until then.'
      : b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
      : b.phase === 'check' ? 'Scan every sticker again. When the last one is checked the pallet is Packed and the dealer portal pallet gets a Packed time.'
-     : '') + (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
+     : '') + (state.admin && (b.phase === 'load' || b.phase === 'check') ? ' Admin: tap an empty box to tick a door whose sticker will not scan.' : '') +
+    (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
 
   var keep = document.getElementById('list'), top = keep && state.lastPallet === b.p.id ? keep.scrollTop : null;
   var wtFocus = document.activeElement && document.activeElement.id === 'wt';
@@ -588,9 +601,62 @@ function tap(key, pass){
   if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
   /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be
      ticked by hand only when Access has no sticker for that door */
-  if (r.stickers.length) { beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve(); }
+  if (r.stickers.length) {
+    if (state.admin) { askOverride(b, r, pass); return Promise.resolve(); }
+    beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve();
+  }
   var warn = pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
   return mark(b, r, pass, null, null, warn);
+}
+
+/* ---------- admin override: a sticker that will not scan (Tools 3.116) ----------
+   Andrew 23 Dec 2026: no button for the shop; "an override that an admin can
+   use from their app only". Shown only when the database says this login is
+   an admin (can_override_pack); the database refuses it for anybody else.
+   One tick per sticker still to do on that pass, kept as an admin override
+   with the admin's name. */
+function ovrNote(r){
+  var names = [];
+  ['on', 'check'].forEach(function(p){ r.marks[p].forEach(function(m){ if (m.how === 'override') { var n = (p === 'on' ? 'On' : 'Check') + (m.by_name ? ' by ' + m.by_name : ''); if (names.indexOf(n) === -1) names.push(n); } }); });
+  return names.length ? '<br><span class="ovrn">Admin Override: ' + esc(names.join(', ')) + '</span>' : '';
+}
+function stillToDo(r, pass){
+  return r.stickers.filter(function(s){
+    return !r.marks[pass].some(function(m){ return s.track ? !m.panel_id : m.panel_id === s.id; });
+  });
+}
+function askOverride(b, r, pass){
+  var left = stillToDo(r, pass);
+  if (!left.length) return;
+  state.ovr = { pallet: b.p.id, key: r.key, pass: pass };
+  var o = document.getElementById('ovr');
+  o.innerHTML = '<div class="card"><h2>Sticker Won\u2019t Scan (Admin Override)</h2>' +
+    '<div class="d">' + esc(desc(r)) + '</div>' +
+    '<p>Tick this door <b>' + (pass === 'on' ? 'On The Pallet' : 'Checked') + '</b> without scanning it.' +
+    (left.length > 1 ? ' This ticks all ' + left.length + ' panels still to do.' : '') + '</p>' +
+    '<p>Only do this with the door in front of you. It is recorded as an Admin Override under your name.</p>' +
+    '<div class="b"><button class="go" data-ovrgo="1">Tick It</button><button class="no" data-ovrno="1">Cancel</button></div></div>';
+  o.classList.add('show');
+}
+function shutOverride(){ state.ovr = null; var o = document.getElementById('ovr'); o.classList.remove('show'); o.innerHTML = ''; }
+function doOverride(){
+  var w = state.ovr; shutOverride();
+  var b = cur(); if (!w || !b || b.p.id !== w.pallet) return Promise.resolve();
+  var r = b.rows.filter(function(x){ return x.key === w.key; })[0]; if (!r) return Promise.resolve();
+  var warn = w.pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
+  var chain = Promise.resolve(), bad = null;
+  stillToDo(r, w.pass).forEach(function(s){
+    chain = chain.then(function(){
+      if (bad) return;
+      return rpc('pack_override', { p_pallet: b.p.id, p_pass: w.pass, p_row: r.key, p_order: r.orderId,
+                                    p_panel: s.track ? null : s.id, p_out_of_order: !!warn })
+        .then(function(j){ if (!j.ok && !j.already) bad = j.message; });
+    });
+  });
+  return chain.then(function(){
+    if (bad) { beep(false); toast('bad', bad + ': ' + desc(r)); return load(); }
+    return ticked(b, r, w.pass, warn);
+  });
 }
 
 function undoLast(){
@@ -629,8 +695,10 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 function go(p){ state.busy = true; var done = function(){ state.busy = false; }; return p.catch(oops).then(done, done); }
 document.addEventListener('input', function(e){ if (e.target && e.target.id === 'wt') state.wtDraft = e.target.value; });
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel]');
-  if (!t) return;
+  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel],[data-ovrgo],[data-ovrno]');
+  if (!t) { if (e.target && e.target.id === 'ovr') shutOverride(); return; }
+  if (t.dataset.ovrno) return shutOverride();
+  if (t.dataset.ovrgo) { if (state.busy) return; return go(doOverride()); }
   if (t.dataset.wtedit) { state.wtEdit = state.open; state.wtDraft = null; render(); var wi = document.getElementById('wt'); if (wi) wi.focus(); return; }
   if (t.dataset.wtcancel) { state.wtEdit = null; state.wtDraft = null; return render(); }
   if (t.dataset.wtsave) { if (state.busy) return; return go(saveWeight()); }
@@ -649,6 +717,9 @@ function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
   render();
+  /* Tools 3.116: the database says whether this login is an admin; anything
+     else (the shop's logins, an older database) shows no override */
+  rpc('can_override_pack', {}).then(function(j){ state.admin = j === true; if (state.admin) render(); }).catch(function(){ state.admin = false; });
   load().then(function(){ lastFull = Date.now(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the pallets: ' + e.message); });
   box.focus();
 }
