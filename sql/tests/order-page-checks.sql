@@ -46,7 +46,7 @@ select pg_temp.ok((select x->>'line_key' from p8 where x->>'kind' = 'hinge') = '
 create temp table p5 as select x from jsonb_array_elements(public.order_pick_lines(5207)) x;
 select pg_temp.ok((select x->>'colour' from p5 where x->>'kind' = 'hinge') = 'Matte Black', 'aged bronze hinges come matte black');
 select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'item' = 'Bypass Track 96"') = 1, 'one 96 track for 73 1/8 opening');
-select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'kind' = 'floor_guide') = 2, 'floor guides 2 (rule wins over Access 1)');
+select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'kind' = 'floor_guide') = 1, 'floor guides 1 on a 2 door (one guide where they overlap)');
 select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'kind' = 'finger_pull') = 4, 'finger pulls 4 (rule wins over Access 2)');
 select pg_temp.ok(not exists (select 1 from p5 where x->>'kind' = 'roller'), 'no extra rollers on a 2 door');
 select pg_temp.ok(jsonb_array_length(public.order_pick_lines(9001)) = 0, 'dealer order has no hardware');
@@ -67,7 +67,7 @@ select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = '
 select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = 'ok', 'second passage ok');
 select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = 'already', 'third passage = already have all');
 select pg_temp.ok((public.hw_pick_scan(5210, 'G:00000000000003')->>'result') = 'wrong_colour', 'aged bronze on matte black order');
-select pg_temp.ok((public.hw_pick_set(5207, '5207|floor_guide|floor guide|', 2, null, null)->>'picked') = '2', 'hand tick');
+select pg_temp.ok((public.hw_pick_set(5207, '5207|floor_guide|floor guide|', 1, null, null)->>'picked') = '1', 'hand tick');
 select pg_temp.ok((public.hw_pick_set(5207, '5207|track|bypass track 96"|', null, true, 'none in stock')->>'short') = 'true', 'short');
 select pg_temp.ok((public.hw_code_match('G:00000000000001')->>'pack_qty') = '2', 'code match for installer app');
 select pg_temp.ok((select count(*) from public.hw_pick_scans) = 9, 'every scan logged');
