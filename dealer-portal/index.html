@@ -1098,7 +1098,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.55 · 23 Dec 2026";
+const BUILD  = "Dealer portal 2.56 · 23 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -5922,7 +5922,8 @@ function packPanels(r, order, line){
     opening: open, location: r.location || "", dtype: dt,
     style: styleOf(r), product: r.productType || "",
     paint: paintOf(r, order) || "", core: core,
-    height: packHeight(r), width: w
+    height: packHeight(r), width: w,
+    openW: num(r.width), lineNo: line   /* for the bifold track lines */
   };
   const mk = (width, label, panels) => Object.assign({}, base,
     {width: width, label: label, panels: panels, openLabel: String(open) + label});
@@ -5935,6 +5936,37 @@ function packPanels(r, order, line){
   if(dblSwing && q > 1) return Array.from({length:q}, (_,k) => mk(w, ["A","P"][k] || PACK_LETTERS[k], 1));
   if(q > 1) return Array.from({length:q}, (_,k) => mk(w, PACK_LETTERS[k] || ("#" + (k+1)), 1));
   return [mk(w, "", 1)];
+}
+
+/* Andrew 23 Dec: bifold tracks go on the skid LAST, after every door, one
+   line per track sticker: a single bifold has one (2AB), a double two (2AB,
+   2CD). Premium bifolds the same. Each track goes on the skid that carries
+   its own doors. Width is the opening width. */
+function packTracks(seq){
+  const groups = [], at = {};
+  seq.forEach(r => {
+    if(!/bifold/i.test(String(r.dtype || ""))) return;
+    const k = (r.orderId != null ? r.orderId : r.customer) + "|" + r.lineNo;
+    if(!at[k]){ at[k] = {first: r, rows: []}; groups.push(at[k]); }
+    at[k].rows.push(r);
+  });
+  groups.sort((a, c) => String(a.first.customer).localeCompare(String(c.first.customer)) ||
+                        (Number(a.first.opening) - Number(c.first.opening)) ||
+                        String(a.first.opening).localeCompare(String(c.first.opening)));
+  const out = [];
+  groups.forEach(g => {
+    const rs = g.rows.slice().sort((a, c) => String(a.label).localeCompare(String(c.label)));
+    rs.forEach((r, k) => {
+      const letters = String(r.label || "").replace(/[^a-z]/gi, "").toUpperCase() || "AB";
+      out.push({track: true, n: k + 1, of: rs.length, customer: r.customer, opening: r.opening, location: r.location,
+        dtype: (rs.length > 1 ? "Double" : "Single") + " Bifold Track", style: "", product: "", core: "", paint: "",
+        height: "", hband: "Bifold Tracks \u00b7 go on last", width: r.openW || "", panels: 1,
+        trackOf: "Track " + (k + 1) + " of " + rs.length, label: "T" + letters, openLabel: String(r.opening) + letters,
+        orderId: r.orderId, line: r.line, lineNo: r.lineNo, note: ""});
+    });
+  });
+  out.forEach((r, i) => { r.pack = seq.length + i + 1; });
+  return out;
 }
 
 function packSequence(orders){
@@ -11542,6 +11574,8 @@ function packPdf(pallet, seq, orders){
   const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
   const M = 28, tableW = PW - 2*M, pad = 3.2, FS = 7.5, LH = 9, vpad = 2.6;
   const panels = seq.reduce((s, r) => s + r.panels, 0);
+  /* Andrew 23 Dec: bifold tracks last, one line per track sticker */
+  const tracks = packTracks(seq).map(t => Object.assign({}, t, {panels: t.n + " of " + t.of, bandTitle: t.hband, hband: ""}));
   const today = new Date().toLocaleDateString(undefined, {year:"numeric", month:"long", day:"numeric"});
 
   const tot = PACK_COLS.reduce((s, c) => s + c.w, 0);
@@ -11582,6 +11616,7 @@ function packPdf(pallet, seq, orders){
   doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(110,110,118);
   doc.text((pallet.dealer || "") + "   ·   " + orders + (orders === 1 ? " order" : " orders") +
            "   ·   " + seq.length + " pallet levels   ·   " + panels + " total panels" +
+           (tracks.length ? "   ·   " + tracks.length + (tracks.length === 1 ? " bifold track" : " bifold tracks") : "") +
            "   ·   generated " + today, titleX, 56);
   /* a rule in the house red, which is what carries the colour on a
      page that is mostly a table */
@@ -11589,11 +11624,12 @@ function packPdf(pallet, seq, orders){
   doc.line(M, 64, PW - M, 64);
   doc.setFont("helvetica","bold"); doc.setFontSize(9.5);
   doc.setTextColor.apply(doc, PACK_OAK);
-  doc.text("Pack #1 = BOTTOM of stack. Pack in listed order, building the stack upward.", M, 78);
+  doc.text("Pack #1 = BOTTOM of stack. Pack in listed order, building the stack upward." +
+           (tracks.length ? " Bifold tracks go on last." : ""), M, 78);
 
   let y = drawHeader(86);
   let shade = false, prevW = null, prevBand = null;
-  seq.forEach((r, ri) => {
+  seq.concat(tracks).forEach((r, ri) => {
     const cells = PACK_COLS.map((c, i) => linesFor(cellText(r, i), i));
     const maxLines = cells.reduce((m, l) => Math.max(m, l.length), 1);
     const rowH = maxLines * LH + 2*vpad;
@@ -11601,16 +11637,17 @@ function packPdf(pallet, seq, orders){
        The standalone draws a heavier rule where the height band
        changes. On a long list that is easy to walk past, so the band is
        named in a tinted row of its own and the rule stays as well. */
-    if(r.hband !== prevBand){
+    const bandNow = r.bandTitle || r.hband;
+    if(bandNow !== prevBand){
       if(y + 15 + rowH > PH - 34){ doc.addPage(); y = drawHeader(40); }
       doc.setFillColor.apply(doc, PACK_OAK);
       doc.rect(M, y, tableW, 13, "F");
       doc.setFont("helvetica","bold"); doc.setFontSize(8);
       doc.setTextColor(255,255,255);
-      doc.text(r.hband + (prevBand === null ? "  ·  bottom of the stack" : ""),
+      doc.text(bandNow + (prevBand === null ? "  ·  bottom of the stack" : ""),
                M + pad, y + 9.4);
       y += 13;
-      prevBand = r.hband; prevW = null; shade = false;
+      prevBand = bandNow; prevW = null; shade = false;
     }
     if(y + rowH > PH - 34){ doc.addPage(); y = drawHeader(40); }
     if(r.w !== prevW){ shade = !shade; prevW = r.w; }

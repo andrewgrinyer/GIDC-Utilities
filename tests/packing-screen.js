@@ -102,7 +102,9 @@ function rest(url, body) {
   // a scan with no pallet open opens the door's pallet
   const seq = await (async () => { await page.click('.side .o'); await page.waitForTimeout(300); return rows(); })();
   console.log('     packing order: ' + seq.join(', '));
-  ok(seq.length === 10, '10 packing list rows: 2 double swing leaves, single, 3 bypass, bifold pair, 2 Mason, Pattani');
+  ok(seq.length === 11, '11 packing list rows: 2 double swing leaves, single, 3 bypass, bifold pair, 2 Mason, Pattani, then the bifold track');
+  ok(/^11 SFD - Benech 5AB/.test(seq[10]), 'the bifold track comes last, named 5AB: ' + seq[10]);
+  ok(/Bifold Tracks/.test(await page.textContent('#list')), 'the tracks have their own band');
   ok(/^1 SFD - Benech 4A/.test(seq[0]) && /^2 SFD - Benech 4B/.test(seq[1]), 'tallest band first: the 96 bypass doors at the bottom');
   const st = await page.$$eval('tr[data-row]', e => e.map(x => x.children[1].textContent.replace('SFD - ', '') + ' ' + x.children[2].textContent + '=' + x.children[9].textContent));
   console.log('     statuses: ' + st.join(', '));
@@ -169,7 +171,14 @@ function rest(url, body) {
   // a door with a sticker cannot be ticked by hand
   // Pattani by hand
   await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(900);
-  ok(/All 10 on/.test(await toast()), 'hand tick on the last row: all 10 on: ' + await toast());
+  ok(/Next: 11/.test(await toast()), 'after the doors, the track is next: ' + await toast());
+  ok(/Bifold Track 5AB/.test(await page.textContent('.next .who')) && /GOES ON LAST/.test(await page.textContent('.next')), 'the Next box names the track 5AB, goes on last');
+  await shot('12-bifold-track-next.png');
+  const TRK = access[0].lines[3].id + 'T1';
+  await page.click('tr.cur [data-pass="on"]'); await page.waitForTimeout(700);
+  ok(/Scan the sticker/.test(await toast()), 'a track with a sticker cannot be ticked by hand');
+  await scan(TRK);
+  ok(/All 11 on/.test(await toast()), 'the track sticker ' + TRK + ' goes on last: all 11 on: ' + await toast());
   ok(/Every door is on/.test(await page.textContent('.next')), 'the screen switches to the check scan');
 
   // check scan, any order
@@ -179,6 +188,7 @@ function rest(url, body) {
   ok(/Already checked/.test(await toast()), 'a second check of the same door: already checked');
   await shot('6-check-scan-built.png');
   for (const s of all.slice(6)) await scan(s);
+  await scan(TRK);
   ok(/1 left/.test(await toast()), 'one left (Pattani, no sticker): ' + await toast());
   await page.waitForTimeout(300);
   const pat = await page.$$eval('tr[data-row]', e => e.filter(x => /Pattani/.test(x.textContent)).map(x => x.getAttribute('data-row')));

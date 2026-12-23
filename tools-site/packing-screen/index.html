@@ -41,7 +41,7 @@
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
-<script src="./packseq.js"></script>
+<script src="./packseq.js?v=3.112"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%}
@@ -271,6 +271,16 @@ function build(p){
     rs.forEach(function(r){ for (var j = 0; j < (r.panels || 1) && at < ps.length; j++) r.stickers.push(ps[at++]); });
     if (o.access && ps.length !== need) warn.push(r0(rs[0]) + ': Access has ' + plural(ps.length, 'door') + ', the packing list ' + need);
   });
+  /* Andrew 23 Dec: the bifold tracks go on last, one row per track sticker
+     (line id + T1 or T2, printed by Cutting). A GDL bifold has no Access
+     sticker, so its track is ticked by hand. */
+  SEQ.packTracks(seq).forEach(function(r){
+    r.key = rowKey(r); r.stickers = []; rows.push(r);
+    var o = orders.filter(function(x){ return x.id === r.orderId; })[0];
+    var line = ((o && o.form && o.form.rows) || [])[r.line] || {};
+    var l = o ? accessLines(o, line, r.line).filter(function(a){ return (a.panels || []).length; })[0] : null;
+    if (l) r.stickers.push({ id: String(l.id) + 'T' + r.n, pos: '', line: l, stage: null, track: true });
+  });
   function r0(r){ return r.customer + ' ' + r.opening; }
   var noAccess = orders.filter(function(o){ return !o.access; }).map(function(o){ return (o.order_ref || o.customer_name || '').trim(); });
 
@@ -300,7 +310,7 @@ function build(p){
   var customers = []; orders.forEach(function(o){ var c = (o.order_ref || o.customer_name || '').trim(); if (customers.indexOf(c) === -1) customers.push(c); });
   return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
            next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
-           doors: rows.reduce(function(s, r){ return s + (r.panels || 1); }, 0) };
+           doors: rows.reduce(function(s, r){ return s + (r.track ? 0 : r.panels || 1); }, 0) };
 }
 
 /* Tools 3.34 (Andrew 19 Dec): where each door is, the same stages as the
@@ -392,7 +402,13 @@ function render(){
       'The pallet may still be getting orders added.' + (b.onN ? ' Its clearance came off after packing started (an order was added or taken off); ' + b.onN + ' already on stay ticked.' : '') + '</div></div></div>';
   } else if (b.phase === 'load' && b.next) {
     var r = b.next;
-    x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
+    if (r.track) x += '<div class="next"><div><div class="big">Next</div><div class="pk">' + r.pack + '</div></div>' +
+      '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.opening) + ' \u00b7 Bifold Track ' + esc(r.openLabel) + '</div>' +
+      '<div class="det">' + (r.location ? esc(r.location) + ' \u00b7 ' : '') + esc(r.dtype.replace(' Track', '')) + ' ' + frac(r.width) + ' \u00b7 ' + esc(r.trackOf) +
+      (r.stickers.length ? ' \u00b7 scan sticker ' + esc(r.stickers[0].id) : '') + '</div></div>' +
+      '<div class="sc"><span class="badge b-n">HARDWARE \u00b7 GOES ON LAST</span>' +
+      (!r.stickers.length ? '<span class="badge b-x">No sticker: tap its box</span>' : '') + '</div></div>';
+    else x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
       '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.openLabel) + (r.location ? ' \u00b7 ' + esc(r.location) : '') + '</div>' +
       '<div class="det">' + esc(r.dtype) + ' \u00b7 ' + esc(r.style) + ' \u00b7 ' + frac(r.width) + ' x ' + frac(r.height) + (r.paint ? ' \u00b7 Paint: ' + esc(r.paint) : '') +
       (r.panels > 1 ? ' \u00b7 <b>' + r.panels + ' panels, scan both</b>' : '') + '</div></div>' +
@@ -426,7 +442,7 @@ function render(){
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
     }
     x += '<tr class="' + cls + '" data-row="' + esc(r.key) + '"><td class="xs"><b>' + r.pack + '</b></td><td>' + esc(r.customer) + '</td><td><b>' + esc(r.openLabel) + '</b></td>' +
-      '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + esc(r.dtype) + '</td><td>' + esc(r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
+      '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + (r.track ? '<b>Track ' + esc(r.openLabel) + '</b>' : esc(r.dtype)) + '</td><td>' + esc(r.track ? r.dtype.replace(' Track', '') : r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
       '<td class="xs">' + esc(r.core) + '</td><td>' + stageChip(r) + '</td><td class="xs">' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
       (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + '</td>' +
       '<td>' + box('on', r.on, r.onN) + '</td><td>' + box('check', r.chk, r.chkN) + '</td></tr>';
@@ -490,7 +506,7 @@ function beep(ok){
     o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
 }
 function oops(e){ beep(false); toast('bad', e.message); }
-function desc(r){ return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 ' + r.dtype + ' ' + frac(r.width) + ' x ' + frac(r.height); }
+function desc(r){ if (r.track) return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 Bifold Track ' + r.trackOf.replace('Track ', ''); return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 ' + r.dtype + ' ' + frac(r.width) + ' x ' + frac(r.height); }
 
 /* after a tick: reload, then say what is next, and stamp the pallet Packed
    when that was the last check */
@@ -518,7 +534,7 @@ function ticked(b, r, pass, warn){
 }
 
 function mark(b, r, pass, s, code, warn){
-  return rpc('pack_mark', { p_pallet: b.p.id, p_pass: pass, p_row: r.key, p_order: r.orderId, p_panel: s ? s.id : null,
+  return rpc('pack_mark', { p_pallet: b.p.id, p_pass: pass, p_row: r.key, p_order: r.orderId, p_panel: s && !s.track ? s.id : null,
                             p_code: code || null, p_out_of_order: !!warn }).then(function(j){
     if (!j.ok) { beep(false); toast(j.already ? 'info' : 'bad', j.message + ': ' + desc(r)); return load(); }
     return ticked(b, r, pass, warn);
@@ -526,8 +542,9 @@ function mark(b, r, pass, s, code, warn){
 }
 
 function scan(code){
-  if (!/^\D{0,3}\d{1,9}\D{0,3}$/.test(code)) { beep(false); return toast('bad', 'That is not a sticker number: ' + code.slice(0, 40)); }
-  var n = Number(code.replace(/\D/g, '')), hits = sticker[n] || [];
+  var tm = /^\s*(\d{1,9})T([1-9])\s*$/i.exec(code);   // a bifold track sticker, 8644T1
+  if (!tm && !/^\D{0,3}\d{1,9}\D{0,3}$/.test(code)) { beep(false); return toast('bad', 'That is not a sticker number: ' + code.slice(0, 40)); }
+  var n = tm ? tm[1] + 'T' + tm[2] : Number(code.replace(/\D/g, '')), hits = sticker[n] || [];
   var b = cur();
   if (!hits.length) { beep(false); return toast('bad', '\u2717 ' + n + ' is not on any open pallet'); }
   if (!b) {            // no pallet picked yet: the door says which

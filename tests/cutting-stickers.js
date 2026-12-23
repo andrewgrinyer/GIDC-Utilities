@@ -100,6 +100,16 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   const pr = calls.filter(c => c[0] === 'cut_stickers_printed').pop();
   check(pr && pr[1].p_codes.join(',') === '15360,15361,15371,15372,8598V,8598L,8598R,8598F', 'the print is recorded with every code: ' + (pr && pr[1].p_codes.join(',')));
 
+  // bifold tracks (Andrew 23 Dec): 1 for a single, 2 for a double, premium the same, none for GDL
+  const trk = await pg.evaluate(() => {
+    const L = (id, op, t, q, gdl) => ({ id: id, opening: op, type_id: t, type: 'BiFold', qty: q, gdl: !!gdl, open_w: 30 * q, order_w: 30, order_h: 80, colour: 'Extra White',
+      panels: gdl ? [] : Array.from({ length: 2 * q }, (_, i) => ({ id: id * 10 + i, position: 'ABCD'[i], style: 'Mercer' })) });
+    const o = { access_order_id: 1, order_no: '1', client: 'KENDALL, 15', info: {}, lines: [L(8601, '2', 3, 1), L(8644, '7', 3, 2), L(8650, '9', 11, 2), L(8660, '4', 3, 1, true)] };
+    const t = GIDC_CUT.stickersOf(o).filter(s => s.kind === 'track');
+    return { codes: t.map(s => s.code + '=' + s.big + '/' + s.size).join(','), html: GIDC_STICKERS.sticker(t[1]) };
+  });
+  check(trk.codes === '8601T1=2AB/30,8644T1=7AB/60,8644T2=7CD/60,8650T1=9AB/60,8650T2=9CD/60', 'track stickers: single 2AB, double 7AB 7CD, premium the same, none for GDL: ' + trk.codes);
+  check(/Bifold Track/.test(trk.html) && />7CD</.test(trk.html.replace('>7AB<', '')) || />7AB</.test(trk.html), 'a track sticker reads Bifold Track with the big door mark');
   check(!(await pg.locator('#paneL [data-bs]').getAttribute('class')).includes('done'), 'Build Sheet is green before it is printed');
   await pg.waitForFunction(() => document.querySelector('#paneL [data-stk]').classList.contains('done'), null, { timeout: 8000 }).catch(() => {});
   check((await pg.locator('#paneL [data-stk]').getAttribute('class')).includes('done'), 'Print Stickers goes grey once printed');

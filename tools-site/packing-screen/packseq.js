@@ -172,7 +172,8 @@ function packPanels(r, order, line){
     opening: open, location: r.location || "", dtype: dt,
     style: styleOf(r), product: r.productType || "",
     paint: paintOf(r, order) || "", core: core,
-    height: packHeight(r), width: w
+    height: packHeight(r), width: w,
+    openW: num(r.width), lineNo: line   /* for the bifold track lines */
   };
   const mk = (width, label, panels) => Object.assign({}, base,
     {width: width, label: label, panels: panels, openLabel: String(open) + label});
@@ -185,6 +186,37 @@ function packPanels(r, order, line){
   if(dblSwing && q > 1) return Array.from({length:q}, (_,k) => mk(w, ["A","P"][k] || PACK_LETTERS[k], 1));
   if(q > 1) return Array.from({length:q}, (_,k) => mk(w, PACK_LETTERS[k] || ("#" + (k+1)), 1));
   return [mk(w, "", 1)];
+}
+
+/* Andrew 23 Dec: bifold tracks go on the skid LAST, after every door, one
+   line per track sticker: a single bifold has one (2AB), a double two (2AB,
+   2CD). Premium bifolds the same. Each track goes on the skid that carries
+   its own doors. Width is the opening width. */
+function packTracks(seq){
+  const groups = [], at = {};
+  seq.forEach(r => {
+    if(!/bifold/i.test(String(r.dtype || ""))) return;
+    const k = (r.orderId != null ? r.orderId : r.customer) + "|" + r.lineNo;
+    if(!at[k]){ at[k] = {first: r, rows: []}; groups.push(at[k]); }
+    at[k].rows.push(r);
+  });
+  groups.sort((a, c) => String(a.first.customer).localeCompare(String(c.first.customer)) ||
+                        (Number(a.first.opening) - Number(c.first.opening)) ||
+                        String(a.first.opening).localeCompare(String(c.first.opening)));
+  const out = [];
+  groups.forEach(g => {
+    const rs = g.rows.slice().sort((a, c) => String(a.label).localeCompare(String(c.label)));
+    rs.forEach((r, k) => {
+      const letters = String(r.label || "").replace(/[^a-z]/gi, "").toUpperCase() || "AB";
+      out.push({track: true, n: k + 1, of: rs.length, customer: r.customer, opening: r.opening, location: r.location,
+        dtype: (rs.length > 1 ? "Double" : "Single") + " Bifold Track", style: "", product: "", core: "", paint: "",
+        height: "", hband: "Bifold Tracks \u00b7 go on last", width: r.openW || "", panels: 1,
+        trackOf: "Track " + (k + 1) + " of " + rs.length, label: "T" + letters, openLabel: String(r.opening) + letters,
+        orderId: r.orderId, line: r.line, lineNo: r.lineNo, note: ""});
+    });
+  });
+  out.forEach((r, i) => { r.pack = seq.length + i + 1; });
+  return out;
 }
 
 function packSequence(orders){
@@ -236,5 +268,5 @@ function packSequence(orders){
   });
   return out;
 }
-window.GidcPackSeq = { packSequence: packSequence, packPanels: packPanels, panelPlan: panelPlan };
+window.GidcPackSeq = { packSequence: packSequence, packPanels: packPanels, panelPlan: panelPlan, packTracks: packTracks };
 })();

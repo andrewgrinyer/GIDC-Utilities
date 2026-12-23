@@ -54,7 +54,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function num(v) { if (v == null || v === '' || isNaN(Number(v))) return ''; return String(Math.round(Number(v) * 1000) / 1000); }
 
-  var TRIM = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+  var TRIM = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip', T: 'Bifold Track' };
   var BIG = { V: 'VAL', L: 'BS L', R: 'BS R', F: 'FS' };
 
   /* the label, 3.5 x 1.1 inch */
@@ -68,7 +68,7 @@
     '.stk .part{font-weight:700;font-size:9pt}' +
     '.stk .b{position:absolute;left:.2in;top:.55in;width:1.9in;height:.27in}.stk .b .bc{display:block;width:100%;height:100%}' +
     '.stk .big{position:absolute;right:.2in;top:.6in;font-size:16pt;font-weight:700;white-space:nowrap}' +
-    '.stk.trim .big{font-size:14pt;top:.62in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
+    '.stk.trim .big{font-size:14pt;top:.62in}.stk.track .big{font-size:20pt;top:.55in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
     '.stk .f{position:absolute;left:.2in;right:.2in;bottom:.11in;display:flex;justify-content:space-between;white-space:nowrap}';
 
   // s = {kind:'door'|'trim', part, code, client, order, openings, location,

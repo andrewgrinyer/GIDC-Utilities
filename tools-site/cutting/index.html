@@ -27,7 +27,7 @@
 <script src="/guard.js"></script>
 <script src="drawings.js?v=3.102"></script>
 <script src="door-photos.js"></script>
-<script src="stickers.js"></script>
+<script src="stickers.js?v=3.112"></script>
 <script src="pdfjs-3.11.174.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -957,6 +957,12 @@ function tick(side, key){
    3.5 inch. Door = DoorOrderPanelID; trim = DoorOrderID + V, L, R or F
    (stickers.js, sql/cut-stickers.sql). */
 function stickerCode(it){ return it.kind === 'door' ? String(it.panel.id) : String(it.line.id) + it.part; }
+function trackLabels(l){
+  if (!inList(BIFOLD, l.type_id) || l.gdl || !(l.panels || []).length) return [];
+  var q = Math.min(2, Math.max(1, Math.round(l.qty || 1))), w = l.open_w > 0 ? l.open_w : (l.order_w || 0) * q, out = [];
+  for (var n = 1; n <= q; n++) out.push({ n: n, of: q, code: String(l.id) + 'T' + n, name: l.opening + (n === 1 ? 'AB' : 'CD'), w: w });
+  return out;
+}
 function stickersOf(o){
   var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
   var doors = 0; lines.forEach(function(l){ doors += (l.panels || []).length; });
@@ -978,12 +984,20 @@ function stickersOf(o){
       out.push(Object.assign({}, base, { key: 't' + l.id + part, kind: 'trim', part: part, code: String(l.id) + part,
         big: l.opening + ' ' + GIDC_STICKERS.BIG[part], size: len ? GIDC_STICKERS.num(len) + ' long' : '' }));
     });
+    /* Andrew 23 Dec: bifold track stickers, 1 for a single, 2 for a double,
+       big mark = door number and its panel letters (2AB, 2CD). Barcode =
+       line id + T1/T2. Premium bifolds the same. GDL lines have no panels. */
+    trackLabels(l).forEach(function(t){
+      out.push(Object.assign({}, base, { key: 'k' + t.code, kind: 'track', part: 'T', code: t.code, colour: 'Hardware',
+        big: t.name, opening: l.opening + '   Track ' + t.n + ' of ' + t.of, size: t.w ? GIDC_STICKERS.num(t.w) : '' }));
+    });
   });
   return out;
 }
 /* Andrew 21 Dec: once printed, Print Stickers and Build Sheet go light grey
    (for every Cutting screen: the prints are kept in Supabase) and a second
    press asks first. */
+window.GIDC_CUT = { stickersOf: stickersOf, trackLabels: trackLabels };   // for the tests
 function whenPrinted(o, codes){
   var last = null;
   for (var i = 0; i < codes.length; i++) { var t = (state.printed || {})[o.access_order_id + '|' + codes[i]]; if (!t) return null; if (!last || t > last) last = t; }
@@ -1000,6 +1014,9 @@ function printStickers(side, key){
   var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
   var all = stickersOf(o), list = key ? all.filter(function(s){ return s.key === key; }) : all;
   if (!list.length) { toast('bad', 'No stickers to print on this order.'); return; }
+  /* an order printed before track stickers existed prints only its tracks */
+  if (!key) { var todo = all.filter(function(s){ return !(state.printed || {})[o.access_order_id + '|' + s.code]; });
+    if (todo.length && todo.length < all.length && todo.every(function(s){ return s.kind === 'track'; })) list = todo; }
   if (!key && stickersDone(o) && !printedAgain('stickers', stickersDone(o))) return;
   GIDC_STICKERS.print(list);
   rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: list.map(function(s){ return s.code; }) })
