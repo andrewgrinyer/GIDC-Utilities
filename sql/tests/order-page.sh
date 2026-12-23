@@ -13,4 +13,4 @@ for f in cutting.sql order-page.sql order-page.sql; do
 done
 $P t -c "alter table public.cut_orders add column if not exists info jsonb not null default '{}'::jsonb" >/dev/null
 $P t -f "$D"/order-page-fixture.sql >/dev/null || exit 1
-$P t -f "$D"/order-page-checks.sql 2>&1
+(cd "$D"/../.. && $P t -f sql/tests/order-page-checks.sql 2>&1)

@@ -60,14 +60,20 @@
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
+-- Andrew 23 Dec: Nick (sales) needs Order Details too. Rather than a bigger
+-- role, a tick for this page only: profiles.order_details (look only; picking
+-- stays with the roles in can_pick_hardware).
+alter table public.profiles add column if not exists order_details boolean not null default false;
+update public.profiles set order_details = true where lower(email) = 'nick@grinyer.ca' and not order_details;
 create or replace function public.can_see_order_detail()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.profiles p
                   where p.id = auth.uid() and coalesce(p.active, true)
-                    and p.role in ('admin','user','manufacturing','installer'));
+                    and (p.role in ('admin','user','manufacturing','installer')
+                         or (p.order_details and p.role is not null and p.dealer_role is null)));
 $$;
 comment on function public.can_see_order_detail is
-  'Who may open the Order Details page and its read functions: admin, user, manufacturing, installer. An allowlist.';
+  'Who may open the Order Details page and its read functions: admin, user, manufacturing, installer, and any team login with the Order Details tick (profiles.order_details). An allowlist.';
 
 create or replace function public.can_pick_hardware()
 returns boolean language sql stable security definer set search_path = public as $$
@@ -378,11 +384,119 @@ begin
        'address', o.info->>'address', 'phone', coalesce(nullif(o.info->>'phone', ''), j->>'phone'), 'email', j->>'email',
        'status', o.order_status, 'sold', o.info->>'sold', 'cut', o.cut_date, 'install', inst,
        'dealer', coalesce(o.client, '') ~ '^[A-Z]{3} .*, *[0-9]+', 'folder_found', o.folder_found, 'pulled_at', o.pulled_at,
-       'hardware_ordered', hw_ord),
+       'hardware_ordered', hw_ord, 'supply', jsonb_strip_nulls(jsonb_build_object('doors', public.order_supply_eta(o.order_no, 'doors'),
+          'gdl', public.order_supply_eta(o.order_no, 'gdl'), 'handles', public.order_supply_eta(o.order_no, 'handles')))),
     'job', j, 'portal', f,
     'doors', o.lines,
     'picks', public.order_pick_lines(p_order),
     'trims', trims);
+end $$;
+
+-- ---------- 5a. supplier order status and ETA (Andrew 23 Dec) --------
+-- "we also need to add the hardware order status eta ... this will pull
+-- from the hardware order tool ... also the door arrival eta": read from
+-- the supplier tools in sql/supplier-orders.sql, one answer per kind:
+-- 'doors' (Elmira door orders), 'gdl' (Concept SGA) and 'handles' (Cedar
+-- Shoppe or Elmira, chosen per order). The ETA is a date an ADMIN approved
+-- (Andrew 22 Dec: only Grinyer admins confirm a date, nothing goes into
+-- Access before that), else the Access Arrival Date (doors and GDL), which
+-- only ever moves after an admin approves. A newer date still waiting for
+-- an admin is flagged, never shown as the ETA. Hinges, tracks, mag catches
+-- and the rest come from our own stock and have no order.
+drop function if exists public.order_hw_eta(text);
+create or replace function public.order_supply_eta(p_order_no text, p_kind text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare a record; v text; eta record; pend boolean := false; ship text; st text; nrec int := 0; ndoor int := 0;
+begin
+  begin
+    select * into a from public.sup_access x where x.kind = p_kind and x.order_no = p_order_no;
+    if not found then return null; end if;
+    v := a.vendor;
+    if p_kind = 'handles' then
+      select coalesce((select c.vendor from public.sup_choice c where c.kind = 'handles' and c.order_no = p_order_no), a.vendor) into v;
+    end if;
+    if v is not null then
+      select d.value, d.value_text into eta
+        from public.sup_dates d join public.sup_orders o on o.id = d.sup_order
+       where o.kind = p_kind and o.vendor = v and upper(o.po) = upper(a.po) and not o.hidden and d.status = 'approved'
+       order by d.decided_at desc nulls last, d.id desc limit 1;
+      select exists (select 1 from public.sup_dates d join public.sup_orders o on o.id = d.sup_order
+                      where o.kind = p_kind and o.vendor = v and upper(o.po) = upper(a.po) and not o.hidden and d.status = 'pending') into pend;
+      select o.shipping into ship from public.sup_orders o
+       where o.kind = p_kind and o.vendor = v and upper(o.po) = upper(a.po) and not o.hidden
+       order by (o.sales_order is null), o.id desc limit 1;
+    end if;
+    select coalesce(sum(coalesce((l->>'qty')::numeric, 1)), 0)::int,
+           coalesce(sum(case when coalesce((l->>'rec')::boolean, false) then coalesce((l->>'qty')::numeric, 1) else 0 end), 0)::int
+      into ndoor, nrec from jsonb_array_elements(coalesce(a.lines, '[]'::jsonb)) l;
+  exception when undefined_table or undefined_column or invalid_text_representation then return null;
+  end;
+  st := case when a.received then 'Received'
+             when not a.sent then 'Not Ordered Yet'
+             when p_kind = 'handles' and v is null then 'Ordered, Supplier Not Chosen'
+             when ship ~* 'partial' then 'Partial Shipped'
+             when ship ~* '^shipped' then 'Shipped'
+             when ship ~* 'ready' then 'Ready To Ship'
+             when nrec > 0 then 'Partly Received'
+             else 'Ordered' end;
+  return jsonb_build_object('kind', p_kind, 'status', st, 'vendor', v, 'po', a.po, 'sent', a.sent, 'received', a.received,
+           'eta', coalesce(eta.value, case when p_kind <> 'handles' and eta.value_text is null then a.arrival end),
+           'eta_text', eta.value_text, 'eta_from', case when eta.value is not null or eta.value_text is not null then 'approved'
+                                                        when p_kind <> 'handles' and a.arrival is not null then 'access' end,
+           'pending', pend, 'shipping', ship, 'lines', ndoor, 'lines_received', nrec, 'ordered_on', a.ordered_on);
+end $$;
+revoke all on function public.order_supply_eta(text, text) from public, anon, authenticated;
+
+-- ---------- 5b. door drawings on the order page (Andrew 23 Dec) --------
+-- "I want a link at each door that opens the drawing": the order page draws
+-- each door the way Cutting does, with nothing to scan. It needs the job
+-- folder PDFs (swing doors) and the three ticks Cutting reads from the
+-- dealer portal order and the measurement job. Same queries as
+-- cut_mid_pulls, cut_build_down and cut_mini_valance, for one order, for
+-- whoever may see the order page.
+create or replace function public.order_drawing_info(p_order integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare files jsonb := '{}'; mid jsonb := '[]'; bd jsonb := '[]'; mv jsonb := '[]';
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  begin
+    select coalesce(jsonb_object_agg(f.path, f.sha), '{}'::jsonb) into files from public.cut_files f where f.path like p_order::text || '/%';
+  exception when undefined_table or undefined_column then files := '{}'; end;
+  begin
+    select coalesce(jsonb_agg(distinct r ->> 'opening'), '[]'::jsonb) into mid
+      from public.dealer_orders o, jsonb_array_elements(coalesce(o.form -> 'rows', '[]'::jsonb)) r
+     where o.access_order_id::text = p_order::text and coalesce(r ->> 'doorType', '') ~* 'bypass'
+       and case r -> 'final' ->> 'midPulls' when 'yes' then true when 'no' then false
+                else coalesce((r -> 'sold' ->> 'midPulls')::boolean, false) end;
+    select coalesce(jsonb_agg(distinct r ->> 'opening'), '[]'::jsonb) into mv
+      from public.dealer_orders o, jsonb_array_elements(coalesce(o.form -> 'rows', '[]'::jsonb)) r
+     where o.access_order_id::text = p_order::text and coalesce(r ->> 'doorType', '') ~* 'bifold' and r -> 'final' ->> 'miniValance' = 'yes';
+  exception when undefined_table or undefined_column or invalid_text_representation then null; end;
+  begin
+    select coalesce(jsonb_agg(distinct op ->> 'number'), '[]'::jsonb) into bd
+      from public.measurement_portal_orders m
+      join public.dealer_orders o on o.id = m.order_id
+      join public.jobs j on j.id = m.job_id,
+           jsonb_array_elements(coalesce(j.data -> 'openings', '[]'::jsonb)) op,
+           jsonb_array_elements(coalesce(op -> 'options', '[]'::jsonb)) v
+     where o.access_order_id::text = p_order::text
+       and coalesce((v ->> 'include')::boolean, false)
+       and coalesce(v -> 'v' ->> 'doorType', '') ~* 'bypass'
+       and coalesce((v -> 'v' ->> 'valance')::boolean, false);
+  exception when undefined_table or undefined_column or invalid_text_representation then null; end;
+  return jsonb_build_object('files', files, 'mid', mid, 'build_down', bd, 'mini_valance', mv);
+end $$;
+revoke all on function public.order_drawing_info(integer) from public, anon;
+grant execute on function public.order_drawing_info(integer) to authenticated;
+
+-- the job folder PDFs: whoever may see the order page may open them too
+-- (Cutting's own read policy, can_use_cutting(), stays as it is)
+do $$ begin
+  if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'objects') then
+    drop policy if exists order_page_drawings_read on storage.objects;
+    create policy order_page_drawings_read on storage.objects for select to authenticated
+      using (bucket_id = 'cut-drawings' and public.can_see_order_detail());
+  end if;
 end $$;
 
 -- ---------- 6. the list -----------------------------------------------

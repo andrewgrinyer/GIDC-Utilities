@@ -418,11 +418,11 @@ const APPS = [
        (cut_orders). can_see_order_detail() / can_pick_hardware() in
        sql/order-page.sql. Installers may look, not pick. */
     name: 'Order Details',
-    group: 'Project Management',
+    group: 'Production',   // Andrew 23 Dec: moved from Project Management
     desc: 'Every door, the hardware and the install details of an order on one page, and Pick Hardware: scan each box as it is picked.',
     url:  './orders/',
     icon: 'list',
-    who:  ['admin', 'user', 'manufacturing', 'installer']
+    who:  function(me){ return ['admin', 'user', 'manufacturing', 'installer'].indexOf(me.role) !== -1 || (me.order_details === true && !!me.role && !me.dealer_role); }
   },
   {
     /* Tools 3.94, Andrew 22 Dec: Hardware Scan Test. Scan a Schlage box with
@@ -1529,10 +1529,11 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware. -->
 <!-- Tools 3.117, 23 Dec: one install of 3.114 (bifold knobs), 3.115 (installer app) and 3.116 (Packing admin override). -->
 <!-- Tools 3.115, Andrew 22 and 23 Dec: Installer app (truck calendar jobs, Leave By, Ford Schedule 1 inspection, short truck check, toolbox meeting, loading scans, layouts, photos, sign off with photo permission, tracking email) and Installs Today office view. -->
+<!-- Tools 3.118, Andrew 23 Dec: Order Details: Back To Orders button, logo goes to the tools menu, Open Drawing per door (no Cutting link), door/GDL/handle order status + ETA, tile moved to Production, Order Details tick (Nick). -->
 <!-- Tools 3.112, Andrew 23 Dec: bifold track stickers from Cutting (2AB, 2CD; barcode line id + T1/T2), tracks last on the Packing screen. -->
 <!-- Tools 3.111, Andrew 23 Dec: confidential line beside the copyright (tool top bar, foot of this page) and an agree line on the sign in box. -->
 <!-- Tools 3.116, Andrew 23 Dec: Packing admin override for a sticker that will not scan (admins only, own login; sql/packing.sql pack_override). -->
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
-<div class="gidc-build">Tools 3.117 · 23 Dec 2026</div>
+<div class="gidc-build">Tools 3.118 · 23 Dec 2026</div>
 </body>
 </html>
