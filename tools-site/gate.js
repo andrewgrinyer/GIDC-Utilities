@@ -164,16 +164,21 @@
                     list, nothing else
      painting       the painter (Tools 3.50, Andrew 20 Dec): Finishing (every
                     tab), all of Order Supplies, Door Inventory and the Company
-                    Dashboard, nothing else */
+                    Dashboard, nothing else
+     board          the shop TV (Tools 3.122, Andrew 23 Dec: "the one for the
+                    shop board that only allows access to that page"): the
+                    Production Board and nothing else. The tools page sends
+                    it straight there after sign in. */
   var STAFF = ['admin', 'user', 'sales', 'manufacturing'];
   function roleOf(me){ return me ? String(me.role || '') : ''; }
   function isStaff(me){ return STAFF.indexOf(roleOf(me)) !== -1; }
   function isInstaller(me){ return roleOf(me) === 'installer'; }
   function isSanding(me){ return roleOf(me) === 'sanding'; }
   function isPainting(me){ return roleOf(me) === 'painting'; }
+  function isBoard(me){ return roleOf(me) === 'board'; }
   /* Signs in to this site at all: the staff, and the roles that see only a
      few tiles of their own. */
-  function worksHere(me){ return isStaff(me) || isInstaller(me) || isSanding(me) || isPainting(me); }
+  function worksHere(me){ return isStaff(me) || isInstaller(me) || isSanding(me) || isPainting(me) || isBoard(me); }
 
   /* Who may open a given tool. A tool says which roles it is for, as a list
      or as one of the words below, and anything that says nothing is staff
@@ -233,7 +238,7 @@
 
   window.GIDCAuth = {
     load:load, save:save, signIn:signIn, whoami:whoami,
-    isStaff:isStaff, isInstaller:isInstaller, isSanding:isSanding, isPainting:isPainting, worksHere:worksHere,
+    isStaff:isStaff, isInstaller:isInstaller, isSanding:isSanding, isPainting:isPainting, isBoard:isBoard, worksHere:worksHere,
     mayOpen:mayOpen, GROUPS:GROUPS,
     verifyBanner:verifyBanner,
     /* Why somebody signed in is not let in, in words they can act on. */

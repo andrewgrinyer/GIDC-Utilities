@@ -52,7 +52,7 @@ begin
     raise exception 'Unknown dealer access: %', new.dealer_role;
   end if;
   if new.role is not null
-     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting') then
+     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting', 'board') then
     raise exception 'Unknown team role: %', new.role;
   end if;
   return new;
@@ -73,7 +73,7 @@ begin
                 and pg_get_constraintdef(oid) like '%''painting''%') then
     alter table public.profiles drop constraint profiles_role_check;
     alter table public.profiles add constraint profiles_role_check check (role = any (array[
-      'user', 'admin', 'sales', 'manufacturing', 'installer', 'sanding', 'painting', 'dealer', 'dealer_admin']));
+      'user', 'admin', 'sales', 'manufacturing', 'installer', 'sanding', 'painting', 'board', 'dealer', 'dealer_admin']));
   end if;
 end $$;
 

@@ -76,7 +76,7 @@ select coalesce(p.role, '(none)')                             as team,
        count(*) filter (where coalesce(p.active, true))       as still_active,
        case when p.role is null and p.dealer_role is null
               then 'no access, which is the safe state'
-            when coalesce(p.role,'admin') not in ('admin','user','sales','manufacturing','installer','sanding','painting')
+            when coalesce(p.role,'admin') not in ('admin','user','sales','manufacturing','installer','sanding','painting','board')
               then 'UNRECOGNISED TEAM ROLE: nothing expects it, so nothing refuses it'
             else '' end                                       as note
   from public.profiles p

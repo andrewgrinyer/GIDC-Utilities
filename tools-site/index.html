@@ -277,7 +277,7 @@ const APPS = [
     url:  './goback/',
     icon: 'back',
     /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
-    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer', 'board']
   },
   {
     name: 'Company Dashboard',
@@ -301,7 +301,8 @@ const APPS = [
     /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
        paper Cut, Prime, Paint and Packaging schedules, with installs by
        truck. Everybody who works here: can_see_production_board().
-       Tools 3.57: 'team' no longer holds manufacturing, so it is named. */
+       Tools 3.57: 'team' no longer holds manufacturing, so it is named.
+       Tools 3.122: the board role (the shop TV) opens this and nothing else. */
     name: 'Production Board',
     group: 'Production',
     desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
@@ -776,6 +777,8 @@ function tileHtml(a, pins){
 var $ = function(id){ return document.getElementById(id); };
 var ME = null;
 function showSignedIn(me){
+  /* Tools 3.122: the shop TV login has one page, so it goes straight there. */
+  if(GIDCAuth.isBoard && GIDCAuth.isBoard(me)){ location.replace('./board/'); return; }
   ME = me;
   drawGrid(me);
   $('signin').style.display = 'none';
@@ -799,7 +802,7 @@ function showSignedIn(me){
    longer manage logins; they send people here.
 
    Each login has two kinds of access, either, both or neither:
-     Team access    role         admin, user, sales, manufacturing, installer, sanding, painting
+     Team access    role         admin, user, sales, manufacturing, installer, sanding, painting, board
      Dealer access  dealer_role  dealer, dealer_admin, for one dealer
    That is two-sided-access.sql, and this screen is its other half.
 
@@ -828,13 +831,15 @@ function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting'};
+  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting', board:'Shop TV Board Only'};
 /* Tools 3.48, Andrew 20 Dec: Sanding sees the Initial Sand and Final Sand
    tabs of Finishing and the Sanding Supplies list, nothing else
    (sql/sanding-role.sql). */
 /* Tools 3.50, Andrew 20 Dec: Painting sees Finishing, all of Order
    Supplies, Door Inventory and the Company Dashboard (sql/painting-role.sql). */
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'admin'];
+/* Tools 3.122, Andrew 23 Dec: Shop TV Board Only opens the Production Board
+   and nothing else, and goes straight to it after sign in (sql/board-role.sql). */
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'board', 'admin'];
 /* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
    (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
    the row (profiles.measure_tech) on top of their team access, not a team
@@ -1536,7 +1541,8 @@ GIDCAuth.whoami().then(function(me){
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
 <!-- Tools 3.119, Andrew 23 Dec: installer bifold layout puts the knob on the lead door, hinge side, 36" up, centred on the stile (pattern) or 2" in (flat). -->
 <!-- Tools 3.120, Andrew 23 Dec: installer bypass steps in his order, stud finder note, valance on every GIDC bypass, 4 door A/D back B/C front with stopper, oversize valance build down section, square pulls, one floor guide per overlap. -->
-<div class="gidc-build">Tools 3.121 · 23 Dec 2026</div>
+<div class="gidc-build">Tools 3.122 · 23 Dec 2026</div>
+<!-- Tools 3.122, Andrew 23 Dec: Shop TV Board Only login role, opens only the Production Board and lands there after sign in. -->
 <!-- Tools 3.121, Andrew 23 Dec: installer bifold layout shows the top mini valance and a section drawing when the order has the mini valance tick. -->
 </body>
 </html>
