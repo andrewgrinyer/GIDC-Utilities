@@ -214,6 +214,12 @@ function draw(){ if(S.view === 'p') drawPick(); else drawOrder(); }
    (order_supply_eta in sql/order-page.sql). The ETA is a date an admin
    approved, else the Access Arrival Date; a new date waiting for an admin is
    only flagged. */
+/* Andrew 23 Dec: we don't always sell handles, so a swing door with no
+   handle type, or Customer Supplied, is normal: a plain note, no warning. */
+function pickNotes(d){
+  var N = d.pick_notes || []; if(!N.length) return '';
+  return '<div class="note" style="margin-top:8px">' + N.map(function(x){ return 'Door ' + esc(x.opening) + ' ' + esc(x.location || '') + ': ' + esc(x.note); }).join('<br>') + '</div>';
+}
 function supplyText(x, kind){
   if(!x) return kind === 'handles' ? 'No Handles To Order' : kind === 'gdl' ? '' : 'Not In The Door Order Tool';
   var out = '<b>' + esc(x.status) + '</b>';
@@ -297,7 +303,7 @@ function drawOrder(){
   '</table></div></div>' +
   '<div class="grid2">' +
     '<div class="card"><h2>Hardware For This Order <span class="n">Worked out from the door lines with our counting rules</span></h2>' +
-      (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + '</div>' +
+      (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + (h.dealer ? '' : pickNotes(d)) + '</div>' +
     '<div class="card"><h2>Install Details</h2><table>' +
       row('Site', esc(h.address || '')) + row('Phone', esc(h.phone || '')) + (h.email ? row('Email', esc(h.email)) : '') +
       (j.condo ? row('Building', 'Condo') : '') + (j.note ? row('Job Note', esc(j.note)) : '') +
@@ -347,6 +353,7 @@ function drawPick(){
   '<div class="card prog"><span class="big">' + T.got + ' of ' + T.need + ' Picked</span><div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<span class="note">' + (T.wait ? T.wait + (T.wait === 1 ? ' line' : ' lines') + ' waiting on Andrew' : '') + (T.short ? ' · ' + T.short + ' short' : '') + '</span></div>' +
   (P.length ? '<div class="card" style="padding:0;overflow:hidden"><table class="pick">' + body + '</table></div>' : '<div class="card muted">No hardware on this order.</div>') +
+  ((d.pick_notes || []).length ? '<div class="card">' + pickNotes(d) + '</div>' : '') +
   (S.err ? '<div class="err">' + esc(S.err) + '</div>' : '') +
   '<div class="card foot noprint"><div class="hint">Every scan counts one; a box that holds more (hinges come 2 to a box) counts its whole box. A code the system has never seen is looked up once and you say which row it is. The minus and plus buttons change a count by hand. Short marks a row as missing.</div>' +
     '<div class="big" style="color:' + (T.need && T.got >= T.need && !T.short ? '#16a34a' : '#9ca3af') + '">' + (T.need && T.got >= T.need ? (T.short ? 'Picked, With Shorts' : 'All Hardware Picked') : 'Still To Pick: ' + (T.need - T.got)) + '</div></div>';
