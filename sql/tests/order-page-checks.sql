@@ -1,0 +1,68 @@
+-- TEST ONLY. Checks for sql/order-page.sql (run by order-page.sh).
+\set ON_ERROR_STOP 1
+insert into auth.users(id, email) values
+  ('00000000-0000-0000-0000-00000000000a', 'shop@x'), ('00000000-0000-0000-0000-00000000000b', 'inst@x'),
+  ('00000000-0000-0000-0000-00000000000c', 'sales@x');
+update public.profiles set role = 'manufacturing', name = 'Shop Person' where email = 'shop@x';
+update public.profiles set role = 'installer' where email = 'inst@x';
+update public.profiles set role = 'sales' where email = 'sales@x';
+grant usage on schema public to authenticated;
+
+create or replace function pg_temp.ok(b boolean, what text) returns void language plpgsql as $$
+begin if b then raise notice 'PASS %', what; else raise exception 'FAIL %', what; end if; end $$;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+
+-- 5208: swing, dummies, AST, double bifolds
+create temp table p8 as select x from jsonb_array_elements(public.order_pick_lines(5210)) x;
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'item' = 'Latitude Privacy') = 3, 'privacy 3 (2 singles + AST active)');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'item' = 'Latitude Dummy') = 5, 'dummy 5 (two pairs + AST passive)');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'item' = 'Latitude Passage') = 2, 'passage 2');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'hinge') = 20, 'hinges 20 (10 swing doors x 2)');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'mag_catch') = 4, 'mag catches 4 (2 per dummy set)');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'flush_bolt') = 1, 'flush bolt 1');
+select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'item' = 'Bifold Track') = 6, 'bifold tracks 6 (3 doubles x 2)');
+select pg_temp.ok((select x ? 'wait' from p8 where x->>'kind' = 'bifold_knob'), 'bifold knob waits on Andrew');
+select pg_temp.ok((select x->>'line_key' from p8 where x->>'kind' = 'hinge') = '5210|hinge|3" hinge 5/8" radius|matte black', 'hinge line key');
+
+-- 5205: Aged Bronze, bypass
+create temp table p5 as select x from jsonb_array_elements(public.order_pick_lines(5207)) x;
+select pg_temp.ok((select x->>'colour' from p5 where x->>'kind' = 'hinge') = 'Matte Black', 'aged bronze hinges come matte black');
+select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'item' = 'Bypass Track 96"') = 1, 'one 96 track for 73 1/8 opening');
+select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'kind' = 'floor_guide') = 2, 'floor guides 2 (rule wins over Access 1)');
+select pg_temp.ok((select (x->>'qty')::int from p5 where x->>'kind' = 'finger_pull') = 4, 'finger pulls 4 (rule wins over Access 2)');
+select pg_temp.ok(not exists (select 1 from p5 where x->>'kind' = 'roller'), 'no extra rollers on a 2 door');
+select pg_temp.ok(jsonb_array_length(public.order_pick_lines(9001)) = 0, 'dealer order has no hardware');
+
+-- detail + list
+select pg_temp.ok((public.order_detail(5207)->'header'->>'order_no') = '5205', 'order_detail header');
+select pg_temp.ok(jsonb_array_length(public.order_detail(5207)->'trims') = 1, 'bypass trims row');
+select pg_temp.ok(jsonb_array_length(public.order_detail_list('bypass', null)) = 1, 'list search');
+
+-- codes and picking
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000001', 'Hand Scanner')->>'result') = 'unknown', 'unknown code');
+select public.hw_teach('G:00000000000001', '000000000001', 'hinge', '3" Hinge · 5/8" Radius', 'Matte Black', 2);
+select public.hw_teach('G:00000000000002', '000000000002', 'handle', 'Latitude Passage', 'Satin Nickel', 1);
+select public.hw_teach('G:00000000000003', '000000000003', 'handle', 'Latitude Passage', 'Aged Bronze', 1);
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000001')->>'picked') = '2', 'hinge box counts 2');
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000002')->>'result') = 'wrong_colour', 'wrong colour caught');
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = 'ok', 'right colour ok');
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = 'ok', 'second passage ok');
+select pg_temp.ok((public.hw_pick_scan(5207, 'G:00000000000003')->>'result') = 'already', 'third passage = already have all');
+select pg_temp.ok((public.hw_pick_scan(5210, 'G:00000000000003')->>'result') = 'wrong_colour', 'aged bronze on matte black order');
+select pg_temp.ok((public.hw_pick_set(5207, '5207|floor_guide|floor guide|', 2, null, null)->>'picked') = '2', 'hand tick');
+select pg_temp.ok((public.hw_pick_set(5207, '5207|track|bypass track 96"|', null, true, 'none in stock')->>'short') = 'true', 'short');
+select pg_temp.ok((public.hw_code_match('G:00000000000001')->>'pack_qty') = '2', 'code match for installer app');
+select pg_temp.ok((select count(*) from public.hw_pick_scans) = 9, 'every scan logged');
+select pg_temp.ok((select by_name from public.hw_pick_marks limit 1) = 'Shop Person', 'who picked');
+
+-- installer may read, not pick; sales may not read
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select pg_temp.ok(public.order_detail(5207) is not null, 'installer reads order detail');
+do $$ begin perform public.hw_pick_scan(5207, 'G:00000000000003'); raise exception 'FAIL installer picked'; exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS installer may not pick'; end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin perform public.order_detail(5207); raise exception 'FAIL sales read'; exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales may not read'; end $$;
+do $$ begin insert into public.hw_pick_marks(order_id, line_key) values (1, 'x'); raise exception 'FAIL direct insert'; exception when insufficient_privilege then raise notice 'PASS no direct writes'; end $$;

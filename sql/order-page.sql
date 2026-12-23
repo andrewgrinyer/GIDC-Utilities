@@ -1,0 +1,516 @@
+-- =====================================================================
+--  GIDC · Order Details page and Pick Hardware (Tools 3.113, 23 Dec 2026)
+--
+--  SAFE TO RUN TWICE. Tables are "create table if not exists", columns
+--  "add column if not exists", functions "create or replace", policies and
+--  triggers are dropped and made again. Nothing is deleted.
+--  Needs first: sql/cutting.sql (cut_orders), the login files (profiles).
+--  Reads, when they are there: ordered_lines (install date), jobs
+--  (Quotation Utility job), dealer_orders (the portal copy of the order).
+--
+--  Andrew, 22 and 23 Dec 2026: one page for an order with all doors,
+--  hardware and install details, laid out like the Access door order
+--  screen, and a Pick Hardware checklist (handles, hinges, mag catches,
+--  tracks, rollers, finger pulls, floor guides, flush bolts, with their
+--  colour) ticked off by a bar code scan. Later the installer app's truck
+--  loading list reads the same pick rows (order_detail, hw_code_match).
+--
+--  HARDWARE COUNTING RULES. Ours win over the numbers typed in Access
+--  (Andrew 23 Dec: "the hardware rules we make here override"). They are
+--  the Order Supplies rules (gidc-supplies-sync.ps1) plus Andrew 23 Dec:
+--    handles      one per door, by the Access handle type: "Privacy &
+--                 Dummy" = one Privacy and one Dummy; a Double Swing Dummy
+--                 pair = two Dummy. Customer Supplied, finger pulls and
+--                 bifold knobs are not handles here.
+--    hinges       Access Hinge Quantity for each door, by size and corner,
+--                 in the handle finish; Aged Bronze hinges are supplied as
+--                 Matte Black (Andrew 3 Dec). They come two to a box.
+--    mag catch    2 per Double Swing Dummy set, 1 per single pivot,
+--                 2 per double pivot.
+--    flush bolt   1 per Double Swing AST, in the handle finish.
+--    tracks       bypass: the shortest of 48, 60, 72, 96 that covers the
+--                 opening, two when wider than 96. Bifold: 1 single, 2
+--                 double. Premium bifold track: same, and 1 per single
+--                 pivot, 2 per double pivot. Barn: 1 single, 2 double.
+--    roller sets  extra sets only: a 3 door bypass needs one; a second
+--                 track brings two.
+--    floor guide  2 per bypass system.
+--    finger pulls 4 for 2 or 3 bypass doors, 2 per door above that.
+--                 Square pulls go on the front only, round on the back.
+--    bifold knob  waiting on Andrew (count not given yet).
+--  Dealer orders carry no hardware (Andrew 22 Dec).
+--
+--  WHAT IS HERE
+--    can_see_order_detail()  admin, user, manufacturing, installer.
+--    can_pick_hardware()     admin, user, manufacturing.
+--    hw_codes          a bar code and what it is (item key), taught by staff
+--                      or found by barcodelookup.com and confirmed.
+--    hw_lookups        what barcodelookup.com said about a code, kept so a
+--                      code is looked up once (edge function hw-code-lookup).
+--    hw_pick_marks     per order and pick row: how many picked, short.
+--    hw_pick_scans     every scan and hand tick, with who and when.
+--    order_pick_lines(order)   the pick rows of an order, worked out.
+--    order_detail(order)       header, doors, pick rows, trims.
+--    order_detail_list(q)      the orders the page lists.
+--    hw_code_match(code)       a scanned code to its item, or null.
+--    hw_pick_scan(order, code, how)   a scan on the Pick Hardware screen.
+--    hw_pick_set(order, key, qty, short, note)   a hand change.
+--    hw_teach(...)             save what a code is.
+--  Nothing here writes to Access.
+-- =====================================================================
+
+-- ---------- 1. who may ------------------------------------------------
+create or replace function public.can_see_order_detail()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+                  where p.id = auth.uid() and coalesce(p.active, true)
+                    and p.role in ('admin','user','manufacturing','installer'));
+$$;
+comment on function public.can_see_order_detail is
+  'Who may open the Order Details page and its read functions: admin, user, manufacturing, installer. An allowlist.';
+
+create or replace function public.can_pick_hardware()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+                  where p.id = auth.uid() and coalesce(p.active, true)
+                    and p.role in ('admin','user','manufacturing'));
+$$;
+comment on function public.can_pick_hardware is
+  'Who may scan and tick on Pick Hardware and teach codes: admin, user, manufacturing. An allowlist.';
+
+revoke all on function public.can_see_order_detail() from public, anon;
+revoke all on function public.can_pick_hardware() from public, anon;
+grant execute on function public.can_see_order_detail() to authenticated;
+grant execute on function public.can_pick_hardware() to authenticated;
+
+-- ---------- 2. tables -------------------------------------------------
+create table if not exists public.hw_codes (
+  code        text primary key,            -- GTIN 14 key 'G:000...' or text key 'T:...' (hwscan/scan-core.js keyOf)
+  raw         text,
+  item_key    text not null,               -- kind|item|colour, lower case
+  kind        text not null,
+  item        text not null,
+  colour      text not null default '',
+  pack_qty    integer not null default 1 check (pack_qty between 1 and 500),
+  title       text,                        -- from barcodelookup.com when found
+  photo_url   text,
+  source      text not null default 'taught' check (source in ('taught','barcodelookup','schlage')),
+  taught_by   uuid,
+  taught_name text,
+  taught_at   timestamptz not null default now()
+);
+create index if not exists hw_codes_item on public.hw_codes (item_key);
+
+create table if not exists public.hw_lookups (
+  code        text primary key,            -- the 12/13/14 digits looked up
+  found       boolean not null,
+  title       text,
+  brand       text,
+  mpn         text,
+  category    text,
+  photo_url   text,
+  raw         jsonb,
+  looked_up_at timestamptz not null default now()
+);
+
+create table if not exists public.hw_pick_marks (
+  order_id    integer not null,            -- Access OrderID (cut_orders.access_order_id)
+  line_key    text not null,
+  qty_picked  integer not null default 0 check (qty_picked >= 0),
+  short       boolean not null default false,
+  short_note  text,
+  by_id       uuid,
+  by_name     text,
+  updated_at  timestamptz not null default now(),
+  primary key (order_id, line_key)
+);
+
+create table if not exists public.hw_pick_scans (
+  id          bigserial primary key,
+  order_id    integer not null,
+  line_key    text,
+  code        text,
+  qty         integer not null default 0,
+  how         text,                        -- Hand Scanner, Phone Camera, By Hand, Undo
+  result      text,                        -- ok, wrong_colour, not_on_order, unknown, already, hand
+  by_id       uuid default auth.uid(),
+  by_name     text,
+  made_at     timestamptz not null default now()
+);
+create index if not exists hw_pick_scans_order on public.hw_pick_scans (order_id, made_at desc);
+
+alter table public.hw_codes      enable row level security;
+alter table public.hw_lookups    enable row level security;
+alter table public.hw_pick_marks enable row level security;
+alter table public.hw_pick_scans enable row level security;
+drop policy if exists hw_codes_read on public.hw_codes;
+drop policy if exists hw_lookups_read on public.hw_lookups;
+drop policy if exists hw_pick_marks_read on public.hw_pick_marks;
+drop policy if exists hw_pick_scans_read on public.hw_pick_scans;
+create policy hw_codes_read      on public.hw_codes      for select to authenticated using (public.can_see_order_detail());
+create policy hw_lookups_read    on public.hw_lookups    for select to authenticated using (public.can_see_order_detail());
+create policy hw_pick_marks_read on public.hw_pick_marks for select to authenticated using (public.can_see_order_detail());
+create policy hw_pick_scans_read on public.hw_pick_scans for select to authenticated using (public.can_see_order_detail());
+-- every change goes through the functions below
+revoke all on public.hw_codes, public.hw_lookups, public.hw_pick_marks, public.hw_pick_scans from anon;
+revoke insert, update, delete on public.hw_codes, public.hw_lookups, public.hw_pick_marks, public.hw_pick_scans from authenticated;
+grant select on public.hw_codes, public.hw_lookups, public.hw_pick_marks, public.hw_pick_scans to authenticated;
+
+-- ---------- 3. small helpers -----------------------------------------
+create or replace function public.hw_frac(v numeric)
+returns text language plpgsql immutable as $$
+declare w int; f int; n int; d int := 16;
+begin
+  if v is null then return ''; end if;
+  w := floor(v); f := round((v - w) * 16);
+  if f = 16 then w := w + 1; f := 0; end if;
+  if f = 0 then return w::text; end if;
+  n := f; while n % 2 = 0 loop n := n / 2; d := d / 2; end loop;
+  return case when w > 0 then w || ' ' else '' end || n || '/' || d;
+end $$;
+
+create or replace function public.hw_num(t text)
+returns numeric language sql immutable as $$
+  select case when t ~ '^\s*-?[0-9]+(\.[0-9]+)?\s*$' then t::numeric else null end;
+$$;
+
+create or replace function public.hw_me()
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce(nullif(p.name, ''), p.email, 'staff') from public.profiles p where p.id = auth.uid();
+$$;
+
+-- item keys: lower case, the " · " separator taken out, so a taught code
+-- (hw_teach) and a pick row (order_pick_lines) always meet.
+create or replace function public.hw_norm_key(k text)
+returns text language sql immutable as $$ select replace(lower(k), ' · ', ' '); $$;
+
+-- ---------- 4. the pick rows of an order ------------------------------
+create or replace function public.order_pick_lines(p_order integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  o record; l jsonb; s jsonb; t int; q int; fin text; hfin text; n text; ht text; hn text;
+  rows jsonb := '{}'::jsonb; k text; w numeric; left_w numeric; tr int[]; x int; parts text[]; p text;
+  pulls int; sz text; rad numeric; corner text; hq int; extra int;
+  dealer boolean;
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  select * into o from public.cut_orders where access_order_id = p_order;
+  if not found then return '[]'::jsonb; end if;
+  dealer := coalesce(o.client, '') ~ '^[A-Z]{3} .*, *[0-9]+';
+  if dealer then return '[]'::jsonb; end if;
+
+  for l in select e.v from jsonb_array_elements(o.lines) e(v) loop
+    if coalesce((l->>'gdl')::boolean, false) then continue; end if;
+    s := coalesce(l->'sheet', '{}'::jsonb);
+    t := coalesce((l->>'type_id')::int, 0);
+    q := greatest(1, coalesce(round((l->>'qty')::numeric)::int, 1));
+    fin := coalesce(nullif(s->>'handle_finish', ''), '');
+    n := coalesce(l->>'opening', '');
+    ht := coalesce(l->>'handle_type', '');
+    hn := nullif(s->>'handle', '');
+
+    -- a local "add": key -> {kind,item,colour,qty,unit,doors[],wait,note,part}
+    -- (written out each time; plpgsql has no closures)
+
+    -- handles
+    if hn is not null and ht not in ('', 'Customer Supplied', 'Finger Pull Round', 'Finger Pull Square', 'BiFold Knob', 'None') then
+      if position(' & ' in ht) > 0 then parts := string_to_array(ht, ' & ');
+      else parts := array_fill(ht, array[case when t in (2, 7, 10) then q else 1 end]); end if;
+      foreach p in array parts loop
+        k := lower('handle|' || hn || ' ' || p || case when coalesce(s->>'trim_style', 'Standard') not in ('', 'Standard') then ' ' || (s->>'trim_style') || ' rose' else '' end || '|' || fin);
+        rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'handle', 'item',
+                  hn || ' ' || p || case when coalesce(s->>'trim_style', 'Standard') not in ('', 'Standard') then ' · ' || (s->>'trim_style') || ' Rose' else '' end,
+                  'colour', fin, 'qty', 0, 'doors', '[]'::jsonb, 'style', s->>'handle_style',
+                  'part', case p when 'Passage' then 'F10' when 'Privacy' then 'F40' when 'Dummy' then 'F170' else null end)));
+        rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 1));
+        if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+      end loop;
+    end if;
+
+    -- hinges (swing doors)
+    hq := coalesce(public.hw_num(s->>'DoorHingeQuantity'), 0)::int;
+    if t in (1, 2, 7, 8) and hq > 0 then
+      sz := coalesce(nullif(s->>'DoorHingeSize', ''), '?');
+      sz := case sz when '3.5' then '3 1/2' when '4' then '4' else sz end;
+      rad := public.hw_num(s->>'DoorHingeRadius');
+      corner := case when rad is null or rad = 0 then 'Square' else public.hw_frac(rad) || '" Radius' end;
+      hfin := case when fin = 'Aged Bronze' then 'Matte Black' else fin end;
+      k := lower('hinge|' || sz || '" hinge ' || corner || '|' || hfin);
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'hinge', 'item', sz || '" Hinge · ' || corner,
+                'colour', hfin, 'qty', 0, 'doors', '[]'::jsonb, 'unit', 'Box of 2',
+                'note', case when fin = 'Aged Bronze' then 'Aged Bronze hinges come as Matte Black' else null end)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + hq * q));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+    end if;
+
+    -- flush bolt (Double Swing AST)
+    if t = 8 or coalesce((l->>'flush_bolt')::boolean, false) then
+      k := lower('flush_bolt|flush bolt 6" radius bottom|' || fin);
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'flush_bolt', 'item', 'Flush Bolt · 6" Radius Bottom',
+                'colour', fin, 'qty', 0, 'doors', '[]'::jsonb)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 1));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+    end if;
+
+    -- mag catches (Andrew 23 Dec): 2 per dummy set, 1 single pivot, 2 double pivot
+    x := case when t = 7 then 2 when t = 9 then 1 when t = 10 then 2 else 0 end;
+    if x > 0 then
+      k := 'mag_catch|mag catch|';
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'mag_catch', 'item', 'Mag Catch',
+                'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + x));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+    end if;
+
+    -- bifold, premium bifold, pivot, barn tracks (Andrew 23 Dec)
+    if t in (3, 5, 9, 10, 11) then
+      p := case when t = 3 then 'Bifold Track' when t = 5 then 'Barn Door Track' else 'Premium Bifold Track' end;
+      x := case when t = 9 then 1 when t = 10 then 2 else q end;
+      k := lower('track|' || p || '|');
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'track', 'item', p,
+                'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + x));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+    end if;
+    if t in (3, 11) then
+      k := lower('bifold_knob|bifold knob|' || fin);
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'bifold_knob', 'item', 'Bifold Knob',
+                'colour', fin, 'qty', 0, 'doors', '[]'::jsonb, 'wait', 'How many knobs per bifold: waiting on Andrew')));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+    end if;
+
+    -- bypass
+    if t = 4 then
+      w := coalesce((l->>'open_w')::numeric, public.hw_num(s->>'DoorTrackLength'), 0);
+      tr := '{}';
+      if w > 0 then
+        left_w := w;
+        while left_w > 0 loop
+          x := case when left_w <= 48 then 48 when left_w <= 60 then 60 when left_w <= 72 then 72 else 96 end;
+          tr := tr || x; left_w := left_w - x;
+        end loop;
+      end if;
+      foreach x in array tr loop
+        k := 'track|bypass track ' || x || '"|';
+        rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'track', 'item', 'Bypass Track ' || x || '"',
+                  'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
+        rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 1));
+        if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+      end loop;
+      extra := greatest(0, (q - 2) - (greatest(coalesce(array_length(tr, 1), 1), 1) - 1) * 2);
+      if extra > 0 then
+        k := 'roller|extra roller set|';
+        rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'roller', 'item', 'Extra Roller Set',
+                  'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
+        rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + extra));
+        if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+      end if;
+      k := 'floor_guide|floor guide|';
+      rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'floor_guide', 'item', 'Floor Guide',
+                'colour', '', 'qty', 0, 'doors', '[]'::jsonb)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 2));
+      if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+      pulls := case when q <= 3 then 4 else 2 * q end;
+      foreach p in array (case when ht = 'Finger Pull Square' then array['Square', 'Round'] else array['Round'] end) loop
+        x := case when ht = 'Finger Pull Square' then pulls / 2 else pulls end;
+        k := lower('finger_pull|finger pull ' || p || '|' || fin);
+        rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'finger_pull',
+                  'item', 'Finger Pull ' || p || case when ht = 'Finger Pull Square' then case p when 'Square' then ' (Front)' else ' (Back)' end else '' end,
+                  'colour', fin, 'qty', 0, 'doors', '[]'::jsonb)));
+        rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + x));
+        if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
+      end loop;
+    end if;
+  end loop;
+
+  -- item_key = kind|item|colour lower case, " · " taken out: what a bar code is saved against
+  return coalesce((
+    select jsonb_agg(v || jsonb_build_object('line_key', p_order || '|' || ik, 'item_key', ik,
+             'picked', coalesce(m.qty_picked, 0), 'short', coalesce(m.short, false), 'short_note', m.short_note,
+             'picked_by', m.by_name, 'picked_at', m.updated_at)
+           order by array_position(array['handle','hinge','mag_catch','flush_bolt','track','roller','floor_guide','finger_pull','bifold_knob'], v->>'kind'), v->>'item', v->>'colour')
+      from (select v, public.hw_norm_key((v->>'kind') || '|' || (v->>'item') || '|' || coalesce(v->>'colour', '')) as ik
+              from jsonb_each(rows) e(key, v)) z
+      left join public.hw_pick_marks m on m.order_id = p_order and m.line_key = p_order || '|' || z.ik), '[]'::jsonb);
+end $$;
+
+-- ---------- 5. the whole order ----------------------------------------
+create or replace function public.order_detail(p_order integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare o record; inst date; j jsonb; f jsonb; trims jsonb; hw_ord text;
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  select * into o from public.cut_orders where access_order_id = p_order;
+  if not found then return null; end if;
+
+  begin
+    select max(install_date) into inst from public.ordered_lines where access_order_id = p_order;
+    select case when bool_or(status = 'received') then 'Received' when bool_or(status = 'ordered') then 'Ordered'
+                when count(*) > 0 then 'Not Ordered' else null end
+      into hw_ord from public.ordered_lines where access_order_id = p_order and kind = 'hardware';
+  exception when undefined_table or undefined_column then inst := null; hw_ord := null; end;
+
+  begin
+    select jsonb_build_object('email', data->>'email', 'phone', data->>'phone', 'sales_rep', coalesce(data->>'salesRep', owner_name),
+             'condo', coalesce(data->>'condo', '') = 'true', 'note', data->>'note', 'closets', case when data->>'closetCount' ~ '^[0-9]+$' then (data->>'closetCount')::int else 0 end,
+             'doc_type', data->>'docType', 'job_id', id)
+      into j from public.jobs where access_order_no = o.order_no order by updated desc nulls last limit 1;
+  exception when undefined_table or undefined_column or invalid_text_representation then j := null; end;
+
+  begin
+    select jsonb_build_object('portal_id', d.id, 'rows', (
+             select jsonb_agg(jsonb_build_object('opening', r->>'opening', 'handing', r->>'handing', 'swing', r->>'swing',
+                      'install', r->'install', 'final', r->'final'))
+               from jsonb_array_elements(coalesce(d.form->'rows', '[]'::jsonb)) r))
+      into f from public.dealer_orders d where d.access_order_no = o.order_no order by d.updated_at desc nulls last limit 1;
+  exception when undefined_table or undefined_column then f := null; end;
+
+  select coalesce(jsonb_agg(jsonb_build_object('door_order_id', (l->>'id')::int, 'opening', l->>'opening', 'location', l->>'location',
+           'bump_stops', coalesce((l->>'bump_stops')::boolean, false), 'bump_l', l->'bump_l', 'bump_r', l->'bump_r',
+           'valance', l->'valance', 'floor_strip', coalesce((l->>'floor_strip')::boolean, false),
+           'pine', coalesce((l->'sheet'->>'DoorAddPine')::boolean, false))), '[]'::jsonb)
+    into trims from jsonb_array_elements(o.lines) l
+   where coalesce((l->>'bump_stops')::boolean, false) or coalesce((l->>'valance')::numeric, 0) > 0 or coalesce((l->>'floor_strip')::boolean, false);
+
+  return jsonb_build_object(
+    'header', jsonb_build_object('order_id', o.access_order_id, 'order_no', o.order_no, 'client', o.client,
+       'address', o.info->>'address', 'phone', coalesce(nullif(o.info->>'phone', ''), j->>'phone'), 'email', j->>'email',
+       'status', o.order_status, 'sold', o.info->>'sold', 'cut', o.cut_date, 'install', inst,
+       'dealer', coalesce(o.client, '') ~ '^[A-Z]{3} .*, *[0-9]+', 'folder_found', o.folder_found, 'pulled_at', o.pulled_at,
+       'hardware_ordered', hw_ord),
+    'job', j, 'portal', f,
+    'doors', o.lines,
+    'picks', public.order_pick_lines(p_order),
+    'trims', trims);
+end $$;
+
+-- ---------- 6. the list -----------------------------------------------
+create or replace function public.order_detail_list(p_q text default null, p_from date default null)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare words text[]; res jsonb;
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  words := array_remove(regexp_split_to_array(lower(coalesce(p_q, '')), '\s+'), '');
+  select coalesce(jsonb_agg(x order by (x->>'cut') desc nulls last), '[]'::jsonb) into res from (
+    select jsonb_build_object('order_id', c.access_order_id, 'order_no', c.order_no, 'client', c.client, 'status', c.order_status,
+             'cut', c.cut_date, 'address', c.info->>'address', 'openings', jsonb_array_length(c.lines),
+             'dealer', coalesce(c.client, '') ~ '^[A-Z]{3} .*, *[0-9]+',
+             'picked', (select coalesce(sum(m.qty_picked), 0) from public.hw_pick_marks m where m.order_id = c.access_order_id),
+             'short', (select count(*) from public.hw_pick_marks m where m.order_id = c.access_order_id and m.short)) as x
+      from public.cut_orders c
+     where (cardinality(words) = 0 and c.cut_date >= coalesce(p_from, current_date - 21))
+        or (cardinality(words) > 0 and not exists (
+              select 1 from unnest(words) w
+               where position(w in lower(coalesce(c.order_no, '') || ' ' || coalesce(c.client, '') || ' ' || coalesce(c.info->>'address', '') || ' ' || coalesce(c.order_status, ''))) = 0))
+     limit 400) s;
+  return res;
+end $$;
+
+-- ---------- 7. codes --------------------------------------------------
+create or replace function public.hw_code_match(p_code text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select case when public.can_see_order_detail() then (
+    select to_jsonb(c) - 'taught_by' from public.hw_codes c where c.code = p_code) end;
+$$;
+
+create or replace function public.hw_teach(p_code text, p_raw text, p_kind text, p_item text, p_colour text,
+                                           p_pack_qty integer default 1, p_title text default null, p_photo text default null,
+                                           p_source text default 'taught')
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  if coalesce(p_code, '') = '' or coalesce(p_kind, '') = '' or coalesce(p_item, '') = '' then raise exception 'code, kind and item are needed'; end if;
+  k := public.hw_norm_key(p_kind || '|' || p_item || '|' || coalesce(p_colour, ''));
+  insert into public.hw_codes (code, raw, item_key, kind, item, colour, pack_qty, title, photo_url, source, taught_by, taught_name, taught_at)
+  values (p_code, p_raw, k, p_kind, p_item, coalesce(p_colour, ''), greatest(1, coalesce(p_pack_qty, 1)), p_title, p_photo,
+          case when p_source in ('taught','barcodelookup','schlage') then p_source else 'taught' end, auth.uid(), public.hw_me(), now())
+  on conflict (code) do update set raw = excluded.raw, item_key = excluded.item_key, kind = excluded.kind, item = excluded.item,
+    colour = excluded.colour, pack_qty = excluded.pack_qty, title = coalesce(excluded.title, hw_codes.title),
+    photo_url = coalesce(excluded.photo_url, hw_codes.photo_url), source = excluded.source,
+    taught_by = excluded.taught_by, taught_name = excluded.taught_name, taught_at = now();
+  return (select to_jsonb(c) - 'taught_by' from public.hw_codes c where c.code = p_code);
+end $$;
+
+-- ---------- 8. picking ------------------------------------------------
+create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare c record; rows jsonb; r jsonb; got int; need int; add int; same jsonb; who text := public.hw_me();
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  select * into c from public.hw_codes where code = p_code;
+  if not found then
+    insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how, 'unknown', who);
+    return jsonb_build_object('ok', false, 'result', 'unknown', 'message', 'This bar code is not known yet. Teach it once and it is known for good.');
+  end if;
+  rows := public.order_pick_lines(p_order);
+  select x into r from jsonb_array_elements(rows) x where x->>'item_key' = c.item_key limit 1;
+  if r is null then
+    select x into same from jsonb_array_elements(rows) x where x->>'kind' = c.kind and public.hw_norm_key(x->>'item') = public.hw_norm_key(c.item) limit 1;
+    insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how,
+      case when same is not null then 'wrong_colour' else 'not_on_order' end, who);
+    if same is not null then
+      return jsonb_build_object('ok', false, 'result', 'wrong_colour', 'scanned', c.item || ' ' || c.colour,
+        'message', 'Wrong Colour: ' || c.item || ' ' || upper(c.colour) || '. This Order Needs ' || (same->>'colour') || '. Put It Back.');
+    end if;
+    return jsonb_build_object('ok', false, 'result', 'not_on_order', 'scanned', c.item || ' ' || c.colour,
+      'message', c.item || ' ' || c.colour || ' Is Not On This Order. Put It Back.');
+  end if;
+  if r ? 'wait' then
+    return jsonb_build_object('ok', false, 'result', 'wait', 'message', c.item || ': the count is waiting on Andrew. Tick it by hand.');
+  end if;
+  need := (r->>'qty')::int; got := (r->>'picked')::int;
+  if got >= need then
+    insert into public.hw_pick_scans (order_id, line_key, code, how, result, by_name) values (p_order, r->>'line_key', p_code, p_how, 'already', who);
+    return jsonb_build_object('ok', false, 'result', 'already', 'line_key', r->>'line_key',
+      'message', 'Already Have All ' || need || ' ' || (r->>'item') || '. Put It Back.');
+  end if;
+  add := least(c.pack_qty, need - got);
+  insert into public.hw_pick_marks (order_id, line_key, qty_picked, by_id, by_name, updated_at)
+  values (p_order, r->>'line_key', add, auth.uid(), who, now())
+  on conflict (order_id, line_key) do update set qty_picked = least(hw_pick_marks.qty_picked + add, need),
+    by_id = auth.uid(), by_name = who, updated_at = now();
+  insert into public.hw_pick_scans (order_id, line_key, code, qty, how, result, by_name) values (p_order, r->>'line_key', p_code, add, p_how, 'ok', who);
+  return jsonb_build_object('ok', true, 'result', 'ok', 'line_key', r->>'line_key', 'item', r->>'item', 'colour', r->>'colour',
+    'picked', got + add, 'qty', need, 'doors', r->'doors', 'title', c.title, 'photo_url', c.photo_url,
+    'message', (r->>'item') || ' ' || (r->>'colour') || ' · ' || (got + add) || ' of ' || need);
+end $$;
+
+create or replace function public.hw_pick_set(p_order integer, p_line_key text, p_qty integer, p_short boolean default null, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text := public.hw_me(); r jsonb; old int;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  select x into r from jsonb_array_elements(public.order_pick_lines(p_order)) x where x->>'line_key' = p_line_key;
+  if r is null then raise exception 'That row is not on the order'; end if;
+  old := (r->>'picked')::int;
+  insert into public.hw_pick_marks (order_id, line_key, qty_picked, short, short_note, by_id, by_name, updated_at)
+  values (p_order, p_line_key, greatest(0, coalesce(p_qty, old)), coalesce(p_short, false), p_note, auth.uid(), who, now())
+  on conflict (order_id, line_key) do update set qty_picked = greatest(0, coalesce(p_qty, hw_pick_marks.qty_picked)),
+    short = coalesce(p_short, hw_pick_marks.short), short_note = case when p_short is null then hw_pick_marks.short_note else p_note end,
+    by_id = auth.uid(), by_name = who, updated_at = now();
+  insert into public.hw_pick_scans (order_id, line_key, qty, how, result, by_name)
+  values (p_order, p_line_key, coalesce(p_qty, old) - old, 'By Hand', case when p_short then 'short' else 'hand' end, who);
+  return (select x from jsonb_array_elements(public.order_pick_lines(p_order)) x where x->>'line_key' = p_line_key);
+end $$;
+
+-- the edge function hw-code-lookup keeps what barcodelookup.com said (service key only)
+create or replace function public.hw_lookup_save(p_code text, p_found boolean, p_title text, p_brand text, p_mpn text,
+                                                 p_category text, p_photo text, p_raw jsonb)
+returns void language sql security definer set search_path = public as $$
+  insert into public.hw_lookups (code, found, title, brand, mpn, category, photo_url, raw, looked_up_at)
+  values (p_code, p_found, p_title, p_brand, p_mpn, p_category, p_photo, p_raw, now())
+  on conflict (code) do update set found = excluded.found, title = excluded.title, brand = excluded.brand, mpn = excluded.mpn,
+    category = excluded.category, photo_url = excluded.photo_url, raw = excluded.raw, looked_up_at = now();
+$$;
+
+revoke all on function public.order_pick_lines(integer), public.order_detail(integer), public.order_detail_list(text, date),
+  public.hw_code_match(text), public.hw_teach(text, text, text, text, text, integer, text, text, text),
+  public.hw_pick_scan(integer, text, text), public.hw_pick_set(integer, text, integer, boolean, text),
+  public.hw_lookup_save(text, boolean, text, text, text, text, text, jsonb), public.hw_me() from public, anon;
+grant execute on function public.order_pick_lines(integer), public.order_detail(integer), public.order_detail_list(text, date),
+  public.hw_code_match(text), public.hw_teach(text, text, text, text, text, integer, text, text, text),
+  public.hw_pick_scan(integer, text, text), public.hw_pick_set(integer, text, integer, boolean, text), public.hw_me() to authenticated;
+grant execute on function public.hw_lookup_save(text, boolean, text, text, text, text, text, jsonb) to service_role;
+
+select 'order page ready' as ok;
