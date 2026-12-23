@@ -697,6 +697,9 @@ body.signing{overflow:hidden}
 .sp-line span{position:absolute;left:-4%;bottom:2px;font-weight:700;font-size:20px}
 .sp-hint{position:absolute;left:8%;bottom:9%;font-size:12px;color:#6B6B6B}
 .sp-date{font-size:13px;margin:8px 0 0;color:var(--muted)}
+.sp-photo{display:flex!important;gap:10px;align-items:flex-start;font-size:14px!important;color:var(--ink,#17171A)!important;
+  background:#F6F6F7;border:1px solid #DDD;border-radius:10px;padding:10px 12px;margin:10px 0 10px!important;cursor:pointer}
+.sp-photo input{width:22px;height:22px;margin:1px 0 0!important;flex:none}
 .sp-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 /* 2.27: the page being signed, above the pad */
 .sp-card.sp-withdoc{width:min(1000px,100%)}
@@ -1527,6 +1530,10 @@ const docFoot = () => '<div class="print-foot">For more information, contact <b>
  * customer opens from an emailed link can run the same three.
  */
 const SIGN_VERSION = 1;
+// 2.99.28: the photo permission, word for word as the customer sees it (Andrew 23 Dec)
+const PHOTO_OK = 'Grinyer May Use Photos Of My Home And Doors On Its Website, Social Media And Ads. ' +
+  'My Name And Address Will Not Be Shown. I Can Change My Mind Later.';
+const photoLine = s => !s || typeof s.photos !== 'boolean' ? '' : s.photos ? ' Photos: Yes, may be used.' : ' Photos: No.';
 const signDay = iso => { const d = new Date(iso);
   return isNaN(d) ? '' : d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'}); };
 function signFp(job){
@@ -1973,6 +1980,10 @@ function openSignPad(job, done){
   const fields = signFields(job);
   const marks = {};
   let at = -1, pv = null, big = false;
+  /* 2.99.28, Andrew 23 Dec: may Grinyer use photos of the home and doors?
+     Optional, starts unticked every time, never stops the signing. Asked
+     just above the order signature, the same in person and by email link. */
+  let photos = false;
   const box = document.createElement('div');
   box.className = 'signpad';
   document.body.appendChild(box);
@@ -2043,6 +2054,8 @@ function openSignPad(job, done){
       (pv ? '<div class="sp-docwrap"><div class="sp-doc"><div class="sp-wait">Getting the page ready…</div></div>' +
         '<button class="btn btn-sm sp-zoom" data-sp="zoom">' + (big ? 'Smaller' : 'Larger') + '</button></div>' : '') +
       (f.html ? '<div class="sp-text' + (f.kind === 'read' ? ' sp-read' : '') + '">' + f.html + '</div>' : f.note ? '<p>' + esc(f.note) + '</p>' : '') +
+      (f.id === 'contract' ? '<label class="sp-photo"><input type="checkbox" id="sp-photos"' + (photos ? ' checked' : '') + '>' +
+        '<span>' + esc(PHOTO_OK) + '</span></label>' : '') +
       (f.kind === 'read' ? '' :
       '<div class="sp-pad"><canvas width="' + W + '" height="' + H + '"></canvas>' +
       '<div class="sp-line"><span>X</span></div><div class="sp-hint">' + (ini ? 'Initials here' : 'Sign here') + '</div></div>' +
@@ -2050,6 +2063,7 @@ function openSignPad(job, done){
       '<div class="sp-btns"><button class="btn" data-sp="back">' + (at ? 'Back' : 'Cancel') + '</button>' +
       (f.kind === 'read' ? '' : '<button class="btn" data-sp="clear">Clear</button>') +
       '<button class="btn btn-primary" data-sp="next">' + (at === fields.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
+    const pc = box.querySelector('#sp-photos'); if(pc) pc.addEventListener('change', () => { photos = pc.checked; });
     if(f.kind === 'read'){ cvs = null; showDoc(); return; }       // 2.72: a term to read, nothing to sign
     cvs = box.querySelector('canvas'); ctx = cvs.getContext('2d');
     // sharp on a high density screen: draw in device pixels, keep points in field units
@@ -2096,7 +2110,7 @@ function openSignPad(job, done){
       const out = {};
       Object.keys(marks).forEach(k => { const m = Object.assign({}, marks[k]); delete m.strokes; out[k] = m; });
       return done({v:SIGN_VERSION, at:new Date().toISOString(), name:box.dataset.name,
-                   by:(state.me && state.me.name) || '', where:'in person', fp:signFp(job), marks:out});
+                   by:(state.me && state.me.name) || '', where:'in person', fp:signFp(job), marks:out, photos});
     }
   });
   intro();
@@ -6490,6 +6504,7 @@ function renderReview(){
   if(job.signed && job.signed.at)
     h += signedOk(job)
       ? '<p class="rv-signed">Signed' + rv + ' by ' + esc(job.signed.name) + ' on ' + esc(signDay(job.signed.at)) +
+        (photoLine(job.signed) ? '.' + esc(photoLine(job.signed)).replace(/\.$/, '') : '') +
         (job.signed.emailed ? '. Emailed ' + esc(signDay(job.signed.emailed.at)) + ' to ' + esc((job.signed.emailed.to || []).join(', ')) + '.' :
          job.signed.emailError ? '. Not emailed: ' + esc(job.signed.emailError) : '.') +
         ' <button class="btn btn-sm" data-signpdf="1">Download signed PDF</button>' +
@@ -10721,6 +10736,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.27 · 23 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.28 · 23 Dec 2026</div>
 </body>
 </html>
