@@ -95,29 +95,60 @@
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
-  // 4 door bypass: which doors go on the back and front tracks is not
-  // settled yet (asked 23 Dec), so no door positions are guessed.
+  // 4 door bypass (Andrew 23 Dec): A and D on the back track, B and C on the
+  // front track. Always two floor guides, between A and B and between C
+  // and D, nothing in the middle. A stopper on the top track at the middle
+  // keeps A and B on the left half and C and D on the right half.
   function bypassFour(l, n){
-    var ow = +l.open_w || 0, oh = +l.open_h || 0, out = CSS;
+    var ow = +l.open_w || 0, oh = +l.open_h || 0, pw = panelW(l, 4), ph = +l.cut_h || +l.order_h || 0;
+    var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1), top = 78, bot = 400, out = CSS;
+    var inner0 = x0 + (l.bump_stops ? 10 : 0), inner1 = x1 - (l.bump_stops ? 10 : 0), mid = (inner0 + inner1) / 2;
+    var dw = pw ? pw * sc : (inner1 - inner0) / 4 * 1.08;
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
-    out += '<rect x="30" y="78" width="300" height="322" fill="#f6f6f7" stroke="#17171A" stroke-dasharray="5 4"/>';
-    out += '<text x="180" y="220" text-anchor="middle" class="gl-t">' + n + ' Door Bypass</text>';
-    out += '<text x="180" y="242" text-anchor="middle" class="gl-r">Check With The Office Which Doors</text>';
-    out += '<text x="180" y="258" text-anchor="middle" class="gl-r">Go On The Back And Front Tracks</text>';
-    out += dim(30, 330, 452, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
-    var steps = ['Check with the office which doors go on the back track and which on the front track before hanging.',
-      'Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
+    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long · track under it</text>';
+    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (l.valance > 0 ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
+    if(l.bump_stops){
+      out += '<rect x="' + x0 + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
+      out += '<rect x="' + (x1 - 10) + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
+      out += '<text x="' + (x0 + 2) + '" y="' + (bot + 50) + '" class="gl-s">Bump stop L ' + frac(l.bump_l) + '"</text>';
+      out += '<text x="' + (x1 - 2) + '" y="' + (bot + 50) + '" text-anchor="end" class="gl-s">Bump stop R ' + frac(l.bump_r) + '"</text>';
+    }
+    var xs = {A: inner0, B: mid - dw, C: mid, D: inner1 - dw};
+    [['A', 'Back'], ['D', 'Back'], ['B', 'Front'], ['C', 'Front']].forEach(function(d){
+      var front = d[1] === 'Front', y = front ? top + 4 : top, x = xs[d[0]];
+      out += '<rect x="' + x + '" y="' + y + '" width="' + dw + '" height="' + (bot - y) + '" class="' + (front ? 'gl-b' : 'gl-f') + '"/>';
+      // back doors: label the part the front doors do not cover
+      var lx = front ? x + dw / 2 : (d[0] === 'A' ? (inner0 + xs.B) / 2 : (xs.C + dw + inner1) / 2);
+      out += '<text x="' + lx + '" y="' + (front ? 250 : 210) + '" text-anchor="middle" class="gl-t">' + d[1].toUpperCase() + ' (' + d[0] + ')</text>';
+      if(pw) out += '<text x="' + lx + '" y="' + (front ? 266 : 226) + '" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
+    });
+    // the stopper at the middle of the top track
+    out += '<rect x="' + (mid - 5) + '" y="62" width="10" height="14" fill="#C80000"/><text x="' + mid + '" y="' + (l.valance > 0 ? 31 : 58) + '" text-anchor="middle" class="gl-r">Stopper At The Middle</text>';
+    if(finger(l)){
+      [['A', 'L'], ['B', 'R'], ['C', 'L'], ['D', 'R']].forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12;
+        out += '<circle cx="' + x + '" cy="300" r="6" fill="none" stroke="#17171A" stroke-width="1.6"/>'; });
+    }
+    var g1 = (xs.A + dw + xs.B) / 2, g2 = (xs.C + dw + xs.D) / 2;
+    [g1, g2].forEach(function(x){ out += '<rect x="' + (x - 14) + '" y="' + (bot - 2) + '" width="28" height="10" rx="2" fill="#C80000"/>' +
+      '<line x1="' + x + '" y1="' + (bot + 10) + '" x2="' + x + '" y2="' + (bot + 20) + '" stroke="#C80000" stroke-width="1.5"/>'; });
+    out += '<text x="180" y="' + (bot + 32) + '" text-anchor="middle" class="gl-r">Floor Guides A/B And C/D · None In The Middle</text>';
+    if(l.floor_strip){ out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
+      out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>'; }
+    out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
+    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
     if(l.valance > 0) steps.push('Install the top valance, ' + frac(l.valance) + '" long.');
-    steps.push('Install the track.', 'Hang the back doors level, then the front doors level, as the office says.');
+    steps.push('Install the track.', 'Fit the stopper in the top track at the middle, so A and B stay on the left half and C and D on the right half.',
+      'Hang the back doors level: door A to the left wall, door D to the right wall.',
+      'Hang the front doors level: door B on the left half, door C on the right half.');
     if(l.bump_stops) steps.push('Work out the level location of the bump stops.');
     if(l.bump_stops || l.floor_strip) steps.push('Mark and remove the baseboard.');
     if(l.floor_strip) steps.push('Install the floor strip.');
     if(l.bump_stops) steps.push('Install the bump stops (left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '"): nails at the top and bottom, double sided tape in the middle. Fill the nail holes and touch up with paint.');
-    if(finger(l)) steps.push('Install the finger pulls as the office says.');
+    if(finger(l)) steps.push('Install the finger pulls: door A on its left edge, B on its right edge, C on its left edge, D on its right edge.');
     steps.push('Clean and test the doors so they do not ghost (roll open or closed by themselves).');
     var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
-    steps.push('Install the floor guides last, centred where the doors overlap.');
+    steps.push('Install the two floor guides last: one where A and B overlap, one where C and D overlap. Nothing in the middle.');
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
