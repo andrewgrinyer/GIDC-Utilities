@@ -418,11 +418,11 @@ const APPS = [
        (cut_orders). can_see_order_detail() / can_pick_hardware() in
        sql/order-page.sql. Installers may look, not pick. */
     name: 'Order Details',
-    group: 'Project Management',
+    group: 'Production',   // Andrew 23 Dec: moved from Project Management
     desc: 'Every door, the hardware and the install details of an order on one page, and Pick Hardware: scan each box as it is picked.',
     url:  './orders/',
     icon: 'list',
-    who:  ['admin', 'user', 'manufacturing', 'installer']
+    who:  function(me){ return ['admin', 'user', 'manufacturing', 'installer'].indexOf(me.role) !== -1 || (me.order_details === true && !!me.role && !me.dealer_role); }
   },
   {
     /* Tools 3.94, Andrew 22 Dec: Hardware Scan Test. Scan a Schlage box with
@@ -1504,7 +1504,7 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.109, Andrew 22 Dec: Concept SGA GDL Orders shows what was ordered per door (type, style, panels, sizes, frame, insert, extras, note); whole page scrolls. -->
 <!-- Tools 3.110, Andrew 23 Dec: copyright line "© 2026 Andrew Grinyer. All Rights Reserved." on every page (tool top bar, foot of this page). -->
 <!-- Tools 3.113, Andrew 23 Dec: Order Details page + Pick Hardware (orders/, sql/order-page.sql, fn hw-code-lookup). -->
-<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware. -->
+<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware; Order Details: Open Drawing per door (no Cutting link), door/GDL/handle order status + ETA, tile moved to Production, Order Details tick (Nick). -->
 <!-- Tools 3.112, Andrew 23 Dec: bifold track stickers from Cutting (2AB, 2CD; barcode line id + T1/T2), tracks last on the Packing screen. -->
 <!-- Tools 3.111, Andrew 23 Dec: confidential line beside the copyright (tool top bar, foot of this page) and an agree line on the sign in box. -->
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>

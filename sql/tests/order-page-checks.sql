@@ -99,3 +99,13 @@ select pg_temp.ok((select public.order_drawing_info(5210) ? 'files'), 'installer
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
 do $$ begin perform public.order_drawing_info(5210); raise exception 'FAIL sales drawings'; exception when raise_exception then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales may not open drawings'; end $$;
+
+-- the Order Details tick (Andrew 23 Dec: Nick, sales)
+reset role;
+insert into auth.users(id, email) values ('00000000-0000-0000-0000-00000000000d', 'nick@grinyer.ca');
+update public.profiles set role = 'sales' where email = 'nick@grinyer.ca';
+\i sql/order-page.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+select pg_temp.ok(public.can_see_order_detail(), 'sales with the Order Details tick may look');
+select pg_temp.ok(not public.can_pick_hardware(), 'the tick does not let them pick');

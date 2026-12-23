@@ -60,14 +60,20 @@
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
+-- Andrew 23 Dec: Nick (sales) needs Order Details too. Rather than a bigger
+-- role, a tick for this page only: profiles.order_details (look only; picking
+-- stays with the roles in can_pick_hardware).
+alter table public.profiles add column if not exists order_details boolean not null default false;
+update public.profiles set order_details = true where lower(email) = 'nick@grinyer.ca' and not order_details;
 create or replace function public.can_see_order_detail()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.profiles p
                   where p.id = auth.uid() and coalesce(p.active, true)
-                    and p.role in ('admin','user','manufacturing','installer'));
+                    and (p.role in ('admin','user','manufacturing','installer')
+                         or (p.order_details and p.role is not null and p.dealer_role is null)));
 $$;
 comment on function public.can_see_order_detail is
-  'Who may open the Order Details page and its read functions: admin, user, manufacturing, installer. An allowlist.';
+  'Who may open the Order Details page and its read functions: admin, user, manufacturing, installer, and any team login with the Order Details tick (profiles.order_details). An allowlist.';
 
 create or replace function public.can_pick_hardware()
 returns boolean language sql stable security definer set search_path = public as $$

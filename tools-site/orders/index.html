@@ -17,7 +17,7 @@
      It will somewhat mirror what the door order page in Access looks like."
      Reads Access only through what the cutting sync already sends
      (cut_orders). Nothing here writes to Access. -->
-<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing', 'installer']};</script>
+<script>window.GIDC_TOOL = {who: function(me){ return ['admin', 'user', 'manufacturing', 'installer'].indexOf(me.role) !== -1 || (me.order_details === true && !!me.role && !me.dealer_role); }};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/hwscan/scan-core.js"></script>
