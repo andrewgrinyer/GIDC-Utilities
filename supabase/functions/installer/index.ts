@@ -351,14 +351,14 @@ Deno.serve(async (req) => {
       const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
       const exp = new Date(Date.now() + TRACK_HOURS * 3600000).toISOString();
       const to = j.email && EMAIL.test(j.email) ? j.email : "";
-      await rest("make the tracking link", "install_tracking", { method: "POST",
+      // Andrew 23 Dec: no customer emails or tracking while the app is tested.
+      // Only CUSTOMER_EMAILS=on (a Supabase secret, set when Andrew says so) sends.
+      const customerEmails = (Deno.env.get("CUSTOMER_EMAILS") ?? "").trim().toLowerCase() === "on";
+      if (customerEmails) await rest("make the tracking link", "install_tracking", { method: "POST",
         body: JSON.stringify({ token, appt_id: j.appt_id, truck: j.truck, expires_at: exp, emailed_to: to || null }) });
       const link = `${Deno.env.get("TRACK_PAGE_URL") ?? "https://dealers.gidc.ca/track.html"}?t=${token}`;
       const eta = clean(body.eta, 20);   // "10:42 AM", worked out by the app
       let sent = false;
-      // Andrew 23 Dec: no customer emails while the app is being tested. Only
-      // CUSTOMER_EMAILS=on (a Supabase secret, set when Andrew says so) sends.
-      const customerEmails = (Deno.env.get("CUSTOMER_EMAILS") ?? "").trim().toLowerCase() === "on";
       if (to && customerEmails) {
         const first = clean(j.first_name, 40) || "there";
         sent = await mail([to], "Your Grinyer Installers Are On Their Way", page("Your Installers Are On Their Way",

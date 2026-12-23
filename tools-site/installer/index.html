@@ -222,6 +222,10 @@ function save0(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.str
    every save stays on this phone under its own key, Reset wipes it. In both
    the server refuses every write from this login (install_modes), so no
    email, tracking link, CompanyCam photo or saved tick can leave by mistake. */
+/* Andrew 23 Dec: no customer emails or tracking while the app is tested.
+   Off here (nothing on screen about it) and held on the server unless the
+   secret CUSTOMER_EMAILS is on. Turn both on together when Andrew says. */
+var CUSTOMER_TRACKING = false;
 var M = null;
 try { M = JSON.parse(sessionStorage.getItem('gidc:installer:mgr') || 'null'); } catch(e) { M = null; }
 function mSave(){ try { if(M) sessionStorage.setItem('gidc:installer:mgr', JSON.stringify({mode: M.mode, day: M.day, truck: M.truck, uid: M.uid, name: M.name, from: M.from})); else sessionStorage.removeItem('gidc:installer:mgr'); } catch(e) {} }
@@ -745,7 +749,7 @@ function screenToday(){
       head = '<div class="leave ink"><div class="k">At ' + esc(nx.client) + '</div><div class="v" style="font-size:30px">' + (fb ? 'Finish By ' + hm(fb.t) : 'Last Job Of The Day') + '</div>' +
         '<div class="s">' + (fb ? mins(fb.drive.min) + (fb.drive.real ? ' with traffic' : ' (estimate)') + ' to ' + esc(js[idx + 1].client) + ', booked ' + hm(at(js[idx + 1].starts_at)) : 'Sign off when the work is done.') + '</div></div>';
     } else if(leftFor){
-      head = '<div class="leave ink"><div class="k">On The Way To ' + esc(nx.client) + '</div><div class="v" style="font-size:30px">Booked ' + hm(at(nx.starts_at)) + '</div><div class="s">The customer has their tracking link. Tap Arrived when you get there.</div></div>';
+      head = '<div class="leave ink"><div class="k">On The Way To ' + esc(nx.client) + '</div><div class="v" style="font-size:30px">Booked ' + hm(at(nx.starts_at)) + '</div><div class="s">' + (CUSTOMER_TRACKING ? 'The customer has their tracking link. ' : '') + 'Tap Arrived when you get there.</div></div>';
     } else {
       head = '<div class="leave ' + (left < 0 ? 'orange' : '') + '"><div class="cd">' + (left >= 0 ? 'in<b>' + mins(left) + '</b>' : '<b>' + mins(-left) + '</b>late') + '</div>' +
         '<div class="k">Leave ' + (idx === 0 ? 'The Shop' : esc(js[idx - 1].client)) + ' By</div><div class="v">' + hm(leave) + '</div>' +
@@ -846,7 +850,7 @@ function screenJob(id){
   else if(onWay) btn = '<div class="row2"><a class="btn gh" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a><button class="btn red" id="arrived">I\u2019ve Arrived</button></div>';
   else btn = '<button class="btn red" id="leave"' + (confirmed() && loaded && prevDone ? '' : ' disabled') + '>' +
              (!confirmed() ? 'Start My Day First' : !loaded ? 'Finish Loading First' : !prevDone ? 'Sign Off Job ' + idx + ' First' : 'Leave For This Job') + '</button>' +
-             (confirmed() && loaded && prevDone ? '<div class="sm" style="text-align:center">' + (j.email ? 'Emails the customer their live tracking link and opens directions.' : 'No email on file, so no tracking link goes out. Directions open.') + '</div>' : '');
+             (confirmed() && loaded && prevDone ? '<div class="sm" style="text-align:center">' + (!CUSTOMER_TRACKING ? 'Opens directions.' : j.email ? 'Emails the customer their live tracking link and opens directions.' : 'No email on file, so no tracking link goes out. Directions open.') + '</div>' : '');
   return top('Job ' + (idx + 1) + ' · ' + (j.client || ''), j.order_no ? 'Order ' + esc(j.order_no) : '', '#today') +
     '<div class="wrap"><div class="card"><div style="font-weight:700">' + esc(addr(j)) + '</div>' +
     '<div class="sm">' + esc(j.kind || 'Install') + ' · booked ' + hm(at(j.starts_at)) + (j.minutes ? ' for ' + mins(j.minutes) : '') + (j.team ? ' · ' + esc(j.team) : '') + '</div>' +
@@ -1133,8 +1137,8 @@ function leaveFor(){
   var dv = idx === 0 ? drive('shop') : drive(jobs()[idx - 1].appt_id + '>' + a);
   var eta = hm(new Date(Date.now() + dv.min * 60000));
   var w = window.open('https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(addr(j)), '_blank');
-  $('leave').disabled = true; $('leave').textContent = 'Telling The Customer…';
-  fn({action: 'on_way', appt: a, eta: eta}).then(function(){ return load(); }).then(draw).catch(function(e){ alertMsg('Directions opened, but the tracking email did not go: ' + e.message); });
+  $('leave').disabled = true; $('leave').textContent = CUSTOMER_TRACKING ? 'Telling The Customer…' : 'Opening Directions…';
+  fn({action: 'on_way', appt: a, eta: eta}).then(function(){ return load(); }).then(draw).catch(function(e){ alertMsg(CUSTOMER_TRACKING ? 'Directions opened, but the tracking email did not go: ' + e.message : 'Directions opened, but On The Way was not saved: ' + e.message); });
 }
 function shrink(file, max, cb){
   var img = new Image(), url = URL.createObjectURL(file);
