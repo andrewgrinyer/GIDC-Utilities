@@ -217,7 +217,11 @@ function load(truck){
     (d.jobs || []).forEach(function(j){ if(j.access_order_id) ids[j.access_order_id] = 1; });
     return Promise.all(Object.keys(ids).map(function(id){
       if(S.orders[id] && Date.now() - S.orders[id]._at < 120000) return null;
-      return rpc('order_detail', {p_order: +id}).then(function(o){ o._at = Date.now(); S.orders[id] = o; })
+      // the build down tick lives on the quote: same lookup as the order page drawings
+      return rpc('order_detail', {p_order: +id}).then(function(o){
+        return rpc('order_drawing_info', {p_order: +id}).then(function(x){ o._bd = (x && x.build_down) || []; }, function(){ o._bd = []; })
+          .then(function(){ o._at = Date.now(); S.orders[id] = o; });
+      })
         .catch(function(e){ S.orders[id] = {_at: Date.now(), _missing: e.status === 404 ? 'function' : 'error', _msg: e.message}; });
     }));
   }).then(function(){ return etas(); });
@@ -228,7 +232,11 @@ function isDone(j){ return ((S.data && S.data.signoffs) || []).some(function(s){
 function confirmed(){ return !!(S.data && S.data.myday && S.data.myday.confirmed_at && S.data.myday.truck === S.truck); }
 function addr(j){ var a = j.address || ''; if(j.city && a.toLowerCase().indexOf(j.city.toLowerCase()) < 0) a += ', ' + j.city; return a; }
 function order(j){ return j.access_order_id ? S.orders[j.access_order_id] : null; }
-function doorsOf(j){ var o = order(j); return (o && o.doors) || []; }
+function doorsOf(j){
+  var o = order(j), ds = (o && o.doors) || [], bd = (o && o._bd) || [];
+  ds.forEach(function(l){ l.build_down = bd.some(function(n){ return String(n).trim() === String(l.opening).trim(); }); });
+  return ds;
+}
 
 /* ---------- drive times ---------- */
 function etas(){

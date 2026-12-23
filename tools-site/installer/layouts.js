@@ -38,6 +38,11 @@
     if(l.handle_type_id === 7 || /square/i.test(l.handle_type || '')) return '<rect x="' + (x - 6) + '" y="' + (y - 6) + '" width="12" height="12" fill="none" stroke="#17171A" stroke-width="1.6"/>';
     return '<circle cx="' + x + '" cy="' + y + '" r="6" fill="none" stroke="#17171A" stroke-width="1.6"/>';
   }
+  // Andrew 23 Dec: every GIDC bypass gets the top valance (GDL ones do not).
+  // With no length in Access the drawing and step say so, never a made up size.
+  function hasVal(l){ return +l.valance > 0 || !l.gdl; }
+  function valLen(l){ return +l.valance > 0 ? frac(l.valance) + '" long' : 'length missing from the order'; }
+  var STUD = 'For floor to ceiling doors: after checking level, use a stud finder to locate the screwing points and mark them where they will not be seen.';
   function squarePulls(l){ return l.handle_type_id === 7 || /square/i.test(l.handle_type || ''); }
   var SQ_STEP = ' Square pulls go on the room side; the back ones, on the closet side, are round to cover the unseen part of the handle hole.';
   function squareNote(y){ return '<rect x="70" y="' + (y - 12) + '" width="220" height="17" rx="3" fill="#fff" fill-opacity=".92"/><text x="180" y="' + y + '" text-anchor="middle" class="gl-s">Square pulls in front · round ones on the back</text>'; }
@@ -50,8 +55,8 @@
     var x0 = 30, x1 = 330, sc = (x1 - x0) / (ow || 1);
     var dw = pw ? pw * sc : (x1 - x0) / n * 1.05, top = 78, bot = 400, out = CSS;
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
-    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long · track under it</text>';
-    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (l.valance > 0 ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
+    if(hasVal(l)) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="' + (+l.valance > 0 ? 'gl-s' : 'gl-r') + '">Valance ' + (+l.valance > 0 ? frac(l.valance) + '" long' : 'length missing') + ' · track under it</text>';
+    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (hasVal(l) ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
     if(l.bump_stops){
       out += '<rect x="' + x0 + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
       out += '<rect x="' + (x1 - 10) + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
@@ -83,8 +88,8 @@
     if(l.floor_strip) out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>';
     out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
     // Andrew 23 Dec: the bypass install steps, in his order.
-    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
-    if(l.valance > 0) steps.push('Install the top valance, ' + frac(l.valance) + '" long.');
+    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.', STUD];
+    if(hasVal(l)) steps.push('Install the top valance, ' + valLen(l) + (+l.valance > 0 ? '.' : ': check with the office.'));
     steps.push('Install the track.');
     if(n === 3){
       steps.push('Hang the back doors level: door A to the left wall, door C to the right wall.');
@@ -99,7 +104,7 @@
     if(l.bump_stops) steps.push('Install the bump stops (left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '"): nails at the top and bottom, double sided tape in the middle. Fill the nail holes and touch up with paint.');
     if(finger(l)) steps.push('Install the finger pulls: door A on its left edge, ' + (n === 3 ? 'door C' : 'door B') + ' on its right edge.' + (squarePulls(l) ? SQ_STEP : ''));
     steps.push('Clean and test the doors so they do not ghost (roll open or closed by themselves).');
-    var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
+    var caulk = [hasVal(l) ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
     steps.push('Install the floor guide' + (cx.length > 1 ? 's' : '') + ' last, centred where the doors overlap (shown under the doors).');
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
@@ -115,8 +120,8 @@
     var inner0 = x0 + (l.bump_stops ? 10 : 0), inner1 = x1 - (l.bump_stops ? 10 : 0), mid = (inner0 + inner1) / 2;
     var dw = pw ? pw * sc : (inner1 - inner0) / 4 * 1.08;
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE CLOSET</text>';
-    if(l.valance > 0) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="gl-s">Valance ' + frac(l.valance) + '" long · track under it</text>';
-    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (l.valance > 0 ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
+    if(hasVal(l)) out += '<rect x="' + x0 + '" y="36" width="' + (x1 - x0) + '" height="26" class="gl-f"/><text x="180" y="53" text-anchor="middle" class="' + (+l.valance > 0 ? 'gl-s' : 'gl-r') + '">Valance ' + (+l.valance > 0 ? frac(l.valance) + '" long' : 'length missing') + ' · track under it</text>';
+    out += '<line x1="' + x0 + '" y1="70" x2="' + x1 + '" y2="70" stroke="#17171A" stroke-width="4"/>' + (hasVal(l) ? '' : '<text x="' + (x1 - 2) + '" y="64" text-anchor="end" class="gl-s">Track</text>');
     if(l.bump_stops){
       out += '<rect x="' + x0 + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
       out += '<rect x="' + (x1 - 10) + '" y="72" width="10" height="' + (bot - 72) + '" fill="#d6c7a8" stroke="#17171A"/>';
@@ -133,7 +138,7 @@
       if(pw) out += '<text x="' + lx + '" y="' + (front ? 266 : 226) + '" text-anchor="middle" class="gl-s">' + frac(pw) + '" x ' + frac(ph) + '"</text>';
     });
     // the stopper at the middle of the top track
-    out += '<rect x="' + (mid - 5) + '" y="62" width="10" height="14" fill="#C80000"/><text x="' + mid + '" y="' + (l.valance > 0 ? 31 : 58) + '" text-anchor="middle" class="gl-r">Stopper At The Middle</text>';
+    out += '<rect x="' + (mid - 5) + '" y="62" width="10" height="14" fill="#C80000"/><text x="' + mid + '" y="' + (hasVal(l) ? 31 : 58) + '" text-anchor="middle" class="gl-r">Stopper At The Middle</text>';
     if(finger(l)){
       [['A', 'L'], ['B', 'R'], ['C', 'L'], ['D', 'R']].forEach(function(h){ var x = h[1] === 'L' ? xs[h[0]] + 12 : xs[h[0]] + dw - 12;
         out += pullMark(l, x, 300); });
@@ -146,8 +151,8 @@
     if(l.floor_strip){ out += '<rect x="' + x0 + '" y="' + (bot + 8) + '" width="' + (x1 - x0) + '" height="5" fill="#9aa5b4"/>';
       out += '<text x="180" y="' + (bot + 66) + '" text-anchor="middle" class="gl-s">Floor strip (grey) across the opening</text>'; }
     out += dim(x0, x1, 474, 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"');
-    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.'];
-    if(l.valance > 0) steps.push('Install the top valance, ' + frac(l.valance) + '" long.');
+    var steps = ['Remove the old doors. Check the header for level: the top track may need to be shimmed level.', STUD];
+    if(hasVal(l)) steps.push('Install the top valance, ' + valLen(l) + (+l.valance > 0 ? '.' : ': check with the office.'));
     steps.push('Install the track.', 'Fit the stopper in the top track at the middle, so A and B stay on the left half and C and D on the right half.',
       'Hang the back doors level: door A to the left wall, door D to the right wall.',
       'Hang the front doors level: door B on the left half, door C on the right half.');
@@ -157,7 +162,7 @@
     if(l.bump_stops) steps.push('Install the bump stops (left ' + frac(l.bump_l) + '", right ' + frac(l.bump_r) + '"): nails at the top and bottom, double sided tape in the middle. Fill the nail holes and touch up with paint.');
     if(finger(l)) steps.push('Install the finger pulls: door A on its left edge, B on its right edge, C on its left edge, D on its right edge.' + (squarePulls(l) ? SQ_STEP : ''));
     steps.push('Clean and test the doors so they do not ghost (roll open or closed by themselves).');
-    var caulk = [l.valance > 0 ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
+    var caulk = [hasVal(l) ? 'the valance to the ceiling' : '', l.bump_stops ? 'the bump stops to the walls' : ''].filter(Boolean);
     if(caulk.length) steps.push('Caulk with a tiny bead: ' + caulk.join(' and ') + '.');
     steps.push('Install the two floor guides last: one where A and B overlap, one where C and D overlap. Nothing in the middle.');
     return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
@@ -217,7 +222,7 @@
   // Andrew 23 Dec: Oversized Valance Build Down (Quotation Utility tick, 87 1/2"
   // to 91" openings, 84" doors). Order: valance, first 2x4, second 2x4, track,
   // then the normal bypass steps. Plus a section drawing (cut through from the
-  // side). Orange text = still a question for Andrew.
+  // side). Andrew confirmed the drawing 23 Dec.
   function buildDownSection(l){
     var k = 14, x = 190, top = 46, o = CSS + '<style>.gl-q{font:italic 700 11px Segoe UI,Arial,sans-serif;fill:#b06a00}.gl-w{fill:#f2e1bf;stroke:#8a6a2a}</style>';
     o += '<text x="10" y="18" class="gl-t">SECTION · CUT THROUGH THE TOP FROM THE SIDE</text>';
@@ -249,19 +254,17 @@
     o += '<rect x="' + (x + 12) + '" y="424" width="' + (26) + '" height="6" fill="#C80000"/><text x="' + (x + 50) + '" y="446" class="gl-r">Floor guide</text>';
     o += '<text x="28" y="470" class="gl-s">Inside the closet</text><text x="332" y="470" text-anchor="end" class="gl-s">Room</text>';
     o += '<text x="28" y="488" class="gl-s">Not to scale below the track.</text>';
-    o += '<text x="28" y="508" class="gl-q">Question: are both 2x4s laid flat, as drawn?</text>';
-    o += '<text x="28" y="524" class="gl-q">Question: do the door tops sit behind the valance face?</text>';
-    return '<svg viewBox="0 0 ' + W + ' 534" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
+    return '<svg viewBox="0 0 ' + W + ' 498" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
   function buildDown(r, l){
-    var len = frac(l.valance);
-    r.svg = r.svg.replace(/Valance ([^"]+)" long · track under it/, 'Oversize valance 7 1/4" high · $1" long') + buildDownSection(l);
+    var len = valLen(l);
+    r.svg = r.svg.replace(/Valance ([^"]+)" long · track under it/, 'Oversize valance 7 1/4" high · $1" long').replace('Valance length missing · track under it', 'Oversize valance 7 1/4" high · length missing') + buildDownSection(l);
     var steps = [], done = false;
     r.steps.forEach(function(t){
       if(/^Install the top valance/.test(t)) return;
       if(t === 'Install the track.' && !done){
         done = true;
-        steps.push('Install the oversize valance, 7 1/4" high, ' + len + '" long.',
+        steps.push('Install the oversize valance, 7 1/4" high, ' + len + '.',
           'Install the first 2x4 under the valance pine.',
           'Install the second 2x4 under the first one.',
           'Install the track under the second 2x4.');
@@ -275,7 +278,7 @@
 
   function draw(l){
     if(!l) return {svg: '', steps: []};
-    if(l.type_id === 4) return l.build_down && l.valance > 0 ? buildDown(bypass(l), l) : bypass(l);
+    if(l.type_id === 4) return l.build_down && hasVal(l) ? buildDown(bypass(l), l) : bypass(l);
     if(l.type_id === 3 || l.type_id === 11) return bifold(l);
     return {svg: '', steps: []};
   }
