@@ -37,7 +37,7 @@
 --    floor guide  2 per bypass system.
 --    finger pulls 4 for 2 or 3 bypass doors, 2 per door above that.
 --                 Square pulls go on the front only, round on the back.
---    bifold knob  waiting on Andrew (count not given yet).
+--    bifold knob  1 single, 2 double (Andrew 23 Dec), in the handle finish.
 --  Dealer orders carry no hardware (Andrew 22 Dec).
 --
 --  WHAT IS HERE
@@ -275,7 +275,8 @@ begin
     if t in (3, 11) then
       k := lower('bifold_knob|bifold knob|' || fin);
       rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'bifold_knob', 'item', 'Bifold Knob',
-                'colour', fin, 'qty', 0, 'doors', '[]'::jsonb, 'wait', 'How many knobs per bifold: waiting on Andrew')));
+                'colour', fin, 'qty', 0, 'doors', '[]'::jsonb)));
+      rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + q));
       if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
     end if;
 

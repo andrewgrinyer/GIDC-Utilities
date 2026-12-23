@@ -140,7 +140,7 @@ var FCODE = {'Matte Black':'622','Aged Bronze':'716','Satin Nickel':'619','Satin
 function part(p){ if(p.kind !== 'handle' || !p.part) return ''; var h = String(p.item).split(' ')[0];
   return HCODE[h] && FCODE[p.colour] ? p.part + ' ' + HCODE[h] + ' ' + FCODE[p.colour] : ''; }
 var KIND = {handle:'Handles', hinge:'Hinges', mag_catch:'Mag Catches', flush_bolt:'Flush Bolts', track:'Tracks', roller:'Rollers',
-            floor_guide:'Floor Guides', finger_pull:'Finger Pulls', bifold_knob:'Bifold Hardware'};
+            floor_guide:'Floor Guides', finger_pull:'Finger Pulls', bifold_knob:'Bifold Knobs'};
 
 /* ---------- routes: #, #o=5210, #p=5210 ---------- */
 function route(){

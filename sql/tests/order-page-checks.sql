@@ -23,7 +23,7 @@ select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'hinge') =
 select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'mag_catch') = 4, 'mag catches 4 (2 per dummy set)');
 select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'kind' = 'flush_bolt') = 1, 'flush bolt 1');
 select pg_temp.ok((select (x->>'qty')::int from p8 where x->>'item' = 'Bifold Track') = 6, 'bifold tracks 6 (3 doubles x 2)');
-select pg_temp.ok((select x ? 'wait' from p8 where x->>'kind' = 'bifold_knob'), 'bifold knob waits on Andrew');
+select pg_temp.ok((select not x ? 'wait' and (x->>'qty')::int > 0 from p8 where x->>'kind' = 'bifold_knob'), 'bifold knob counted, 1 per single 2 per double');
 select pg_temp.ok((select x->>'line_key' from p8 where x->>'kind' = 'hinge') = '5210|hinge|3" hinge 5/8" radius|matte black', 'hinge line key');
 
 -- 5205: Aged Bronze, bypass
