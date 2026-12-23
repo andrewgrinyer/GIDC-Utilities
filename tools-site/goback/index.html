@@ -8,7 +8,7 @@
 <!-- gidc-guard
      who: team. Installers get this one tool and nothing else on the site,
      and it has to be set before guard.js runs, which is why it is up here. -->
-<script>window.GIDC_TOOL = {who: 'team'};</script>
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'sales', 'manufacturing', 'installer']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 
@@ -108,6 +108,16 @@ button.again{border:1px solid var(--rule);background:var(--card);color:var(--ink
   <form id="form">
     <div class="card">
       <h2>The job</h2>
+
+      <!-- Tools 3.17, Andrew 10 Dec: who actually created the go back. The
+           database writes the same name itself (sql/goback-created-by.sql),
+           so this box only shows it; it cannot be typed over. -->
+      <div class="field">
+        <label class="f" for="createdby">Created By</label>
+        <input type="text" id="createdby" readonly tabindex="-1" value="Loading…"
+          style="background:var(--paper);color:var(--ink);font-weight:600">
+        <p class="hint">The person signed in. It goes on the go back and the email.</p>
+      </div>
 
       <div class="field">
         <label class="f" for="customer">Customer name</label>
@@ -410,6 +420,7 @@ GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;                       /* the guard is already holding the page */
   $('who').textContent = 'Filing as ' + me.name;
+  $('createdby').value = me.name || '';
   loadInstallers();
 });
 })();

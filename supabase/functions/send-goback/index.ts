@@ -138,10 +138,13 @@ function emailFor(g: GoBack) {
       `<div style="border:3px solid #C80000;border-radius:6px;padding:22px 24px">` +
         `<h1 style="font-size:21px;margin:0 0 2px;color:#17171A">Go Back Required</h1>` +
         `<p style="margin:0 0 20px;color:#6E6E76;font-size:13px">` +
-          `Filed by ${orDash(g.filed_by_name)}${g.created_at ? " on " + esc(when(g.created_at)) : ""}` +
+          `Created by ${orDash(g.filed_by_name)}${g.created_at ? " on " + esc(when(g.created_at)) : ""}` +
         `</p>` +
         `<table style="border-collapse:collapse;width:100%">` +
           row("Customer", `<b>${orDash(g.customer_name)}</b>`) +
+          // Andrew, 10 Dec: who actually created the go back. The database
+          // stamps the name from the login (sql/goback-created-by.sql).
+          row("Created By", `<b>${orDash(g.filed_by_name)}</b>`) +
           row("Installers on site",
               (g.installer_names ?? []).length
                 ? esc((g.installer_names ?? []).join(", ")) : "&mdash;") +
@@ -166,6 +169,7 @@ function emailFor(g: GoBack) {
     "GO BACK REQUIRED",
     "",
     `Customer:              ${g.customer_name ?? ""}`,
+    `Created By:            ${g.filed_by_name ?? ""}`,
     `Installers on site:    ${(g.installer_names ?? []).join(", ")}`,
     `Amount held back:      ${g.amount_held ?? ""}`,
     `Photos in Company Cam: ${yesNo(g.photos_in_cam)}`,
@@ -177,7 +181,7 @@ function emailFor(g: GoBack) {
     "NEW MATERIALS REQUIRED",
     String(g.materials ?? ""),
     "",
-    `Filed by ${g.filed_by_name ?? ""}${g.created_at ? " on " + when(g.created_at) : ""}`,
+    `Created by ${g.filed_by_name ?? ""}${g.created_at ? " on " + when(g.created_at) : ""}`,
   ].join("\n");
 
   return { subject, html, text };

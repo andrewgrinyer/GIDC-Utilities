@@ -1,5 +1,5 @@
 # Runs a job on the office server SVR-GDDC through the GitHub runner installed there
-# (service "GitHub Actions Runner", runs as the same account as the GIDC tasks).
+# (scheduled task "GIDC GitHub runner", runs as the same account as the GIDC tasks).
 #
 # Started by hand (or by Claude through the GitHub API) from the Actions tab:
 #   branch   branch of this repo to download onto the server for this run
@@ -31,6 +31,10 @@ on:
         description: Or one PowerShell command line instead of a script
         type: string
         default: ''
+      folder:
+        description: Only download this folder of the branch (fast); empty downloads everything (slow)
+        type: string
+        default: powershell
 
 permissions:
   contents: read
@@ -50,18 +54,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ inputs.branch }}
           REPO: ${{ github.repository }}
+          FOLDER: ${{ inputs.folder }}
         run: |
           $ErrorActionPreference = 'Stop'
           [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
           $dir = Join-Path $env:RUNNER_TEMP 'gidc-src'
           if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
           New-Item -ItemType Directory -Path $dir | Out-Null
-          $zip = Join-Path $env:RUNNER_TEMP 'gidc-src.zip'
-          $url = "https://api.github.com/repos/$env:REPO/zipball/$([uri]::EscapeDataString($env:BRANCH))"
-          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'gidc-server' }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
-          $root = (Get-ChildItem $dir -Directory | Select-Object -First 1).FullName
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'gidc-server' }
+          $br = [uri]::EscapeDataString($env:BRANCH)
+          if ($env:FOLDER) {
+            # only one folder, file by file (the whole branch is large and took 9 minutes)
+            $root = Join-Path $dir 'repo'
+            $tree = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/git/trees/$br`?recursive=1" -Headers $h -UseBasicParsing
+            $want = $env:FOLDER.Trim('/') + '/'
+            $files = @($tree.tree | Where-Object { $_.type -eq 'blob' -and $_.path.StartsWith($want) })
+            if (-not $files) { throw "Branch $env:BRANCH has no folder $env:FOLDER" }
+            $hr = $h.Clone(); $hr['Accept'] = 'application/vnd.github.raw'
+            foreach ($f in $files) {
+              $out = Join-Path $root ($f.path -replace '/', '\')
+              New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null
+              $p = ($f.path -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
+              Invoke-WebRequest -Uri "https://api.github.com/repos/$env:REPO/contents/$p`?ref=$br" -Headers $hr -OutFile $out -UseBasicParsing
+            }
+            Write-Host "$($files.Count) files from $env:FOLDER"
+          } else {
+            $zip = Join-Path $env:RUNNER_TEMP 'gidc-src.zip'
+            Invoke-WebRequest -Uri "https://api.github.com/repos/$env:REPO/zipball/$br" -OutFile $zip -UseBasicParsing -Headers $h
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+            $root = (Get-ChildItem $dir -Directory | Select-Object -First 1).FullName
+          }
           [IO.File]::AppendAllText($env:GITHUB_ENV, "GIDC_REPO=$root`n", (New-Object Text.UTF8Encoding($false)))
           Write-Host "Branch $env:BRANCH downloaded to $root"
 
@@ -76,11 +99,14 @@ jobs:
           Set-Location $env:GIDC_REPO
           if ($env:COMMAND) {
             Write-Host "Command: $env:COMMAND"
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $env:COMMAND
+            # -EncodedCommand, so quotes in the command survive the hand over
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($env:COMMAND))
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc
           } else {
             $path = Join-Path $env:GIDC_REPO ($env:SCRIPT -replace '/', '\')
             if (-not (Test-Path -LiteralPath $path)) { throw "Not in the branch: $env:SCRIPT" }
             Write-Host "Script: $env:SCRIPT $env:ARGS"
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ("& '{0}' {1}" -f $path, $env:ARGS)
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(("& '{0}' {1}" -f $path, $env:ARGS)))
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc
           }
           exit $LASTEXITCODE

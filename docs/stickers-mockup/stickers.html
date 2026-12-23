@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="stickers.js"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#e9edf2;margin:0;padding:24px;color:#111}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:22px 0 8px}.note{font-size:14px;color:#444;max-width:1100px;margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:18px}
+.stk{width:4in;height:1.25in;background:#fff;border-radius:8px;box-shadow:0 1px 3px #0003;position:relative;font-size:9.5pt;padding:.06in .12in;box-sizing:border-box;overflow:hidden}
+.stk .t{position:absolute;left:.12in;top:.05in;line-height:1.2}.stk .nm{font-size:13pt;font-weight:700}
+.stk .r{position:absolute;right:.15in;top:.08in;line-height:1.35}.stk .r div{display:flex;gap:.2in;justify-content:space-between}.stk .r b{font-weight:400}
+.stk .m{position:absolute;left:1.55in;right:.1in;top:.5in;display:flex;justify-content:space-between}
+.stk .part{font-weight:700;font-size:11pt}
+.stk .b{position:absolute;left:.25in;top:.68in;width:2.1in;height:.36in}.stk .b .bc{display:block}
+.stk .code{display:none}
+.stk .big{position:absolute;right:.25in;top:.62in;font-size:24pt;font-weight:700}
+.stk.trim .big{font-size:20pt}
+.stk .f{position:absolute;left:.12in;right:.15in;bottom:.03in;display:flex;justify-content:space-between}
+.screen{background:#fff;border-radius:10px;box-shadow:0 1px 4px #0003;width:1100px;overflow:hidden}
+.bar{background:#14181f;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}
+.btn{background:#2563eb;color:#fff;border-radius:8px;padding:8px 14px;font-size:15px;font-weight:600}
+.btn.g{background:#2b323d}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:7px 12px;border-bottom:1px solid #e5e7eb;text-align:left}th{background:#f3f4f6}
+.tag{display:inline-block;background:#dcfce7;color:#166534;border-radius:5px;padding:1px 7px;font-size:13px;font-weight:600}
+.tag.n{background:#fef3c7;color:#92400e}
+.new{background:#fffbeb}
+</style></head><body>
+<h1>Production Stickers from Cutting (mockup)</h1>
+<p class="note">Door stickers look the same as today and keep the same barcode, so Cutting, Finishing and Packing scan them as now. Trim now gets one sticker per piece, each with its own letter on the end of the barcode.</p>
+<h2>Door sticker (same as today)</h2><div class="row" id="doors"></div>
+<h2>Trim stickers (new: one per piece)</h2><div class="row" id="trim"></div>
+<h2>On the Cutting screen</h2>
+<div class="screen"><div class="bar">HULL, Order 4953 <span style="flex:1"></span><span class="btn">Print Stickers</span><span class="btn">Print Build Sheet</span><span class="btn g">Print One Sticker</span></div>
+<table><tr><th>Opening</th><th>Item</th><th>Size</th><th>Barcode</th><th>Sticker</th></tr>
+<tr><td>6</td><td>ByPass Door A</td><td>24 x 86.625</td><td>15371</td><td><span class="tag">Printed 2:14 PM</span></td></tr>
+<tr><td>6</td><td>ByPass Door B</td><td>24 x 86.625</td><td>15372</td><td><span class="tag">Printed 2:14 PM</span></td></tr>
+<tr class="new"><td>6</td><td>Valance</td><td>48.5</td><td>8598V</td><td><span class="tag n">Not Printed</span></td></tr>
+<tr class="new"><td>6</td><td>Bump Stop Left</td><td>85.875</td><td>8598L</td><td><span class="tag n">Not Printed</span></td></tr>
+<tr class="new"><td>6</td><td>Bump Stop Right</td><td>85.875</td><td>8598R</td><td><span class="tag n">Not Printed</span></td></tr>
+<tr class="new"><td>6</td><td>Floor Strip</td><td>48.5</td><td>8598F</td><td><span class="tag n">Not Printed</span></td></tr>
+</table></div>
+<script>
+var S=GIDC_STICKERS, base={client:'HULL',jobNo:'1534',order:'4953',openings:'9',location:'Bed 2 Clst',type:'ByPass',colour:'Extra White'};
+function mk(o){var x={};for(var k in base)x[k]=base[k];for(k in o)x[k]=o[k];return S.sticker(x);}
+document.getElementById('doors').innerHTML=
+ mk({kind:'door',code:'15371',style:'Mercer',core:'HC',big:'6 A',doorOf:'8 of 13',panelOf:'1 of 2',size:'24 w x 86.625 h'})+
+ mk({kind:'door',code:'15372',style:'Mercer',core:'HC',big:'6 B',doorOf:'9 of 13',panelOf:'2 of 2',size:'24 w x 86.625 h'});
+document.getElementById('trim').innerHTML=
+ mk({kind:'trim',part:'V',code:'8598V',big:'6 VAL',opening:'6',size:'48.5 long'})+
+ mk({kind:'trim',part:'L',code:'8598L',big:'6 BS L',opening:'6',size:'85.875 long'})+
+ mk({kind:'trim',part:'R',code:'8598R',big:'6 BS R',opening:'6',size:'85.875 long'})+
+ mk({kind:'trim',part:'F',code:'8598F',big:'6 FS',opening:'6',size:'48.5 long'});
+</script></body></html>

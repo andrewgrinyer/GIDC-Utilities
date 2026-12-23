@@ -1,0 +1,1474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutting · GIDC</title>
+<!--
+  GIDC Cutting screen (Tools 3.26, Andrew 18 Dec 2026)
+
+  The shop's cutting station. The day's cut schedule from Access on the
+  left; two orders open at once, the hand cut one on the LEFT and the CNC one
+  on the RIGHT (Andrew); every door, valance and bump stop to cut, largest
+  first, passive before active; the drawing for each (the Prodim PDF from the
+  job folder for swing doors, our own sheet for bifold, bypass, pivot, barn
+  and pocket) with a banner saying exactly what door to load.
+
+  The barcode scanner types the sticker number and Enter. The page listens
+  all the time it is in front, whatever has the cursor. A door sticker is the
+  Access DoorOrderPanelID; the valance and bump stops of an opening share one
+  sticker, the DoorOrderID, scanned once per piece. A scan is recorded in
+  Supabase (cut_scan) at once; the server program writes Cut into Access from
+  the server's own disk within seconds (sql/cutting.sql,
+  powershell/gidc-cutting-sync.ps1).
+-->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="drawings.js?v=3.102"></script>
+<script src="door-photos.js"></script>
+<script src="stickers.js?v=3.112"></script>
+<script src="pdfjs-3.11.174.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column;overflow:hidden}
+.top{flex:0 0 auto;height:68px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 16px;gap:16px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px}.logo img{height:34px;background:#fff;border-radius:4px;padding:2px 6px}
+.day{display:flex;align-items:center;gap:8px}.day button,.today{background:#2b323d;color:#fff;border:0;border-radius:8px;font-size:20px;height:44px;min-width:44px;cursor:pointer}
+.today{font-size:15px;padding:0 12px}.day .d{font-size:21px;font-weight:700;min-width:230px;text-align:center}
+.scan{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+#scanbox{flex:0 0 300px;height:46px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:20px;padding:6px 12px;outline:none}
+#scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
+#toast{flex:1;min-width:0;border-radius:10px;padding:10px 14px;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
+#toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
+#stale{display:none;background:#dc2626;color:#fff;font-weight:700;padding:8px 16px}
+.main{flex:1;display:flex;min-height:0}
+body.fs .sched{display:none}
+#find{width:100%;font-size:15px;padding:7px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
+.sched{width:290px;flex:0 0 290px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto}
+.sched h3{margin:2px 0 8px;font-size:16px}
+.o{border:1px solid #d5dbe3;border-radius:10px;padding:9px;margin-bottom:8px;font-size:14px}
+.o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
+.bar{height:8px;background:#e5e7eb;border-radius:4px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.o.L{border:3px solid #9333ea;background:#faf5ff}.o.R{border:3px solid #2563eb;background:#eff6ff}.o.done{opacity:.6}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;margin-top:6px;color:#fff}
+.btns{display:flex;gap:6px;margin-top:7px}.btns button{flex:1;border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 0;font-size:13px;cursor:pointer}
+.empty{color:#666;font-size:14px;padding:8px 2px}
+.pane{flex:1;display:flex;flex-direction:column;padding:8px 10px;min-width:0;min-height:0}
+.pane+.pane{padding-left:0}
+.ptop{display:contents}
+.ph{display:flex;align-items:center;gap:10px;background:#fff;border-radius:10px;padding:7px 10px}
+.side{color:#fff;font-weight:800;border-radius:8px;padding:6px 10px;font-size:14px;white-space:nowrap}
+.ph .t{font-size:19px;font-weight:700}.ph .s{color:#555;font-size:13.5px}.ph .p{margin-left:auto;font-size:17px;font-weight:700;white-space:nowrap}
+/* Andrew 22 Dec: the order header was too big and the Close button ran into the other pane.
+   Two tidy rows that always stay inside their own pane: side tag, job and name (one line,
+   cut short with ... and the whole name on hover), cut count; then colours and date, and the buttons. */
+.ph.oh{display:flex;align-items:stretch;gap:10px;min-width:0;overflow:hidden}
+.ph.oh .side{display:flex;align-items:center;flex:0 0 auto}
+/* Andrew 22 Dec: buttons on one row, order details spread out across the header; on a long
+   name the details flow on beside the buttons instead of being cut short */
+.ph.oh .ohr{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.ph.oh .r1,.ph.oh .r2l{display:flex;align-items:center;column-gap:16px;min-width:0;flex-wrap:nowrap}
+.ph.oh .r1{overflow:hidden}.ph.oh .r1.fit>*{flex-shrink:0}
+.ph.oh .r2{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}.ph.oh .r2l{flex:1 1 240px;flex-wrap:wrap;row-gap:2px}
+.ph.oh .r2l:empty{display:none}
+.ph.oh .t{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.ph.oh .i{font-size:14px;color:#444;white-space:nowrap}
+.ph.oh .p{margin:0;font-size:16px;white-space:nowrap}
+.ph.oh .btns{margin:0 0 0 auto;display:flex;gap:6px;flex-wrap:nowrap;flex:0 0 auto}
+.ph.oh .x{height:28px;line-height:1;padding:0 10px;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center}
+@media (max-width:1700px){.ph.oh .x{padding:0 7px;font-size:12px}.ph.oh .side{font-size:12px;padding:4px 7px}.ph.oh .r1,.ph.oh .r2l{column-gap:12px}}
+.ph .x{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:4px 9px;cursor:pointer}
+.ph .x.stkbtn{background:#166534;border-color:#166534;color:#fff;font-weight:800;white-space:nowrap}.ph .x.stkbtn.done{background:#e5e7eb;border-color:#d1d5db;color:#6b7280}
+.warn{margin-top:6px;border-radius:9px;padding:7px 11px;font-weight:800;font-size:16px;color:#fff}
+/* Andrew 22 Dec: top bars a third shorter (page bar 68 to 46, order header 74 to 50); nothing removed */
+.top{height:46px;padding:0 12px;gap:12px}.logo{font-size:18px}.logo img{height:26px;padding:1px 5px}
+.day button,.today{height:34px;min-width:34px;font-size:18px}.today{font-size:14px}.day .d{font-size:18px;min-width:200px}
+#scanbox{height:36px;border-width:2px;font-size:18px;padding:3px 10px}#toast{padding:6px 12px;font-size:17px}
+.ph.oh{padding:3px 8px;border-radius:8px}.ph.oh .ohr{gap:2px}.ph.oh .r2{row-gap:2px}
+.ph.oh .t{font-size:17px;line-height:21px}.ph.oh .i{font-size:13.5px;line-height:19px}.ph.oh .p{font-size:15px;line-height:19px}
+.ph.oh .x{height:23px;border-radius:6px}.ph.oh .side{padding:3px 8px;border-radius:6px}
+#sideask{position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:150000;background:#111827;color:#fff;border-radius:14px;padding:16px 20px;box-shadow:0 10px 40px rgba(0,0,0,.45);display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:560px}
+#sideask .sq{grid-column:1/3;font-size:22px;font-weight:800;text-align:center}
+#sideask button{border:0;color:#fff;font-size:24px;font-weight:800;border-radius:10px;height:70px;cursor:pointer}#sideask button.def{outline:4px solid #fde047}
+#sideask .sn{grid-column:1/3;text-align:center;color:#cbd5e1;font-size:14px}
+.ptop .warn{margin-top:4px;padding:4px 10px;font-size:14.5px;border-radius:7px;line-height:1.25}
+.warn.red{background:#c00000}.warn.amber{background:#b45309}.warn.grey{background:#475569}.warn.yellow{background:#facc15;color:#111}
+.list{background:#fff;border-radius:0 0 10px 10px;overflow:auto;flex:0 0 auto;height:130px}
+.lbar{margin-top:6px;background:#fff;border-radius:10px 10px 0 0;padding:5px 10px;font-size:13px;color:#555;display:flex;align-items:center;gap:10px;border-bottom:1px solid #e3e7ec}.lbar button{margin-left:auto;border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:3px 10px;font-weight:700;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+th{position:sticky;top:0;background:#f1f4f8;text-align:left;padding:5px 6px;font-size:12px;color:#444;text-transform:uppercase}
+td{padding:5px 6px;border-top:1px solid #edf0f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr{cursor:pointer}tr.sel td{background:#fff7d6}tr.done td{color:#6b7280}tr.done td.it{text-decoration:line-through}
+.ck{width:32px;text-align:center}.cbx{display:inline-block;width:22px;height:22px;border:2px solid #9aa5b4;border-radius:5px;vertical-align:middle;cursor:pointer}
+.cbx.on{background:#16a34a;border-color:#16a34a;color:#fff;font-size:15px;line-height:19px;text-align:center}
+.acc{font-size:11.5px;color:#666}
+.draw{flex:1;margin-top:6px;background:#fff;border-radius:10px;display:flex;gap:10px;padding:8px;min-height:0}
+.col{display:flex;flex-direction:column;gap:5px;min-height:0;flex:0 1 auto;height:100%}
+.ban{background:#111;color:#ffd400;font-weight:800;text-align:center;font-size:15px;padding:6px 8px;border-radius:6px}
+.ast{background:#c00000;color:#fff;font-weight:800;text-align:center;font-size:19px;padding:6px;border-radius:6px}
+.sheet{flex:1;min-height:0;border:1px solid #ddd;aspect-ratio:850/1100;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}
+.sheet.ours{aspect-ratio:850/905}
+.sheet{cursor:zoom-in}
+/* Andrew 21 Dec: drawings bigger. Tap a drawing and it fills the whole screen; tap again, Esc or a scan closes it */
+.bigdraw{position:fixed;top:32px;left:0;right:0;bottom:0;z-index:100000;padding:8px;box-sizing:border-box;background:#fff;display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.bigdraw svg,.bigdraw img{height:100%;width:auto;max-width:100%;display:block;object-fit:contain}
+.bigdraw .bdx{position:fixed;top:44px;right:18px;font:700 20px system-ui,sans-serif;background:#111;color:#fff;border-radius:8px;padding:10px 18px}
+.sheet svg,.sheet canvas{width:100%;height:100%;display:block;object-fit:contain}
+/* the photo takes whatever room is left in the column, so it never needs a scroll bar */
+.photo{margin-top:6px;text-align:center;font-weight:700;font-size:14px;flex:1 1 0;min-height:60px;display:flex;flex-direction:column;align-items:center}.photo img{display:block;flex:1 1 0;min-height:0;max-width:100%;max-height:340px;object-fit:contain;margin:0 auto 4px;border:1px solid #ddd;border-radius:6px;background:#fff}.pnote{background:#b91c1c;color:#fff;border-radius:6px;padding:3px 10px;margin-top:3px;font-size:15px}.photo.none{color:#888;font-weight:400}
+.info{flex:1;font-size:14.5px;display:flex;flex-direction:column;gap:7px;min-width:180px;overflow:hidden}
+.info .big{font-size:21px;font-weight:800}.chip{display:inline-block;border-radius:7px;padding:3px 8px;font-weight:700;margin:2px 4px 2px 0;background:#eef2f7}
+.pg{display:flex;gap:6px;flex-wrap:wrap}.pg button{border:1px solid #9aa5b4;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer}.pg button.on{background:#111;color:#fff}
+.misbtn{align-self:flex-start;background:#fff;color:#C80000;border:2px solid #C80000;border-radius:7px;padding:2px 4px;font-size:10.5px;line-height:1.15;font-weight:700;cursor:pointer;flex:1 1 0;max-width:100px;min-width:0;white-space:normal;overflow-wrap:normal;border-width:1.5px}
+.actrow{display:flex;gap:5px;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start}.actrow>button{align-self:stretch}
+.misbox{background:#C80000;color:#fff;border-radius:8px;padding:8px 10px;font-weight:600}.misbox b{font-size:17px}.misbox .s{font-size:12.5px;opacity:.9}
+.misbox .mb{display:flex;gap:6px;margin-top:6px}.misbox button{background:#fff;color:#C80000;border:0;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer}
+tr.mis td{color:#C80000;font-weight:700}.cbx.x{background:#C80000;border-color:#C80000;color:#fff}tr.mis .acc{background:#C80000;color:#fff}
+#mis{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+#mis .mcard{background:#fff;border-radius:14px;padding:22px 24px;width:min(560px,92vw);display:flex;flex-direction:column;gap:12px}
+#mis h2{margin:0;color:#C80000}#mis .s{color:#555;font-size:14px}
+#mis .rs{display:flex;flex-wrap:wrap;gap:8px}#mis .rs button{border:2px solid #ccc;background:#fff;border-radius:9px;padding:9px 14px;font-size:16px;font-weight:700;cursor:pointer}
+#mis .rs button.on{border-color:#C80000;background:#C80000;color:#fff}
+#mis input{font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px}
+#mis .mb{display:flex;justify-content:flex-end;gap:10px}#mis .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
+#mis .mb .go{background:#C80000;color:#fff;border-color:#C80000;font-weight:800}#mis .mb .go:disabled{opacity:.45}
+.borebtn{align-self:flex-start;background:#fff;color:#C2410C;border:2px solid #C2410C;border-radius:7px;padding:2px 4px;font-size:10.5px;line-height:1.15;font-weight:700;cursor:pointer;flex:1 1 0;max-width:100px;min-width:0;white-space:normal;overflow-wrap:normal;border-width:1.5px}
+.borebar{background:#C2410C;color:#fff;font-weight:800;text-align:center;font-size:17px;padding:6px 8px;border-radius:6px}
+.borebox{background:#FFF1E6;border:2px solid #C2410C;color:#7C2D12;border-radius:8px;padding:8px 10px;font-weight:600}.borebox b{font-size:16px;color:#C2410C}.borebox .s{font-size:12.5px;opacity:.9}
+.borebox .mb{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.borebox button{background:#C2410C;color:#fff;border:0;border-radius:6px;padding:5px 10px;font-weight:800;cursor:pointer}.borebox button.lt{background:#fff;color:#C2410C;border:1px solid #C2410C}
+tr .stk{background:#166534;color:#fff;border-radius:5px;padding:0 5px;font-size:11px;font-weight:800;margin-left:4px}tr .stk.no{background:#fef3c7;color:#92400e}
+.stkbtn{background:#166534;color:#fff;border:0;border-radius:7px;padding:6px 12px;font-weight:800;cursor:pointer;font-size:14px}
+tr .bore{background:#C2410C;color:#fff;border-radius:5px;padding:0 5px;font-size:11px;font-weight:800;margin-left:4px}
+/* CNC door check (Andrew 22 Dec): door 1 and every 15 after, on the CNC side */
+#chk{position:fixed;top:32px;left:0;right:0;bottom:0;z-index:200000;display:flex;flex-direction:column;font-family:Segoe UI,Arial,sans-serif;background:#1f2937}
+#chk .ctop{background:#111;color:#fff;display:flex;align-items:center;gap:18px;padding:12px 24px;flex:0 0 auto}
+#chk .ctop .tag{background:#2563eb;border-radius:8px;padding:6px 12px;font-weight:800;font-size:20px}
+#chk .ctop .t1{font-size:clamp(18px,2vw,30px);font-weight:800}#chk .ctop .t2{font-size:clamp(14px,1.2vw,22px);color:#ffd400;font-weight:700}
+#chk .cwrap{flex:1;display:flex;min-height:0}
+#chk .cdraw{flex:1 1 58%;background:#fff;display:flex;flex-direction:column;min-width:0;padding:10px}
+#chk .cdraw .cban{background:#111;color:#ffd400;font-weight:800;font-size:20px;border-radius:8px;padding:8px;text-align:center}
+#chk .cdraw .cpic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#chk .cdraw .cpic svg,#chk .cdraw .cpic img{max-width:100%;max-height:100%;width:auto;height:100%;object-fit:contain;display:block}
+#chk .cside{flex:1 1 42%;background:#f8fafc;padding:14px 22px;display:flex;flex-direction:column;overflow:auto}
+#chk h3{margin:8px 0 4px;font-size:17px;color:#334155;letter-spacing:.5px}
+#chk .grp{background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:2px 12px}
+#chk .row{display:flex;align-items:center;gap:14px;min-height:50px;font-size:22px;font-weight:700;border-bottom:1px solid #eef2f7;cursor:pointer;user-select:none}
+#chk .row:last-child{border-bottom:0}
+#chk .bx{width:36px;height:36px;border:3px solid #334155;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:26px;color:#fff;flex:0 0 36px}
+#chk .row.on .bx{background:#16a34a;border-color:#16a34a}
+#chk .row .eng{display:block;font-size:18px;font-weight:600;color:#475569}
+#chk .chips{margin-left:auto;display:flex;gap:8px}
+#chk .chip2{border:3px solid #334155;border-radius:8px;padding:4px 12px;font-size:19px;font-weight:800;cursor:pointer}
+#chk .chip2.on{background:#16a34a;border-color:#16a34a;color:#fff}
+#chk .cbtns{margin-top:auto;padding-top:12px;display:flex;gap:12px}
+#chk .cok{flex:2;background:#16a34a;color:#fff;font-size:22px;font-weight:800;border-radius:12px;padding:18px;border:0;cursor:pointer}
+#chk .cok[disabled]{background:#94a3b8;cursor:default}
+#chk .cbad{flex:1;background:#fff;color:#c00000;border:3px solid #c00000;font-size:22px;font-weight:800;border-radius:12px;padding:15px;cursor:pointer}
+#chk.red{background:#c00000;color:#fff;align-items:center;justify-content:center;text-align:center;padding:20px;overflow:auto}
+#chk.red .hold{font-size:clamp(44px,7.5vw,150px);font-weight:900;line-height:1}
+#chk.red .who{font-size:clamp(26px,3.2vw,64px);font-weight:800;margin-top:20px}
+#chk.red .sub{font-size:clamp(16px,1.6vw,30px);font-weight:700;margin-top:10px}
+#chk.red .q{font-size:clamp(26px,2.7vw,52px);font-weight:800;margin:24px 0 16px}
+#chk.red .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,42vw),1fr));gap:14px;width:min(1650px,96vw)}
+#chk.red .pb{background:#fff;color:#c00000;border-radius:14px;min-height:84px;display:flex;align-items:center;justify-content:center;font-size:clamp(18px,1.6vw,30px);font-weight:800;border:5px solid #fff;cursor:pointer;padding:0 10px}
+#chk.red .pb.on{background:#111;color:#ffd400;border-color:#ffd400}
+#chk.red .send{margin-top:24px;background:#111;color:#fff;font-size:clamp(20px,1.8vw,34px);font-weight:800;border-radius:14px;padding:18px 50px;border:0;cursor:pointer}
+#chk.red .send[disabled]{opacity:.5}
+#chk.red .prob{font-size:clamp(30px,4.4vw,84px);font-weight:900;margin-top:40px;background:#111;color:#ffd400;border-radius:18px;padding:18px 50px}
+#chk.red .ord{font-size:clamp(22px,2.4vw,46px);font-weight:800;margin-top:22px}
+#chk.red .note{font-size:clamp(14px,1.3vw,24px);margin-top:26px;color:#fff;opacity:.92}
+#chk.red .clr{margin-top:26px;background:#fff;color:#c00000;font-size:22px;font-weight:800;border-radius:12px;padding:14px 34px;border:0;cursor:pointer}
+#bore{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+#bore .mcard{background:#fff;border-radius:14px;padding:22px 24px;width:min(560px,92vw);display:flex;flex-direction:column;gap:12px}
+#bore h2{margin:0;color:#C2410C}#bore .s{color:#555;font-size:14px}
+#bore textarea{font:inherit;font-size:16px;padding:10px;border:1px solid #bbb;border-radius:8px;min-height:80px;resize:vertical}
+#bore .mb{display:flex;justify-content:flex-end;gap:10px}#bore .mb button{font-size:16px;padding:9px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;cursor:pointer}
+#bore .mb .go{background:#C2410C;color:#fff;border-color:#C2410C;font-weight:800}#bore .mb .go:disabled{opacity:.45}
+.mkdraw{width:100%;margin:0 0 8px;padding:7px;border-radius:8px;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer}.mkdraw:disabled{opacity:.5;cursor:default}.mkdraw.remake{border-color:#b91c1c;background:#fee2e2;color:#b91c1c}
+.rb{font-size:12px;font-weight:700;border-radius:6px;padding:2px 6px;margin:3px 0;display:inline-block}.rb.wait{background:#fef9c3;color:#854d0e}.rb.ok{background:#dcfce7;color:#166534}.rb.bad{background:#fee2e2;color:#b91c1c}
+.rbtry{font-size:12px;font-weight:700;border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:6px;padding:2px 8px;cursor:pointer}
+.note{font-size:13px;color:#555}.dnote{background:#fef9c3;border:1px solid #facc15;border-radius:7px;padding:6px 8px;font-weight:700}
+.blank{flex:1;display:flex;align-items:center;justify-content:center;color:#777;font-size:16px;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Cutting</div>
+  <div class="day"><button id="prev" title="Earlier day">&#9664;</button><div class="d" id="dayname"></div><button id="next" title="Later day">&#9654;</button><button class="today" id="today">Today</button></div>
+  <button class="today" id="fs" title="Full screen: hides the cut schedule and the browser bars">Full Screen</button>
+  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="numeric"><div id="toast"></div></div>
+</div>
+<div id="stale"></div>
+<div class="main">
+  <div class="sched"><input id="find" type="search" autocomplete="off" placeholder="Search job no or name, any day"><h3 id="schedhead">Cut Schedule</h3><button id="mkdraw" class="mkdraw" style="display:none">Make Missing Drawings</button><button id="remake" class="mkdraw remake" style="display:none">Remake Failed Drawings</button><div id="orders"></div>
+    <p class="note">Arrows go to earlier and later cut days. A scan finds its own order: it does not matter which side is open.</p></div>
+  <div class="pane" id="paneL"></div>
+  <div class="pane" id="paneR"></div>
+</div>
+<script>
+(function(){
+'use strict';
+var D = window.GidcDrawings, F = D.frac;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-worker-3.11.174.min.js';
+
+var SIDES = { L: { name: 'LEFT · MANUAL', colour: '#9333ea' }, R: { name: 'RIGHT · CNC', colour: '#2563eb' } };
+var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], BYPASS = [4], PIVOT = [9, 10];
+var state = { orders: [], scans: [], files: {}, day: null, open: { L: null, R: null }, sel: { L: null, R: null },
+              rev: -1, lastSeen: null, dsig: { L: null, R: null }, pdf: {}, page: { L: null, R: null }, all: { L: false, R: false } };
+try { var saved = JSON.parse(localStorage.getItem('gidc:cutting') || '{}'); state.open = saved.open || state.open; } catch (e) {}
+function remember(){ try { localStorage.setItem('gidc:cutting', JSON.stringify({ open: state.open })); } catch (e) {} }
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function api(path, opts){ return GIDCAuth.api(path, opts); }
+function rpc(fn, args){
+  return api('/rest/v1/rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.message || j.error || 'Refused'); return j; }); });
+}
+function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+var WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function nice(day){ var d = new Date(day + 'T12:00:00'); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()] + ' ' + d.getFullYear(); }
+function coreWord(c){ c = String(c || '').toUpperCase(); return /^H|HOLLOW/.test(c) ? 'HOLLOW CORE' : /^S|SOLID/.test(c) ? 'SOLID CORE' : (c ? c + ' CORE' : 'CORE NOT SET'); }
+function coreKind(c){ c = String(c || '').toUpperCase(); return /^H|HOLLOW/.test(c) ? 'hollow' : /^S|SOLID/.test(c) ? 'solid' : ''; }
+function thick(t){ return String(t || '').replace(/\s+"/, '"').trim(); }
+function styleOf(l){ var p = (l.panels || [])[0]; return (p && p.style) || l.style_list || 'STYLE NOT SET'; }
+function inList(a, v){ return a.indexOf(v) !== -1; }
+function finger(l){ return l.handle_type_id === 6 || /finger pull round/i.test(l.handle_type || '') ? 'Round'
+                         : l.handle_type_id === 7 || /finger pull square/i.test(l.handle_type || '') ? 'Square' : null; }
+
+/* ---------- the items to cut, from an order ------------------------------ */
+function sizeOf(l){
+  var t = l.type_id;
+  if (inList(BIFOLD, t)) { var b = D.bifoldFromLine(l);
+    if (b) return { w: b.panelW[0], h: b.height, txt: F(b.panelW[0]) + ' x ' + F(b.height) + ' each' };
+    if (l.cut_w > 0) return { w: l.cut_w, h: l.cut_h, txt: F(l.cut_w) + ' x ' + F(l.cut_h) + ' each' }; }
+  if (inList(BYPASS, t) || t === 5 || t === 6) { var w = l.cut_w > 0 ? l.cut_w : l.order_w, h = l.cut_h > 0 ? l.cut_h : l.order_h;
+    return { w: w, h: h, txt: F(w || 0) + ' x ' + F(h || 0) }; }
+  if (inList(PIVOT, t)) { var pw = l.resized_w > 0 ? l.resized_w : l.order_w, ph = l.resized_h > 0 ? l.resized_h : l.order_h;
+    return { w: pw, h: ph, txt: F(pw || 0) + ' x ' + F(ph || 0) }; }
+  return { w: l.order_w || 0, h: l.order_h || 0, txt: 'blank ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0) };
+}
+function itemsOf(o){
+  var out = [];
+  (o.lines || []).forEach(function(l){
+    var sz = sizeOf(l), area = (sz.w || 0) * (sz.h || 0);
+    var ps = (l.panels || []).slice();
+    if (inList(DOUBLE, l.type_id)) ps.sort(function(a, b){ return (a.active ? 1 : 0) - (b.active ? 1 : 0); });   // passive first
+    ps.forEach(function(p, i){
+      var who = inList(DOUBLE, l.type_id) ? (p.active ? 'Active' : 'Passive') + ' (' + p.position + ')' : p.position;
+      out.push({ key: 'p' + p.id, kind: 'door', order: o, line: l, panel: p, area: area, seq: i,
+                 label: 'Door ' + l.opening + (ps.length > 1 || !inList(SWING, l.type_id) ? ' ' + who : ''), size: sz.txt });
+    });
+    /* Andrew 21 Dec: each trim piece is its own item with its own sticker
+       (DoorOrderID + V, L, R or F). */
+    trimParts(l).forEach(function(part, i){
+      var len = trimLen(l, part);
+      out.push({ key: 't' + l.id + part, kind: 'trim', part: part, order: o, line: l, need: 1, area: -1, len: len || 0, seq: i,
+                 label: (l.gdl ? 'GDL ' : '') + 'Door ' + l.opening + ' ' + PART_NAME[part], size: len ? F(len) + ' long' : 'length not set' });
+    });
+  });
+  // largest first, the doors of one line together, trim last (longest first)
+  out.sort(function(a, b){
+    if ((a.kind === 'trim') !== (b.kind === 'trim')) return a.kind === 'trim' ? 1 : -1;
+    if (a.kind === 'trim') return b.len - a.len || a.line.id - b.line.id || a.seq - b.seq;
+    if (b.area !== a.area) return b.area - a.area;
+    if (a.line.id !== b.line.id) return Number(a.line.opening) - Number(b.line.opening) || a.line.id - b.line.id;
+    return a.seq - b.seq;
+  });
+  return out;
+}
+var PART_NAME = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+/* the pieces a line has; the same list and order as cut_trim_parts in sql/cut-stickers.sql */
+function trimParts(l){
+  var a = []; if (l.valance > 0) a.push('V'); if (l.bump_stops) { a.push('L'); a.push('R'); }
+  if (l.floor_strip && !l.gdl) a.push('F'); return a;
+}
+/* floor strip = the valance length (Andrew 20 Dec) */
+function trimLen(l, part){ return part === 'V' || part === 'F' ? (l.valance || (part === 'F' ? l.open_w : 0)) : part === 'L' ? l.bump_l : part === 'R' ? l.bump_r : 0; }
+/* which piece each live trim scan of a line stands for: lettered scans are
+   their piece; old stickers with no letter fill the pieces still open, in order */
+function trimScans(l){
+  var parts = trimParts(l), by = {}, loose = [];
+  liveScans().filter(function(x){ return x.kind === 'trim' && x.door_order_id === l.id; }).sort(function(a, b){ return a.id - b.id; })
+    .forEach(function(x){ if (x.part && parts.indexOf(x.part) >= 0 && !by[x.part]) by[x.part] = x; else loose.push(x); });
+  parts.forEach(function(p){ if (!by[p] && loose.length) by[p] = loose.shift(); });
+  return by;
+}
+function liveScans(){ return state.scans.filter(function(s){ return s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error'; }); }
+/* Andrew 18 Dec: orders already cut showed 0 cut. A line Access already has
+   at Cut or past it (Prime, Paint, Packaged ...) counts as cut, door and
+   trim, without a scan. Before Cut = blank or one of these. */
+var BEFORE_CUT = ['order pending', 'ordered', 'received', 'qc failed', 'reordered'];
+function cutInAccess(l){ var s = String(l.status || '').trim().toLowerCase(); return !!s && BEFORE_CUT.indexOf(s) < 0; }
+function doneOf(it){
+  var live = liveScans();
+  if (cutInAccess(it.line)) return { n: it.kind === 'door' ? 1 : it.need, of: it.kind === 'door' ? 1 : it.need, scans: [], access: it.line.status };
+  /* Andrew 18 Dec: a mis-cut door leaves this order (it is remade as a Part 2) */
+  if (it.kind === 'door' && state.mis && state.mis[it.panel.id]) return { n: 0, of: 0, scans: [], miscut: state.mis[it.panel.id] };
+  if (it.kind === 'door') { var s = live.filter(function(x){ return x.kind === 'door' && x.panel_id === it.panel.id; }); return { n: s.length ? 1 : 0, of: 1, scans: s }; }
+  var t = trimScans(it.line)[it.part];
+  return { n: t ? 1 : 0, of: 1, scans: t ? [t] : [] };
+}
+function progress(o){ var n = 0, of = 0; itemsOf(o).forEach(function(it){ var d = doneOf(it); n += d.n; of += d.of; }); return { n: n, of: of }; }
+
+/* ---------- warnings for an order ----------------------------------------- */
+function warnings(o){
+  var w = [], ls = (o.lines || []).filter(function(l){ return !l.gdl; });   // GDL doors are not cut here, only their bump stops
+  var rs = ls.filter(function(l){ return l.restile; });
+  if (rs.length) w.push(['amber', 'THIS ORDER HAS DOUBLE STILED (RE-STILE) DOORS: ' + rs.map(function(l){ return 'Door ' + l.opening + (l.location ? ' ' + l.location : ''); }).join(', ')]);
+  var kinds = {}; ls.forEach(function(l){ var k = coreKind(l.core); if (k) kinds[k] = 1; });
+  if (kinds.hollow && kinds.solid) w.push(['red', 'MIX OF HOLLOW AND SOLID CORE DOORS ON THIS ORDER']);
+  /* Andrew 18 Dec: 80 and 84 inch high swing doors on one order may need a double re-stile. */
+  var h80 = [], h84 = [];
+  ls.forEach(function(l){ if (!inList(SWING, l.type_id)) return; var h = Math.round(Number(l.order_h) || 0);
+    if (h === 80) h80.push(l.opening); else if (h === 84) h84.push(l.opening); });
+  if (h80.length && h84.length) w.push(['amber', 'MIX OF 80" AND 84" HIGH SWING DOORS: DOUBLE RE-STILE MAY BE REQUIRED (80": door ' + h80.join(', ') + '; 84": door ' + h84.join(', ') + ')']);
+  var ast = ls.filter(function(l){ return l.type_id === 2 || l.type_id === 8; });
+  if (ast.length) w.push(['red', 'DOUBLE DOORS WITH ASTRAGAL: see the note on door ' + ast.map(function(l){ return l.opening; }).join(', ')]);
+  var noDraw = ls.filter(function(l){ return inList(SWING, l.type_id) && !hasFile(o, l); });
+  if (!o.folder_found && ls.some(function(l){ return inList(SWING, l.type_id); })) w.push(['grey', 'No job folder found for this order, so no swing door drawings']);
+  else if (noDraw.length) w.push(['grey', 'No drawing in the job folder for door ' + noDraw.map(function(l){ return l.opening; }).join(', ')]);
+  return w;
+}
+function hasFile(o, l){ return !!state.files[o.access_order_id + '/' + String(l.opening).toUpperCase() + '.pdf'] || !!state.files[o.access_order_id + '/' + l.opening + '.pdf']; }
+function filePath(o, l){ var a = o.access_order_id + '/' + l.opening + '.pdf', b = o.access_order_id + '/' + String(l.opening).toUpperCase() + '.pdf'; return state.files[a] ? a : state.files[b] ? b : null; }
+
+/* ---------- loading -------------------------------------------------------- */
+function load(){
+  return Promise.all([
+    api('/rest/v1/cut_orders?select=*&order=cut_date,order_no').then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_scans?select=id,kind,how,access_order_id,door_order_id,panel_id,state,note,scanned_at,part&scanned_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_files?select=path,sha').then(function(r){ return r.ok ? r.json() : []; }),
+    api('/rest/v1/cut_miscuts?select=*&state=eq.open').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }),
+    api('/rest/v1/cut_bore_removals?select=*&state=eq.sent').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }),
+    api('/rest/v1/cut_sticker_prints?select=access_order_id,code,printed_at&order=printed_at&printed_at=gte.' + new Date(Date.now() - 120 * 864e5).toISOString()).then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; }),
+    api('/rest/v1/cut_door_checks?select=*&state=in.(open,problem)&order=id').then(function(r){ return r.ok ? r.json() : []; }).catch(function(){ return []; })
+  ]).then(function(res){
+    /* Andrew 18 Dec: the screen flickered. The server pulls Access every
+       minute and that always bumps the revision; nothing is redrawn unless
+       something really changed. */
+    var sig = JSON.stringify(res, function(k, v){ return k === 'pulled_at' ? undefined : v; });
+    if (sig === state.dataSig && state.day) return;
+    state.dataSig = sig;
+    state.orders = res[0]; state.scans = res[1]; state.files = {};
+    state.mis = {}; (res[3] || []).forEach(function(m){ state.mis[m.panel_id] = m; });
+    state.bore = {}; (Array.isArray(res[4]) ? res[4] : []).forEach(function(b){ state.bore[b.panel_id] = b; });
+    res[2].forEach(function(f){ state.files[f.path] = f.sha; });
+    state.printed = {}; (Array.isArray(res[5]) ? res[5] : []).forEach(function(x){ state.printed[x.access_order_id + '|' + x.code] = x.printed_at; });
+    if (!state.day) state.day = pickDay(iso(new Date()), 0);
+    state.checks = Array.isArray(res[6]) ? res[6] : [];
+    render();
+    chkShow();
+    loadMid(); loadBuildDown(); loadMiniValance();
+    loadRobot();
+  });
+}
+// Middle door finger pulls on 3 door bypass (Quotation Utility tick, Final Measure wins).
+// Lives only in the order record; a failure just means no middle holes are drawn.
+function loadMid(){
+  var ids = state.orders.filter(function(o){
+    return (o.lines || []).some(function(l){ return inList(BYPASS, l.type_id) && Number((l.panels || []).length || l.qty) === 3; });
+  }).map(function(o){ return o.access_order_id; });
+  if (!ids.length) return;
+  rpc('cut_mid_pulls', { p_orders: ids }).then(function(rows){
+    var m = {}; (rows || []).forEach(function(r){ if (r.mid_pulls) m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
+    var was = JSON.stringify(state.mid || {}); state.mid = m;
+    if (JSON.stringify(m) !== was) render();
+  }).catch(function(){});
+}
+/* Andrew 20 Dec: Oversized Valance Build Down is ticked in the measurement app
+   (sql/cut-build-down.sql reads it from the job); Access has no box for it. */
+function loadBuildDown(){
+  var ids = state.orders.filter(function(o){ return (o.lines || []).some(function(l){ return inList(BYPASS, l.type_id); }); })
+                        .map(function(o){ return o.access_order_id; });
+  if (!ids.length) return;
+  rpc('cut_build_down', { p_orders: ids }).then(function(rows){
+    var m = {}; (rows || []).forEach(function(r){ m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
+    var was = JSON.stringify(state.bd || {}); state.bd = m;
+    if (JSON.stringify(m) !== was) render();
+  }).catch(function(){});
+}
+/* Andrew 20 Dec: bifold Top Mini Valance, from Final Measure (sql/cut-mini-valance.sql) */
+function loadMiniValance(){
+  var ids = state.orders.filter(function(o){ return (o.lines || []).some(function(l){ return inList(BIFOLD, l.type_id); }); })
+                        .map(function(o){ return o.access_order_id; });
+  if (!ids.length) return;
+  rpc('cut_mini_valance', { p_orders: ids }).then(function(rows){
+    var m = {}; (rows || []).forEach(function(r){ m[r.access_order_id + '|' + String(r.opening).trim()] = true; });
+    var was = JSON.stringify(state.mv || {}); state.mv = m;
+    if (JSON.stringify(m) !== was) render();
+  }).catch(function(){});
+}
+function days(){ var s = {}; state.orders.forEach(function(o){ s[o.cut_date] = 1; }); return Object.keys(s).sort(); }
+function pickDay(want, dir){
+  var ds = days(); if (!ds.length) return want;
+  if (dir === 0) return want;
+  if (dir > 0) { for (var i = 0; i < ds.length; i++) if (ds[i] > want) return ds[i]; }
+  else { for (var j = ds.length - 1; j >= 0; j--) if (ds[j] < want) return ds[j]; }
+  var d = new Date(want + 'T12:00:00'); d.setDate(d.getDate() + dir); return iso(d);
+}
+function poll(){
+  api('/rest/v1/cut_state?select=revision,last_seen&id=eq.1').then(function(r){ return r.ok ? r.json() : []; }).then(function(rows){
+    var s = rows[0]; if (!s) return;
+    state.lastSeen = s.last_seen;
+    var mins = s.last_seen ? (Date.now() - new Date(s.last_seen).getTime()) / 60000 : 999;
+    var st = document.getElementById('stale');
+    if (mins > 10) { st.style.display = 'block'; st.textContent = 'The server program has not checked in for ' + (mins > 900 ? 'a long time' : Math.round(mins) + ' minutes') + '. Scans are kept and will reach Access when it is back.'; }
+    else st.style.display = 'none';
+    if (s.revision !== state.rev) { state.rev = s.revision; return load(); }
+  }).catch(function(){});
+}
+
+/* ---------- drawing the page ------------------------------------------------ */
+function render(){
+  document.getElementById('dayname').textContent = nice(state.day);
+  document.getElementById('schedhead').textContent = 'Cut Schedule · ' + nice(state.day).replace(/ \d{4}$/, '');
+  /* Andrew 18 Dec: search every order the screen holds (12 weeks back, 4 ahead), any day */
+  var words = String(state.q || '').toLowerCase().split(/\s+/).filter(Boolean), list;
+  if (words.length) {
+    list = state.orders.filter(function(o){
+      var hay = [o.order_no, o.client, showName(o), o.order_status].concat((o.lines || []).map(function(l){ return l.location; })).join(' ').toLowerCase();
+      return words.every(function(w){ return hay.indexOf(w) >= 0; });
+    }).sort(function(a, b){ return String(b.cut_date).localeCompare(String(a.cut_date)); });
+    document.getElementById('schedhead').textContent = 'Search · ' + list.length + ' found';
+  } else list = state.orders.filter(function(o){ return o.cut_date === state.day; });
+  var h = list.length ? '' : '<div class="empty">' + (words.length ? 'No order on the cut schedules matches.' : 'Nothing on the cut schedule this day.') + '</div>';
+  list.forEach(function(o){
+    var p = progress(o), pc = p.of ? Math.round(100 * p.n / p.of) : 0;
+    var onL = state.open.L === o.access_order_id, onR = state.open.R === o.access_order_id;
+    var side = onL && onR ? 'L R' : onL ? 'L' : onR ? 'R' : '';
+    var doors = 0; (o.lines || []).forEach(function(l){ doors += (l.panels || []).length; });
+    h += '<div class="o ' + side + (p.of && p.n === p.of ? ' done' : '') + '"><div class="n">' + esc(o.order_no) + ' ' + esc(showName(o)) + '</div>' +
+         (words.length ? '<div class="m"><b>Cut ' + esc(nice(o.cut_date)) + '</b></div>' : '') +
+         '<div class="m">' + esc(colours(o)) + ' · ' + doors + ' doors' + (o.order_status ? ' · ' + esc(o.order_status) : '') + '</div>' +
+         robotNote(o) + '<div class="bar"><i style="width:' + pc + '%"></i></div><div class="m">' + (p.of && p.n === p.of ? 'All cut' : p.n + ' of ' + p.of + ' cut') + '</div>' +
+         // Andrew 22 Dec: one order can be open on both sides, CNC and manual cutting at the same time
+         ['L', 'R'].filter(function(s){ return state.open[s] === o.access_order_id; }).map(function(s){ return '<span class="tag" style="background:' + SIDES[s].colour + '">OPEN ' + SIDES[s].name + '</span> '; }).join('') +
+         (onL && onR ? '' : '<div class="btns">' + (onL ? '' : '<button data-open="L" data-id="' + o.access_order_id + '">' + (onR ? 'Also Open Left (manual)' : 'Open Left (manual)') + '</button>') +
+            (onR ? '' : '<button data-open="R" data-id="' + o.access_order_id + '">' + (onL ? 'Also Open Right (CNC)' : 'Open Right (CNC)') + '</button>') + '</div>') +
+         '</div>';
+  });
+  var ol = document.getElementById('orders'); if (ol._h !== h) { ol._h = h; ol.innerHTML = h; }
+  robotButton();
+  renderPane('L'); renderPane('R');
+}
+function colours(o){ var s = {}; (o.lines || []).forEach(function(l){ if (l.colour && !l.gdl) s[l.colour] = 1; }); return Object.keys(s).join(', ') || 'No colour'; }
+/* Names (Andrew 21 Dec). Access keeps "Last, First"; dealer jobs keep the
+   dealer code in the last name ("CDC Hull") and the house number in the
+   first name ("1534"). Stickers: LAST NAME + house number. Screen: Last,
+   First, number (dealer jobs: "CDC Hull, 1534", the number once). The house
+   number of a retail job is the street number at the start of the address:
+   "15 Maitland Pl" = 15, "12A King" = 12A, unit-street "5-120 King" = 120,
+   no number at the start = none. */
+function nameParts(o){
+  var c = String(o.client || ''), i = c.indexOf(','), last = (i < 0 ? c : c.slice(0, i)).trim(), first = i < 0 ? '' : c.slice(i + 1).trim();
+  var info = o.info || {}, street = String(info.street || String(info.address || '').split(',')[0] || '').trim();
+  var dealer = /^\d+[A-Za-z]?$/.test(first), no = '';
+  if (dealer) no = first;
+  else { var m = street.match(/^(\d+[A-Za-z]?)(?:\s*-\s*(\d+[A-Za-z]?))?\b/); if (m) no = (m[2] || m[1]).toUpperCase(); }
+  return { last: last, first: dealer ? '' : first, no: no };
+}
+function stickerName(o){ var n = nameParts(o); return [n.last, n.no].filter(Boolean).join(' ').toUpperCase(); }
+function showName(o){ var n = nameParts(o); return [n.last, n.first, n.no].filter(Boolean).join(', '); }
+function orderById(id){ for (var i = 0; i < state.orders.length; i++) if (state.orders[i].access_order_id === id) return state.orders[i]; return null; }
+
+function renderPane(side){
+  var el = document.getElementById('pane' + side), o = orderById(state.open[side]);
+  if (!o) { el._order = null; el.innerHTML = '<div class="ph"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="s">Open an order from the cut schedule.</div></div><div class="blank">Nothing open on this side.</div>'; return; }
+  var items = itemsOf(o), p = progress(o);
+  /* Andrew 18 Dec: cut items drop out of the list; a button shows them all. */
+  var cutN = items.filter(function(it){ var d = doneOf(it); return d.n >= d.of && !d.miscut; }).length;
+  var misN = items.filter(function(it){ return doneOf(it).miscut; }).length;
+  var shown = state.all[side] ? items : items.filter(function(it){ var d = doneOf(it); return d.n < d.of; });
+  var sel = shown.filter(function(it){ return it.key === state.sel[side]; })[0];
+  // while the CNC door check is up, the CNC side keeps the checked door (already cut) on screen
+  if (side === 'R' && CHK.want) { var cw = items.filter(function(it){ return it.key === CHK.want; })[0]; if (cw) { sel = cw; state.sel[side] = cw.key; } }
+  if (!sel) { sel = items.filter(function(it){ var d = doneOf(it); return d.n < d.of; })[0] || items[0]; state.sel[side] = sel && sel.key; }
+  var title = o.order_no + ' ' + showName(o);
+  // Andrew 22 Dec: the order date (Access Orders.SalesDate) at the top, beside the cut date
+  var sold = (o.info || {}).sold;
+  var bits = [colours(o), sold ? 'Ordered ' + nice(sold) : '', 'Cut ' + nice(o.cut_date), o.order_status || ''].filter(Boolean);
+  var h = '<div class="ph oh"><span class="side" style="background:' + SIDES[side].colour + '">' + SIDES[side].name + '</span><div class="ohr"><div class="r1">' +
+          '<div class="t" title="' + esc(title) + '">' + esc(title) + '</div>' +
+          bits.map(function(b){ return '<div class="i">' + esc(b) + '</div>'; }).join('') +
+          '<div class="p">' + p.n + ' / ' + p.of + ' cut</div></div><div class="r2"><div class="r2l"></div><div class="btns">' +
+          (ROBOT.can && o.folder_found && (missingDrawings(o) || robotFailed(o)) && !(ROBOT.req[o.access_order_id] && !ROBOT.req[o.access_order_id].done_at) ? '<button class="x" data-robot="' + o.access_order_id + '">' + (robotFailed(o) ? 'Try Again' : 'Make Drawings') + '</button>' : '') +
+          '<button class="x stkbtn' + (stickersDone(o) ? ' done' : '') + '" data-stk="' + side + '" title="Print every sticker on this order">Print Stickers</button>' +
+          '<button class="x stkbtn' + (sheetDone(o) ? ' done' : '') + '" data-bs="' + side + '" title="Print the build sheet for this order">Build Sheet</button>' +
+          '<button class="x" data-close="' + side + '">Close</button></div></div></div></div>';
+  warnings(o).forEach(function(w){ h += '<div class="warn ' + w[0] + '" title="' + esc(w[1]) + '">' + esc(w[1]) + '</div>'; });
+  h += '<div class="lbar">' + (shown.length ? shown.length + ' to show' : 'Everything on this order is cut') +
+       (cutN + misN ? ' <button data-all="' + side + '">' + (state.all[side] ? 'Hide the ' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(' and ') : 'Show all (' + [cutN ? cutN + ' cut' : '', misN ? misN + ' to reorder' : ''].filter(Boolean).join(', ') + ')') + '</button>' : '') + '</div>';
+  h += '<div class="list"><table><colgroup><col style="width:34px"><col style="width:22%"><col style="width:17%"><col style="width:22%"><col><col style="width:92px"></colgroup><tr><th class="ck"></th><th>Item</th><th>Type</th><th>Finished W x H</th><th>Core · Thick · Style</th><th>Cut</th></tr>';
+  shown.forEach(function(it){
+    var d = doneOf(it), l = it.line, full = d.n >= d.of;
+    var acc = d.miscut ? 'REORDER' : d.access ? esc(d.access) : it.kind === 'door' && d.scans.length ? (d.scans[0].state === 'written' ? 'in Access' : d.scans[0].state === 'new' ? 'sending' : 'screen only') : '';
+    h += '<tr class="' + (d.miscut ? 'mis ' : full ? 'done ' : '') + (sel && sel.key === it.key ? 'sel' : '') + '" data-sel="' + side + '" data-key="' + it.key + '">' +
+         '<td class="ck"><span class="cbx' + (d.miscut ? ' x' : full ? ' on' : '') + '" data-tick="' + side + '" data-key="' + it.key + '">' + (d.miscut ? '&#10007;' : full ? '&#10003;' : '') + '</span></td>' +
+         '<td class="it"><b>' + esc(it.label) + '</b></td><td>' + esc(l.type || '') + (l.qty > 1 && !inList(DOUBLE, l.type_id) ? ' x' + l.qty : '') + '</td><td>' + esc(it.size) + '</td>' +
+         '<td>' + (it.kind === 'trim' ? '' : esc((coreKind(l.core) === 'hollow' ? 'Hollow' : coreKind(l.core) === 'solid' ? 'Solid' : l.core) + ' ' + thick(l.thick) + ' · ' + styleOf(l))) + '</td>' +
+         '<td>' + (d.miscut ? '' : d.n + '/' + d.of) + (acc ? ' <span class="acc">' + acc + '</span>' : '') + (boreOf(it) ? '<span class="bore" title="Handle bore removal request sent">BORE</span>' : '') +
+         (state.printed && state.printed[o.access_order_id + '|' + stickerCode(it)] ? '<span class="stk" title="Sticker printed">STK</span>' : '') + '</td></tr>';
+  });
+  h += '</table></div>';
+  /* only the parts that changed are redrawn, so the drawing never blinks */
+  var top = document.getElementById('ptop' + side);
+  if (el._order !== o.access_order_id || !top) {
+    el._order = o.access_order_id;
+    el.innerHTML = '<div class="ptop" id="ptop' + side + '">' + h + '</div><div class="draw" id="draw' + side + '"></div>';
+    top = document.getElementById('ptop' + side); top._h = h; state.dsig[side] = null; fitHead(top);
+    var row = el.querySelector('tr.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
+  } else if (top._h !== h) {
+    var keep = (top.querySelector('.list') || {}).scrollTop || 0;
+    top._h = h; top.innerHTML = h; fitHead(top);
+    var ls = top.querySelector('.list'); if (ls) ls.scrollTop = keep;
+    var row2 = el.querySelector('tr.sel'); if (row2) row2.scrollIntoView({ block: 'nearest' });
+  }
+  if (sel) renderDrawing(side, o, sel); else { document.getElementById('draw' + side).innerHTML = ''; state.dsig[side] = null; }
+}
+
+// the order details that do not fit beside the name move down beside the buttons, last first,
+// so nothing is cut short; the name itself is only shortened if it alone is wider than the header
+function fitHead(top){
+  var r1 = top.querySelector('.ph.oh .r1'), r2 = top.querySelector('.ph.oh .r2l'); if (!r1 || !r2) return;
+  while (r2.firstChild) r1.appendChild(r2.firstChild);
+  r1.classList.add('fit');
+  var guard = 0;
+  while (r1.scrollWidth > r1.clientWidth + 1 && r1.children.length > 1 && guard++ < 10) r2.insertBefore(r1.lastElementChild, r2.firstChild);
+  r1.classList.remove('fit');
+}
+window.addEventListener('resize', function(){ ['L', 'R'].forEach(function(s){ var t = document.getElementById('ptop' + s); if (t) fitHead(t); }); });
+function banner(l, o){
+  var bits = [String(l.type || 'DOOR').toUpperCase() + (l.qty > 1 && inList(BYPASS, l.type_id) ? ' ' + l.qty + ' DOORS' : ''), coreWord(l.core) + ' ' + thick(l.thick), styleOf(l).toUpperCase()];
+  if (l.restile) bits.push('RE-STILE');
+  if (inList(BYPASS, l.type_id) && finger(l)) bits.push('FINGER PULL ' + finger(l).toUpperCase());
+  if (inList(BYPASS, l.type_id) && Number((l.panels || []).length || l.qty) === 3 && o && (state.mid || {})[o.access_order_id + "|" + String(l.opening).trim()]) bits.push('MIDDLE DOOR FINGER PULLS');
+  return bits.join('  ·  ');
+}
+function sheetOpts(o, l){
+  return { project: showName(o), job: o.order_no, cutDate: nice(o.cut_date), doorName: l.opening + ' (' + (l.type || '') + ')',
+           location: l.location || '', banner: banner(l, o) };
+}
+function ourSheet(o, l){
+  var t = l.type_id, base = sheetOpts(o, l), ps = l.panels || [], letters = ps.map(function(p){ return p.position || '?'; });
+  if (inList(BIFOLD, t)) {
+    var b = D.bifoldFromLine(l);
+    if (!b) return null;
+    base.blank = b.q + ' x ' + F(l.order_w) + ' bifold (factory ' + F(b.factoryW / b.q) + ' x ' + F(l.order_h - 1) + ' each)';
+    base.panels = b.panels; base.nominalW = b.nominalW; base.factoryW = b.factoryW; base.openingW = b.openingW; base.height = b.height;
+    base.factoryH = l.order_h - 1; base.offH = b.offH;
+    base.pins = ps.filter(function(p){ return p.pin; }).map(function(p){ return p.position; });
+    if ((state.mv || {})[o.access_order_id + '|' + String(l.opening).trim()] && l.open_w > 0) { base.trim = D.miniValance(l.open_w); base.banner += '  ·  TOP MINI VALANCE'; }
+    return D.bifold(base);
+  }
+  var sz = sizeOf(l);
+  if (!(sz.w > 0 && sz.h > 0)) return null;
+  base.blank = (l.qty || 1) + ' x ' + F(l.order_w || 0) + ' x ' + F(l.order_h || 0);
+  if (inList(BYPASS, t)) { base.doors = ps.length || l.qty || 2; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h; base.finger = finger(l); base.midPulls = base.doors === 3 && !!(state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()]; base.trim = D.trimFromLine(l, !!(state.bd || {})[o.access_order_id + '|' + String(l.opening).trim()]); if (base.trim.buildDown) base.banner += '  ·  VALANCE BUILD DOWN'; return D.bypass(base); }
+  base.doors = ps.length || l.qty || 1; base.letters = letters.length ? letters : null; base.panelW = sz.w; base.height = sz.h;
+  if (inList(PIVOT, t)) { if (l.resized_w > 0 && l.order_w > l.resized_w) base.blankW = l.order_w; return D.pivot(base); }
+  base.footer = 'Finished size.';
+  // Andrew 22 Dec: barn doors cut down from the blank show the saw passes too
+  if (t === 5 && l.cut_w > 0 && l.order_w > l.cut_w) base.blankW = l.order_w;
+  return D.plain(base);
+}
+
+function renderDrawing(side, o, it){
+  var box = document.getElementById('draw' + side), l = it.line;
+  var sig = [it.key, o.order_no, o.client, o.cut_date, JSON.stringify(l), JSON.stringify(state.page[side] || null),
+             it.kind === 'trim' ? JSON.stringify(doneOf(it).n) + trimParts(l).map(function(p){ return trimScans(l)[p] ? p : ''; }).join('') : '', filePath(o, l) ? state.files[filePath(o, l)] : '',
+             (state.mid || {})[o.access_order_id + '|' + String(l.opening).trim()] ? 'm' : '',
+             it.kind === 'door' && state.mis && state.mis[it.panel.id] ? 'x' + state.mis[it.panel.id].id : '',
+             boreOf(it) ? 'b' + boreOf(it).id + (boreOf(it).emailed_at ? 'e' : '') : ''].join('#');
+  if (state.dsig[side] === sig && box.firstChild) return;
+  state.dsig[side] = sig;
+  var info = '<div class="info"><div class="big">' + esc(it.label) + '</div><div>' +
+    [l.type, coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core, thick(l.thick), styleOf(l), l.location]
+      .filter(Boolean).map(function(c){ return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
+  if (l.note) info += '<div class="dnote">Door note: ' + esc(l.note) + '</div>';
+  info += actRow(misBox(side, it), boreBox(side, it));
+  if (it.kind === 'trim') {
+    var d = doneOf(it);
+    var len = trimLen(l, it.part);
+    box.innerHTML = '<div class="blank" style="flex-direction:column;gap:10px"><div style="font-size:26px;font-weight:800">' + esc(it.label) + '</div>' +
+      '<div style="font-size:22px">' + esc(PART_NAME[it.part]) + ' <b>' + (len ? F(len) : 'length not set') + '</b></div>' +
+      '<div>' + (d.n ? 'Cut.' : 'Not cut yet.') + ' Its sticker is ' + l.id + it.part + '. Opening ' + esc(l.opening) + ' trim: ' +
+        trimParts(l).map(function(p){ return PART_NAME[p] + (trimScans(l)[p] || cutInAccess(l) ? ' cut' : ' to cut'); }).join(', ') + '.</div>' +
+      '<div><button class="stkbtn" data-stk1="' + side + '" data-key="' + it.key + '">Print This Sticker</button></div>' +
+      (l.note ? '<div class="dnote">Door note: ' + esc(l.note) + '</div>' : '') + '</div>';
+    return;
+  }
+  if (inList(SWING, l.type_id)) {
+    var path = filePath(o, l);
+    var top = '<div class="ban">' + esc(banner(l, o)) + '</div>' + astragalBar(l, null) + boreBar(it);
+    box.innerHTML = '<div class="col">' + top + '<div class="sheet" id="sheet' + side + '"><div class="blank">' + (path ? 'Opening the drawing…' : 'No drawing for door ' + esc(l.opening) + ' in the job folder.') + '</div></div></div>' +
+      info + '<div class="pg" id="pg' + side + '"></div>' + stylePhoto(l) + '</div>';
+    if (path) showPdf(side, path, l, it);
+    return;
+  }
+  var svg = ourSheet(o, l);
+  box.innerHTML = '<div class="col">' + boreBar(it) + '<div class="sheet ours"' + sheetRatio(svg) + '>' + (svg || '<div class="blank">Not enough sizes in Access to draw this door.</div>') + '</div></div>' + info + stylePhoto(l) + '</div>';
+}
+
+/* Andrew 18 Dec: a photo of the door style beside the drawing, so the
+   right door goes on the machine. Same pictures as the Quotation Utility. */
+var PHOTO_KEYS = null, PHOTO_NOTES = {};
+function photoKey(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+/* Access and the Quotation Utility spell some names a little differently
+   ("Double Side" / "Double Sided"): take the photo whose name shares the
+   longest start with this one, if nearly all of it matches. */
+function nearPhoto(k){
+  if (!k || k.length < 5) return '';
+  var best = '', bestN = 0;
+  Object.keys(PHOTO_KEYS).forEach(function(p){
+    var n = 0; while (n < p.length && n < k.length && p[n] === k[n]) n++;
+    if (n > bestN && n >= Math.max(5, 0.85 * Math.min(p.length, k.length)) && n >= 0.7 * k.length) { bestN = n; best = PHOTO_KEYS[p]; }
+  });
+  return best;
+}
+function stylePhoto(l){
+  if (!PHOTO_KEYS) { PHOTO_NOTES = {}; var nm = window.GIDC_DOOR_PHOTO_NOTES || {}; Object.keys(nm).forEach(function(k){ PHOTO_NOTES[photoKey(k)] = nm[k]; });
+    PHOTO_KEYS = {}; var m = window.GIDC_DOOR_PHOTOS || {}; Object.keys(m).forEach(function(k){ PHOTO_KEYS[photoKey(k)] = m[k]; }); }
+  var names = [styleOf(l)].concat(String(l.style_list || '').split(/[;,]/));
+  for (var i = 0; i < names.length; i++) {
+    var f = PHOTO_KEYS[photoKey(names[i])] || nearPhoto(photoKey(names[i]));
+    var nt = PHOTO_NOTES[photoKey(names[i])];
+    if (f) return '<div class="photo"><img src="doors/' + encodeURIComponent(f) + '" alt=""><div>' + esc(names[i]) + '</div>' +
+      (nt ? '<div class="pnote">' + esc(nt) + '</div>' : '') + '</div>';
+  }
+  return '<div class="photo none">No photo for ' + esc(styleOf(l)) + '</div>';
+}
+
+function astragalBar(l, value){
+  if (!(l.type_id === 2 || l.type_id === 8)) return '';
+  if (/no\s*ast/i.test(l.note || '')) return '<div class="ast" data-ast>NO ASTRAGAL (door note)</div>';
+  var n = value == null ? null : D.astragalNote(value);
+  return '<div class="ast" data-ast>' + esc(n || 'ASTRAGAL: reading the drawing…') + '</div>';
+}
+
+/* the Prodim PDF: fetched with the signed in session, drawn with pdf.js; the
+   Astragal value read from its text; the page for this door (Active/Passive) */
+/* Andrew 21 Dec: always the newest PDF. A drawing used to be kept by its name
+   for as long as the page stayed open, so a replaced one never showed. It is
+   now kept by its name AND its fingerprint (cut_files.sha), and asked for past
+   every browser and network copy. */
+function getPdf(path){
+  var sha = state.files[path] || '', had = state.pdf[path];
+  if (had && had.sha === sha) return had.got;
+  var mine = state.pdf[path] = { sha: sha, got: null };
+  mine.got = api('/storage/v1/object/authenticated/cut-drawings/' + path.split('/').map(encodeURIComponent).join('/') + '?v=' + encodeURIComponent(sha), { cache: 'no-store' })
+    .then(function(r){ if (!r.ok) throw new Error('Could not open the drawing'); return r.arrayBuffer(); })
+    .then(function(buf){ return pdfjsLib.getDocument({ data: buf }).promise; })
+    .then(function(doc){
+      var pages = [];
+      for (var i = 1; i <= doc.numPages; i++) pages.push(i);
+      return Promise.all(pages.map(function(i){ return doc.getPage(i).then(function(pg){ return pg.getTextContent().then(function(tc){ return { n: i, items: tc.items, text: tc.items.map(function(t){ return t.str; }).join(' ') }; }); }); }))
+        .then(function(texts){
+          var ast = null;
+          texts.forEach(function(t){ var m = /Astragal:\s*(-?\d+(?:\.\d+)?)/i.exec(t.text); if (m) { var v = parseFloat(m[1]); if (ast == null || v > ast) ast = v; } });
+          return { doc: doc, texts: texts, astragal: ast };
+        });
+    });
+  mine.got.catch(function(){ if (state.pdf[path] === mine) delete state.pdf[path]; });
+  return mine.got;
+}
+function showPdf(side, path, l, it){
+  var sig = state.dsig[side];   // a slow older drawing never lands on top of a newer one
+  getPdf(path).then(function(p){
+    if (state.dsig[side] !== sig) return;
+    var want = it.panel && inList(DOUBLE, l.type_id) ? (it.panel.active ? /\(\s*Active\s*\)/i : /\(\s*Passive\s*\)/i) : null;
+    var pick = state.page[side] && state.page[side].key === it.key ? state.page[side].n : null;
+    if (!pick && want) p.texts.forEach(function(t){ if (!pick && want.test(t.text)) pick = t.n; });
+    if (!pick) pick = 1;
+    var bar = document.querySelector('#draw' + side + ' [data-ast]');
+    if (bar) bar.outerHTML = astragalBar(l, p.astragal == null ? -1 : p.astragal).replace('-1', '');
+    if (bar && p.astragal == null && (l.type_id === 2 || l.type_id === 8) && !/no\s*ast/i.test(l.note || '')) {
+      var b2 = document.querySelector('#draw' + side + ' [data-ast]'); if (b2) b2.textContent = 'ASTRAGAL: not on the drawing, check';
+    }
+    var pg = document.getElementById('pg' + side);
+    if (pg) pg.innerHTML = p.texts.map(function(t){
+      var nm = /\(\s*Active\s*\)/i.test(t.text) ? 'Active' : /\(\s*Passive\s*\)/i.test(t.text) ? 'Passive' : 'Page ' + t.n;
+      return '<button class="' + (t.n === pick ? 'on' : '') + '" data-page="' + side + '" data-n="' + t.n + '" data-key="' + it.key + '">' + nm + '</button>'; }).join('');
+    return p.doc.getPage(pick).then(function(page){
+      var holder = document.getElementById('sheet' + side); if (!holder) return;
+      var vp = page.getViewport({ scale: 1 }), scale = Math.min(3, Math.max(1.2, (holder.clientHeight * 2) / vp.height));
+      var v2 = page.getViewport({ scale: scale }), c = document.createElement('canvas');
+      c.width = v2.width; c.height = v2.height;
+      return page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise.then(function(){
+        if (state.dsig[side] !== sig) return;
+        var out = cropProject(c, v2, (p.texts[pick - 1] || {}).items || []);
+        holder.innerHTML = ''; holder.style.aspectRatio = out.width + ' / ' + out.height; holder.appendChild(out); });
+    });
+  }).catch(function(e){ if (state.dsig[side] !== sig) return; var holder = document.getElementById('sheet' + side); if (holder) holder.innerHTML = '<div class="blank">' + esc(e.message) + '</div>'; });
+}
+
+/* Andrew 18 Dec: cut out the project details between "Prj. Name" and
+   "Door Name" (ProjectNumber, Customer, Street, City, Phone, SiteContact)
+   so the door drawing gets the room. Nothing else on the page is touched;
+   if either line is not found the page is shown whole. */
+function cropProject(c, vp, items){ return cutProjectBand(moveFootInfo(c, vp, items), vp, items); }
+function textAt(vp){
+  return {
+    y: function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[1]; },
+    x: function(t){ return vp.convertToViewportPoint(t.transform[4], t.transform[5])[0]; },
+    h: function(t){ return Math.abs((t.height || Math.abs(t.transform[3]) || 10) * vp.scale); },
+    w: function(t){ return Math.abs((t.width || 0) * vp.scale); }
+  };
+}
+/* Some Prodim versions give each word as its own text piece ("Prj." then
+   "Name:"), so the words on one line are joined before matching. Returns
+   the line's first piece (its position is the line's). */
+function findText(items, re){
+  var lines = {};
+  items.forEach(function(t){ if (!t.transform || !String(t.str || '').trim()) return;
+    var k = Math.round(t.transform[5] / 2); (lines[k] = lines[k] || []).push(t); });
+  var best = null;
+  Object.keys(lines).forEach(function(k){
+    var ws = lines[k].sort(function(a, b){ return a.transform[4] - b.transform[4]; });
+    var text = ws.map(function(t){ return String(t.str).trim(); }).join(' ');
+    if (re.test(text) && (!best || ws[0].transform[5] > best.transform[5])) best = ws[0];   // the highest on the page
+  });
+  return best;
+}
+/* Andrew 18 Dec: the details under the door (Measure date, Reveals, Floor
+   Offset, Astragal, Max/Min Door Size, Ordered Blank, Signature) move up into
+   the empty space beside Door Name, and the page is cut off above where they
+   were, so the door drawing is bigger. Shown whole if anything is not found
+   or would not fit without touching the drawing. */
+function moveFootInfo(c, vp, items){
+  var T = textAt(vp);
+  var first = findText(items, /^\s*Measure\s*date/i), door = findText(items, /^\s*Door\b/i);
+  if (!first || !door) return c;
+  var top = T.y(first) - T.h(first) * 1.3, bottom = 0, right = 0, drawTop = c.height, infoRight = 0, doorTop = T.y(door) - T.h(door) * 1.2;
+  items.forEach(function(t){
+    if (!String(t.str || '').trim()) return;
+    var y = T.y(t);
+    if (y >= top) { bottom = Math.max(bottom, y + T.h(t) * 0.4); right = Math.max(right, T.x(t) + T.w(t)); }
+    else if (y > T.y(door) + 55 * vp.scale) drawTop = Math.min(drawTop, y - T.h(t) * 1.2);   // Locks, Hinges, dimensions
+    else if (y > doorTop) infoRight = Math.max(infoRight, T.x(t) + T.w(t));              // Door Name block
+  });
+  if (!(bottom > top) || !(right > 0)) return c;
+  var bw = right + 12, bh = bottom - top;
+  var dx = Math.max(infoRight + 30, c.width * 0.42), dy = doorTop;
+  var room = drawTop - dy - 6, roomW = c.width - dx - 10;
+  // the drawing's own lines could reach higher than its text: look at the pixels
+  var px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (var y = Math.round(dy); y < Math.round(dy + room); y++) {
+    var ink = false;
+    for (var x = Math.round(dx); x < c.width - 4; x += 2) { var k = (y * c.width + x) * 4; if (px[k] < 200 || px[k + 1] < 200 || px[k + 2] < 200) { ink = true; break; } }
+    if (ink) { room = y - dy - 6; break; }
+  }
+  var k2 = Math.min(1, room / bh, roomW / bw);
+  // big lettered pages (some Prodim versions) may shrink further, as long as the words stay readable
+  if (!(k2 > 0.55 || T.h(first) * k2 >= 4.5 * vp.scale)) return c;
+  var o = document.createElement('canvas'); o.width = c.width; o.height = Math.round(top);
+  var g = o.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height);
+  g.drawImage(c, 0, 0, c.width, top, 0, 0, c.width, top);
+  g.drawImage(c, 0, top, bw, bh, dx, dy, bw * k2, bh * k2);
+  return o;
+}
+/* Andrew 18 Dec: cut out the project details between "Prj. Name" and
+   "Door Name" (ProjectNumber, Customer, Street, City, Phone, SiteContact). */
+function cutProjectBand(c, vp, items){
+  var T = textAt(vp), prj = findText(items, /^\s*Prj\b/i), door = findText(items, /^\s*Door\b/i);
+  if (!prj || !door) return c;
+  var top = T.y(prj) + T.h(prj) * 0.3, bottom = T.y(door) - T.h(door) * 1.6;
+  if (!(bottom - top > 10)) return c;
+  var o = document.createElement('canvas'); o.width = c.width; o.height = Math.round(c.height - (bottom - top));
+  var g = o.getContext('2d');
+  g.drawImage(c, 0, 0, c.width, top, 0, 0, c.width, top);
+  g.drawImage(c, 0, bottom, c.width, c.height - bottom, 0, top, c.width, c.height - bottom);
+  g.strokeStyle = '#bbb'; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(0, top + 0.5); g.lineTo(c.width, top + 0.5); g.stroke();
+  return o;
+}
+
+/* ---------- scanning ---------------------------------------------------------- */
+var box = document.getElementById('scanbox'), toastT = null, modal = false;
+function toast(kind, msg){ var t = document.getElementById('toast'); t.className = kind; t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(function(){ t.className = ''; }, 12000); }
+var actx = null;
+function beep(ok){
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+    o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
+}
+function send(code, order, line, panel, part, by){
+  return rpc('cut_scan', { p_code: code, p_order: order || null, p_line: line || null, p_panel: panel || null, p_part: part || null }).then(function(r){
+    beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
+    if (r.order_id) {
+      // bring the order up if it is not open: on the side it belongs to, or the free one
+      if (state.open.L !== r.order_id && state.open.R !== r.order_id) {
+        var o = orderById(r.order_id); if (o) state.day = o.cut_date;
+        var side = !state.open.R ? 'R' : !state.open.L ? 'L' : null;
+        if (side) { state.open[side] = r.order_id; remember(); }
+      }
+      var both = state.open.L === r.order_id && state.open.R === r.order_id;
+      ['L', 'R'].forEach(function(s){ if (state.open[s] === r.order_id && (!both || !by || by === s)) state.sel[s] = r.panel ? 'p' + r.panel : r.line ? 't' + r.line + (r.part || '') : state.sel[s]; });
+      // the same order open on both sides: a scanned door asks which side cut it (a hand tick knows its side)
+      if (both && r.ok && r.panel && !by) { load(); return sideAsk(r); }
+    }
+    // Andrew 22 Dec: doors cut on the CNC side are counted; door 1 and every 15 after get the door check
+    if (r.ok && r.panel && r.order_id && state.open.R === r.order_id && (by ? by === 'R' : state.open.L !== r.order_id))
+      return rpc('cut_check_count', { p_panel: r.panel }).catch(function(){}).then(load);
+    return load();
+  }).catch(function(e){ beep(false); toast('bad', e.message); });
+}
+/* Andrew 22 Dec: one order open on both sides. The cut is already saved (and goes to Access
+   once) the moment the sticker is scanned; this only says which side cut the door, so the
+   CNC door check counts CNC doors only. No answer in 10 s = the side picked last time.
+   While the CNC is held for the door check, a door from a shared order counts as manual. */
+var SIDEASK = { last: 'R', cur: null, timer: null };
+function sideAskDone(side){
+  var a = SIDEASK.cur; if (!a) return; SIDEASK.cur = null; clearTimeout(SIDEASK.timer);
+  var el = document.getElementById('sideask'); if (el) el.remove();
+  SIDEASK.last = side; state.sel[side] = 'p' + a.panel;
+  if (side === 'R') rpc('cut_check_count', { p_panel: a.panel }).catch(function(){}).then(load); else render();
+}
+function sideAsk(r){
+  if (SIDEASK.cur) sideAskDone(SIDEASK.last);
+  if (chkHold()) { state.sel.L = 'p' + r.panel; toast('ok', '\u2713 ' + r.message + '. Counted as manual: the CNC is held for the door check.'); return render(); }
+  SIDEASK.cur = { panel: r.panel };
+  var el = document.createElement('div'); el.id = 'sideask';
+  var it = itemsOf(orderById(r.order_id) || {}).filter(function(x){ return x.kind === 'door' && x.panel.id === r.panel; })[0];
+  el.innerHTML = '<div class="sq">' + esc(it ? it.label : 'Door ' + r.panel) + ' is saved as cut. Which side cut it?</div>' +
+    ['L', 'R'].map(function(s){ return '<button data-sideask="' + s + '" class="' + (SIDEASK.last === s ? 'def' : '') + '" style="background:' + SIDES[s].colour + '">' + SIDES[s].name + '</button>'; }).join('') +
+    '<div class="sn">Picks ' + SIDES[SIDEASK.last].name + ' by itself in 10 seconds</div>';
+  document.body.appendChild(el);
+  SIDEASK.timer = setTimeout(function(){ sideAskDone(SIDEASK.last); }, 10000);
+}
+document.addEventListener('click', function(e){ var b = e.target.closest('[data-sideask]'); if (b) { e.stopPropagation(); sideAskDone(b.dataset.sideask); } }, true);
+// our drawings can be shorter than a full sheet (wide bypass sets): size the box to the drawing
+function sheetRatio(svg){ var m = /viewBox="0 0 850 (\d+)"/.exec(svg || ''); return m && m[1] !== '905' ? ' style="aspect-ratio:850/' + m[1] + '"' : ''; }
+function bigClose(){ var o = document.querySelector('.bigdraw'); if (o) o.remove(); }
+function bigOpen(sh){
+  var svg = sh.querySelector('svg'), cv = sh.querySelector('canvas'), inner = '';
+  if (svg) inner = svg.outerHTML;
+  else if (cv) { try { inner = '<img alt="" src="' + cv.toDataURL('image/png') + '">'; } catch (er) { return; } }
+  else return;
+  bigClose();
+  var o = document.createElement('div'); o.className = 'bigdraw';
+  o.innerHTML = inner + '<div class="bdx">Close &#10005;</div>';
+  document.body.appendChild(o);
+}
+document.addEventListener('click', function(e){
+  if (e.target.closest('.bigdraw')) { bigClose(); return; }
+  var sh = e.target.closest('.sheet');
+  if (sh && !e.target.closest('button,a')) bigOpen(sh);
+});
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape') bigClose(); });
+box.addEventListener('keydown', function(e){
+  if (e.key === 'Enter') { bigClose(); e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v && SIDEASK.cur) sideAskDone(SIDEASK.last); if (v && !chkBlocks(v)) send(v); }
+});
+// keystrokes anywhere on the page go to the scan box (a scanner is a keyboard)
+document.addEventListener('keydown', function(e){
+  if (modal || e.target === box || e.target === find || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
+});
+// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
+var find = document.getElementById('find'), findAt = 0;
+find.addEventListener('input', function(){ state.q = find.value; findAt = Date.now(); render(); });
+find.addEventListener('keydown', function(e){ findAt = Date.now();
+  if (e.key === 'Escape') { find.value = ''; state.q = ''; render(); box.focus(); }
+  if (e.key === 'Enter') { e.preventDefault(); box.focus(); } });
+find.addEventListener('focus', function(){ findAt = Date.now(); });
+function keepFocus(){ if (document.activeElement === find && Date.now() - findAt < 20000) return;
+  if (!modal && document.activeElement !== box) box.focus(); box.classList.toggle('lost', !document.hasFocus()); }
+setInterval(keepFocus, 700);
+window.addEventListener('blur', function(){ box.classList.add('lost'); });
+window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
+
+/* ---------- clicks ------------------------------------------------------------- */
+document.addEventListener('click', function(e){
+  var t = e.target.closest('[data-bs],[data-stk],[data-stk1],#mkdraw,#remake,[data-robot],[data-miscut],[data-mdone],[data-mcancel],[data-mreason],#missend,#misclose,[data-bore],[data-bgot],[data-bcancel],#boresend,#boreclose,#fs,[data-all],[data-open],[data-close],[data-tick],[data-sel],[data-page],#prev,#next,#today');
+  if (!t) return;
+  if (t.dataset.bs) { e.stopPropagation(); return printBuildSheet(t.dataset.bs); }
+  if (t.dataset.stk) { e.stopPropagation(); return printStickers(t.dataset.stk, null); }
+  if (t.dataset.stk1) { e.stopPropagation(); return printStickers(t.dataset.stk1, t.dataset.key); }
+  if (t.id === 'mkdraw') return robotAsk(robotTargets());
+  if (t.id === 'remake') return robotAsk(robotRemakeTargets());
+  if (t.dataset.robot) { var ro = orderById(Number(t.dataset.robot)); return robotAsk(ro ? [ro] : []); }
+  if (t.dataset.miscut) return misOpen(t.dataset.miscut, t.dataset.key);
+  if (t.dataset.mreason) { MIS.reason = t.dataset.mreason; return misDraw(); }
+  if (t.id === 'missend') return misSend();
+  if (t.id === 'misclose') return misClose();
+  if (t.dataset.bore) return boreOpen(t.dataset.bore, t.dataset.key);
+  if (t.id === 'boresend') return boreSend();
+  if (t.id === 'boreclose') return boreClose();
+  if (t.dataset.bgot || t.dataset.bcancel) return boreSettle(t.dataset.bgot ? 'got' : 'cancel', Number(t.dataset.bgot || t.dataset.bcancel));
+  if (t.dataset.mdone || t.dataset.mcancel) return misSettle(t.dataset.mdone ? 'done' : 'cancel', Number(t.dataset.mdone || t.dataset.mcancel));
+  if (t.id === 'prev') { state.day = pickDay(state.day, -1); return render(); }
+  if (t.id === 'next') { state.day = pickDay(state.day, 1); return render(); }
+  if (t.id === 'fs') { return fullScreen(!document.body.classList.contains('fs')); }
+  if (t.id === 'today') { state.day = iso(new Date()); return render(); }
+  if (t.dataset.open) { var id = Number(t.dataset.id), s = t.dataset.open;
+    state.open[s] = id; state.sel[s] = null; remember(); return render(); }
+  if (t.dataset.all) { state.all[t.dataset.all] = !state.all[t.dataset.all]; return renderPane(t.dataset.all); }
+  if (t.dataset.close) { state.open[t.dataset.close] = null; remember(); return render(); }
+  if (t.dataset.page) { state.page[t.dataset.page] = { key: t.dataset.key, n: Number(t.dataset.n) }; return renderPane(t.dataset.page); }
+  if (t.dataset.tick) { e.stopPropagation(); return tick(t.dataset.tick, t.dataset.key); }
+  if (t.dataset.sel) { state.sel[t.dataset.sel] = t.dataset.key; state.page[t.dataset.sel] = null; return renderPane(t.dataset.sel); }
+});
+/* Andrew 18 Dec: full screen mode for a bigger drawing area. Hides the cut
+   schedule column and asks the browser for full screen; Esc or the button
+   brings both back. */
+function fullScreen(on){
+  document.body.classList.toggle('fs', on);
+  var b = document.getElementById('fs'); if (b) b.textContent = on ? 'Exit Full Screen' : 'Full Screen';
+  try {
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+  } catch (e) {}
+  setTimeout(function(){ state.dsig = { L: null, R: null }; renderPane('L'); renderPane('R'); box.focus(); }, 250);
+}
+/* Andrew 21 Dec: Cutting fills the screen with no Chrome tabs, address bar or
+   bookmarks. Browsers only allow full screen after a tap or key press, so the
+   first tap, click or scan on the page takes it (and again after Esc, a print
+   or a reload). Only the browser bars go: the cut schedule stays unless the
+   Full Screen button is pressed too. */
+function autoFull(){
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); } catch (e) {}
+}
+document.addEventListener('pointerdown', autoFull, true);
+document.addEventListener('keydown', function(e){ if (e.key !== 'Escape' && e.key !== 'F11') autoFull(); }, true);
+document.addEventListener('fullscreenchange', function(){ if (!document.fullscreenElement && document.body.classList.contains('fs')) fullScreen(false); });
+function tick(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it) return;
+  var d = doneOf(it);
+  if (d.miscut) { toast('info', it.label + ' is reported as a mis-cut. Use Remade or Take Back beside the drawing.'); return; }
+  modal = true;
+  if (d.access) { modal = false; toast('info', it.label + ' is already at ' + d.access + ' in Access.'); return; }
+  if (d.n >= d.of) {
+    var last = d.scans.slice().sort(function(a, b){ return b.id - a.id; })[0];
+    var ok = last && confirm('Take back "' + it.label + '"? It goes back to not cut' + (last.state === 'written' ? ', and Access is put back too.' : '.'));
+    modal = false;
+    if (ok) rpc('cut_scan_undo', { p_scan: last.id }).then(function(r){ toast('info', it.label + ': ' + r.message); load(); }).catch(function(e){ toast('bad', e.message); });
+    return;
+  }
+  var go = confirm('Mark "' + it.label + '" cut by hand, without scanning its sticker?');
+  modal = false;
+  if (go && side === 'R' && chkHold()) { toast('bad', 'The CNC is held for the door check. Finish it first.'); beep(false); return; }
+  if (go) send(null, o.access_order_id, it.line.id, it.kind === 'door' ? it.panel.id : null, it.kind === 'trim' ? it.part : null, side);
+}
+
+/* ---------- production stickers (Andrew 21 Dec, Tools 3.67) ----------------------
+   Same layout as the stickers Access printed, on the Brother QL-810Wc, 1.1 x
+   3.5 inch. Door = DoorOrderPanelID; trim = DoorOrderID + V, L, R or F
+   (stickers.js, sql/cut-stickers.sql). */
+function stickerCode(it){ return it.kind === 'door' ? String(it.panel.id) : String(it.line.id) + it.part; }
+function trackLabels(l){
+  if (!inList(BIFOLD, l.type_id) || l.gdl || !(l.panels || []).length) return [];
+  var q = Math.min(2, Math.max(1, Math.round(l.qty || 1))), w = l.open_w > 0 ? l.open_w : (l.order_w || 0) * q, out = [];
+  for (var n = 1; n <= q; n++) out.push({ n: n, of: q, code: String(l.id) + 'T' + n, name: l.opening + (n === 1 ? 'AB' : 'CD'), w: w });
+  return out;
+}
+function stickersOf(o){
+  var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
+  var doors = 0; lines.forEach(function(l){ doors += (l.panels || []).length; });
+  var openings = lines.length, out = [], seq = 0, name = stickerName(o);
+  lines.forEach(function(l){
+    var ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+    var sz = sizeOf(l), core = coreKind(l.core) === 'hollow' ? 'HC' : coreKind(l.core) === 'solid' ? 'SC' : (l.core || '');
+    var base = { client: name, order: o.order_no, openings: openings, location: l.location, type: l.type, colour: l.colour, opening: l.opening };
+    ps.forEach(function(p, i){
+      seq++;
+      /* doubles are marked A (active) or P (passive), like the Access stickers; RTR = cut on router */
+      var mark = inList(DOUBLE, l.type_id) ? (p.active ? 'A' : 'P') : (p.position || '');
+      out.push(Object.assign({}, base, { key: 'p' + p.id, kind: 'door', code: String(p.id), style: p.style || styleOf(l), core: core,
+        big: l.opening + ' ' + mark, rtr: !!l.router, doorOf: seq + ' of ' + doors, panelOf: (i + 1) + ' of ' + ps.length,
+        size: GIDC_STICKERS.num(sz.w) + ' w x ' + GIDC_STICKERS.num(sz.h) + ' h' }));
+    });
+    trimParts(l).forEach(function(part){
+      var len = trimLen(l, part);
+      out.push(Object.assign({}, base, { key: 't' + l.id + part, kind: 'trim', part: part, code: String(l.id) + part,
+        big: l.opening + ' ' + GIDC_STICKERS.BIG[part], size: len ? GIDC_STICKERS.num(len) + ' long' : '' }));
+    });
+    /* Andrew 23 Dec: bifold track stickers, 1 for a single, 2 for a double,
+       big mark = door number and its panel letters (2AB, 2CD). Barcode =
+       line id + T1/T2. Premium bifolds the same. GDL lines have no panels. */
+    trackLabels(l).forEach(function(t){
+      out.push(Object.assign({}, base, { key: 'k' + t.code, kind: 'track', part: 'T', code: t.code, colour: 'Hardware',
+        big: t.name, opening: l.opening + '   Track ' + t.n + ' of ' + t.of, size: t.w ? GIDC_STICKERS.num(t.w) : '' }));
+    });
+  });
+  return out;
+}
+/* Andrew 21 Dec: once printed, Print Stickers and Build Sheet go light grey
+   (for every Cutting screen: the prints are kept in Supabase) and a second
+   press asks first. */
+window.GIDC_CUT = { stickersOf: stickersOf, trackLabels: trackLabels };   // for the tests
+function whenPrinted(o, codes){
+  var last = null;
+  for (var i = 0; i < codes.length; i++) { var t = (state.printed || {})[o.access_order_id + '|' + codes[i]]; if (!t) return null; if (!last || t > last) last = t; }
+  return last;
+}
+function stickersDone(o){ var c = stickersOf(o).map(function(s){ return s.code; }); return c.length ? whenPrinted(o, c) : null; }
+function sheetDone(o){ return whenPrinted(o, ['BUILD']); }
+function printedAgain(what, at){
+  var d = new Date(at), t = isNaN(d) ? '' : ' on ' + nice(iso(d)).replace(/ \d{4}$/, '') + ' at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  modal = true; var ok = confirm('The ' + what + ' for this order have already been printed' + t + '.\n\nPrint them again?'); modal = false; box.focus();
+  return ok;
+}
+function printStickers(side, key){
+  var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
+  var all = stickersOf(o), list = key ? all.filter(function(s){ return s.key === key; }) : all;
+  if (!list.length) { toast('bad', 'No stickers to print on this order.'); return; }
+  /* an order printed before track stickers existed prints only its tracks */
+  if (!key) { var todo = all.filter(function(s){ return !(state.printed || {})[o.access_order_id + '|' + s.code]; });
+    if (todo.length && todo.length < all.length && todo.every(function(s){ return s.kind === 'track'; })) list = todo; }
+  if (!key && stickersDone(o) && !printedAgain('stickers', stickersDone(o))) return;
+  GIDC_STICKERS.print(list);
+  rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: list.map(function(s){ return s.code; }) })
+    .then(function(){ toast('ok', list.length === 1 ? 'Sticker ' + list[0].code + ' sent to the printer' : list.length + ' stickers sent to the printer'); load(); })
+    .catch(function(e){ toast('info', 'Printed, but not recorded: ' + e.message); });
+}
+
+/* ---------- build sheet (Andrew 21 Dec) -------------------------------------------
+   The Access build sheet, cleaned up: every field that does not apply to the
+   line (blank, zero or unticked) is left off. Room for shop notes under each
+   opening. Letter paper. */
+function bsRows(pairs){
+  return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0'; })
+    .map(function(p){ return '<div class="f"><span>' + esc(p[0]) + '</span><b>' + (p[1] === true ? '&#10003; Yes' : esc(p[1])) + '</b></div>'; }).join('');
+}
+function buildSheetHtml(o){
+  var info = o.info || {}, name = showName(o);
+  var logo = new URL('grinyer-logo.png', location.href).href;
+  var h = '<div class="hd"><img src="' + logo + '" alt="Grinyer"><div class="hm"><div class="cn">' + esc(name) + '</div><div>Order No: <b>' + esc(o.order_no) + '</b>' +
+          (info.sold ? ' &nbsp; Order Date: <b>' + esc(info.sold) + '</b>' : '') + ' &nbsp; Cut Date: <b>' + esc(nice(o.cut_date)) + '</b></div></div>' +
+          '<div class="ad">' + (info.phone ? '<div>' + esc(info.phone) + '</div>' : '') + (info.address ? '<div>' + esc(info.address) + '</div>' : '') + '</div></div>';
+  var lines = (o.lines || []).slice().sort(function(a, b){ return (Number(a.opening) - Number(b.opening)) || String(a.opening).localeCompare(String(b.opening)) || a.id - b.id; });
+  lines.forEach(function(l){
+    var x = l.sheet || {}, sz = sizeOf(l), ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+    var core = coreKind(l.core) === 'hollow' ? 'Hollow Core' : coreKind(l.core) === 'solid' ? 'Solid Core' : l.core;
+    var parts = trimParts(l);
+    var left = bsRows([
+      ['Product', x.product],
+      ['Opening Size', l.open_w > 0 ? F(l.open_w) + ' w x ' + F(l.open_h || 0) + ' h' : ''],
+      ['Panel Size', sz.w > 0 ? F(sz.w) + ' w x ' + F(sz.h || 0) + ' h' + (/each$/.test(sz.txt) ? ' each' : '') : ''],
+      ['Core', [coreKind(l.core) === 'hollow' ? 'HC' : coreKind(l.core) === 'solid' ? 'SC' : l.core, thick(l.thick)].filter(Boolean).join(' ')],
+      ['Door Overlap', l.overlap], ['Paint Colour', l.colour], ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
+      ['Valance', l.valance > 0 ? F(l.valance) : ''], ['Bump Stops', l.bump_stops ? 'L ' + F(l.bump_l || 0) + ', R ' + F(l.bump_r || 0) : ''],
+      ['Track', [x.DoorTrackNumber > 0 ? x.DoorTrackNumber + ' x' : '', x.DoorTrackLength > 0 ? F(Number(x.DoorTrackLength)) : ''].filter(Boolean).join(' ')]
+    ]);
+    var right = bsRows([
+      ['Floor Guides', x.DoorFloorGuideNumber], ['Finger Pulls', x.DoorFingerPullNumber], ['Roller Sets', x.DoorRollerSetNumber],
+      ['Hinge Qty', x.DoorHingeQuantity], ['Hinge Size', x.DoorHingeSize], ['Hinge Radius', x.DoorHingeRadius],
+      ['Handle Type', l.handle_type], ['Handle', x.handle], ['Handle Style', x.handle_style], ['Handle Finish', x.handle_finish], ['Trim Style', x.trim_style],
+      ['Cut on Router', l.router], ['Router and Stop', l.router_stop], ['Bore Handle Hole', l.bore], ['Mag Catch', l.mag_catch],
+      ['Astragal', l.astragal], ['Flush Bolt', l.flush_bolt], ['Jamb / Thickness', l.jamb ? (l.jamb_thick && l.jamb_thick !== '0' ? l.jamb_thick : true) : ''],
+      ['Add Pine', x.DoorAddPine], ['Add Floor Strip', l.floor_strip], ['Barn Door Track', x.DoorBarnTrack], ['Re-Rail', l.rerail], ['Re-Stile', l.restile]
+    ]);
+    var doors = ps.length ? '<div class="dr">' + ps.map(function(p){
+        var sm = [p.style, p.model && p.model !== p.style ? p.model : ''].filter(Boolean).join(' - ');
+        var pa = [p.active ? 'Active' : '', p.pin ? 'Pin' : ''].filter(Boolean).join(', ');
+        return '<span><b>' + esc((p.number != null ? p.number + ' ' : '') + (p.position || '')) + '</b> ' + esc(sm) + (pa ? ' (' + esc(pa) + ')' : '') + ' <i>' + p.id + '</i></span>'; }).join('') + '</div>' : '';
+    var trim = parts.length ? '<div class="dr">' + parts.map(function(pt){ return '<span>' + PART_NAME[pt] + ' <i>' + l.id + pt + '</i></span>'; }).join('') + '</div>' : '';
+    h += '<div class="op"><div class="oh"><b>Opening ' + esc(l.opening) + '</b>' + (l.qty ? '<span>Qty ' + esc(l.qty) + '</span>' : '') +
+         '<span>' + esc(l.type || '') + '</span>' + (l.location ? '<span>' + esc(l.location) + '</span>' : '') +
+         (l.gdl ? '<span>GDL: bump stops only</span>' : '') + '</div>' +
+         '<div class="bd"><div class="mn">' + (l.note ? '<div class="nt">Note: ' + esc(l.note) + '</div>' : '') +
+         '<div class="fs">' + left + right + '</div>' + doors + trim + '</div><div class="sn">Shop Notes</div></div></div>';
+  });
+  return h;
+}
+var BS_CSS = '@page{size:8.5in 11in;margin:.35in}body{font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#000;margin:0;line-height:1.2}' +
+  '.hd{display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:5px;margin-bottom:6px}.hd img{height:.55in}.hm{flex:1}.hd .cn{font-size:14pt;font-weight:700}.ad{text-align:right;font-weight:700}' +
+  '.op{border:1px solid #000;border-radius:3px;margin-bottom:6px;break-inside:avoid;page-break-inside:avoid}' +
+  '.oh{display:flex;gap:14px;align-items:baseline;background:#000;color:#fff;padding:2px 6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.oh b{font-size:10.5pt}' +
+  '.bd{display:flex}.mn{flex:1;padding:3px 6px}.sn{width:1.45in;border-left:1px dashed #888;font-size:7pt;color:#666;padding:2px 4px}' +
+  '.nt{font-weight:700;background:#eee;padding:1px 4px;margin-bottom:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+  '.fs{display:grid;grid-template-columns:repeat(3,1fr);column-gap:10px}.f{display:flex;gap:5px;white-space:nowrap;overflow:hidden}.f span{color:#444}' +
+  '.dr{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:2px;padding-top:2px;border-top:1px solid #ccc}.dr i{font-style:normal;color:#555;font-size:7.5pt}';
+function printBuildSheet(side){
+  var o = orderById(state.open[side]); if (!o || !window.GIDC_STICKERS) return;
+  if (sheetDone(o) && !printedAgain('build sheets', sheetDone(o))) return;
+  GIDC_STICKERS.printDoc('Build Sheet ' + o.order_no, BS_CSS, buildSheetHtml(o));
+  rpc('cut_stickers_printed', { p_order: o.access_order_id, p_codes: ['BUILD'] }).then(function(){ load(); }).catch(function(){});
+}
+
+/* ---------- Make Missing Drawings (Andrew 19 Dec, admins only) --------------------
+   Older orders never went through the PRLD robot, so their swing door PDFs are
+   missing. The button asks the server robot to make them (sql/prld-robot.sql);
+   each order shows where its request is at. */
+var ROBOT = { can: null, req: {} };
+function missingDrawings(o){
+  return (o.lines || []).filter(function(l){ return inList(SWING, l.type_id) && !filePath(o, l); }).length;
+}
+function loadRobot(){
+  var first = ROBOT.can === null ? rpc('can_request_prld_robot', {}).then(function(v){ ROBOT.can = v === true; }).catch(function(){ ROBOT.can = false; }) : Promise.resolve();
+  first.then(function(){
+    if (!ROBOT.can) return;
+    return rpc('gidc_prld_robot_requests', {}).then(function(rows){
+      var m = {}; (rows || []).forEach(function(r){ var k = r.access_order_id; if (!m[k] || String(r.requested_at) > String(m[k].requested_at)) m[k] = r; });
+      var was = JSON.stringify(ROBOT.req); ROBOT.req = m;
+      if (JSON.stringify(m) !== was) render(); else robotButton();
+    });
+  }).catch(function(){});
+}
+function robotNote(o){
+  if (!ROBOT.can) return '';
+  var r = ROBOT.req[o.access_order_id], miss = missingDrawings(o);
+  /* Andrew 20 Dec: once the drawings are here, say so, even while the robot's request is still open. */
+  if (r && !miss) return '<div class="rb ok">Drawings Ready</div>';
+  if (r && !r.done_at) return '<div class="rb wait">Drawings: asked the robot' + (r.tries ? ', try ' + esc(r.tries) : '') + '</div>';
+  if (r && r.ok) return miss ? '<div class="rb bad">Robot done, still ' + miss + ' missing</div>' : '<div class="rb ok">Drawings made by the robot</div>';
+  /* Andrew 19 Dec: a failed robot run needs a way to try again; a new request replaces the failed one. */
+  if (r && r.done_at && !r.ok) return '<div class="rb bad">Robot failed: ' + esc(r.message || 'no reason given') + '</div>' +
+    (o.folder_found ? ' <button class="rbtry" data-robot="' + o.access_order_id + '">Try Again</button>' : '');
+  return '';
+}
+function robotFailed(o){ var r = ROBOT.req[o.access_order_id]; return !!(r && r.done_at && !r.ok); }
+function robotTargets(){
+  var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
+  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && missingDrawings(o) && !r; });   // asked before: Remake Failed Drawings
+}
+/* Andrew 20 Dec: a plain button to remake the drawings that did not work the
+   first time: orders on the day whose robot run failed, or finished with
+   drawings still missing. */
+function robotRemakeTargets(){
+  var list = state.q ? [] : state.orders.filter(function(o){ return o.cut_date === state.day; });
+  return list.filter(function(o){ var r = ROBOT.req[o.access_order_id]; return o.folder_found && r && r.done_at && missingDrawings(o) > 0; });
+}
+function robotButton(){
+  var rb = document.getElementById('remake');
+  if (rb) { var rn = ROBOT.can ? robotRemakeTargets().length : 0; rb.style.display = rn ? '' : 'none';
+            rb.textContent = 'Remake Failed Drawings (' + rn + ' order' + (rn > 1 ? 's' : '') + ')'; }
+  var b = document.getElementById('mkdraw'); if (!b) return;
+  var n = ROBOT.can ? robotTargets().length : 0;
+  b.style.display = ROBOT.can ? '' : 'none';
+  b.disabled = !n; b.textContent = n ? 'Make Missing Drawings (' + n + ' order' + (n > 1 ? 's' : '') + ')' : 'No Drawings Missing';
+}
+function robotAsk(orders){
+  if (!orders.length) return;
+  rpc('gidc_prld_robot_request', { p_orders: orders.map(function(o){ return { order_id: o.access_order_id, order_no: o.order_no, client: o.client }; }) })
+    .then(function(r){ toast('ok', 'The robot will make the missing drawings for ' + orders.length + ' order' + (orders.length > 1 ? 's' : '') + '. It checks about every minute.'); loadRobot(); })
+    .catch(function(e){ toast('bad', e.message); });
+  box.focus();
+}
+
+/* ---------- mis-cut, reorder required (Andrew 18 Dec) ---------------------------
+   A door cut wrong: say why, the office (Ashley and Andrew) is emailed to order
+   a replacement, the door shows REORDER REQUIRED here and SHORT 1 DOOR on the
+   order's install on the Production Board and Schedule Viewer until it is
+   remade. Splitting it into its own Access job comes with the Access writes. */
+var MIS_REASONS = ['Wrong Size', 'Damaged', 'Wrong Style', 'Miscut'];   // Andrew 18 Dec
+var MIS = null;
+/* Andrew 21 Dec: the two request buttons are smaller and sit side by side */
+function actRow(a, b){
+  var btns = [a, b].filter(function(x){ return /^<button/.test(x); }), rest = [a, b].filter(function(x){ return x && !/^<button/.test(x); });
+  return rest.join('') + (btns.length ? '<div class="actrow">' + btns.join('') + '</div>' : '');
+}
+function misBox(side, it){
+  if (it.kind !== 'door') return '';
+  var m = state.mis && state.mis[it.panel.id];
+  if (!m) return '<button class="misbtn" data-miscut="' + side + '" data-key="' + it.key + '">Mis-Cut, Reorder</button>';
+  return '<div class="misbox"><b>REORDER REQUIRED</b><div>' + esc(m.reason) + (m.note ? ': ' + esc(m.note) : '') + '</div>' +
+    '<div class="s">' + esc(m.reported_name || '') + ' · ' + esc(new Date(m.reported_at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
+    (m.emailed_at ? ' · office emailed' : ' · email not sent') + '</div>' +
+    '<div class="mb"><button data-mdone="' + m.id + '">Remade</button><button data-mcancel="' + m.id + '">Take Back</button></div></div>';
+}
+function misOpen(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it || it.kind !== 'door') return;
+  modal = true; MIS = { it: it, o: o, reason: '', busy: false };
+  misDraw();
+}
+function misDraw(){
+  var el = document.getElementById('mis');
+  if (!el) { el = document.createElement('div'); el.id = 'mis'; document.body.appendChild(el); }
+  var note = (document.getElementById('misnote') || {}).value || '';
+  el.innerHTML = '<div class="mcard"><h2>Mis-Cut: ' + esc(MIS.it.label) + '</h2><div class="s">' + esc(MIS.o.order_no + ' ' + showName(MIS.o)) +
+    '. Ashley and Andrew are emailed to order a replacement, and the install shows the order is short this door.</div>' +
+    '<div class="rs">' + MIS_REASONS.map(function(r){ return '<button data-mreason="' + esc(r) + '"' + (MIS.reason === r ? ' class="on"' : '') + '>' + esc(r) + '</button>'; }).join('') + '</div>' +
+    '<input id="misnote" maxlength="500" placeholder="Note (optional): what went wrong" value="' + esc(note) + '">' +
+    '<div class="mb"><button id="misclose">Cancel</button><button id="missend" class="go"' + (MIS.reason && !MIS.busy ? '' : ' disabled') + '>' + (MIS.busy ? 'Sending…' : 'Report Mis-Cut') + '</button></div></div>';
+}
+function misClose(){ var el = document.getElementById('mis'); if (el) el.remove(); MIS = null; modal = false; box.focus(); }
+function misSend(){
+  if (!MIS || !MIS.reason || MIS.busy) return;
+  var note = document.getElementById('misnote').value, it = MIS.it;
+  MIS.busy = true; misDraw();
+  rpc('cut_miscut', { p_panel: it.panel.id, p_reason: MIS.reason, p_note: note }).then(function(r){
+    if (!r.ok) throw new Error(r.message);
+    misClose(); beep(true); toast('ok', r.message + '. Emailing the office…');
+    load();
+    return api('/functions/v1/cut-miscut-alert', { method: 'POST', body: JSON.stringify({ id: r.id }) })
+      .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){
+        if (!x.ok) throw new Error(j.error || 'The email would not send');
+        toast('ok', it.label + ': reported. Ashley and Andrew have been emailed.'); load(); }); })
+      .catch(function(e){ toast('bad', it.label + ' is reported, but ' + e.message + '. Tell Ashley directly.'); });
+  }).catch(function(e){ if (MIS) { MIS.busy = false; misDraw(); } toast('bad', e.message); });
+}
+function misSettle(how, id){
+  var go = confirm(how === 'done' ? 'The new door is made? The SHORT tag comes off the install.' : 'Take back this mis-cut? It was reported by mistake.');
+  box.focus(); if (!go) return;
+  rpc(how === 'done' ? 'cut_miscut_done' : 'cut_miscut_cancel', { p_id: id })
+    .then(function(r){ toast(r.ok ? 'ok' : 'bad', r.message); load(); }).catch(function(e){ toast('bad', e.message); });
+}
+
+/* ---------- Remove Handle Bore request (Andrew 20 Dec, Tools 3.43) -------------
+   Asks for a reason, emails Andrew, Ashley and Brendan (cut-bore-alert), then
+   the door shows HANDLE BORE REMOVAL REQUEST SENT above its drawing every time
+   it is loaded, until somebody presses Updated Cut File Received. The drawing
+   itself does not change (sql/cut-bore-removals.sql). */
+var BORE = null;
+function boreOf(it){ return it.kind === 'door' && state.bore ? state.bore[it.panel.id] || null : null; }
+function boreBar(it){ return boreOf(it) ? '<div class="borebar">HANDLE BORE REMOVAL REQUEST SENT: WAIT FOR THE UPDATED CUT FILE</div>' : ''; }
+function boreBox(side, it){
+  if (it.kind !== 'door') return '';
+  var b = boreOf(it);
+  if (!b) return '<button class="borebtn" data-bore="' + side + '" data-key="' + it.key + '">Remove Handle Bore</button>';
+  return '<div class="borebox"><b>Handle Bore Removal Request Sent</b><div>' + esc(b.reason) + '</div>' +
+    '<div class="s">' + esc(b.asked_name || '') + ' · ' + esc(new Date(b.asked_at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
+    (b.emailed_at ? ' · Andrew, Ashley and Brendan emailed' : ' · email not sent') + '</div>' +
+    '<div class="mb"><button data-bgot="' + b.id + '">Updated Cut File Received</button><button class="lt" data-bcancel="' + b.id + '">Take Back</button></div></div>';
+}
+function boreOpen(side, key){
+  var o = orderById(state.open[side]); if (!o) return;
+  var it = itemsOf(o).filter(function(x){ return x.key === key; })[0]; if (!it || it.kind !== 'door') return;
+  modal = true; BORE = { it: it, o: o, busy: false };
+  boreDraw();
+  var ta = document.getElementById('borewhy'); if (ta) ta.focus();
+}
+function boreDraw(){
+  var el = document.getElementById('bore');
+  if (!el) { el = document.createElement('div'); el.id = 'bore'; document.body.appendChild(el); }
+  var why = (document.getElementById('borewhy') || {}).value || '';
+  el.innerHTML = '<div class="mcard"><h2>Remove Handle Bore: ' + esc(BORE.it.label) + '</h2><div class="s">' + esc(BORE.o.order_no + ' ' + showName(BORE.o)) +
+    '. Andrew, Ashley and Brendan are emailed for an updated cut file. The drawing here does not change.</div>' +
+    '<textarea id="borewhy" maxlength="500" placeholder="Reason (required): why the handle bore must come off">' + esc(why) + '</textarea>' +
+    '<div class="mb"><button id="boreclose">Cancel</button><button id="boresend" class="go"' + (BORE.busy ? ' disabled' : '') + '>' + (BORE.busy ? 'Sending…' : 'Send Request') + '</button></div></div>';
+}
+function boreClose(){ var el = document.getElementById('bore'); if (el) el.remove(); BORE = null; modal = false; box.focus(); }
+function boreSend(){
+  if (!BORE || BORE.busy) return;
+  var why = document.getElementById('borewhy').value.trim(), it = BORE.it;
+  if (!why) { toast('bad', 'Type the reason first'); document.getElementById('borewhy').focus(); return; }
+  BORE.busy = true; boreDraw();
+  rpc('cut_bore_request', { p_panel: it.panel.id, p_reason: why }).then(function(r){
+    if (!r.ok) throw new Error(r.message);
+    boreClose(); beep(true); toast('ok', r.message + '. Emailing…');
+    load();
+    return api('/functions/v1/cut-bore-alert', { method: 'POST', body: JSON.stringify({ id: r.id }) })
+      .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){
+        if (!x.ok) throw new Error(j.error || 'The email would not send');
+        toast('ok', it.label + ': handle bore request sent to Andrew, Ashley and Brendan.'); load(); }); })
+      .catch(function(e){ toast('bad', it.label + ' is marked, but ' + e.message + '. Tell Andrew directly.'); });
+  }).catch(function(e){ if (BORE) { BORE.busy = false; boreDraw(); } toast('bad', e.message); });
+}
+function boreSettle(how, id){
+  var go = confirm(how === 'got' ? 'Confirm the updated cut file (no handle bore) is received? The mark comes off this door.' : 'Take back this handle bore request? It was sent by mistake.');
+  box.focus(); if (!go) return;
+  rpc(how === 'got' ? 'cut_bore_received' : 'cut_bore_cancel', { p_id: id })
+    .then(function(r){ toast(r.ok ? 'ok' : 'bad', r.message); load(); }).catch(function(e){ toast('bad', e.message); });
+}
+
+/* ---------- CNC door check (Andrew 22 Dec) ---------------------------------------
+   After the first door cut on the CNC side each day, then every 15 doors (1, 16,
+   31 ...), a full screen check: the door's drawing and boxes to tick. Problem
+   Found turns the screen red: where is the problem, then HOLD FOR ASSISTANCE,
+   Contact Andrew Grinyer, and Andrew is emailed. Only an admin can clear it,
+   from any device. The manual side keeps scanning the whole time.
+   sql/cut-door-checks.sql, edge function cut-check-alert. */
+var CHK = { ticks: {}, pick: {}, sig: null, admin: null, busy: false, mailed: {}, eng: {} };
+var CHK_NAMES = { w_top: 'Width Top', w_mid: 'Width Middle', w_bot: 'Width Bottom', h_left: 'Height Left', h_mid: 'Height Middle', h_right: 'Height Right',
+  hinge_loc: 'Hinge Locations', handle_loc: 'Handle Location', hinge_cut: 'Hinge Cuts', hinge_drill: 'Hinge Drilling', handle_hole: 'Handle Hole',
+  barrel: 'Barrel Recess', engrave: 'Engraving' };
+function chkToday(){ return iso(new Date()); }
+function chkOpen(){ return (state.checks || []).filter(function(c){ return c.state === 'open' && c.day === chkToday(); })[0] || null; }
+function chkProblem(){ return (state.checks || []).filter(function(c){ return c.state === 'problem'; })[0] || null; }
+function chkHold(){ return !!(chkProblem() || (state.open.R && chkOpen())); }
+// a scan of a door or trim on the order open on the CNC side waits while the check is up
+function chkBlocks(v){
+  if (!chkHold()) return false;
+  var n = String(v).replace(/\D/g, ''), o = orderById(state.open.R); if (!n || !o || state.open.L === state.open.R) return false;
+  var hit = (o.lines || []).some(function(l){ return String(l.id) === n || (l.panels || []).some(function(p){ return String(p.id) === n; }); });
+  if (hit) { beep(false); toast('bad', 'The CNC is held for the door check. Finish it first. The manual side can keep scanning.'); }
+  return hit;
+}
+function chkLine(c){
+  var o = orderById(c.access_order_id), l = null, p = null;
+  if (o) (o.lines || []).forEach(function(x){ (x.panels || []).forEach(function(y){ if (y.id === c.panel_id) { l = x; p = y; } }); });
+  if (!l) { l = c.door || {}; p = (c.door || {}).panel || {}; }
+  return { o: o, l: l, p: p };
+}
+function chkList(c){
+  var x = chkLine(c), l = x.l, swing = inList(SWING, l.type_id), rows = [];
+  rows.push({ grp: 'WIDTH', key: 'w', label: 'Width', chips: [['w_top', 'Top'], ['w_mid', 'Middle'], ['w_bot', 'Bottom']] });
+  rows.push({ grp: 'HEIGHT', key: 'h', label: 'Height', chips: [['h_left', 'Left'], ['h_mid', 'Middle'], ['h_right', 'Right']] });
+  var loc = [], mac = [];
+  if (swing) { loc.push(['hinge_loc', 'Hinge Locations']); loc.push(['handle_loc', 'Handle Location']); }
+  else if (inList(BYPASS, l.type_id) && finger(l)) loc.push(['handle_loc', 'Handle Location']);
+  if (swing) {
+    mac.push(['hinge_cut', 'Hinges Cut Clean']); mac.push(['hinge_drill', 'Hinges Drilled']); mac.push(['handle_hole', 'Handle Hole Cut']);
+    mac.push(['barrel', 'Barrel Recess Cut and Drilled']); mac.push(['engrave', 'Hinge Pocket Engraved']);
+  } else if (inList(BYPASS, l.type_id) && finger(l)) mac.push(['handle_hole', 'Handle Hole Cut']);
+  if (swing) loc.push(['nohandle', 'No Handle On This Door']);
+  loc.forEach(function(a){ rows.push({ grp: 'LOCATIONS, AS PER DRAWING', key: a[0], label: a[1] }); });
+  mac.forEach(function(a){ rows.push({ grp: 'MACHINING', key: a[0], label: a[1] }); });
+  return rows;
+}
+var CHK_HANDLE = ['handle_loc', 'handle_hole', 'barrel'];
+// "No Handle On This Door" takes the handle boxes off (passive doors start with it ticked)
+function chkNoHandle(c){ var t = CHK.ticks[c.id] = CHK.ticks[c.id] || {}; if (t.nohandle == null) { var x = chkLine(c); t.nohandle = inList(DOUBLE, x.l.type_id) && x.p && x.p.active === false; } return t.nohandle; }
+function chkKeys(c){ var k = [], no = chkNoHandle(c);
+  chkList(c).forEach(function(r){ if (r.chips) r.chips.forEach(function(x){ k.push(x[0]); }); else if (r.key !== 'nohandle' && !(no && inList(CHK_HANDLE, r.key))) k.push(r.key); }); return k; }
+function chkClose(){ var el = document.getElementById('chk'); if (el) el.remove(); CHK.sig = null; if (CHK.want) { CHK.want = null; render(); } }
+function chkShow(){
+  var pr = chkProblem(), op = !pr && state.open.R ? chkOpen() : null;
+  if (CHK.admin === null && pr) { CHK.admin = false; rpc('can_clear_cut_check', {}).then(function(r){ CHK.admin = r === true; CHK.sig = null; chkShow(); }).catch(function(){}); }
+  if (!pr && !op) { chkClose(); return; }
+  var c = pr || op, sig = JSON.stringify([c.id, c.state, c.problems, CHK.ticks[c.id] || {}, CHK.pick[c.id] || {}, CHK.admin, CHK.busy, c.emailed_at, CHK.eng[c.id] || '']);
+  if (sig === CHK.sig && document.getElementById('chk')) return;
+  CHK.sig = sig;
+  var el = document.getElementById('chk');
+  if (!el) { el = document.createElement('div'); el.id = 'chk'; document.body.appendChild(el); }
+  bigClose();
+  if (pr) return chkRed(el, pr);
+  chkDraw(el, op);
+}
+function chkTitle(c){ return c.seq === 1 ? 'FIRST DOOR TODAY' : 'DOOR ' + c.seq + ' TODAY'; }
+function chkDoorName(c){ var x = chkLine(c); return 'Job ' + (c.order_no || '') + ' ' + (x.o ? showName(x.o) : (c.client || '')) + ' · Door ' + (x.l.opening || c.opening) +
+  (inList(DOUBLE, x.l.type_id) ? (x.p.active ? ' (Active)' : ' (Passive)') : x.p.position && (x.l.panels || []).length > 1 ? ' ' + x.p.position : ''); }
+function chkDraw(el, c){
+  var x = chkLine(c), t = CHK.ticks[c.id] = CHK.ticks[c.id] || {}, keys = chkKeys(c), done = keys.filter(function(k){ return t[k]; }).length;
+  el.className = '';
+  var h = '<div class="ctop"><span class="tag">RIGHT · CNC</span><span class="t1">DOOR CHECK · ' + chkTitle(c) + ' · ' + esc(chkDoorName(c)) + '</span>' +
+    '<span class="t2">Next check at door ' + (c.seq + 15) + '</span></div><div class="cwrap"><div class="cdraw"><div class="cban">' + esc(x.o ? banner(x.l, x.o) : '') + '</div><div class="cpic" id="chkpic">Opening the drawing…</div></div><div class="cside">' +
+    '<div style="font-size:16px;color:#475569">Tap each box once it checks out. Sizes and locations are on the drawing.</div>';
+  var g = null;
+  chkList(c).forEach(function(r){
+    if (r.grp !== g) { if (g) h += '</div>'; g = r.grp; h += '<h3>' + esc(g) + '</h3><div class="grp">'; }
+    if (r.chips) {
+      var all = r.chips.every(function(a){ return t[a[0]]; });
+      h += '<div class="row' + (all ? ' on' : '') + '" data-crow="' + r.key + '" data-ct="' + r.key + '"><span class="bx">' + (all ? '&#10003;' : '') + '</span>' + r.label + '<span class="chips">' +
+        r.chips.map(function(a){ return '<span class="chip2' + (t[a[0]] ? ' on' : '') + '" data-ct="' + a[0] + '">' + a[1] + '</span>'; }).join('') + '</span></div>';
+    } else if (r.key === 'nohandle') {
+      h += '<div class="row nh' + (t.nohandle ? ' on' : '') + '" data-ct="nohandle"><span class="bx">' + (t.nohandle ? '&#10003;' : '') + '</span><span>No Handle On This Door<span class="eng">Tick when the drawing shows no lock: the handle boxes come off</span></span></div>';
+    } else if (t.nohandle && inList(CHK_HANDLE, r.key)) {
+      return;
+    } else {
+      var en = CHK.eng[c.id], eng = r.key === 'engrave' ? '<span class="eng">' + (en ? 'As on the drawing: ' + esc(en) : esc((x.o ? showName(x.o) : c.client || '') + ' · ' + (x.l.location || 'no location on the order'))) + '</span>' : '';
+      h += '<div class="row' + (t[r.key] ? ' on' : '') + '" data-ct="' + r.key + '"><span class="bx">' + (t[r.key] ? '&#10003;' : '') + '</span><span>' + r.label + eng + '</span></div>';
+    }
+  });
+  if (g) h += '</div>';
+  h += '<div class="cbtns"><button class="cok" data-cpass="' + c.id + '"' + (done < keys.length || CHK.busy ? ' disabled' : '') + '>' +
+    (done < keys.length ? 'All Checked, Carry On (' + done + ' of ' + keys.length + ')' : 'All Checked, Carry On') + '</button>' +
+    '<button class="cbad" data-cbad="' + c.id + '">Problem Found</button></div></div></div>';
+  var keep = document.getElementById('chkpic'), pic = keep && keep._for === c.id ? keep.innerHTML : null;
+  el.innerHTML = h;
+  var holder = document.getElementById('chkpic');
+  if (pic) { holder.innerHTML = pic; holder._for = c.id; } else chkPicture(c);
+}
+// the drawing of the door just cut: the CNC side is put on that door and its drawing copied
+// the engraving comes from the same Factory Door Pro project as the drawing, so its
+// Prj. Name and Location are shown (the order's own location can differ)
+function pdfLine(items, re){
+  var t = findText(items, re); if (!t) return '';
+  var y = Math.round(t.transform[5] / 2);
+  return items.filter(function(i){ return i.transform && Math.round(i.transform[5] / 2) === y; }).sort(function(a, b){ return a.transform[4] - b.transform[4]; })
+    .map(function(i){ return String(i.str).trim(); }).join(' ').replace(re, '').replace(/\s+/g, ' ').trim();
+}
+function chkEngrave(c){
+  var x = chkLine(c); if (!x.o || !inList(SWING, x.l.type_id) || CHK.eng[c.id] != null) return;
+  var path = filePath(x.o, x.l); if (!path) return;
+  CHK.eng[c.id] = '';
+  getPdf(path).then(function(p){
+    var want = inList(DOUBLE, x.l.type_id) ? (x.p.active ? /\(\s*Active\s*\)/i : /\(\s*Passive\s*\)/i) : null, pg = p.texts[0];
+    p.texts.forEach(function(t){ if (want && want.test(t.text)) pg = t; });
+    if (!pg) return;
+    var name = pdfLine(pg.items, /^\s*Prj\.?\s*Name:?/i), loc = pdfLine(pg.items, /^\s*Location\b:?/i);
+    if (name || loc) { CHK.eng[c.id] = [name, loc].filter(Boolean).join(' · '); CHK.sig = null; chkShow(); }
+  }).catch(function(){});
+}
+function chkPicture(c){
+  chkEngrave(c);
+  var key = 'p' + c.panel_id, tries = 0;
+  if (state.open.R === c.access_order_id && (state.sel.R !== key || CHK.want !== key)) { CHK.want = key; state.sel.R = key; render(); }
+  (function look(){
+    var holder = document.getElementById('chkpic'); if (!holder) return;
+    var sh = state.open.R === c.access_order_id && state.sel.R === key ? document.querySelector('#drawR .sheet') : null;
+    var svg = sh && sh.querySelector('svg'), cv = sh && sh.querySelector('canvas');
+    if (svg) { holder.innerHTML = svg.outerHTML; holder._for = c.id; return; }
+    if (cv) { try { holder.innerHTML = '<img alt="" src="' + cv.toDataURL('image/png') + '">'; holder._for = c.id; } catch (e) {} return; }
+    if (++tries > 40) { holder.textContent = sh ? 'The drawing would not open. Check against the drawing on the CNC side.' : 'Open this order on the CNC side to see its drawing.'; return; }
+    setTimeout(look, 250);
+  })();
+}
+function chkRed(el, c){
+  el.className = 'red';
+  var probs = c.problems || [], pick = CHK.pick[c.id] = CHK.pick[c.id] || {};
+  if (!probs.length) {
+    var any = Object.keys(pick).some(function(k){ return pick[k]; });
+    el.innerHTML = '<div class="hold">HOLD FOR ASSISTANCE</div><div class="sub">' + esc(chkDoorName(c)) + ' · CNC door check, ' + (c.seq === 1 ? 'first door today' : 'door ' + c.seq + ' today') + '</div>' +
+      '<div class="q">Where Is The Problem?</div><div class="g">' +
+      chkKeys(c).map(function(k){ return '<div class="pb' + (pick[k] ? ' on' : '') + '" data-cpick="' + k + '">' + esc(CHK_NAMES[k]) + '</div>'; }).join('') + '</div>' +
+      '<button class="send" data-cwhere="' + c.id + '"' + (any && !CHK.busy ? '' : ' disabled') + '>Send to Andrew Grinyer</button>' +
+      '<div class="note">Pick one or more. If nobody picks within a minute, Andrew is emailed anyway with the order and door.</div>' + chkClearBtn(c);
+    chkAutoMail(c);
+  } else {
+    el.innerHTML = '<div class="hold">HOLD FOR ASSISTANCE</div><div class="who">Contact Andrew Grinyer</div>' +
+      '<div class="prob">PROBLEM: ' + esc(probs.join(', ')) + '</div><div class="ord">' + esc(chkDoorName(c)) + '</div>' +
+      '<div class="note">' + (c.emailed_at && JSON.stringify(c.emailed_problems || []) === JSON.stringify(probs) ? 'Andrew was emailed at ' + esc(new Date(c.emailed_at).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })) + ' with the same message.' : 'Emailing Andrew…') +
+      ' The manual side can keep scanning.</div>' + chkClearBtn(c);
+    if (!(c.emailed_at && JSON.stringify(c.emailed_problems || []) === JSON.stringify(probs))) chkMail(c, probs.join());
+  }
+}
+function chkClearBtn(c){ return CHK.admin ? '<div><button class="clr" data-cclear="' + c.id + '">Clear the Hold (admin)</button></div>' : ''; }
+function chkMail(c, what){
+  var tag = c.id + '|' + what; if (CHK.mailed[tag]) return; CHK.mailed[tag] = 1;
+  api('/functions/v1/cut-check-alert', { method: 'POST', body: JSON.stringify({ id: c.id }) })
+    .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){ if (!x.ok) throw new Error(j.error || 'The email would not send'); load(); }); })
+    .catch(function(e){ toast('bad', e.message + ' Phone Andrew.'); });
+}
+// nobody said where within a minute: Andrew is emailed anyway (also after a reload)
+function chkAutoMail(c){
+  if (c.emailed_at) return;
+  var wait = 60000 - (Date.now() - new Date(c.problem_at || Date.now()).getTime());
+  clearTimeout(CHK.timer);
+  CHK.timer = setTimeout(function(){ var p = chkProblem(); if (p && p.id === c.id && !(p.problems || []).length && !p.emailed_at) chkMail(p, 'none'); }, Math.max(0, wait));
+}
+document.addEventListener('click', function(e){
+  var t = e.target.closest('#chk [data-ct],#chk [data-cpass],#chk [data-cbad],#chk [data-cpick],#chk [data-cwhere],#chk [data-cclear]');
+  if (!t) return;
+  e.stopPropagation();
+  var c = chkProblem() || chkOpen(); if (!c) return;
+  if (t.dataset.ct) {
+    var k = t.dataset.ct, tk = CHK.ticks[c.id] = CHK.ticks[c.id] || {};
+    var row = t.closest('[data-crow]');
+    if (row && t === row) { var ks = Array.prototype.map.call(row.querySelectorAll('[data-ct]'), function(n){ return n.dataset.ct; }), all = ks.every(function(x){ return tk[x]; }); ks.forEach(function(x){ tk[x] = !all; }); }
+    else tk[k] = !tk[k];
+    CHK.sig = null; return chkShow();
+  }
+  if (t.dataset.cpick) { var pk = CHK.pick[c.id] = CHK.pick[c.id] || {}; pk[t.dataset.cpick] = !pk[t.dataset.cpick]; CHK.sig = null; return chkShow(); }
+  if (CHK.busy) return;
+  var done = function(){ CHK.busy = false; CHK.sig = null; load(); }, fail = function(er){ CHK.busy = false; CHK.sig = null; chkShow(); toast('bad', er.message); };
+  CHK.busy = true; CHK.sig = null; chkShow();
+  if (t.dataset.cpass) rpc('cut_check_pass', { p_id: c.id, p_ticks: CHK.ticks[c.id] || {} }).then(function(r){ if (!r.ok) throw new Error(r.message); beep(true); toast('ok', 'Door check passed. Carry on.'); done(); }).catch(fail);
+  else if (t.dataset.cbad) rpc('cut_check_problem', { p_id: c.id, p_ticks: CHK.ticks[c.id] || {} }).then(function(r){ if (!r.ok) throw new Error(r.message); beep(false); done(); }).catch(fail);
+  else if (t.dataset.cwhere) {
+    var pk2 = CHK.pick[c.id] || {}, names = chkKeys(c).filter(function(k){ return pk2[k]; }).map(function(k){ return CHK_NAMES[k]; });
+    rpc('cut_check_where', { p_id: c.id, p_problems: names }).then(function(r){ if (!r.ok) throw new Error(r.message); done(); }).catch(fail);
+  } else if (t.dataset.cclear) {
+    CHK.busy = false;
+    if (!confirm('Clear the hold on ' + chkDoorName(c) + '? The CNC carries on.')) { CHK.sig = null; chkShow(); return; }
+    CHK.busy = true;
+    rpc('cut_check_clear', { p_id: c.id }).then(function(r){ if (!r.ok) throw new Error(r.message); toast('ok', r.message); done(); }).catch(fail);
+  }
+}, true);
+
+/* ---------- start ---------------------------------------------------------------- */
+function start(){
+  if (!window.GIDCAuth) return;
+  GIDCAuth.load();
+  load().then(function(){ poll(); setInterval(poll, 5000); setInterval(loadRobot, 30000); }).catch(function(e){ toast('bad', 'Could not load the cut schedule: ' + e.message); });
+  box.focus();
+}
+start();
+})();
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@
 #     (3:30 AM). Both start EMPTY: no job is moved into them yet, so they
 #     do nothing until Claude moves jobs over one at a time. Every existing
 #     task is left exactly as it is.
-#  3. Installs the GitHub runner as a Windows service, so Claude can install
+#  3. Installs the GitHub runner (task "GIDC GitHub runner"), so Claude can install
 #     and check things on this server from GitHub and read the results.
 #
 #  Safe to run twice. To take it all back off: 3-UNDO-SERVER-HELPER.bat
@@ -35,7 +35,7 @@ Say ("Server {0}, {1}, PowerShell {2}, {3}" -f $env:COMPUTERNAME, (Get-CimInstan
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Fail 'This needs administrator rights. Double click 1-INSTALL-SERVER-HELPER.bat and choose Yes.' }
 if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) { Fail 'This server has no ScheduledTasks module.' }
-foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'jobs.json', 'inventory.ps1', 'install-files.ps1')) {
+foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'jobs.json', 'inventory.ps1', 'install-files.ps1', 'gidc-alerts.ps1')) {
   if (-not (Test-Path -LiteralPath (Join-Path $here $f))) { Fail "The file $f is missing beside this script. Unzip the whole zip into one folder first." }
 }
 
@@ -73,7 +73,7 @@ Say "Account: $who"
 # ---- 1. scripts into C:\GIDC\jobs ----------------------------------------
 $jobs = 'C:\GIDC\jobs'
 New-Item -ItemType Directory -Path $jobs -Force | Out-Null
-foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'inventory.ps1', 'install-files.ps1')) {
+foreach ($f in @('gidc-jobs-common.ps1', 'gidc-live.ps1', 'gidc-nightly.ps1', 'gidc-job-switch.ps1', 'inventory.ps1', 'install-files.ps1', 'gidc-alerts.ps1')) {
   Copy-Item -LiteralPath (Join-Path $here $f) -Destination (Join-Path $jobs $f) -Force
 }
 if (-not (Test-Path (Join-Path $jobs 'jobs.json'))) { Copy-Item -LiteralPath (Join-Path $here 'jobs.json') -Destination (Join-Path $jobs 'jobs.json') }
@@ -100,46 +100,62 @@ try {
 Say '2. Tasks GIDC live (always running) and GIDC nightly (3:30 AM) made. They are empty for now.' 'Green'
 
 # ---- 3. the GitHub runner --------------------------------------------------
+# The runner is started by a scheduled task, "GIDC GitHub runner", the same way
+# as every other GIDC task (at start up, checked every 5 minutes). The password
+# goes to Windows through Register-ScheduledTask only, never through a .cmd or
+# .bat file, so special characters such as & ^ % in it are safe. (16 Dec: the
+# first try passed it to config.cmd, which split the password at a special
+# character.)
 $runner = 'C:\GIDC\runner'
 New-Item -ItemType Directory -Path $runner -Force | Out-Null
-$svc = Get-Service -Name 'actions.runner.*' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($svc -and (Test-Path (Join-Path $runner '.runner'))) {
-  if ($svc.Status -ne 'Running') { Start-Service $svc.Name }
-  Say "3. The GitHub runner was already installed ($($svc.Name)), left as it is." 'Green'
+if (-not (Test-Path (Join-Path $runner 'config.cmd'))) {
+  Write-Host 'Downloading the GitHub runner...'
+  $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/actions/runner/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'gidc-setup' }
+  $asset = $rel.assets | Where-Object { $_.name -match '^actions-runner-win-x64-[\d\.]+\.zip$' } | Select-Object -First 1
+  if (-not $asset) { Fail 'Could not find the GitHub runner download.' }
+  $zip = Join-Path $env:TEMP $asset.name
+  Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zip, $runner)
+  Say "   Runner $($rel.tag_name) downloaded to $runner"
+}
+if (Test-Path (Join-Path $runner '.runner')) {
+  Say '   This server is already joined to GitHub, no code needed.'
 } else {
-  if (-not (Test-Path (Join-Path $runner 'config.cmd'))) {
-    Write-Host 'Downloading the GitHub runner...'
-    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/actions/runner/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'gidc-setup' }
-    $asset = $rel.assets | Where-Object { $_.name -match '^actions-runner-win-x64-[\d\.]+\.zip$' } | Select-Object -First 1
-    if (-not $asset) { Fail 'Could not find the GitHub runner download.' }
-    $zip = Join-Path $env:TEMP $asset.name
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $runner)
-    Say "   Runner $($rel.tag_name) downloaded to $runner"
-  }
   Write-Host ''
-  Write-Host 'Now GitHub needs to say this server is allowed to join. A page opens:' -ForegroundColor Yellow
+  Write-Host 'Now GitHub needs to say this server is allowed to join.' -ForegroundColor Yellow
+  Write-Host 'On a computer or phone signed in to GitHub, open' -ForegroundColor Yellow
   Write-Host "  $repoUrl/settings/actions/runners/new?arch=x64&os=win" -ForegroundColor Yellow
-  Write-Host 'Sign in to GitHub if asked. Under Configure, the line starting ./config.cmd ends with' -ForegroundColor Yellow
-  Write-Host '--token followed by a long code of capital letters and numbers. Copy that code' -ForegroundColor Yellow
-  Write-Host '(or read it from your phone or computer) and paste or type it here.' -ForegroundColor Yellow
-  try { Start-Process "$repoUrl/settings/actions/runners/new?arch=x64&os=win" } catch { }
+  Write-Host 'Under Configure, the line starting ./config.cmd ends with --token and a long' -ForegroundColor Yellow
+  Write-Host 'code of capital letters and numbers. Type or paste that code here.' -ForegroundColor Yellow
   $token = (Read-Host 'Code').Trim()
   if ($token -match '--token\s+(\S+)') { $token = $Matches[1] }
-  if ($token.Length -lt 20) { Fail 'That code looks too short. Run 1-INSTALL-SERVER-HELPER.bat again (steps 1 and 2 are kept).' }
+  if ($token -notmatch '^[A-Za-z0-9]{20,}$') { Fail 'That code does not look right. Run 1-INSTALL-SERVER-HELPER.bat again (steps 1 and 2 are kept).' }
   Push-Location $runner
   try {
-    & .\config.cmd --unattended --url $repoUrl --token $token --name 'SVR-GDDC' --labels 'svr-gddc' --work '_work' `
-      --runasservice --windowslogonaccount $who --windowslogonpassword $plain --replace
+    & .\config.cmd --unattended --url $repoUrl --token $token --name 'SVR-GDDC' --labels 'svr-gddc' --work '_work' --replace
     $code = $LASTEXITCODE
   } finally { Pop-Location }
-  if ($code -ne 0) { Fail "The GitHub runner setup stopped (code $code). The message above says why." }
-  Start-Sleep -Seconds 5
-  $svc = Get-Service -Name 'actions.runner.*' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $svc -or $svc.Status -ne 'Running') { Fail 'The GitHub runner service is not running.' }
-  Say "3. GitHub runner installed as the service $($svc.Name), running as $who." 'Green'
+  if ($code -ne 0 -or -not (Test-Path (Join-Path $runner '.runner'))) { Fail "Joining GitHub stopped (code $code). The message above says why." }
+  Say '   Joined to GitHub as SVR-GDDC.'
 }
+# A Windows service left behind by the first try (none expected) is removed.
+Get-Service -Name 'actions.runner.*' -ErrorAction SilentlyContinue | ForEach-Object {
+  Stop-Service $_.Name -Force -ErrorAction SilentlyContinue; & sc.exe delete $_.Name | Out-Null
+  Say "   Removed the half made service $($_.Name)."
+}
+try {
+  if (Get-ScheduledTask -TaskName 'GIDC GitHub runner' -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName 'GIDC GitHub runner' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'GIDC GitHub runner' -Confirm:$false }
+  $rAction = New-ScheduledTaskAction -Execute (Join-Path $runner 'run.cmd') -WorkingDirectory $runner
+  $rTrig = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)))
+  Register-ScheduledTask -TaskName 'GIDC GitHub runner' -Action $rAction -Trigger $rTrig -Settings $settings -User $who -Password $plain -RunLevel Highest `
+    -Description 'Lets Claude install and check GIDC things on this server through GitHub (C:\GIDC\runner). Undo: 3-UNDO-SERVER-HELPER.bat' | Out-Null
+  Start-ScheduledTask -TaskName 'GIDC GitHub runner'
+} catch { Fail ('Windows would not make the runner task: ' + $_.Exception.Message) }
+Start-Sleep -Seconds 20
+$rt = Get-ScheduledTask -TaskName 'GIDC GitHub runner'
+if ($rt.State -ne 'Running') { Fail ("The GitHub runner task is not running (last result {0})." -f ($rt | Get-ScheduledTaskInfo).LastTaskResult) }
+Say "3. GitHub runner running as $who (task GIDC GitHub runner)." 'Green'
 $plain = $null
 
 Start-Sleep -Seconds 5

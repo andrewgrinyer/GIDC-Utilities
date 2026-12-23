@@ -6,13 +6,13 @@
 #  Changes nothing.
 # =====================================================================
 $ErrorActionPreference = 'Continue'
-function H($t) { Write-Host ''; Write-Host ('=' * 70); Write-Host $t; Write-Host ('=' * 70) }
+function Show-Head($t) { Write-Host ''; Write-Host ('=' * 70); Write-Host $t; Write-Host ('=' * 70) }
 
-H ("SERVER {0}   {1}   PowerShell {2}" -f $env:COMPUTERNAME, (Get-CimInstance Win32_OperatingSystem).Caption, $PSVersionTable.PSVersion)
+Show-Head ("SERVER {0}   {1}   PowerShell {2}" -f $env:COMPUTERNAME, (Get-CimInstance Win32_OperatingSystem).Caption, $PSVersionTable.PSVersion)
 Write-Host ("Time on server: {0}   time zone {1}" -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), [TimeZoneInfo]::Local.Id)
 Write-Host ("Running as: {0}" -f [Security.Principal.WindowsIdentity]::GetCurrent().Name)
 
-H 'SCHEDULED TASKS (not Microsoft)'
+Show-Head 'SCHEDULED TASKS (not Microsoft)'
 $tasks = Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } | Sort-Object TaskPath, TaskName
 foreach ($t in $tasks) {
   $i = $t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
@@ -40,7 +40,7 @@ foreach ($t in $tasks) {
   if ($t.Settings.ExecutionTimeLimit) { Write-Host ("  limit {0}   multiple {1}" -f $t.Settings.ExecutionTimeLimit, $t.Settings.MultipleInstances) }
 }
 
-H 'FOLDERS'
+Show-Head 'FOLDERS'
 foreach ($root in @('C:\GIDC', 'D:\ServerFolders\Software\PowerShell Utilities')) {
   Write-Host ''
   Write-Host $root
@@ -53,14 +53,14 @@ foreach ($root in @('C:\GIDC', 'D:\ServerFolders\Software\PowerShell Utilities')
   }
 }
 
-H 'GIDC MACHINE SETTINGS (names only)'
+Show-Head 'GIDC MACHINE SETTINGS (names only)'
 [Environment]::GetEnvironmentVariables('Machine').Keys | Where-Object { $_ -like 'GIDC*' -or $_ -like '*KPI*' } | Sort-Object | ForEach-Object { Write-Host "  $_ is set" }
 
-H 'GIDC LIVE / NIGHTLY'
+Show-Head 'GIDC LIVE / NIGHTLY'
 foreach ($f in @('C:\GIDC\status\STATUS.txt', 'C:\GIDC\jobs\switched.json')) {
   if (Test-Path -LiteralPath $f) { Write-Host "-- $f"; Get-Content -LiteralPath $f | ForEach-Object { Write-Host "  $_" } } else { Write-Host "-- $f not there yet" }
 }
-H 'RECENT LOG FILES (C:\GIDC\logs)'
+Show-Head 'RECENT LOG FILES (C:\GIDC\logs)'
 if (Test-Path 'C:\GIDC\logs') {
   Get-ChildItem 'C:\GIDC\logs' -File -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 30 | ForEach-Object {
     Write-Host ("  {0,-60} {1}" -f $_.FullName.Substring(13), $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))

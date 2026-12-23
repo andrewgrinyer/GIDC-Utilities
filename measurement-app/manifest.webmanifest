@@ -1,6 +1,6 @@
 {
-  "name": "GIDC Door Orders",
-  "short_name": "GIDC Orders",
+  "name": "GIDC Quotation Utility",
+  "short_name": "GIDC Quotation Utility",
   "description": "Measure and quote door openings on site.",
   "start_url": "./",
   "scope": "./",
