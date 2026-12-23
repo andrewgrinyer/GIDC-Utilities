@@ -60,3 +60,33 @@ reset role;
 select pg_temp.ok(not exists (select 1 from public.hw_codes where code = 'G:00062703282329'), 'removed from pick hardware too');
 reset role;
 select pg_temp.ok(not has_table_privilege('authenticated', 'public.supply_codes', 'insert'), 'no direct insert');
+
+-- SCAN IN STOCK: corner protectors 30 a box, PO for 40 open
+insert into public.supply_orders (id, category, po_no, status) values ('aaaaaaaa-0000-0000-0000-000000000001', 'packaging', 'PKG-T1', 'requested');
+insert into public.supply_order_lines (id, order_id, item_id, shop_name, unit, qty)
+  values ('bbbbbbbb-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', (select id from ids where shop_name = 'Corner protectors'), 'Corner protectors', 'piece', 40);
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((public.supply_code_add((select id from ids where shop_name = 'Corner protectors'), '061045191894', 30)->>'ok')::boolean, 'corner protector code');
+create temp table sc as select public.supply_stock_scan('061045191894') r;
+select pg_temp.ok((select (r->>'qty')::numeric = 30 and (r->>'loose')::numeric = 0 and r->'pos' = '["PKG-T1"]' from sc), 'first box received against the PO');
+insert into sc select public.supply_stock_scan('061045191894');
+select pg_temp.ok((select (r->>'loose')::numeric from sc offset 1) = 20, 'second box: 10 finish the PO, 20 loose');
+reset role;
+select pg_temp.ok((select status from public.supply_orders where po_no = 'PKG-T1') = 'received', 'PO received when all in');
+select pg_temp.ok((select sum(qty) from public.supply_receipts where line_id = 'bbbbbbbb-0000-0000-0000-000000000001') = 40, 'never more than the PO');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((public.supply_stock_scan_undo((select (r->>'id')::uuid from sc offset 1))->>'ok')::boolean, 'undo second box');
+reset role;
+select pg_temp.ok((select sum(qty) from public.supply_receipts where line_id = 'bbbbbbbb-0000-0000-0000-000000000001') = 30
+  and (select status from public.supply_orders where po_no = 'PKG-T1') = 'requested', 'undo takes the receipt back and reopens the PO');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((public.supply_stock_scan('99999999')->>'unknown')::boolean, 'unknown code says add it first');
+select pg_temp.ok(not (public.supply_stock_scan('hello')->>'ok')::boolean, 'not a bar code');
+select pg_temp.ok((public.supply_stock_scan('98765432')->>'loose')::numeric = 30, 'no PO: all loose');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select pg_temp.ok((select count(*) from public.supply_stock_scans) = 0, 'sales sees no scans');
+reset role;
+select pg_temp.ok(not has_table_privilege('authenticated', 'public.supply_stock_scans', 'insert'), 'no direct scan insert');

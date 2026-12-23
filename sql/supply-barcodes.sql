@@ -1,7 +1,7 @@
 -- =====================================================================
 --  GIDC · Bar codes on every materials item (Tools 3.136, 23 Dec 2026)
 --
---  SAFE TO RUN TWICE. The table is "create table if not exists", functions
+--  SAFE TO RUN TWICE. Tables are "create table if not exists", functions
 --  "create or replace", the policy is dropped and made again. Nothing is
 --  deleted. Run after sql/supplies.sql, sql/sanding-role.sql and
 --  sql/order-page.sql (hw_codes, hw_teach, hw_hinge_of_spec).
@@ -142,3 +142,87 @@ join public.hw_codes h on h.source = 'taught' and h.code like 'G:%'
 where i.category = 'hardware' and i.uses = 'hinge' and p.pk is not null
 order by coalesce(i.spec, '') ~ 'Aged Bronze'   -- a Matte Black code goes on the Black hinge, not Aged Bronze
 on conflict (code) do nothing;
+
+-- =====================================================================
+--  2. SCAN IN STOCK (Tools 3.137, Andrew 23 Dec: "Yes. Quickly.")
+--  One scan of a box with a saved bar code adds one box (pack_qty) to
+--  stock. If that item is on an open purchase order, the box is received
+--  against it (supply_receipts, oldest PO first, never more than is still
+--  to come) so a delivery is never counted twice; what is not on any PO is
+--  kept here as loose_qty and Order Supplies adds it like a receipt.
+--  Undo takes the receipts and the loose amount back off.
+-- =====================================================================
+create table if not exists public.supply_stock_scans (
+  id           uuid primary key default gen_random_uuid(),
+  code         text not null,
+  item_id      uuid not null references public.supply_items(id) on delete cascade,
+  qty          numeric(9,2) not null check (qty > 0 and qty < 100000),
+  loose_qty    numeric(9,2) not null default 0 check (loose_qty >= 0),
+  receipt_ids  uuid[] not null default '{}',
+  pos          text[] not null default '{}',
+  received_on  date not null,
+  by_id        uuid default auth.uid(),
+  by_name      text,
+  made_at      timestamptz not null default now()
+);
+create index if not exists supply_stock_scans_item on public.supply_stock_scans (item_id, received_on);
+alter table public.supply_stock_scans enable row level security;
+drop policy if exists supply_stock_scans_read on public.supply_stock_scans;
+create policy supply_stock_scans_read on public.supply_stock_scans for select to authenticated
+  using (exists (select 1 from public.supply_items i where i.id = item_id and public.can_use_supply_list(i.category)));
+revoke all on public.supply_stock_scans from anon;
+revoke insert, update, delete on public.supply_stock_scans from authenticated;
+grant select on public.supply_stock_scans to authenticated;
+
+create or replace function public.supply_stock_scan(p_scan text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare d text; k text; c record; i record; left_ numeric; take numeric; l record; rid uuid;
+        rids uuid[] := '{}'; pos text[] := '{}'; day date := (now() at time zone 'America/Toronto')::date; sid uuid;
+begin
+  d := regexp_replace(coalesce(p_scan, ''), '\D', '', 'g');
+  if length(d) not in (8, 12, 13, 14) then
+    return jsonb_build_object('ok', false, 'message', 'That is not a box bar code. Scan the bar code with the long number under it.');
+  end if;
+  k := 'G:' || lpad(d, 14, '0');
+  select * into c from supply_codes where code = k;
+  if not found then
+    return jsonb_build_object('ok', false, 'unknown', true, 'digits', d,
+      'message', 'Bar Code ' || d || ' Is Not On Any Item Yet. Find The Item Below, Tap Add Barcode, Then Scan It Again.');
+  end if;
+  select * into i from supply_items where id = c.item_id;
+  if not public.can_use_supply_list(i.category) then raise exception 'not allowed'; end if;
+  left_ := c.pack_qty;
+  for l in select sl.id, sl.qty - coalesce((select sum(r.qty) from supply_receipts r where r.line_id = sl.id), 0) as due, o.po_no
+             from supply_order_lines sl join supply_orders o on o.id = sl.order_id
+            where sl.item_id = i.id and o.status = 'requested'
+            order by o.requested_at, sl.id loop
+    exit when left_ <= 0;
+    continue when l.due <= 0.001;
+    take := least(left_, l.due);
+    insert into supply_receipts (line_id, qty, received_on) values (l.id, take, day) returning id into rid;
+    rids := rids || rid; pos := pos || l.po_no; left_ := left_ - take;
+  end loop;
+  insert into supply_stock_scans (code, item_id, qty, loose_qty, receipt_ids, pos, received_on, by_id, by_name)
+  values (k, i.id, c.pack_qty, left_, rids, pos, day, auth.uid(), public.hw_me()) returning id into sid;
+  return jsonb_build_object('ok', true, 'id', sid, 'item_id', i.id, 'item', i.shop_name, 'category', i.category, 'unit', i.unit,
+    'qty', c.pack_qty, 'loose', left_, 'pos', to_jsonb(pos), 'photo_url', c.photo_url, 'digits', c.digits);
+end $$;
+revoke all on function public.supply_stock_scan(text) from public, anon;
+grant execute on function public.supply_stock_scan(text) to authenticated;
+
+create or replace function public.supply_stock_scan_undo(p_id uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare s record;
+begin
+  select * into s from supply_stock_scans where id = p_id;
+  if not found then return jsonb_build_object('ok', false, 'message', 'Already undone.'); end if;
+  if not exists (select 1 from supply_items i where i.id = s.item_id and public.can_use_supply_list(i.category)) then raise exception 'not allowed'; end if;
+  if s.made_at < now() - interval '2 days' then
+    return jsonb_build_object('ok', false, 'message', 'Too old to undo here. Count the item instead.');
+  end if;
+  delete from supply_receipts where id = any(s.receipt_ids);
+  delete from supply_stock_scans where id = p_id;
+  return jsonb_build_object('ok', true, 'item_id', s.item_id, 'qty', s.qty);
+end $$;
+revoke all on function public.supply_stock_scan_undo(uuid) from public, anon;
+grant execute on function public.supply_stock_scan_undo(uuid) to authenticated;
