@@ -42,8 +42,8 @@ const ORDERS = {
 const state = { myday: null, loads: [], events: [], photos: [], signoffs: [], n: 1 };
 function day(t) {
   t = t || 'GMC 2';
-  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3 }, { truck: 'Ford', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
-    myday: state.myday, jobs: t === 'Ford' ? [{ appt_id: 9, day: D, starts_at: D + 'T09:00:00', minutes: 120, truck: 'Ford', kind: 'Install', client: 'Lee, K', address: '3 Sample Ave', city: 'Cambridge', team: 'Sam, Mike', doors: 3 }] : J, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null };
+  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
+    myday: state.myday, jobs: t === 'Ford' ? [{ appt_id: 9, day: D, starts_at: D + 'T09:00:00', minutes: 120, truck: 'Ford', kind: 'Install', client: 'Lee, K', address: '3 Sample Ave', city: 'Cambridge', team: 'Sam, Mike', doors: 3 }] : J, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
 }
 async function routes(page) {
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {

@@ -40,7 +40,8 @@
 //   TITAN_ACCESS_KEY    NEW, from Titan GPS, username menu, API Keys
 //   TITAN_TOKEN         NEW, the token beside it
 //   TITAN_API_URL       NEW, the Current Locations address from Titan's docs
-//   SHOP_ADDRESS        optional, where the trucks leave from
+//   SHOP_ADDRESS        optional, where the trucks leave from (default the
+//                       shop, 1177 Franklin Blvd, Cambridge: Andrew 23 Dec)
 //   INSTALL_OFFICE_TO   optional, who gets late and problem alerts (default
 //                       info@grinyer.ca)
 //   INSTALL_EMAIL_FROM  optional, falls back to ORDER_EMAIL_FROM
@@ -189,6 +190,18 @@ Deno.serve(async (req) => {
       `<h1 style="font-size:22px;margin:22px 0 10px">${esc(title)}</h1>${inner}` +
       `<p style="font-size:12px;color:#6E6E76;margin-top:28px;border-top:1px solid #E2E2E6;padding-top:12px">Grinyer Interior Doors &amp; Closets</p></div>`;
 
+    // ---------------- closet drawing PDF: a ten minute link ----------------
+    if (action === "closet") {
+      const path = String(body.path ?? "");
+      const f = await one<{ path: string }>("the closet file", `install_closet_files?path=eq.${encodeURIComponent(path)}&select=path`);
+      if (!f) return json({ error: "That closet drawing is not here" }, 404);
+      const sg = await call("closet link", `${url}/storage/v1/object/sign/install-closets/${f.path}`, {
+        method: "POST", headers: sj, body: JSON.stringify({ expiresIn: 600 }) });
+      const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
+      if (!signed) return json({ error: "The link could not be made" }, 500);
+      return json({ url: `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}` });
+    }
+
     // ---------------- positions ----------------
     if (action === "positions") {
       const tr = await rest("trucks", "install_trucks?select=*&order=sort");
@@ -226,7 +239,7 @@ Deno.serve(async (req) => {
     if (action === "eta") {
       const legs = Array.isArray(body.legs) ? (body.legs as Record<string, unknown>[]).slice(0, 12) : [];
       const gkey = Deno.env.get("GOOGLE_MAPS_KEY") ?? "";
-      const shop = Deno.env.get("SHOP_ADDRESS") ?? "";
+      const shop = Deno.env.get("SHOP_ADDRESS") ?? "1177 Franklin Blvd, Cambridge, ON";
       if (!gkey) return json({ ok: true, map: "no_key", legs: legs.map(() => null) });
       const out: ({ seconds: number; meters: number; traffic: boolean } | null)[] = [];
       for (const l of legs) {

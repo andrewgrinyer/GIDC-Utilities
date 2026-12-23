@@ -263,15 +263,29 @@ exception when undefined_object then null; end $$;
 -- ---------- 5. the installer's day -------------------------------------
 -- The truck this person is in today: what they confirmed, else the truck
 -- whose appointments name them in the team, else none.
+-- Andrew 23 Dec: "which truck displays on each installer app needs to pull
+-- from who was invited to that install". The people invited to an
+-- appointment in Access are its ApptTeamMembers. A sign in is invited when
+-- its whole profile name is in that list, or its first name is there as a
+-- whole word (so "Dan" never matches "Daniel" or "Jordan").
+create or replace function public.install_invited(p_team text, p_name text)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(trim(p_name), '') <> '' and coalesce(p_team, '') <> '' and (
+    position(lower(trim(p_name)) in lower(p_team)) > 0
+    or lower(p_team) ~ ('(^|[^a-z])' || regexp_replace(lower(split_part(trim(p_name), ' ', 1)), '[^a-z]', '', 'g') || '($|[^a-z])'));
+$$;
+
+-- The truck for today: the one they already confirmed, else the truck
+-- with the most installs they are invited to (ties: earliest start).
 create or replace function public.installer_suggest_truck(p_day date)
 returns text language sql stable security definer set search_path = public as $$
   select coalesce(
     (select d.truck from install_days d where d.day = p_day and d.installer = auth.uid()),
     (select j.truck from install_jobs j, profiles p
-      where p.id = auth.uid() and j.day = p_day and coalesce(p.name,'') <> ''
-        and j.team ilike '%' || split_part(trim(p.name), ' ', 1) || '%'
-      group by j.truck order by count(*) desc, j.truck limit 1));
+      where p.id = auth.uid() and j.day = p_day and install_invited(j.team, p.name)
+      group by j.truck order by count(*) desc, min(j.starts_at), j.truck limit 1));
 $$;
+revoke all on function public.install_invited(text, text) from public, anon;
 revoke all on function public.installer_suggest_truck(date) from public, anon;
 grant execute on function public.installer_suggest_truck(date) to authenticated;
 
@@ -285,7 +299,9 @@ begin
   select jsonb_build_object(
     'day', p_day, 'truck', t, 'me', me.name,
     'trucks', (select coalesce(jsonb_agg(jsonb_build_object('truck', truck, 'jobs',
-                 (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck)) order by sort), '[]')
+                 (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck),
+                 'invited', (select count(*) from install_jobs j where j.day = p_day and j.truck = k.truck
+                               and install_invited(j.team, me.name))) order by sort), '[]')
                  from install_trucks k),
     'myday', (select to_jsonb(d) from install_days d where d.day = p_day and d.installer = auth.uid()),
     'jobs', (select coalesce(jsonb_agg(to_jsonb(j) - 'pulled_at' order by j.starts_at, j.appt_id), '[]')
@@ -303,6 +319,9 @@ begin
                  from install_signoffs s join install_jobs j on j.appt_id = s.appt_id where j.day = p_day and j.truck = t),
     'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample)
                    from install_trucks where truck = t),
+    'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path) order by c.order_id, c.name), '[]')
+                  from install_closet_files c where c.order_id in
+                    (select j.access_order_id from install_jobs j where j.day = p_day and j.truck = t and j.access_order_id is not null)),
     'pulled_at', (select max(pulled_at) from install_jobs)
   ) into r;
   return r;
@@ -447,4 +466,23 @@ grant execute on function public.install_truck_unit(text, text) to authenticated
 -- ---------- 7. the signature pictures -------------------------------------
 -- Private. Only the installer edge function (service key) writes and reads.
 insert into storage.buckets (id, name, public) values ('install-signoffs', 'install-signoffs', false)
+  on conflict (id) do nothing;
+
+-- ---------- 8. closet drawing PDFs (Andrew 23 Dec: "Customer order folder") --
+-- The server program copies the closet PDFs from each customer's folder in
+-- Customer Orders up here (any PDF with "closet" in its name, or in a
+-- subfolder with "closet" in its name). The installer app opens them
+-- through the installer edge function, which gives a short lived link.
+create table if not exists public.install_closet_files (
+  path text primary key,
+  order_id integer not null,
+  name text not null,
+  sha text not null,
+  bytes integer,
+  saved_at timestamptz not null default now()
+);
+create index if not exists install_closet_files_order on public.install_closet_files (order_id);
+alter table public.install_closet_files enable row level security;
+revoke all on public.install_closet_files from anon, authenticated;
+insert into storage.buckets (id, name, public) values ('install-closets', 'install-closets', false)
   on conflict (id) do nothing;

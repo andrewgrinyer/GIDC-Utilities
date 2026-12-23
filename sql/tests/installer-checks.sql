@@ -65,3 +65,10 @@ select jsonb_array_length(r->'jobs') as jobs, jsonb_array_length(r->'trucks') as
 select install_truck_unit('GMC 1', 'Unit 1001');
 reset role;
 select truck, titan_unit from install_trucks order by sort;
+
+-- invited matching (Andrew 23 Dec: the truck follows who was invited); want t f f t t
+select install_invited('Mike, Dan', 'Dan Sample') as dan,
+       install_invited('Mike, Daniel', 'Dan Sample') as not_daniel,
+       install_invited('Jordan', 'Dan Sample') as not_jordan,
+       install_invited('Mike Sample; Sam Other', 'Mike Sample') as whole_name,
+       install_invited('MIKE', 'mike') as any_case;

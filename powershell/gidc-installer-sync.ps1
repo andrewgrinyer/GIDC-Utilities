@@ -1,5 +1,5 @@
 # =====================================================================
-#  GIDC  ·  Installer App server program   (Tools 3.113, 23 Dec 2026)
+#  GIDC  ·  Installer App server program   (Tools 3.115, 23 Dec 2026)
 #
 #  Andrew, 23 Dec 2026: "The installers schedule will pull from which
 #  trucks calendar it's been built in." Each truck (GMC 1, GMC 2, Ford,
@@ -30,6 +30,8 @@ param(
   [int] $DaysAhead = 13,
   [int] $ReadSeconds = 60,
   [int] $HeartbeatMinutes = 10,
+  [string] $OrdersRoot = "D:\ServerFolders\Customer Quotations and Designs\Customer Orders",
+  [int] $ClosetMinutes = 10,
   [switch] $Once
 )
 $ErrorActionPreference = "Stop"
@@ -104,7 +106,7 @@ function Read-Jobs {
     $orders = @{}; $doors = @{}
     for ($i = 0; $i -lt $ids.Count; $i += 200) {
       $chunk = ($ids[$i..([Math]::Min($i + 199, $ids.Count - 1))]) -join ","
-      foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.OrderStatusID, o.InstallBookedDate, o.RevisitBookedDate,
+      foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.OrderStatusID, o.InstallBookedDate, o.RevisitBookedDate, o.SalesDate,
                                        e.LastName, e.FirstName, e.Address1, e.City, e.PostalCode, e.PhoneNumbers, e.EmailAddresses
                                   from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID
                                  where o.OrderID in ($chunk)")) { $orders[[int]$r["OrderID"]] = $r }
@@ -148,9 +150,65 @@ function Read-Jobs {
       notes = Str $a["ApptSubjectLineNote"]; team = Str $a["ApptTeamMembers"]
       doors = if ($oid -and $doors.ContainsKey($oid)) { $doors[$oid] } else { $null }
       order_status = $statusName
+      sold = if ($o -and -not (Blank $o["SalesDate"])) { ([datetime]$o["SalesDate"]).ToString("yyyy-MM-dd", $inv) } else { "" }
     })
   }
   return @{ from = $from.ToString("yyyy-MM-dd"); to = $to.ToString("yyyy-MM-dd"); jobs = $out }
+}
+
+# ---- closet drawing PDFs (Andrew 23 Dec: "Customer order folder") ----------
+# Customer Orders\<year>\<month number> <Month>\<Lastname, First ...>\, found
+# by name in the sale month and the months either side, as Cutting does.
+# Any PDF with "closet" in its name, or in a subfolder with "closet" in its
+# name, goes up once (and again when it changes). Only read, never changed.
+function Find-Folder($last, $first, $sold) {
+  if (-not $last -or -not $sold) { return $null }
+  $key = (('{0}, {1}' -f $last, $first) -replace '\s+', ' ').Trim().ToLowerInvariant()
+  foreach ($m in 0, -1, 1, -2, 2) {
+    $d = ([datetime]$sold).AddMonths($m)
+    $dir = Join-Path (Join-Path $OrdersRoot $d.Year) ('{0} {1}' -f $d.Month, $d.ToString('MMMM', [Globalization.CultureInfo]::GetCultureInfo('en-US')))
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $hits = @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object {
+      $n = ($_.Name -replace '\s+', ' ').Trim().ToLowerInvariant(); $n -eq $key -or $n.StartsWith($key + ' ') })
+    if ($hits.Count -eq 1) { return $hits[0].FullName }
+    if ($hits.Count -gt 1) { return $null }       # two folders fit: none rather than the wrong one
+  }
+  return $null
+}
+function Find-Closets($folder) {
+  if (-not $folder) { return @() }
+  $out = @{}
+  foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -Filter *.pdf -Recurse -Depth 2 -ErrorAction SilentlyContinue)) {
+    $rel = $f.FullName.Substring($folder.Length)
+    if ($rel -notmatch '(?i)closet') { continue }
+    $k = $f.Name.ToLowerInvariant()
+    if (-not $out.ContainsKey($k) -or $f.LastWriteTime -gt $out[$k].LastWriteTime) { $out[$k] = $f }   # newest wins
+  }
+  return @($out.Values)
+}
+$script:closetAt = [datetime]::MinValue
+function Send-Closets($jobs) {
+  if (((Get-Date) - $script:closetAt).TotalMinutes -lt $ClosetMinutes) { return }
+  $script:closetAt = Get-Date
+  $have = @{}
+  if (-not $dry) { foreach ($f in @((Api @{ action = "files" }).files)) { $have[[string]$f.sha] = 1 } }
+  $seen = @{}; $sent = 0; $found = 0; $folders = 0
+  foreach ($j in $jobs) {
+    if (-not $j.order_id -or $seen.ContainsKey($j.order_id)) { continue }
+    $seen[$j.order_id] = 1
+    $folder = $null; try { $folder = Find-Folder $j.last_name $j.first_name $j.sold } catch { }
+    if ($folder) { $folders++ }
+    foreach ($f in (Find-Closets $folder)) {
+      $found++
+      $bytes = [IO.File]::ReadAllBytes($f.FullName)
+      $sha = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace("-", "")).ToLowerInvariant()
+      if ($dry -or $have.ContainsKey($sha)) { continue }
+      [void](Api @{ action = "file"; order_id = $j.order_id; name = $f.Name; sha = $sha; data = [Convert]::ToBase64String($bytes) } 180)
+      $sent++
+    }
+  }
+  $m = "closets: $($seen.Count) orders, $folders folders found, $found closet PDFs, $sent sent"
+  if ($dry) { Say "Would look: $m" "Cyan" } elseif ($sent) { Log $m }
 }
 
 $lastHash = ""; $lastBeat = [datetime]::MinValue
@@ -177,6 +235,7 @@ while ($true) {
     Log ("ERROR " + $_.Exception.Message); Say ("ERROR " + $_.Exception.Message) "Red"
     if ($Once) { exit 1 }
   }
+  try { if ($snap) { Send-Closets $snap.jobs } } catch { Log ("ERROR closets " + $_.Exception.Message); Say ("ERROR closets " + $_.Exception.Message) "Red" }
   if ($Once) { break }
   Start-Sleep -Seconds $ReadSeconds
 }

@@ -13,6 +13,10 @@
 // ACCEPTS  POST with x-gidc-key, and either { "heartbeat": true }
 //          or { "from": "2026-12-22", "to": "2027-01-05", "jobs": [ ... ] }
 //          which replaces every appointment from "from" to "to".
+//          { "action": "files" }  the closet PDFs up here already (path, sha)
+//          { "action": "file", "order_id": 5210, "name": "Closet Design.pdf",
+//            "sha": "...", "data": "<base64>" }  one closet PDF from the
+//            customer's order folder (Andrew 23 Dec: "Customer order folder")
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -82,6 +86,32 @@ Deno.serve(async (req) => {
     const rpc = (args: unknown) => call("load", `${url}/rest/v1/rpc/install_jobs_load`,
       { method: "POST", headers: asAdmin, body: JSON.stringify(args) });
 
+    if (b.action === "files") {
+      const r = await call("files", `${url}/rest/v1/install_closet_files?select=path,sha`, { headers: asAdmin });
+      if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
+      return json({ files: await r.json() });
+    }
+    if (b.action === "file") {
+      const id = num(b.order_id), name = String(b.name ?? "").trim(), sha = String(b.sha ?? "").toLowerCase();
+      if (!Number.isInteger(id) || id <= 0) return json({ error: "order_id" }, 400);
+      if (!/^[^\/\\:*?"<>|]{1,120}\.pdf$/i.test(name)) return json({ error: "name must be a PDF file name" }, 400);
+      if (!/^[0-9a-f]{64}$/.test(sha)) return json({ error: "sha" }, 400);
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(String(b.data ?? "")), (c) => c.charCodeAt(0)); } catch { return json({ error: "data must be base64" }, 400); }
+      if (!bytes.length || bytes.length > 20 * 1024 * 1024) return json({ error: "PDF empty or over 20 MB" }, 413);
+      const path = `${id}/${sha.slice(0, 12)}-${encodeURIComponent(name.replace(/\s+/g, " "))}`;
+      const up = await call("upload", `${url}/storage/v1/object/install-closets/${path}`, {
+        method: "POST", headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/pdf", "x-upsert": "true" }, body: new Blob([bytes as BlobPart]) });
+      if (!up.ok) return json({ error: "Upload failed", detail: await up.text() }, 500);
+      const row = await call("record", `${url}/rest/v1/install_closet_files?on_conflict=path`, {
+        method: "POST", headers: { ...asAdmin, Prefer: "resolution=merge-duplicates" },
+        body: JSON.stringify({ path, order_id: id, name, sha, bytes: bytes.length, saved_at: new Date().toISOString() }) });
+      if (!row.ok) return json({ error: "Could not record the file", detail: await row.text() }, 500);
+      // an older copy of the same file name for this order goes
+      await call("tidy", `${url}/rest/v1/install_closet_files?order_id=eq.${id}&name=eq.${encodeURIComponent(name)}&path=neq.${encodeURIComponent(path)}`,
+        { method: "DELETE", headers: asAdmin });
+      return json({ saved: path });
+    }
     if (b.heartbeat === true) {
       const r = await rpc({ p_jobs: null, p_from: null, p_to: null });
       if (!r.ok) return json({ error: "Heartbeat refused", detail: await r.text() }, 500);

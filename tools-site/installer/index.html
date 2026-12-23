@@ -359,7 +359,7 @@ function isFull(){ return FULL_INSPECTION.indexOf(S.truck) >= 0; }
 function crewNames(){
   var n = {}, me = (S.data && S.data.me) || '';
   if(me) n[me] = 1;
-  jobs().forEach(function(j){ String(j.team || '').split(/\s*(?:,|&|\band\b|\/|;)\s*/i).forEach(function(x){ x = x.trim(); if(x.length > 1) n[x] = 1; }); });
+  jobs().forEach(function(j){ String(j.team || '').split(/\s*(?:,|&|\band\b|\/|;)\s*/i).forEach(function(x){ x = x.trim(); if(x.length > 1 && !(me && me.toLowerCase().split(' ')[0] === x.toLowerCase())) n[x] = 1; }); });
   Object.keys(S.tb.crew).forEach(function(x){ n[x] = 1; });
   return Object.keys(n);
 }
@@ -392,8 +392,13 @@ function screenStart(){
     '<div class="wrap">' +
     '<div class="sec">Which Truck Are You In Today?</div><div class="trucks">' +
     trucks.map(function(t){ return '<button data-truck="' + esc(t.truck) + '" class="' + (t.truck === S.truck ? 'on' : '') + '">' + esc(t.truck) +
-      '<small>' + (t.jobs ? t.jobs + ' job' + (t.jobs === 1 ? '' : 's') + ' today' : 'No jobs today') + (t.truck === S.truck ? ' · Picked' : '') + '</small></button>'; }).join('') +
-    '</div><div class="sm" style="margin:6px 2px 0">Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.</div>' +
+      '<small>' + (t.jobs ? t.jobs + ' job' + (t.jobs === 1 ? '' : 's') + ' today' : 'No jobs today') + (t.truck === S.truck ? ' · Picked' : '') + '</small>' +
+      (t.invited ? '<small style="color:#C80000;font-weight:700">You\u2019re Invited To ' + t.invited + '</small>' : '') + '</button>'; }).join('') +
+    '</div><div class="sm" style="margin:6px 2px 0">' + (function(){
+      var inv = trucks.filter(function(t){ return t.invited; });
+      var why = inv.length > 1 ? 'You are invited to installs on ' + inv.map(function(t){ return t.truck; }).join(' and ') + ' today. We picked the one with the most; tap the other when you move trucks. '
+              : inv.length ? 'Picked from the installs you are invited to in Access. ' : 'You are not invited to any install today, so pick your truck. ';
+      return why + 'Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.'; })() + '</div>' +
     '<div class="prog"><i style="width:' + Math.round(100 * st.done / st.total) + '%"></i></div>';
   if(isFull()){
     var S1 = GidcSchedule1;
@@ -553,8 +558,13 @@ function screenJob(id){
             : o._missing ? '<div class="note">' + (o._missing === 'function' ? 'The order details are not installed yet.' : 'Could not read the order: ' + esc(o._msg)) + '</div>'
             : rows ? '<table class="dt"><tr><th>#</th><th>Location</th><th>Type</th><th>Opening</th><th></th></tr>' + rows + '</table><div class="sm" style="margin-top:4px">' + esc(Object.keys(styles).join(' · ')) + '</div>'
             : '<div class="sm">No doors on this order.</div>';
-  var closet = o && o.job && o.job.closets
-    ? '<div class="card" style="font-size:14px">' + o.job.closets + ' closet' + (o.job.closets === 1 ? '' : 's') + ' on this job. The closet drawing PDFs from the job folder will show here once we know which folder they are saved in.</div>'
+  // Closet drawing PDFs, copied by the server from the customer's order folder
+  // (Andrew 23 Dec: "Customer order folder").
+  var cfiles = ((S.data && S.data.closets) || []).filter(function(c){ return j.access_order_id && c.order_id === j.access_order_id; });
+  var ncl = (o && o.job && o.job.closets) || 0;
+  var closet = cfiles.length
+    ? '<div class="card" style="padding:4px 10px">' + cfiles.map(function(c){ return '<div class="ck" data-closet="' + esc(c.path) + '">\ud83d\udcc4 <span style="flex:1">' + esc(c.name.replace(/\.pdf$/i, '')) + '</span><b style="color:#C80000">Open \u203a</b></div>'; }).join('') + '</div>'
+    : ncl ? '<div class="card" style="font-size:14px">' + ncl + ' closet' + (ncl === 1 ? '' : 's') + ' on this job, but no closet PDF was found in the customer\u2019s order folder. The server looks for PDFs with \u201cCloset\u201d in the name.</div>'
     : '';
   var btn;
   if(done) btn = '<button class="btn ok" disabled>Signed Off ' + hm(new Date(((S.data.signoffs || []).filter(function(s){ return s.appt_id === j.appt_id; })[0] || {}).signed_at)) + '</button>';
@@ -688,6 +698,10 @@ function wire(){
   if($('s1copy')) $('s1copy').onclick = function(){ S.showS1 = true; draw(); };
   if($('s1close')) $('s1close').onclick = function(){ S.showS1 = false; draw(); };
   if($('majorTell')) $('majorTell').onclick = majorTell;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-closet]'), function(el){ el.onclick = function(){
+    var w = window.open('', '_blank');
+    fn({action: 'closet', path: el.getAttribute('data-closet')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
+      .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
   if($('pnote')) $('pnote').oninput = function(){ S.problem.note = this.value; };
   if($('pphoto')) $('pphoto').onclick = function(){ takePhoto(function(data){ S.problem.image = data; draw(); }); };
   if($('confirm')) $('confirm').onclick = confirmDay;
