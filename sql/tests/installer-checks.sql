@@ -171,3 +171,12 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
 select (r->'toolbox_week' is not null and r->'toolbox_week' <> 'null'::jsonb) = (extract(isodow from current_date) > 1) as app_sees_it from installer_day(current_date) r;
 reset role;
+
+\echo -- pick an installer: the list and one person day (installer refused)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select x->>'name' as name, x->>'jobs' as jobs, x->>'trucks' as trucks from jsonb_array_elements(install_installers(current_date)) x order by 1;
+select jsonb_array_length(r->'jobs') as jobs, r->>'me' as me from install_person_view(current_date, md5('inst')::uuid) r;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select install_installers(current_date);
+reset role;

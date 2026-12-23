@@ -489,6 +489,37 @@ end $$;
 revoke all on function public.install_mode_set(text) from public, anon;
 grant execute on function public.install_mode_set(text) to authenticated;
 
+-- Andrew 23 Dec: "a button at the top that says see what so and so sees,
+-- and pick an installer". The installers, with today's jobs and, when they
+-- have none today, their next day with installs (two weeks ahead). Read only.
+create or replace function public.install_installers(p_day date)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not can_manage_installs() then raise exception 'managers only'; end if;
+  return (select coalesce(jsonb_agg(x order by x->>'name'), '[]') from (
+    select jsonb_build_object('id', p.id, 'name', p.name,
+      'jobs', (select count(*) from install_jobs j where j.day = p_day and install_invited(j.team, p.name)),
+      'trucks', (select string_agg(distinct j.truck, ', ') from install_jobs j where j.day = p_day and install_invited(j.team, p.name)),
+      'driving', (select d.truck from install_days d where d.day = p_day and d.installer = p.id),
+      'next_day', (select min(j.day) from install_jobs j where j.day > p_day and j.day <= p_day + 14 and install_invited(j.team, p.name))) as x
+      from profiles p
+     where coalesce(p.active, true) and p.role in ('admin', 'user', 'installer')
+       and (p.role = 'installer' or exists (select 1 from install_jobs j where j.day = p_day and install_invited(j.team, p.name)))) t);
+end $$;
+revoke all on function public.install_installers(date) from public, anon;
+grant execute on function public.install_installers(date) to authenticated;
+
+-- One installer's day, as their phone shows it, for the manager. Read only.
+create or replace function public.install_person_view(p_day date, p_uid uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not can_manage_installs() then raise exception 'managers only'; end if;
+  return installer_day_for(p_day, null, p_uid) || jsonb_build_object(
+    'progress', coalesce((select d.progress from install_days d where d.day = p_day and d.installer = p_uid), '{}'::jsonb));
+end $$;
+revoke all on function public.install_person_view(date, uuid) from public, anon;
+grant execute on function public.install_person_view(date, uuid) to authenticated;
+
 -- The manager view (Andrew 23 Dec): pick a truck and a day, see the team on
 -- it by name and what each one's app shows, with what they have ticked.
 -- Team = everyone invited to an install in that truck's calendar that day,

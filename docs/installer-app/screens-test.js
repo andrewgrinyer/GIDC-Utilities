@@ -233,6 +233,32 @@ async function routes(page) {
   await op.screenshot({ path: `${OUT}/35-safety-meeting-weekly.png` });
   console.log('weekly meeting:', /Done This Week/.test(await op.textContent('#app')) && !(await op.$('[data-tb]')) ? 'PASS' : 'FAIL');
   await oc.close();
+  // PICK AN INSTALLER on a computer (Andrew 23 Dec): one click in, Skip in the bar, switch, exit
+  const pc = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await pc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); window.open = () => null; });
+  const pp = await pc.newPage(); await routes(pp); pp.on('pageerror', (e) => errs.push(e.message));
+  const pw = [];
+  await pp.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
+    const u = route.request().url(); let body = {}; try { body = route.request().postDataJSON() || {}; } catch {}
+    const j = (x) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.includes('/rpc/install_installers')) return j([{ id: 'u2', name: 'Dan Sample', jobs: 0, next_day: ymd(new Date(Date.now() + 5 * 86400000)) }, { id: 'u1', name: 'Mike Sample', jobs: 3, trucks: 'GMC 2' }]);
+    if (u.includes('/rpc/install_person_view')) return j({ ...day('GMC 2'), me: body.p_uid === 'u2' ? 'Dan Sample' : 'Mike Sample', myday: null, jobs: body.p_uid === 'u2' ? [J[1]] : J, loads: [], events: [], photos: [], signoffs: [], progress: {} });
+    if (u.includes('/rpc/install_mode_set')) return j(body.p_mode);
+    if (u.includes('/rpc/installer_day')) return j({ ...day('GMC 2'), manager: true, myday: null, jobs: [] });
+    if (/rpc\/(installer_set_day|install_load_scan|install_load_undo|install_event|install_progress_save)/.test(u) || (u.includes('/functions/v1/installer') && !['eta', 'closet', 'positions'].includes(body.action))) { pw.push(u); return j({}); }
+    return route.fallback();
+  });
+  const pshot = async (n) => { await pp.waitForTimeout(450); await pp.screenshot({ path: `${OUT}/${n}.png` }); };
+  await pp.goto('http://localhost:8781/installer/'); await pp.waitForSelector('a[href="#people"]'); await pshot('40-pc-entry-bar');
+  await pp.click('a[href="#people"]'); await pp.waitForSelector('[data-mperson]'); await pshot('41-pc-pick-installer');
+  await pp.click('[data-mperson="u1"]'); await pp.waitForSelector('#mSkip'); await pshot('42-pc-mike-start');
+  await pp.click('#mSkip'); await pp.waitForSelector('.leave'); await pshot('43-pc-mike-today-after-skip');
+  await pp.click('.job'); await pp.waitForTimeout(400); await pshot('44-pc-mike-job');
+  await pp.click('button[data-go="#people"]'); await pp.waitForSelector('[data-mperson="u2"]'); await pp.click('[data-mperson="u2"]'); await pp.waitForSelector('#mExit'); await pp.waitForTimeout(500); await pshot('45-pc-switched-to-dan');
+  const dan = await pp.textContent('#app');
+  await pp.click('#mExit'); await pp.waitForSelector('[data-mperson]');
+  console.log('pick an installer:', pw.length === 0 && /Dan Sample/.test(dan) ? 'PASS' : 'FAIL writes ' + pw.length);
+  await pc.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });
