@@ -11,6 +11,22 @@ grant usage on schema public to authenticated;
 create or replace function pg_temp.ok(b boolean, what text) returns void language plpgsql as $$
 begin if b then raise notice 'PASS %', what; else raise exception 'FAIL %', what; end if; end $$;
 
+-- supplier tools, just the columns order_supply_eta reads (Andrew 23 Dec ETA)
+create table public.sup_access (kind text, order_no text, po text, vendor text, sent boolean, received boolean, arrival date, ordered_on date, lines jsonb);
+create table public.sup_choice (kind text, order_no text, vendor text);
+create table public.sup_orders (id bigint primary key, kind text, vendor text, po text, sales_order text, shipping text, hidden boolean default false);
+create table public.sup_dates (id bigint primary key, sup_order bigint, value date, value_text text, status text, decided_at timestamptz);
+insert into public.sup_access values
+  ('doors', '5208', 'Test 5208', 'Elmira', true, false, '2027-01-05', '2026-12-01', '[{"qty":2,"rec":true},{"qty":3}]'),
+  ('handles', '5208', 'Test 5208', null, true, false, null, null, '[]'),
+  ('doors', '5205', 'Test 5205', 'Elmira', false, false, '2027-01-09', null, '[]');
+insert into public.sup_choice values ('handles', '5208', 'Cedar Shoppe');
+insert into public.sup_orders values (1, 'doors', 'Elmira', 'TEST 5208', 'SO1', null), (2, 'handles', 'Cedar Shoppe', 'Test 5208', 'H1', 'Ready To Ship');
+insert into public.sup_dates values (1, 1, '2027-01-02', null, 'approved', now() - interval '2 days'), (2, 1, '2027-01-20', null, 'pending', null),
+  (3, 2, '2026-12-28', null, 'approved', now());
+insert into public.cut_files (path, access_order_id, opening, sha) values ('5210/1.pdf', 5210, '1', 'abc') on conflict do nothing;
+grant select on public.sup_access, public.sup_choice, public.sup_orders, public.sup_dates to authenticated;
+
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 
@@ -66,3 +82,20 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c
 do $$ begin perform public.order_detail(5207); raise exception 'FAIL sales read'; exception when raise_exception then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales may not read'; end $$;
 do $$ begin insert into public.hw_pick_marks(order_id, line_key) values (1, 'x'); raise exception 'FAIL direct insert'; exception when insufficient_privilege then raise notice 'PASS no direct writes'; end $$;
+
+-- supplier ETAs and drawings (Andrew 23 Dec)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+create temp table e1 as select public.order_detail(5210)->'header'->'supply' x;
+select pg_temp.ok((select x->'doors'->>'eta' from e1) = '2027-01-02', 'door ETA = the admin approved date, not the pending one');
+select pg_temp.ok((select (x->'doors'->>'pending')::boolean from e1), 'pending door date flagged');
+select pg_temp.ok((select x->'doors'->>'status' from e1) = 'Partly Received' and (select (x->'doors'->>'lines_received')::int from e1) = 2, 'doors partly received 2 of 5');
+select pg_temp.ok((select x->'handles'->>'vendor' from e1) = 'Cedar Shoppe' and (select x->'handles'->>'status' from e1) = 'Ready To Ship'
+                  and (select x->'handles'->>'eta' from e1) = '2026-12-28', 'handles from the chosen vendor, ready to ship, approved ETA');
+select pg_temp.ok((select not (x ? 'gdl') from e1), 'no GDL order, no GDL line');
+select pg_temp.ok((select public.order_detail(5207)->'header'->'supply'->'doors'->>'status') = 'Not Ordered Yet', 'doors not ordered yet');
+select pg_temp.ok((select public.order_drawing_info(5210)->'files'->>'5210/1.pdf') = 'abc', 'drawing info lists the job folder PDFs');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select pg_temp.ok((select public.order_drawing_info(5210) ? 'files'), 'installer may open the drawings');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin perform public.order_drawing_info(5210); raise exception 'FAIL sales drawings'; exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales may not open drawings'; end $$;

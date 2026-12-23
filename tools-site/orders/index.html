@@ -22,6 +22,9 @@
 <script src="/guard.js"></script>
 <script src="/hwscan/scan-core.js"></script>
 <script src="/hwscan/zxing-library-0.21.3.min.js"></script>
+<script src="/cutting/drawings.js"></script>
+<script src="/cutting/pdfjs-3.11.174.min.js"></script>
+<script src="/orders/drawing.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
@@ -99,7 +102,17 @@ tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;pad
 .teach .rows button.on{border-color:#2563eb;background:#dbeafe}
 .teach img{max-height:110px;border-radius:8px;background:#fff;border:1px solid #e5e7eb}
 input.txt{font-size:15px;padding:8px 10px;border-radius:8px;border:2px solid #cbd5e1}
-@media print{.top,#gidc-bar,.noprint,.scanbar,.foot{display:none!important}body{background:#fff}.card{padding:4px 0}}
+/* the door drawing, over the page (Andrew 23 Dec) */
+.dwlink{background:#14181f;color:#fff;font-size:13px;padding:6px 10px;border-radius:8px;white-space:nowrap}
+.dwlink.none{background:#e5e7eb;color:#555}
+#dwg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:44px 14px 14px}
+.dwg-box{background:#fff;border-radius:12px;width:min(1100px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden}
+.dwg-top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #ddd}
+.dwg-top span{color:#555}.dwg-tabs{flex:1;display:flex;gap:6px;justify-content:flex-end}
+.dwg-tabs button{background:#e5e7eb;font-size:13px;padding:6px 10px}.dwg-tabs button.on{background:#C80000;color:#fff}
+.dwg-sheet{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+.dwg-sheet svg,.dwg-sheet canvas{max-width:100%;max-height:100%;width:auto;height:100%;display:block;object-fit:contain}
+@media print{#dwg{display:none!important}.top,#gidc-bar,.noprint,.scanbar,.foot{display:none!important}body{background:#fff}.card{padding:4px 0}}
 </style>
 </head>
 <body>
@@ -143,7 +156,7 @@ var KIND = {handle:'Handles', hinge:'Hinges', mag_catch:'Mag Catches', flush_bol
             floor_guide:'Floor Guides', finger_pull:'Finger Pulls', bifold_knob:'Bifold Knobs'};
 
 /* ---------- routes: #, #o=5210, #p=5210 ---------- */
-function route(){
+function route(){ if(window.GidcOrderDrawing) GidcOrderDrawing.close();
   var h = location.hash.slice(1), m = /^([op])=(\d+)$/.exec(h);
   stopCam();
   S.toast = null; S.cur = null; S.teach = null; S.err = '';
@@ -179,8 +192,9 @@ function drawList(){
 
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
-  Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {})]).then(function(r){
-    S.d = r[0]; S.mayPick = r[1] === true;
+  Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {}),
+               rpc('order_drawing_info', {p_order: S.order}).catch(function(){ return null; })]).then(function(r){
+    S.d = r[0]; S.mayPick = r[1] === true; S.info = r[2] || {files: {}};
     if(!S.d){ $('app').innerHTML = '<div class="err">That order is not on the cut schedule this page reads.</div>'; return; }
     draw();
   }).catch(function(e){ $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
@@ -191,6 +205,24 @@ function reloadPicks(){
 function draw(){ if(S.view === 'p') drawPick(); else drawOrder(); }
 
 /* ---------- order page ---------- */
+/* Andrew 23 Dec: "the hardware order status eta ... this will pull from the
+   hardware order tool ... also the door arrival eta". From the supplier tools
+   (order_supply_eta in sql/order-page.sql). The ETA is a date an admin
+   approved, else the Access Arrival Date; a new date waiting for an admin is
+   only flagged. */
+function supplyText(x, kind){
+  if(!x) return kind === 'handles' ? 'No Handles To Order' : kind === 'gdl' ? '' : 'Not In The Door Order Tool';
+  var out = '<b>' + esc(x.status) + '</b>';
+  if(x.vendor && x.status !== 'Not Ordered Yet') out += ' · ' + esc(x.vendor);
+  if(!x.received && x.sent){
+    if(x.eta) out += '<div>ETA <b>' + day(x.eta) + '</b>' + (x.eta_from === 'access' ? ' <span class="note">(Access Arrival Date)</span>' : '') + '</div>';
+    else if(x.eta_text) out += '<div>ETA <b>' + esc(x.eta_text) + '</b></div>';
+    else out += '<div class="note">No Confirmed Date Yet</div>';
+    if(x.pending) out += '<div><span class="tag t-ask" style="white-space:normal">New Date Waiting For An Admin</span></div>';
+  }
+  if(x.lines_received > 0 && !x.received) out += '<div class="note">' + x.lines_received + ' of ' + x.lines + ' received</div>';
+  return out;
+}
 function tags(l){ var s = l.sheet || {}, t = [];
   if(l.restile) t.push('<span class="tag t-warn">ReStile</span>');
   if(l.rerail) t.push('<span class="tag t-warn">ReRail</span>');
@@ -232,18 +264,22 @@ function drawOrder(){
     '<div><div class="no">' + esc(h.order_no) + '</div><div class="note">Access Job</div></div>' +
     '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + esc([h.address, h.phone, h.email].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="btns noprint">' + (h.dealer ? '' : '<a class="btn red" href="#p=' + h.order_id + '">Pick Hardware</a>') +
-      '<a class="btn grey" href="/cutting/">Drawings On Cutting</a><button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">All Orders</a></div>' +
+      '<button class="grey" onclick="window.print()">Print</button><a class="btn grey" href="#">All Orders</a></div>' +
   '</div><div class="facts">' +
     f('Order Status', esc(h.status)) + f('Sold', day(h.sold)) + f('Schedule Cut Date', day(h.cut)) +
     f('Install Booked', h.install ? day(h.install) : 'Not Booked Yet') + f('Doors', L.length + ' Openings · ' + doors + ' Doors') +
-    f('Hardware Ordered', h.dealer ? 'Dealer Order, No Hardware' : esc(h.hardware_ordered || 'Not Set')) +
+    f('Doors Arrive', supplyText((h.supply || {}).doors, 'doors')) +
+    ((h.supply || {}).gdl ? f('GDL Doors Arrive', supplyText(h.supply.gdl, 'gdl')) : '') +
+    f('Handles', h.dealer ? 'Dealer Order, No Hardware' : supplyText((h.supply || {}).handles, 'handles')) +
     f('Hardware Picked', h.dealer ? 'None Needed' : T.need ? T.got + ' of ' + T.need + (T.short ? ', ' + T.short + ' Short' : '') : 'Nothing To Pick') +
     (j.sales_rep ? f('Sold By', esc(j.sales_rep)) : '') +
   '</div></div>' +
   '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
-    '<tr><th>#</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
-    L.map(function(l){ var s = l.sheet || {};
-      return '<tr><td><b>' + esc(l.opening) + '</b></td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
+    '<tr><th>#</th><th class="noprint">Drawing</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
+    L.map(function(l, i){ var s = l.sheet || {};
+      var dk = window.GidcOrderDrawing ? GidcOrderDrawing.kindOf(h, l, S.info || {}) : 'none';
+      return '<tr><td><b>' + esc(l.opening) + '</b></td><td class="noprint">' + (l.gdl ? '<span class="note">GDL, None</span>' :
+        '<button class="dwlink' + (dk === 'missing' ? ' none' : '') + '" data-dw="' + i + '">' + (dk === 'missing' ? 'No Drawing Yet' : 'Open Drawing') + '</button>') + '</td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
         '<td>' + esc(l.type) + (l.gdl ? ' <span class="tag t-info">GDL</span>' : '') + '</td><td class="num">' + esc(l.qty) + '</td>' +
         '<td class="num">' + sz(l.open_w, l.open_h) + '</td><td class="num">' + (l.order_w ? sz(l.order_w, l.order_h) + '<div class="note">' + ft(l.order_w) + ' x ' + ft(l.order_h) + '</div>' : '') + '</td>' +
         '<td class="num">' + (+l.cut_w ? sz(l.cut_w, l.cut_h) : '') + '</td>' +
@@ -267,6 +303,8 @@ function drawOrder(){
     '</table></div>' +
   '</div>' +
   '<div class="note" style="text-align:center">From Access as the server read it ' + (h.pulled_at ? esc(new Date(h.pulled_at).toLocaleString()) : '') + '. Nothing here changes Access.</div>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dw]'), function(b){
+    b.onclick = function(){ GidcOrderDrawing.open(h, L[+b.getAttribute('data-dw')], S.info || {files: {}}); }; });
   function f(k, v){ return '<div class="f"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>'; }
   function row(k, v){ return '<tr><td style="white-space:nowrap"><b>' + k + '</b></td><td>' + v + '</td></tr>'; }
 }
