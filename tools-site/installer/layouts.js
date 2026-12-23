@@ -311,45 +311,58 @@
     var sh = l.sheet || {}, hq = +sh.DoorHingeQuantity || 0, hs = sh.DoorHingeSize ? (sh.DoorHingeSize === '3.5' ? '3 1/2' : sh.DoorHingeSize) + '"' : '';
     var rad = +sh.DoorHingeRadius || 0, corner = rad ? frac(rad) + '" radius' : 'square';
     var hn = hq ? (dbl ? Math.round(hq / 2) : hq) : 3, pre = !!l.jamb;
+    // swing code from the order (Quotation Utility / Final Measure / portal):
+    // LI, LO, RI, RO = hinge side LOOKING INTO THE ROOM, then swings In or Out
+    var code = String(l.swing_code || '').toUpperCase(), side = code[0] === 'L' ? 'L' : code[0] === 'R' ? 'R' : '', way = code[1] === 'I' ? 'in' : code[1] === 'O' ? 'out' : '';
     var x0 = 40, x1 = 320, top = 60, bot = 380, out = CSS, w = x1 - x0, leaf = dbl ? w / 2 : w;
-    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · FROM THE SIDE THE DOOR OPENS TOWARD</text>';
+    out += '<style>.gl-q{font:italic 700 11px Segoe UI,Arial,sans-serif;fill:#b06a00}</style>';
+    out += '<text x="10" y="18" class="gl-t">FRONT VIEW · LOOKING INTO THE ROOM</text>';
     if(pre) out += '<rect x="' + (x0 - 10) + '" y="' + (top - 10) + '" width="' + (w + 20) + '" height="' + (bot - top + 10) + '" fill="#d6c7a8" stroke="#17171A"/>';
     else out += '<path d="M' + (x0 - 8) + ' ' + bot + ' V' + (top - 8) + ' H' + (x1 + 8) + ' V' + bot + '" fill="none" stroke="#9a9aa2" stroke-width="6"/>';
     out += '<text x="180" y="' + (top - 16) + '" text-anchor="middle" class="gl-s">' + (pre ? 'Pre hung: door in its own frame' : 'Slab: existing jamb') + '</text>';
-    var leaves = dbl ? [[x0, 'L'], [x0 + leaf, 'R']] : [[x0, 'L']];
-    leaves.forEach(function(lv, i){
-      var x = lv[0], name = dbl ? (i === 0 ? 'A' : 'B') : 'A';
-      var role = ast ? (i === 0 ? 'Passive' : 'Active') : (dummy ? 'Dummy' : '');
+    // letters as on the door stickers: doubles A (active) and P (passive)
+    var pos = (l.panels || []).map(function(p){ return p.position || ''; });
+    var letters = dbl ? [pos[0] || 'A', pos[1] || 'P'] : [pos[0] || 'A'];
+    // which leaf is where: on a double the active door sits on the side the code names (my reading)
+    var leaves = !dbl ? [{x: x0, hinge: side, name: letters[0], role: ''}]
+      : !side ? [{x: x0, hinge: '', name: letters[0], role: 'Active'}, {x: x0 + leaf, hinge: '', name: letters[1], role: 'Passive'}]
+      : (side === 'L' ? [{x: x0, hinge: 'L', name: letters[0], role: 'Active'}, {x: x0 + leaf, hinge: 'R', name: letters[1], role: 'Passive'}]
+                      : [{x: x0, hinge: 'L', name: letters[1], role: 'Passive'}, {x: x0 + leaf, hinge: 'R', name: letters[0], role: 'Active'}]);
+    leaves.forEach(function(lv){
+      var x = lv.x, active = lv.role === 'Active';
       out += '<rect x="' + (x + 2) + '" y="' + top + '" width="' + (leaf - 4) + '" height="' + (bot - top - 3) + '" class="gl-f"/>';
-      out += '<text x="' + (x + leaf / 2) + '" y="190" text-anchor="middle" class="gl-t">' + name + (role ? ' · ' + role.toUpperCase() : '') + '</text>';
-      // hinges on the outside edge of each leaf
-      var hx = i === 0 ? x + 2 : x + leaf - 8;
-      for(var h = 0; h < hn; h++){ var hy = top + 18 + h * (bot - top - 52) / Math.max(1, hn - 1); out += '<rect x="' + hx + '" y="' + hy + '" width="6" height="16" fill="#C80000"/>'; }
-      // handle on the meeting / latch edge, 36" up shown for reference only
-      var kx = i === 0 ? x + leaf - 18 : x + 18, ky = bot - (bot - top) * 36 / 80;
-      if(!(ast && i === 0)) out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="#17171A"/>';
-      if(ast && i === 0) out += '<rect x="' + (x + leaf - 14) + '" y="' + (top + 6) + '" width="8" height="16" fill="#2563eb"/>';
+      out += '<text x="' + (x + leaf / 2) + '" y="190" text-anchor="middle" class="gl-t">' + lv.name + (dbl ? ' · ' + (dummy ? 'DUMMY' : lv.role.toUpperCase()) : '') + '</text>';
+      if(lv.hinge){
+        var hx = lv.hinge === 'L' ? x + 2 : x + leaf - 8;
+        for(var h = 0; h < hn; h++){ var hy = top + 18 + h * (bot - top - 52) / Math.max(1, hn - 1); out += '<rect x="' + hx + '" y="' + hy + '" width="6" height="16" fill="#C80000"/>'; }
+        var kx = lv.hinge === 'L' ? x + leaf - 18 : x + 18, ky = bot - (bot - top) * 36 / 80;
+        if(!(ast && !active)) out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="#17171A"/>';
+        if(ast && !active) out += '<rect x="' + (lv.hinge === 'L' ? x + leaf - 14 : x + 6) + '" y="' + (top + 6) + '" width="8" height="16" fill="#2563eb"/>';
+      }
     });
-    if(dbl && dummy) [top + 4].forEach(function(y){ out += '<rect x="' + (x0 + leaf - 14) + '" y="' + y + '" width="10" height="6" fill="#0a7a3a"/><rect x="' + (x0 + leaf + 4) + '" y="' + y + '" width="10" height="6" fill="#0a7a3a"/>'; });
+    if(!side) out += '<rect x="60" y="226" width="240" height="40" rx="6" fill="#fff" stroke="#C80000"/><text x="180" y="243" text-anchor="middle" class="gl-r">Hinge Side Not On The Order</text><text x="180" y="259" text-anchor="middle" class="gl-r">Check With The Office</text>';
+    if(dbl && dummy) out += '<rect x="' + (x0 + leaf - 14) + '" y="' + (top + 4) + '" width="10" height="6" fill="#0a7a3a"/><rect x="' + (x0 + leaf + 4) + '" y="' + (top + 4) + '" width="10" height="6" fill="#0a7a3a"/>';
     if(ast) out += '<rect x="' + (x0 + leaf - 3) + '" y="' + top + '" width="6" height="' + (bot - top - 3) + '" fill="#9aa5b4" stroke="#17171A"/>';
     out += '<line x1="20" y1="' + bot + '" x2="340" y2="' + bot + '" stroke="#17171A" stroke-width="2"/>';
-    var ly = bot + 22;
-    out += '<text x="10" y="' + ly + '" class="gl-s"><tspan fill="#C80000">\u25a0</tspan> Hinges: ' + hn + (dbl ? ' per door' : '') + (hs ? ', ' + hs + ' ' + corner : '') + '</text>';
-    out += '<text x="10" y="' + (ly + 16) + '" class="gl-s"><tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door' : 'Handle, ' + (l.handle_type || 'as ordered')) + '</text>';
-    if(dummy) out += '<text x="10" y="' + (ly + 32) + '" class="gl-s"><tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet</text>';
-    if(ast) out += '<text x="10" y="' + (ly + 32) + '" class="gl-s"><tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door · grey = astragal</text>';
-    out += '<text x="10" y="' + (ly + 52) + '" class="gl-q" style="font:italic 700 11px Segoe UI,Arial;fill:#b06a00">Hinge side comes from the order (shown on the left)</text>';
-    out += '<text x="180" y="' + (ly + 74) + '" text-anchor="middle" class="gl-r">Opening ' + frac(l.open_w) + '" x ' + frac(l.open_h) + '"</text>';
+    var ly = bot + 22, li = 0, line = function(t){ out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-s">' + t + '</text>'; };
+    line('<tspan fill="#C80000">\u25a0</tspan> ' + hn + ' hinges' + (dbl ? ' per door' : '') + (hs ? ', ' + hs + ', ' + corner + ' corners' : ''));
+    line('<tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door (A)' : 'Handle, ' + esc(l.handle_type || 'as ordered')));
+    if(dummy) line('<tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet');
+    if(ast) line('<tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door (P) · grey = astragal');
+    if(side) line('Order: ' + code + ' = hinges ' + (side === 'L' ? 'left' : 'right') + (way ? ', swings ' + way + (way === 'in' ? ' (away from you)' : ' (toward you)') : ''));
+    if(dbl && side) out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-q">Active door on the ' + (side === 'L' ? 'left' : 'right') + ' from the code (my reading)</text>';
+    out += '<text x="180" y="' + (ly + 16 * li + 10) + '" text-anchor="middle" class="gl-r">Opening ' + frac(l.open_w) + '" x ' + frac(l.open_h) + '"</text>';
     var steps = ['Remove the old door' + (dbl ? 's' : '') + '. Check the jamb is plumb and the head is level.'];
+    if(!side) steps.unshift('The hinge side is not on the order. Check with the office before hanging.');
     if(pre) steps.push('Set the frame in the opening. Shim it plumb and level behind the hinges' + (dbl ? '' : ' and the strike') + ', then fasten through the shims.');
     else steps.push('Check the hinge cuts on the door' + (dbl ? 's' : '') + ' line up with the jamb.');
     steps.push(dbl ? 'Hang both doors on their hinges (' + hn + ' each).' : 'Hang the door on its ' + hn + ' hinges.');
     steps.push('Check the gaps are even all round and the door' + (dbl ? 's do' : ' does') + ' not swing by ' + (dbl ? 'themselves' : 'itself') + '.');
     if(dummy) steps.push('Install the 2 mag catches at the head, where the doors meet, so both doors hold closed.', 'Install the dummy handles on both doors at the same height.');
-    else if(ast) steps.push('Check the astragal on the passive door covers the gap where the doors meet.', 'Install the flush bolt at the top of the passive door and drill its hole in the head.', 'Install the handle on the active door and the strike in the astragal. Check the active door latches onto the passive one.');
+    else if(ast) steps.push('Check the astragal on the passive door (P) covers the gap where the doors meet.', 'Install the flush bolt at the top of the passive door (P) and drill its hole in the head.', 'Install the handle on the active door (A) and the strike in the astragal. Check A latches onto P.');
     else steps.push('Install the handle and the strike. Check the door latches cleanly.');
     steps.push('Clean and test: open and close ' + (dbl ? 'both doors' : 'the door') + ' a few times.');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (bot + 106) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps.map(function(x){ return x; }), draft: true};
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (ly + 16 * li + 24) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps, draft: true};
   }
 
   function draw(l){

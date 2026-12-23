@@ -235,7 +235,11 @@ function order(j){ return j.access_order_id ? S.orders[j.access_order_id] : null
 function doorsOf(j){
   var o = order(j), ds = (o && o.doors) || [], bd = (o && o._bd) || [], mv = (o && o._mv) || [];
   var has = function(list, l){ return list.some(function(n){ return String(n).trim() === String(l.opening).trim(); }); };
-  ds.forEach(function(l){ l.build_down = has(bd, l); if(has(mv, l)) l.mini_valance = true; });
+  var rows = (o && o.portal && o.portal.rows) || [];
+  ds.forEach(function(l){ l.build_down = has(bd, l); if(has(mv, l)) l.mini_valance = true;
+    // swing code (LI, LO, RI, RO: hinge side looking into the room): Final Measure first, then the order row
+    var r = rows.filter(function(x){ return String(x.opening || '').trim() === String(l.opening).trim(); })[0];
+    l.swing_code = r ? String((r.final && r.final.swing) || r.swing || '').toUpperCase() : ''; });
   return ds;
 }
 
