@@ -290,17 +290,17 @@
     // door stop face: 11 mm (0.433") thick at the top, thinner at the bottom, 1 1/4" high
     var fx = x + pw, fh = 1.25 * k, ft = 0.433 * k;
     o += '<path d="M' + fx + ' ' + top + ' h' + ft + ' v' + (fh * 0.55) + ' q0 ' + (fh * 0.25) + ' ' + (-ft * 0.45) + ' ' + (fh * 0.45) + ' h' + (-ft * 0.55) + ' Z" fill="#fff" stroke="#17171A" stroke-width="1.6"/>';
-    o += '<text x="' + (fx + ft + 8) + '" y="' + (top + 12) + '" class="gl-s">Door stop face</text><text x="' + (fx + ft + 8) + '" y="' + (top + 26) + '" class="gl-s">11 mm x 1 1/4", narrow part down</text>';
+    o += '<text x="' + (fx + ft + 8) + '" y="' + (top + 12) + '" class="gl-s">Door stop face</text><text x="' + (fx + ft + 8) + '" y="' + (top + 26) + '" class="gl-s">11 mm x 1 1/4"</text><text x="' + (fx + ft + 8) + '" y="' + (top + 40) + '" class="gl-s">narrow part down</text>';
     var ty = top + 0.75 * k;
     o += '<rect x="' + (x + 8) + '" y="' + ty + '" width="' + (pw - 16) + '" height="' + (0.6 * k) + '" fill="#17171A"/>';
     o += '<text x="' + (x - 8) + '" y="' + (ty + 10) + '" text-anchor="end" class="gl-q">Track under the pine (guess)</text>';
     var dy = ty + 0.6 * k + 3, dx = x + pw / 2 - 11;
-    o += '<rect x="' + dx + '" y="' + dy + '" width="22" height="' + (420 - dy) + '" class="gl-f"/>';
-    o += '<text x="' + (dx - 8) + '" y="250" text-anchor="end" class="gl-t">BIFOLD</text>';
-    o += '<line x1="20" y1="420" x2="340" y2="420" stroke="#17171A" stroke-width="2"/><text x="28" y="436" class="gl-s">Floor</text>';
-    o += '<text x="28" y="456" class="gl-s">Inside the closet</text><text x="332" y="456" text-anchor="end" class="gl-s">Room</text>';
-    o += '<text x="28" y="474" class="gl-s">Not to scale below the track.</text>';
-    return '<svg viewBox="0 0 ' + W + ' 484" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
+    o += '<rect x="' + dx + '" y="' + dy + '" width="22" height="' + (300 - dy) + '" class="gl-f"/>';
+    o += '<text x="' + (dx - 8) + '" y="200" text-anchor="end" class="gl-t">BIFOLD</text>';
+    o += '<line x1="20" y1="300" x2="340" y2="300" stroke="#17171A" stroke-width="2"/><text x="28" y="316" class="gl-s">Floor</text>';
+    o += '<text x="28" y="336" class="gl-s">Inside the closet</text><text x="332" y="336" text-anchor="end" class="gl-s">Room</text>';
+    o += '<text x="28" y="354" class="gl-s">Not to scale below the track.</text>';
+    return '<svg viewBox="0 0 ' + W + ' 364" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
 
   function draw(l){
