@@ -58,6 +58,26 @@ Deno.serve(async (req) => {
     if (!auth) return json({ error: "Sign in first" }, 401);
 
     const body = await req.json().catch(() => ({}));
+    // Andrew 23 Dec: "look up to see if there is a bar code for the Dempsey
+    // Rosewood". A search by words or item number, for the office only: the
+    // install Action with the service key, or a signed in admin. Nothing is
+    // saved; the answer is just shown.
+    if (typeof body?.search === "string" && body.search.trim()) {
+      const isServer = auth === `Bearer ${service}`;
+      if (!isServer) {
+        const me = await call("who", `${url}/rest/v1/profiles?select=role&id=eq.${encodeURIComponent(JSON.parse(atob(auth.split(".")[1] || "e30=")).sub || "")}`,
+          { headers: { apikey: anon, Authorization: auth } });
+        const role = me.ok ? (await me.json())[0]?.role : null;
+        if (role !== "admin") return json({ error: "Admins only" }, 403);
+      }
+      if (!key) return json({ error: "The barcodelookup.com key is not set up yet." });
+      const q = body.search.trim().slice(0, 120), by = body.by === "mpn" ? "mpn" : "search";
+      const r = await call("barcodelookup search", `https://api.barcodelookup.com/v3/products?${by}=${encodeURIComponent(q)}&formatted=y&key=${encodeURIComponent(key)}`, {});
+      if (!r.ok) return json({ search: q, status: r.status, products: [] });
+      const j = await r.json().catch(() => ({}));
+      return json({ search: q, by, products: (j?.products ?? []).slice(0, 20).map((p: any) => ({
+        barcode: p.barcode_number, title: p.title, mpn: p.mpn || p.model, color: p.color, size: p.size, brand: p.brand })) });
+    }
     const code = String(body?.code ?? "").replace(/\D/g, "");
     if (![8, 12, 13, 14].includes(code.length)) return json({ found: false, reason: "Not a product bar code (needs 8, 12, 13 or 14 digits)" });
 
