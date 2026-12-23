@@ -66,6 +66,7 @@ param(
   [switch] $Once,
   [switch] $NoWrite,
   [string] $ShowPo = "",         # dry run: also print the order with this P.O.
+  [switch] $ShowGdl,             # dry run: print every open sent GDL order in full (JSON)
   [switch] $Gdl                  # also send the Concept SGA (GDL) list; only once supplier-gdl.sql and the new supplier-sync function are in
 )
 $ErrorActionPreference = "Stop"
@@ -243,6 +244,8 @@ function Read-Orders {
 #   cut, prime, paint, pack: the order's door dates, for the Need By date
 # A GDL line: product type 2 (GDL Wood) or 3 (GDL Aluminum), or a line with
 # no product type whose panel style is a GDL style.
+# a colour / insert name from def_DoorColours; "N/A" and blanks read as nothing
+function Col($names, $id) { if (Blank $id) { return "" }; $n = [string]$names[[int]$id]; if ($n -match '^\s*N/?A\s*$') { return "" }; return $n }
 function Read-Gdl {
   $cn = Open-Db $Database
   try {
@@ -252,6 +255,7 @@ function Read-Gdl {
     $orderedRank  = ($psRank.Keys | Where-Object { $ps[$_] -eq "Ordered" -and $psRank[$_] } | ForEach-Object { $psRank[$_] } | Measure-Object -Minimum).Minimum
     $os  = Names $cn "select OrderStatusID, OrderStatusName from def_OrderStatus" "OrderStatusID" "OrderStatusName"
     $types = Names $cn "select DoorTypeID, DoorType from def_DoorTypes" "DoorTypeID" "DoorType"
+    $colour = Names $cn "select DoorColourID, DoorColourName from def_DoorColours" "DoorColourID" "DoorColourName"
     $gdlStyle = @{}; $styleName = @{}
     foreach ($r in (Rows $cn "select DoorStyleID, DoorProductTypeID, DoorStyleMktgName from def_DoorStyles")) {
       $styleName[[int]$r["DoorStyleID"]] = Str $r["DoorStyleMktgName"]
@@ -281,7 +285,10 @@ function Read-Gdl {
                                 inner join Orders as o on o.OrderID = d.OrderID where o.SalesDate >= $since")) {
       $l = Int0 $r["L"]; if (-not $panels.ContainsKey($l)) { $panels[$l] = New-Object System.Collections.ArrayList }; [void]$panels[$l].Add((Int0 $r["S"])) }
     $dl = Rows $cn "select d.DoorOrderID, d.OrderID, d.DoorOpeningNumber, d.DoorTypeID, d.DoorOpeningWidth, d.DoorOpeningHeight, d.DoorQuantity,
-                           d.DoorProductionStatusID, d.DoorProductTypeID, d.DoorStyleModelList
+                           d.DoorProductionStatusID, d.DoorProductTypeID, d.DoorStyleModelList,
+                           d.DoorLocation, d.DoorOrderWidth, d.DoorOrderHeight, d.DoorPanelCutHeight, d.DoorFrameColourID, d.DoorInsertTypeID,
+                           d.DoorInsertColourID, d.DoorNote, d.DoorBumpStops, d.DoorBumpStopLength_L, d.DoorBumpStopLength_R, d.DoorValanceLength,
+                           d.DoorTrackNumber, d.DoorTrackLength, d.DoorRollerSetNumber, d.DoorFloorGuideNumber, d.DoorFingerPullNumber
                       from DoorOrders as d inner join Orders as o on o.OrderID = d.OrderID
                      where o.SalesDate >= $since order by d.OrderID, d.DoorOpeningNumber"
   } finally { $cn.Close() }
@@ -313,7 +320,14 @@ function Read-Gdl {
       [void]$lines.Add([ordered]@{
         opening = Str $l["DoorOpeningNumber"]; type = $types[(Int0 $l["DoorTypeID"])]; style = $style
         w = Num $l["DoorOpeningWidth"]; h = Num $l["DoorOpeningHeight"]; thick = ""; core = ""
-        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]); rec = [bool]$rec })
+        qty = $qty; status = $ps[$pid2]; pt = (Int0 $l["DoorProductTypeID"]); rec = [bool]$rec
+        # what SGA makes (Andrew 22 Dec: "add more detail to the GDL door order page"); blanks left empty
+        location = Str $l["DoorLocation"]; panels = [int]@($panels[(Int0 $l["DoorOrderID"])]).Count
+        ow = Num $l["DoorOrderWidth"]; oh = Num $l["DoorOrderHeight"]; cut_h = Num $l["DoorPanelCutHeight"]
+        frame = Col $colour $l["DoorFrameColourID"]; insert = Col $colour $l["DoorInsertTypeID"]; insert_colour = Col $colour $l["DoorInsertColourID"]
+        note = Str $l["DoorNote"]; bump = [bool](Yes $l["DoorBumpStops"]); bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
+        valance = Num $l["DoorValanceLength"]; track = Num $l["DoorTrackNumber"]; track_len = Num $l["DoorTrackLength"]
+        rollers = Num $l["DoorRollerSetNumber"]; guides = Num $l["DoorFloorGuideNumber"]; pulls = Num $l["DoorFingerPullNumber"] })
     }
     $sent = [bool]((Yes $o["SupplierOrderSGA"]) -or $x["3:12c"] -eq 1 -or $anyOrd)
     $orderedOn = $null; $t = $x["3:12t"]
@@ -486,6 +500,7 @@ while ($true) {
           $gsum = "{0} GDL orders, {1} sent to SGA, {2} received" -f $gOrders.Count, @($gOrders | Where-Object { $_.sent }).Count, @($gOrders | Where-Object { $_.received }).Count
           if ($dry) {
             Say "Would send $gsum" "Cyan"
+            if ($ShowGdl) { Say ("GDLJSON " + (@($gOrders | Where-Object { $_.sent -and -not $_.received }) | ConvertTo-Json -Depth 6 -Compress)) }
             $gOrders | Where-Object { $_.sent -and -not $_.received } | ForEach-Object { Say ("  GDL " + ($_ | ConvertTo-Json -Compress -Depth 5)) }
           } elseif ($ghash -ne $lastGdlHash) {
             $r = Api @{ action = "load"; kind = "gdl"; orders = @($gOrders) }
