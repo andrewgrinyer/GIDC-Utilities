@@ -7,7 +7,7 @@
 #  Date), so GDL only and closet only orders never showed. This sends every
 #  RETAIL order sold in the last $MonthsBack months, open or finished, with
 #  what it holds (Doors, GDL, Closets, Garage), to the order-list-sync edge
-#  function (sql/order-list.sql).
+#  function (sql/order-page.sql (6b)).
 #
 #  DEALER ORDERS (probe 23 Dec, powershell/gidc-order-board-probe.ps1):
 #  Estimates.SaleTypeID 4 "Deal Doors" is the dealer sale type (Andrew

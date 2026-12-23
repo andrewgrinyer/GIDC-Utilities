@@ -1,4 +1,4 @@
--- TEST ONLY. Checks for sql/order-list.sql (run by order-list.sh).
+-- TEST ONLY. Checks for sql/order-page.sql (6b) (run by order-list.sh).
 \set ON_ERROR_STOP 1
 insert into auth.users(id, email) values ('00000000-0000-0000-0000-00000000000a', 'shop@x'), ('00000000-0000-0000-0000-00000000000b', 'inst@x');
 update public.profiles set role = 'manufacturing' where email = 'shop@x';

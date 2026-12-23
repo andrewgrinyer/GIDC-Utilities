@@ -5,7 +5,7 @@
 // powershell/gidc-order-list-sync.ps1 reads Access (read only) and sends every
 // retail order of the last 24 months here; dealer orders as their id only.
 // Only the server calls this, with the x-gidc-key header (KPI_IMPORT_KEY,
-// like the other syncs). Needs sql/order-list.sql.
+// like the other syncs). Needs sql/order-page.sql (6b).
 //
 //     { "action": "heartbeat" }
 //     { "action": "load", "orders": [ ... ] }    every order, all or nothing

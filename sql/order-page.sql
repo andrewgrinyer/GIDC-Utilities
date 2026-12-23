@@ -517,26 +517,158 @@ do $$ begin
 end $$;
 
 -- ---------- 6. the list -----------------------------------------------
+-- ---------- 6b. every retail order (Andrew 23 Dec) -------------------
+-- "the order board needs to have all orders, doors, gdl's and
+-- closets...just not show the dealer orders". The list read only
+-- cut_orders, so GDL only and closet only orders never showed. order_list
+-- is filled by the read only server program
+-- powershell/gidc-order-list-sync.ps1 through the order-list-sync edge
+-- function: every retail order sold in the last 24 months, open or
+-- finished. A dealer order (Access sale type 4 Deal Doors, or a dealer tag
+-- on the last name) arrives as its order id only and is never listed.
+-- Hiding dealer orders is for this list only.
+create table if not exists public.order_list (
+  order_id   integer primary key,       -- Access Orders.OrderID
+  dealer     boolean not null default false,
+  order_no   text,
+  client     text,
+  address    text,
+  status     text,
+  status_id  integer,
+  sold       date,
+  install    date,
+  completed  date,
+  sale_type  integer,
+  kinds      text[] not null default '{}',
+  doors      integer not null default 0,
+  gdl_doors  integer not null default 0
+);
+create table if not exists public.order_list_state (
+  id         integer primary key default 1 check (id = 1),
+  loaded_at  timestamptz,
+  orders     integer not null default 0,
+  last_seen  timestamptz
+);
+insert into public.order_list_state (id) values (1) on conflict (id) do nothing;
+-- no policies: read only through the functions below
+alter table public.order_list enable row level security;
+alter table public.order_list_state enable row level security;
+
+-- server only (the edge function calls it with the service key). p_orders null = heartbeat.
+create or replace function public.order_list_load(p_orders jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare n int := 0;
+begin
+  update order_list_state set last_seen = now() where id = 1;
+  if p_orders is null then return jsonb_build_object('ok', true); end if;
+  if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
+  if jsonb_array_length(p_orders) = 0 then raise exception 'an empty list is refused, the old one is kept'; end if;
+  delete from order_list where true;
+  insert into order_list (order_id, dealer, order_no, client, address, status, status_id, sold, install, completed, sale_type, kinds, doors, gdl_doors)
+  select (o->>'order_id')::int, coalesce((o->>'dealer')::boolean, false),
+         case when coalesce((o->>'dealer')::boolean, false) then null else o->>'order_no' end,
+         case when coalesce((o->>'dealer')::boolean, false) then null else o->>'client' end,
+         case when coalesce((o->>'dealer')::boolean, false) then null else o->>'address' end,
+         o->>'status', nullif(o->>'status_id', '')::int,
+         nullif(o->>'sold', '')::date, nullif(o->>'install', '')::date, nullif(o->>'completed', '')::date,
+         nullif(o->>'sale_type', '')::int,
+         coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(o->'kinds') = 'array' then o->'kinds' else '[]'::jsonb end)), '{}'),
+         coalesce(nullif(o->>'doors', '')::int, 0), coalesce(nullif(o->>'gdl_doors', '')::int, 0)
+    from jsonb_array_elements(p_orders) o
+   where (o->>'order_id') is not null
+  on conflict (order_id) do nothing;
+  get diagnostics n = row_count;
+  update order_list_state set loaded_at = now(), orders = n where id = 1;
+  return jsonb_build_object('loaded', n);
+end $$;
+revoke all on function public.order_list_load(jsonb) from public, anon, authenticated;
+
+-- one helper for "is this a dealer order", so every page asks the same way.
+-- Access first (sale type 4 or a dealer tag, from the server program); before
+-- the first load, the old name pattern on the Cutting row.
+create or replace function public.order_is_dealer(p_order integer)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select l.dealer from public.order_list l where l.order_id = p_order),
+                  (select coalesce(c.client, '') ~ '^[A-Z]{3} .*, *[0-9]+' from public.cut_orders c where c.access_order_id = p_order),
+                  false);
+$$;
+revoke all on function public.order_is_dealer(integer) from public, anon;
+grant execute on function public.order_is_dealer(integer) to authenticated;
+
+-- the list. With no search: every OPEN retail order, plus orders cut in the
+-- last 3 weeks or later (as before). With a search: any retail order sold
+-- in the last 24 months, finished ones too.
 create or replace function public.order_detail_list(p_q text default null, p_from date default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare words text[]; res jsonb;
 begin
   if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
   words := array_remove(regexp_split_to_array(lower(coalesce(p_q, '')), '\s+'), '');
-  select coalesce(jsonb_agg(x order by (x->>'cut') desc nulls last), '[]'::jsonb) into res from (
-    select jsonb_build_object('order_id', c.access_order_id, 'order_no', c.order_no, 'client', c.client, 'status', c.order_status,
-             'cut', c.cut_date, 'address', c.info->>'address', 'openings', jsonb_array_length(c.lines),
-             'dealer', coalesce(c.client, '') ~ '^[A-Z]{3} .*, *[0-9]+',
-             'picked', (select coalesce(sum(m.qty_picked), 0) from public.hw_pick_marks m where m.order_id = c.access_order_id),
-             'short', (select count(*) from public.hw_pick_marks m where m.order_id = c.access_order_id and m.short)) as x
-      from public.cut_orders c
-     where (cardinality(words) = 0 and c.cut_date >= coalesce(p_from, current_date - 21))
-        or (cardinality(words) > 0 and not exists (
-              select 1 from unnest(words) w
-               where position(w in lower(coalesce(c.order_no, '') || ' ' || coalesce(c.client, '') || ' ' || coalesce(c.info->>'address', '') || ' ' || coalesce(c.order_status, ''))) = 0))
-     limit 400) s;
+  with a as (
+    select coalesce(l.order_id, c.access_order_id) as order_id,
+           coalesce(l.order_no, c.order_no) as order_no, coalesce(l.client, c.client) as client,
+           coalesce(nullif(l.address, ''), c.info->>'address') as address, coalesce(l.status, c.order_status) as status,
+           c.cut_date as cut, l.sold, l.install,
+           case when c.access_order_id is null then null else jsonb_array_length(c.lines) end as openings,
+           coalesce(l.kinds, case when c.access_order_id is null then '{}'::text[]
+                                  when exists (select 1 from jsonb_array_elements(c.lines) x where not coalesce((x->>'gdl')::boolean, false))
+                                   and exists (select 1 from jsonb_array_elements(c.lines) x where coalesce((x->>'gdl')::boolean, false)) then array['doors','gdl']
+                                  when exists (select 1 from jsonb_array_elements(c.lines) x where coalesce((x->>'gdl')::boolean, false)) then array['gdl']
+                                  else array['doors'] end) as kinds,
+           coalesce(l.doors, 0) as doors, coalesce(l.gdl_doors, 0) as gdl_doors,
+           c.access_order_id is not null as has_lines,
+           coalesce(l.status, c.order_status, '') !~* 'complet|cancel|invoic' as open,
+           coalesce(l.dealer, coalesce(c.client, '') ~ '^[A-Z]{3} .*, *[0-9]+') as dealer
+      from public.order_list l
+      full join public.cut_orders c on c.access_order_id = l.order_id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('order_id', a.order_id, 'order_no', a.order_no, 'client', a.client, 'status', a.status,
+             'cut', a.cut, 'sold', a.sold, 'install', a.install, 'address', a.address, 'openings', a.openings,
+             'kinds', to_jsonb(a.kinds), 'doors', a.doors, 'gdl_doors', a.gdl_doors, 'has_lines', a.has_lines, 'open', a.open,
+             'picked', (select coalesce(sum(m.qty_picked), 0) from public.hw_pick_marks m where m.order_id = a.order_id),
+             'short', (select count(*) from public.hw_pick_marks m where m.order_id = a.order_id and m.short))
+           order by coalesce(a.cut, a.install, a.sold) desc nulls last, a.order_id desc), '[]'::jsonb)
+    into res
+    from (select * from a
+           where not a.dealer
+             and ((cardinality(words) = 0 and (a.open or a.cut >= coalesce(p_from, current_date - 21)))
+               or (cardinality(words) > 0 and not exists (
+                     select 1 from unnest(words) w
+                      where position(w in lower(coalesce(a.order_no, '') || ' ' || coalesce(a.client, '') || ' ' || coalesce(a.address, '') || ' ' ||
+                                     coalesce(a.status, '') || ' ' || array_to_string(a.kinds, ' '))) = 0)))
+           order by coalesce(a.cut, a.install, a.sold) desc nulls last limit 600) a;
   return res;
 end $$;
+revoke all on function public.order_detail_list(text, date) from public, anon;
+grant execute on function public.order_detail_list(text, date) to authenticated;
+
+-- the order page for an order that is not on the Cutting schedule (a GDL
+-- only or closet only order, or doors with no Schedule Cut Date yet): the
+-- header from order_list, no door lines. Orders on the schedule are as before.
+create or replace function public.order_detail_lite(p_order integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare l record; j jsonb; inst date;
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  select * into l from public.order_list where order_id = p_order and not dealer;
+  if not found then return null; end if;
+  begin
+    select jsonb_build_object('email', data->>'email', 'phone', data->>'phone', 'sales_rep', coalesce(data->>'salesRep', owner_name),
+             'condo', coalesce(data->>'condo', '') = 'true', 'note', data->>'note', 'closets', case when data->>'closetCount' ~ '^[0-9]+$' then (data->>'closetCount')::int else 0 end,
+             'doc_type', data->>'docType', 'job_id', id)
+      into j from public.jobs where access_order_no = l.order_no order by updated desc nulls last limit 1;
+  exception when undefined_table or undefined_column or invalid_text_representation then j := null; end;
+  return jsonb_build_object(
+    'header', jsonb_build_object('order_id', l.order_id, 'order_no', l.order_no, 'client', l.client, 'address', l.address,
+       'phone', j->>'phone', 'email', j->>'email', 'status', l.status, 'sold', l.sold, 'cut', null, 'install', l.install,
+       'dealer', false, 'kinds', to_jsonb(l.kinds), 'doors_sold', l.doors, 'gdl_doors', l.gdl_doors, 'lite', true,
+       'pulled_at', (select loaded_at from public.order_list_state where id = 1),
+       'supply', jsonb_strip_nulls(jsonb_build_object('doors', public.order_supply_eta(l.order_no, 'doors'),
+          'gdl', public.order_supply_eta(l.order_no, 'gdl'), 'handles', public.order_supply_eta(l.order_no, 'handles')))),
+    'job', j, 'portal', null, 'doors', '[]'::jsonb, 'picks', '[]'::jsonb, 'pick_notes', '[]'::jsonb, 'trims', '[]'::jsonb);
+end $$;
+revoke all on function public.order_detail_lite(integer) from public, anon;
+grant execute on function public.order_detail_lite(integer) to authenticated;
 
 -- ---------- 7. codes --------------------------------------------------
 create or replace function public.hw_code_match(p_code text)
@@ -758,6 +890,84 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke all on function public.hw_codes_to_sort() from public, anon;
 grant execute on function public.hw_codes_to_sort() to authenticated;
+
+-- ---------- 7c. box labels read from a photo (Andrew 23 Dec) ---------
+-- Andrew chose "Reader on the device" and asked "maybe it can read a group
+-- of labels together as well?". The page reads the printed labels in a
+-- photo (tesseract, on the phone) and sends one entry per label it found:
+-- {mpn, text}. Each label goes through the same rules as a scanned box
+-- (hw_product, hw_match): nothing is guessed, and a label it can't make
+-- sense of comes back unread. One photo is one batch: p_photo is the
+-- photo's own fingerprint (SHA-256 from the page), the same photo is never
+-- counted twice, and a later photo on the same order is counted only when
+-- the picker says these are different boxes (p_again).
+create or replace function public.hw_pick_labels(p_order integer, p_labels jsonb, p_photo text, p_again boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text := public.hw_me(); pcode text; lab jsonb; a jsonb; b jsonb; prod jsonb; mt jsonb; res jsonb;
+        out jsonb := '[]'::jsonb; txt text; mpn text; k text; bad boolean;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  if coalesce(p_photo, '') !~ '^[0-9a-f]{16,64}$' then raise exception 'photo fingerprint missing'; end if;
+  if jsonb_typeof(p_labels) <> 'array' then raise exception 'labels must be a list'; end if;
+  pcode := 'L:' || left(p_photo, 40);
+  if exists (select 1 from public.hw_pick_scans where order_id = p_order and code = pcode and qty > 0) then
+    return jsonb_build_object('ok', false, 'ask', 'same_photo', 'message', 'This Photo Was Already Counted On This Order. Nothing Was Added.');
+  end if;
+  if not p_again and exists (select 1 from public.hw_pick_scans where order_id = p_order and code like 'L:%' and qty > 0) then
+    return jsonb_build_object('ok', false, 'ask', 'earlier_photo', 'message', 'A Label Photo Was Already Counted On This Order. Are These Different Boxes?');
+  end if;
+  for lab in select x from jsonb_array_elements(p_labels) x limit 60 loop
+    mpn := nullif(btrim(lab->>'mpn'), ''); txt := left(coalesce(lab->>'text', ''), 300);
+    a := case when mpn is not null then public.hw_product(mpn, null, null) end;
+    -- a Schlage label names the style but never says "lever": a style name makes it a handle
+    b := case when txt <> '' then public.hw_product(null, txt ||
+           case when txt ~* '\m(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook)\M' then ' lever' else '' end, null) end;
+    bad := false;
+    if a->>'kind' is not null and b->>'kind' is not null then
+      foreach k in array array['kind','style','finish','trim'] loop
+        if a->>k is not null and b->>k is not null and lower(a->>k) <> lower(b->>k) then bad := true; end if;
+      end loop;
+      if a->'funcs' is not null and b->'funcs' is not null and a->'funcs' <> b->'funcs' then bad := true; end if;
+    end if;
+    prod := coalesce(b, '{}'::jsonb) || coalesce(a, '{}'::jsonb);
+    prod := prod || jsonb_build_object('name', btrim(coalesce(mpn || ' ', '') || txt));
+    if bad then
+      mt := jsonb_build_object('result', 'unread', 'why', 'The Item Number And The Words On This Label Disagree. Scan Or Tick It By Hand.');
+    elsif prod->>'kind' is null then
+      mt := jsonb_build_object('result', 'unread', 'why', 'Could Not Read This Label. Scan Or Tick It By Hand.');
+    else
+      mt := public.hw_match(p_order, prod);
+      if mt->>'result' = 'cant_tell' then mt := mt || jsonb_build_object('result', 'unread'); end if;
+    end if;
+    if mt->>'result' = 'ok' then
+      res := public.hw_tick(p_order, mt->'row', (prod->>'pack')::int, pcode, 'Label Photo', 'label', prod->>'name');
+      out := out || jsonb_build_object('result', 'ok', 'item', res->>'item', 'colour', res->>'colour', 'line_key', res->>'line_key',
+               'added', res->'added', 'picked', res->'picked', 'qty', res->'qty', 'read', prod->>'name', 'box', lab->'box');
+    else
+      insert into public.hw_pick_scans (order_id, line_key, code, how, result, by_name, note)
+      values (p_order, mt->>'line_key', pcode, 'Label Photo', 'label_' || (mt->>'result'), who, prod->>'name');
+      out := out || jsonb_build_object('result', mt->>'result', 'why', mt->>'why', 'read', prod->>'name', 'box', lab->'box');
+    end if;
+  end loop;
+  return jsonb_build_object('ok', true, 'photo', pcode, 'labels', out,
+    'counted', (select count(*) from jsonb_array_elements(out) x where x->>'result' = 'ok'));
+end $$;
+revoke all on function public.hw_pick_labels(integer, jsonb, text, boolean) from public, anon;
+grant execute on function public.hw_pick_labels(integer, jsonb, text, boolean) to authenticated;
+
+-- one tap takes back everything one photo ticked
+create or replace function public.hw_pick_photo_undo(p_order integer, p_photo text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare s record; n int := 0;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  for s in select id from public.hw_pick_scans where order_id = p_order and code = p_photo and code like 'L:%' and qty > 0 loop
+    perform public.hw_pick_undo(p_order, s.id); n := n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'undone', n);
+end $$;
+revoke all on function public.hw_pick_photo_undo(integer, text) from public, anon;
+grant execute on function public.hw_pick_photo_undo(integer, text) to authenticated;
 
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')

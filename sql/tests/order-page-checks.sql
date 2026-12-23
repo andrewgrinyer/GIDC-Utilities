@@ -159,3 +159,33 @@ select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000781')->>'resul
 select pg_temp.ok((public.hw_pick_undo(9219, (select (x->>'scan_id')::bigint from a1))->>'ok')::boolean, 'undo');
 select pg_temp.ok((select count(*) from jsonb_array_elements(public.order_pick_lines(9219)) x where x->>'hname' = 'Dempsey' and (x->>'picked')::int = 1) = 1, 'undo took one back');
 select pg_temp.ok((select count(*) from public.hw_codes) = (select count(*) from public.hw_codes where source <> 'barcodelookup' or true) and not exists (select 1 from public.hw_codes where code = 'G:00043156661695'), 'old barcode not saved as anything');
+
+-- box labels read from a photo (Andrew 23 Dec): 2 Dempsey passage + 1 privacy on the order
+reset role;
+insert into public.cut_orders (access_order_id, order_no, client, cut_date, order_status, folder_found, lines, info) values
+(9220, '5220', 'Test, Labels', current_date, 'In Production', true,
+ '[{"id":21,"qty":1,"type":"Single Swing","type_id":1,"opening":"1","handle_type":"Passage","sheet":{"handle":"Dempsey","handle_style":"Schlage Custom","handle_finish":"Matte Black","trim_style":"Rosewood"}},
+   {"id":22,"qty":1,"type":"Single Swing","type_id":1,"opening":"2","handle_type":"Passage","sheet":{"handle":"Dempsey","handle_style":"Schlage Custom","handle_finish":"Matte Black","trim_style":"Rosewood"}},
+   {"id":23,"qty":1,"type":"Single Swing","type_id":1,"opening":"3","handle_type":"Privacy","sheet":{"handle":"Dempsey","handle_style":"Schlage Custom","handle_finish":"Matte Black","trim_style":"Rosewood"}}]', '{}');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+create temp table lb as select public.hw_pick_labels(9220, '[
+  {"mpn":"FC21 DMP622RWD","text":"Dempsey Rosewood Combined Passage, Privacy Decorative Trim MATTE BLACK"},
+  {"mpn":null,"text":"Combined Passage, Privacy Dempsey Rosewood Decorative Trim MATTE BLACK"},
+  {"mpn":null,"text":"Decorative Trim"},
+  {"mpn":"FC21 LAT716COL","text":"Dempsey Rosewood Combined Passage, Privacy MATTE BLACK"},
+  {"mpn":"FC21 DMP716RWD","text":""}
+]'::jsonb, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') x;
+select pg_temp.ok((select (x->>'counted')::int from lb) = 2, 'two labels counted');
+select pg_temp.ok((select x->'labels'->1->>'result' from lb) = 'ok', 'words only label (no item number) counted');
+select pg_temp.ok((select x->'labels'->2->>'result' from lb) = 'unread', 'a label with no style or item shows unread');
+select pg_temp.ok((select x->'labels'->3->>'result' from lb) = 'unread' and (select x->'labels'->3->>'why' from lb) like '%Disagree%', 'item number and words disagree: unread, never guessed');
+select pg_temp.ok((select x->'labels'->4->>'result' from lb) = 'wrong_colour', 'Aged Bronze Dempsey label: wrong colour');
+select pg_temp.ok((select ask from (select public.hw_pick_labels(9220, '[]'::jsonb, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->>'ask' ask) q) = 'same_photo', 'same photo never counted twice');
+select pg_temp.ok((select public.hw_pick_labels(9220, '[]'::jsonb, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')->>'ask') = 'earlier_photo', 'a second photo asks first');
+create temp table lb2 as select public.hw_pick_labels(9220, '[{"mpn":"FC21 DMP622RWD","text":""},{"mpn":"FC21 DMP622RWD","text":""}]'::jsonb, 'cccccccccccccccccccccccccccccccc', true) x;
+select pg_temp.ok((select x->'labels'->0->>'result' from lb2) = 'ok' and (select x->'labels'->1->>'result' from lb2) = 'already', 'second photo: one more fits, the next is more than needed');
+select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(public.order_pick_lines(9220)) x where x->>'hname' = 'Dempsey') = 3, 'all three Dempsey picked');
+select pg_temp.ok((public.hw_pick_photo_undo(9220, (select x->>'photo' from lb))->>'undone')::int = 2, 'one tap undoes the whole first photo');
+select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(public.order_pick_lines(9220)) x where x->>'hname' = 'Dempsey') = 1, 'only the second photo''s box is left');
+select pg_temp.ok((select public.hw_pick_labels(9220, '[{"mpn":"FC21 DMP622RWD","text":""}]'::jsonb, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true)->>'counted') = '1', 'an undone photo can be read again');

@@ -22,6 +22,7 @@
 <script src="/guard.js"></script>
 <script src="/hwscan/scan-core.js"></script>
 <script src="/hwscan/zxing-library-0.21.3.min.js"></script>
+<script src="labels.js"></script>
 <script src="/cutting/drawings.js"></script>
 <script src="/cutting/pdfjs-3.11.174.min.js"></script>
 <script src="/orders/drawing.js"></script>
@@ -60,6 +61,8 @@ td{padding:6px 7px;border-top:1px solid #edf0f4;vertical-align:top}
 td.num{text-align:right;white-space:nowrap}
 tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;padding:5px 8px;text-transform:uppercase}
 .tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:800;margin:1px 2px 1px 0;white-space:nowrap}
+.lab .warnbox{background:#fff7e6;border:1px solid #f0c36d;border-radius:8px;padding:10px 12px;margin:6px 0;font-weight:700}
+.labres tr.ok td{background:#ecfdf3}.labres tr.warn td{background:#fff7e6}.labres tr.bad td{background:#fef2f2}.labthumb{margin-top:10px}
 .tag.k-doors{background:#e3ecf7;color:#1d4f86}.tag.k-gdl{background:#efe5f7;color:#5b2d82}.tag.k-closets{background:#e5f3e8;color:#23663a}.tag.k-garage{background:#f2ece2;color:#6b5022}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px}.chip{border:1px solid #c9ced6;background:#fff;border-radius:18px;padding:6px 14px;font:inherit;font-weight:700;cursor:pointer;color:#333}
 .chip.on{background:#1f2a37;color:#fff;border-color:#1f2a37}.chip b{margin-left:4px;opacity:.75}
@@ -186,7 +189,7 @@ $('q').addEventListener('input', function(){ S.q = this.value.trim(); clearTimeo
 
 /* Andrew 23 Dec: "the order board needs to have all orders, doors, gdl's
    and closets...just not show the dealer orders". Every retail order from
-   Access (sql/order-list.sql); dealer orders never come back from the
+   Access (sql/order-page.sql (6b)); dealer orders never come back from the
    database. A filter per kind. */
 var KINDS = {doors: 'Doors', gdl: 'GDL', closets: 'Closets', garage: 'Garage'};
 function kindTags(o){ return (o.kinds || []).map(function(k){ return '<span class="tag k-' + esc(k) + '">' + esc(KINDS[k] || k) + '</span>'; }).join(' '); }
@@ -379,11 +382,12 @@ function drawPick(){
   $('app').innerHTML =
   '<div class="card"><div class="hd"><div><div class="no">' + esc(h.order_no) + '</div><div class="note">Pick Hardware</div></div>' +
     '<div><div class="nm">' + esc(h.client) + '</div><div class="ad">' + (d.doors || []).length + ' openings · Cut ' + day(h.cut) + ' · ' + (h.install ? 'Install ' + day(h.install) : 'Install Not Booked Yet') + '</div></div>' +
-    '<div class="btns noprint"><a class="btn grey" href="#o=' + h.order_id + '">Back To Order</a><a class="btn grey" href="#">Back To Orders</a>' + (S.mayPick ? '<button class="grey" id="camBtn">' + (S.cam ? 'Stop Camera' : 'Use Camera') + '</button>' : '') +
+    '<div class="btns noprint"><a class="btn grey" href="#o=' + h.order_id + '">Back To Order</a><a class="btn grey" href="#">Back To Orders</a>' + (S.mayPick ? '<button class="grey" id="camBtn">' + (S.cam ? 'Stop Camera' : 'Use Camera') + '</button><button class="grey" id="labBtn">Read Labels</button>' +
+        '<input type="file" id="labFile" accept="image/*" capture="environment" hidden>' : '') +
       '<button class="grey" onclick="window.print()">Print Pick List</button></div></div></div>' +
   (S.mayPick ? '<div class="card scanbar noprint"><div id="scanbox">▍ Scan Box Listening</div>' + toast + '</div>' : '<div class="card scanbar">' + toast + '</div>') +
   '<div class="cam noprint" id="cam"' + (S.cam ? '' : ' hidden') + '><video id="video" playsinline muted autoplay></video><div class="aim"></div></div>' +
-  (S.teach ? teachCard() : '') +
+  (S.teach ? teachCard() : '') + labelCard() +
   '<div class="card prog"><span class="big">' + T.got + ' of ' + T.need + ' Picked</span><div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<span class="note">' + (T.wait ? T.wait + (T.wait === 1 ? ' line' : ' lines') + ' waiting on Andrew' : '') + (T.short ? ' · ' + T.short + ' short' : '') + '</span></div>' +
   (P.length ? '<div class="card" style="padding:0;overflow:hidden"><table class="pick">' + body + '</table></div>' : '<div class="card muted">No hardware on this order.</div>') +
@@ -405,6 +409,9 @@ function wirePick(){
       S.shortFor = p; drawShort(); }; });
   var ub = $('undoBtn'); if(ub) ub.onclick = function(){ var id = S.toast && S.toast.undo; if(id) undoScan(id); };
   var cb = $('camBtn'); if(cb) cb.onclick = function(){ if(S.cam) stopCam(); else startCam(); draw(); };
+  var lb = $('labBtn'), lf = $('labFile');
+  if(lb && lf){ lb.onclick = function(){ lf.value = ''; lf.click(); }; lf.onchange = function(){ if(lf.files && lf.files[0]) readLabels(lf.files[0]); }; }
+  wireLabels();
   if(S.teach) wireTeach();
   if(S.cam && $('video') && S.cam.stream && $('video').srcObject !== S.cam.stream){ $('video').srcObject = S.cam.stream; var pl = $('video').play(); if(pl && pl.catch) pl.catch(function(){}); }
 }
@@ -468,6 +475,101 @@ function scanned(raw, how, again){
 function undoScan(id){
   rpc('hw_pick_undo', {p_order: S.order, p_scan: id}).then(function(){ say('warn', 'Undone. That box is not counted.'); return reloadPicks(); })
     .catch(function(e){ S.err = e.message; draw(); });
+}
+
+/* ---------- read box labels from a photo (Andrew 23 Dec) ----------
+   "Reader on the device" and "maybe it can read a group of labels together
+   as well?". The photo is read here on the phone (tesseract, files in
+   orders/ocr/, nothing is sent anywhere but the words). labels.js gathers
+   the words into one entry per label; hw_pick_labels decides what each one
+   is with the same rules as a scanned box, ticks what fits, and says what
+   it could not read. One tap undoes the whole photo. */
+var OCR = null;
+function ocrWorker(){
+  if(OCR) return OCR;
+  var base = location.origin + '/orders/ocr/';
+  OCR = Tesseract.createWorker('eng', 1, {workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: false, workerBlobURL: false,
+          logger: function(m){ if(S.lab && S.lab.busy && m.status === 'recognizing text'){ S.lab.pct = Math.round((m.progress || 0) * 100); var e = $('labPct'); if(e) e.textContent = S.lab.pct + '%'; } }})
+    .then(function(w){ return w.setParameters({tessedit_pageseg_mode: '11'}).then(function(){ return w; }); });
+  OCR.catch(function(){ OCR = null; });
+  return OCR;
+}
+function loadScript(src){ return new Promise(function(ok, no){ if(window.Tesseract) return ok();
+  var sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = function(){ no(new Error('The label reader could not load.')); }; document.head.appendChild(sc); }); }
+function sha(buf){ return crypto.subtle.digest('SHA-256', buf).then(function(h){ return Array.prototype.map.call(new Uint8Array(h), function(b){ return ('0' + b.toString(16)).slice(-2); }).join(''); }); }
+function photoCanvas(file){
+  return new Promise(function(ok, no){ var u = URL.createObjectURL(file), im = new Image();
+    im.onload = function(){ var W = 3200, k = Math.min(1, W / Math.max(im.naturalWidth, im.naturalHeight)) ;
+      var c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c); };
+    im.onerror = function(){ no(new Error('That photo could not be opened.')); }; im.src = u; });
+}
+function readLabels(file){
+  if(!S.mayPick || (S.lab && S.lab.busy)) return;
+  S.lab = {busy: true, pct: 0}; draw();
+  var hash, canvas;
+  file.arrayBuffer().then(function(b){ return sha(b); }).then(function(h){ hash = h; return photoCanvas(file); })
+    .then(function(c){ canvas = c; return loadScript('ocr/tesseract.min.js'); })
+    .then(function(){ return ocrWorker(); })
+    .then(function(w){ return w.recognize(canvas, {}, {blocks: true, text: false}); })
+    .then(function(r){
+      var lines = [];
+      (r.data.blocks || []).forEach(function(b){ (b.paragraphs || []).forEach(function(p){ (p.lines || []).forEach(function(l){ lines.push(l); }); }); });
+      var labs = GidcLabels.group(lines);
+      var th = document.createElement('canvas'), k = 720 / canvas.width; th.width = 720; th.height = Math.round(canvas.height * k);
+      th.getContext('2d').drawImage(canvas, 0, 0, th.width, th.height);
+      S.lab = {busy: false, hash: hash, labels: labs, thumb: th, k: k};
+      if(!labs.length){ S.lab.none = true; draw(); return; }
+      return sendLabels(false);
+    }).catch(function(e){ S.lab = {busy: false, error: e.message || String(e)}; draw(); });
+}
+function sendLabels(again){
+  var L = S.lab; L.busy = true; L.ask = null; draw();
+  return rpc('hw_pick_labels', {p_order: S.order, p_labels: L.labels.map(function(x){ return {mpn: x.mpn, text: x.text, box: x.box}; }), p_photo: L.hash, p_again: !!again})
+    .then(function(res){ L.busy = false;
+      if(res.ask){ L.ask = res.ask; L.askMsg = res.message; draw(); return; }
+      L.res = res; L.undone = false; beep(res.counted > 0); return reloadPicks();
+    }).catch(function(e){ L.busy = false; L.error = e.message; draw(); });
+}
+var LABEL_WORD = {ok: 'Counted', already: 'More Than Needed', not_on_order: 'Not On This Order', wrong_colour: 'Wrong Colour', unread: 'Could Not Read'};
+function labelCard(){
+  var L = S.lab; if(!L) return '';
+  var out = '<div class="card noprint lab"><h2>Label Photo' + (L.busy ? ' <span class="n">Reading the labels… <b id="labPct">' + (L.pct || 0) + '%</b> (a group photo can take 20 seconds)</span>' : '') + '</h2>';
+  if(L.error) out += '<div class="err">' + esc(L.error) + '</div>';
+  if(L.none) out += '<div class="warnbox">No labels found in that photo. Hold the phone closer, keep the labels square to the camera and in good light, then try again.</div>';
+  if(L.ask === 'same_photo') out += '<div class="warnbox">' + esc(L.askMsg) + '</div>';
+  if(L.ask === 'earlier_photo') out += '<div class="warnbox">' + esc(L.askMsg) + ' Boxes already counted in the last photo must not be in this one.</div>' +
+      '<div class="btns" style="justify-content:flex-start"><button class="red" id="labAgain">Yes, Different Boxes: Count Them</button><button class="grey" id="labCancel">Cancel</button></div>';
+  if(L.res){
+    var R = L.res.labels || [], groups = {};
+    R.forEach(function(x){ var key = x.result === 'ok' || x.result === 'already' ? x.result + '|' + (x.item || '') + '|' + (x.colour || '') : x.result + '|' + (x.read || '') + '|' + (x.why || '');
+      var g = (groups[key] = groups[key] || {x: x, n: 0}); g.n++; g.x = x; });
+    var G = Object.keys(groups).map(function(k){ return groups[k]; }).sort(function(a, b){ return (a.x.result === 'ok' ? 0 : 1) - (b.x.result === 'ok' ? 0 : 1); });
+    out += '<div class="note">' + R.length + (R.length === 1 ? ' label' : ' labels') + ' found, ' + L.res.counted + ' counted.' +
+      (R.length > 1 ? ' Check the count matches the boxes in the photo; a label it missed is not counted.' : '') + '</div>' +
+      '<table class="list labres">' + G.map(function(g){ var x = g.x, ok = x.result === 'ok';
+        return '<tr class="' + (ok ? 'ok' : x.result === 'unread' || x.result === 'already' ? 'warn' : 'bad') + '"><td class="num"><b>' + g.n + ' x</b></td><td><b>' +
+          esc(LABEL_WORD[x.result] || x.result) + '</b></td><td>' + (ok ? esc((x.item || '') + ' ' + (x.colour || '')) + ' · now ' + x.picked + ' of ' + x.qty :
+          esc(x.why || '')) + '<div class="note">Read: ' + esc(x.read || '') + '</div></td></tr>'; }).join('') + '</table>' +
+      (L.res.counted && !L.undone ? '<div class="btns" style="justify-content:flex-start;margin-top:8px"><button class="grey" id="labUndo">Undo This Photo</button></div>' : '') +
+      (L.undone ? '<div class="note">Undone. Nothing from this photo is counted.</div>' : '');
+  }
+  if(L.thumb) out += '<div class="labthumb" id="labThumb"></div>';
+  return out + '<div class="btns" style="justify-content:flex-start;margin-top:8px"><button class="grey" id="labClose">Close</button></div></div>';
+}
+function wireLabels(){
+  var L = S.lab; if(!L) return;
+  var t = $('labThumb');
+  if(t && L.thumb){ var c = document.createElement('canvas'); c.width = L.thumb.width; c.height = L.thumb.height; var g = c.getContext('2d'); g.drawImage(L.thumb, 0, 0);
+    var R = (L.res && L.res.labels) || [];
+    (L.labels || []).forEach(function(x, i){ var r = R[i], col = !r ? '#2563eb' : r.result === 'ok' ? '#16a34a' : r.result === 'unread' || r.result === 'already' ? '#d97706' : '#dc2626', b = x.box;
+      g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(b.x0 * L.k - 4, b.y0 * L.k - 4, (b.x1 - b.x0) * L.k + 8, (b.y1 - b.y0) * L.k + 8);
+      g.fillStyle = col; g.font = 'bold 16px sans-serif'; g.fillText(String(i + 1), b.x0 * L.k - 4, b.y0 * L.k - 8); });
+    c.style.maxWidth = '100%'; t.appendChild(c); }
+  var a = $('labAgain'); if(a) a.onclick = function(){ sendLabels(true); };
+  var n = $('labCancel'); if(n) n.onclick = function(){ S.lab = null; draw(); };
+  var u = $('labUndo'); if(u) u.onclick = function(){ rpc('hw_pick_photo_undo', {p_order: S.order, p_photo: L.res.photo}).then(function(){ L.undone = true; return reloadPicks(); }).catch(function(e){ L.error = e.message; draw(); }); };
+  var x = $('labClose'); if(x) x.onclick = function(){ S.lab = null; draw(); };
 }
 
 /* ---------- teach a new code ---------- */
