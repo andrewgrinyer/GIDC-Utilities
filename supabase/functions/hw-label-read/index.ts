@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth) return json({ error: "Sign in first" }, 401);
-  let id = 0;
+  let id = 0, claim: any = {};
   try {
     const body = await req.json().catch(() => ({}));
     const order = Number(body?.order) || null;
@@ -98,10 +98,17 @@ Deno.serve(async (req) => {
     const image = String(body?.image ?? "").replace(/^data:image\/jpeg;base64,/, "");
     if (!image || image.length > 6_500_000) return json({ ok: false, message: "That photo is too big or empty. Take it again." });
 
-    const start = await rpc(url, anon, auth, "hw_label_read_start", { p_order: order, p_photo: photo });
-    if (!start.ok) return json({ ok: false, message: start.message });
-    if (start.cached) return json({ ok: true, cached: true, labels: start.labels, cost_usd: 0 });
-    id = start.id;
+    // The install Action's test (service role token, checked by the gateway):
+    // reads a sample photo and reports, with no order and nothing logged.
+    try { const b64 = (auth.split(" ")[1] || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+          claim = JSON.parse(atob(b64 + "=".repeat((4 - b64.length % 4) % 4))); } catch { /* not a JWT */ }
+    const test = body?.test === true && claim?.role === "service_role";
+    if (!test) {
+      const start = await rpc(url, anon, auth, "hw_label_read_start", { p_order: order, p_photo: photo });
+      if (!start.ok) return json({ ok: false, message: start.message });
+      if (start.cached) return json({ ok: true, cached: true, labels: start.labels, cost_usd: 0 });
+      id = start.id;
+    }
     if (!key) throw new Error("The label reader is not set up yet (no Claude key).");
 
     const t0 = Date.now();
@@ -140,6 +147,7 @@ Deno.serve(async (req) => {
         box: { x0: Math.min(bx[0], bx[2]), y0: Math.min(bx[1], bx[3]), x1: Math.max(bx[0], bx[2]), y1: Math.max(bx[1], bx[3]) },
       };
     });
+    if (test) return json({ ok: true, test: true, labels, cost_usd: cost, ms, in_tokens: inTok, out_tokens: outTok, model: res.model });
     await rpc(url, anon, auth, "hw_label_read_done", { p_id: id, p_ok: true, p_labels: labels, p_model: res.model ?? MODEL,
       p_in: inTok, p_out: outTok, p_cost: cost, p_ms: ms });
     return json({ ok: true, cached: false, labels, cost_usd: cost, ms });
@@ -148,6 +156,7 @@ Deno.serve(async (req) => {
     console.log(`failed: ${msg}`);
     if (id) await rpc(url, anon, auth, "hw_label_read_done", { p_id: id, p_ok: false, p_labels: null, p_model: MODEL,
       p_in: null, p_out: null, p_cost: null, p_ms: null, p_error: msg }).catch(() => {});
+    if (claim?.role === "service_role") return json({ ok: false, error: msg });
     return json({ ok: false, message: msg.startsWith("The ") ? msg : "The label reader could not read that photo. Scan the boxes or try again." });
   }
 });
