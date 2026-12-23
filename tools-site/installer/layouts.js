@@ -358,13 +358,12 @@
     if(dummy) line('<tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet');
     if(ast) line('<tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door (P) · grey = astragal');
     if(side) line('Order: ' + code + ' = hinges ' + (side === 'L' ? 'left' : 'right') + (way ? ', swings ' + way + (way === 'in' ? ' (away from you)' : ' (toward you)') : ''));
-    if(dbl && side) out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-q">Active door on the ' + (side === 'L' ? 'left' : 'right') + ' from the code (my reading)</text>';
     out += '<text x="180" y="' + (ly + 16 * li + 10) + '" text-anchor="middle" class="gl-r">Opening ' + frac(l.open_w) + '" x ' + frac(l.open_h) + '"</text>';
     // Andrew 23 Dec (his steps, in his order). "Added:" = Claude's suggestion for him to keep or drop.
     var D = dbl ? 'doors' : 'door', mags = dummy || (ast && l.mag_catch);
     var steps = [];
     if(!side) steps.push('The hinge side is not on the order. Check with the office before hanging.');
-    if(pre) steps.push('Pre hung: Andrew has not given the pre hung steps yet. Check with the office.');
+    if(pre) return {svg: '<svg viewBox="0 0 ' + W + ' ' + (ly + 16 * li + 24) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps.concat(['Pre Hung Steps Are Not Ready, Check With The Office.']), added: []};
     steps.push('Added: Confirm the door number on the sticker and the hinge side against the order before taking the old ' + D + ' off.',
       'Remove the old ' + D + '. Score the old paint around the hinges first so it does not chip.',
       'Install the hinges on the new ' + D + ' at the truck, before carrying ' + (dbl ? 'them' : 'it') + ' in.',
@@ -379,7 +378,10 @@
     else steps.push('Install the handle and make sure it latches.', 'Added: Check the strike lines up with the latch.');
     if(mags) steps.push('Drill and install the mag catches. Do not fill or remove any old ball catch plates: move the magnets so they miss them.');
     steps.push('Added: Touch up any paint chips.', 'Added: Take the photos of both sides.', 'Added: Clean up and take the old ' + D + ' away.');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (ly + 16 * li + 24) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps, draft: true};
+    // review only: which steps are Claude's additions (the app shows them plain)
+    var added = [];
+    steps = steps.map(function(x, i){ if(/^Added: /.test(x)){ added.push(i); return x.slice(7); } return x; });
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (ly + 16 * li + 24) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps, added: added};
   }
 
   function draw(l){
