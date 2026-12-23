@@ -176,6 +176,7 @@
     out += '<text x="10" y="18" class="gl-t">FRONT VIEW · DOORS CLOSED</text>';
     out += '<rect x="' + x0 + '" y="40" width="' + (x1 - x0) + '" height="10" fill="#17171A"/>';
     out += '<text x="180" y="66" text-anchor="middle" class="gl-s">Top track ' + frac(ow) + '"' + (l.mini_valance ? ' · top mini valance over it' : '') + '</text>';
+    if(l.mini_valance) out += '<rect x="' + (x0 - 4) + '" y="30" width="' + (x1 - x0 + 8) + '" height="16" class="gl-f"/><text x="180" y="42" text-anchor="middle" class="gl-s">Top mini valance ' + frac(ow) + '" (full opening)</text>';
     for(var i = 0; i < n; i++){
       var x = x0 + i * each + (n === 4 && i >= 2 ? gap : 0);
       out += '<rect x="' + x + '" y="' + top + '" width="' + each + '" height="' + (bot - top) + '" class="gl-f"/>';
@@ -276,10 +277,36 @@
     return r;
   }
 
+  // Top mini valance on a bifold (Cutting rule, Andrew 20 Dec): pine 3/4" x
+  // 3 1/2", a 1/4" shorter than the opening, with an 11 mm x 1 1/4" MDF door
+  // stop as the face, narrow part down. Orange = how it goes up is a guess.
+  function miniSection(){
+    var k = 16, x = 170, top = 50, o = CSS + '<style>.gl-q{font:italic 700 11px Segoe UI,Arial,sans-serif;fill:#b06a00}.gl-w{fill:#f2e1bf;stroke:#8a6a2a}</style>';
+    o += '<text x="10" y="18" class="gl-t">SECTION · CUT THROUGH THE TOP FROM THE SIDE</text>';
+    o += '<rect x="20" y="28" width="320" height="22" fill="#e9e9ec"/><line x1="20" y1="' + top + '" x2="340" y2="' + top + '" stroke="#17171A" stroke-width="2"/><text x="28" y="43" class="gl-s">Header</text>';
+    var pw = 3.5 * k;
+    o += '<rect x="' + x + '" y="' + top + '" width="' + pw + '" height="' + (0.75 * k) + '" class="gl-w"/>';
+    o += '<text x="' + (x - 8) + '" y="' + (top + 10) + '" text-anchor="end" class="gl-s">Pine 3/4" x 3 1/2"</text>';
+    // door stop face: 11 mm (0.433") thick at the top, thinner at the bottom, 1 1/4" high
+    var fx = x + pw, fh = 1.25 * k, ft = 0.433 * k;
+    o += '<path d="M' + fx + ' ' + top + ' h' + ft + ' v' + (fh * 0.55) + ' q0 ' + (fh * 0.25) + ' ' + (-ft * 0.45) + ' ' + (fh * 0.45) + ' h' + (-ft * 0.55) + ' Z" fill="#fff" stroke="#17171A" stroke-width="1.6"/>';
+    o += '<text x="' + (fx + ft + 8) + '" y="' + (top + 12) + '" class="gl-s">Door stop face</text><text x="' + (fx + ft + 8) + '" y="' + (top + 26) + '" class="gl-s">11 mm x 1 1/4", narrow part down</text>';
+    var ty = top + 0.75 * k;
+    o += '<rect x="' + (x + 8) + '" y="' + ty + '" width="' + (pw - 16) + '" height="' + (0.6 * k) + '" fill="#17171A"/>';
+    o += '<text x="' + (x - 8) + '" y="' + (ty + 10) + '" text-anchor="end" class="gl-q">Track under the pine (guess)</text>';
+    var dy = ty + 0.6 * k + 3, dx = x + pw / 2 - 11;
+    o += '<rect x="' + dx + '" y="' + dy + '" width="22" height="' + (420 - dy) + '" class="gl-f"/>';
+    o += '<text x="' + (dx - 8) + '" y="250" text-anchor="end" class="gl-t">BIFOLD</text>';
+    o += '<line x1="20" y1="420" x2="340" y2="420" stroke="#17171A" stroke-width="2"/><text x="28" y="436" class="gl-s">Floor</text>';
+    o += '<text x="28" y="456" class="gl-s">Inside the closet</text><text x="332" y="456" text-anchor="end" class="gl-s">Room</text>';
+    o += '<text x="28" y="474" class="gl-s">Not to scale below the track.</text>';
+    return '<svg viewBox="0 0 ' + W + ' 484" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
+  }
+
   function draw(l){
     if(!l) return {svg: '', steps: []};
     if(l.type_id === 4) return l.build_down && hasVal(l) ? buildDown(bypass(l), l) : bypass(l);
-    if(l.type_id === 3 || l.type_id === 11) return bifold(l);
+    if(l.type_id === 3 || l.type_id === 11){ var r = bifold(l); if(l.mini_valance) r.svg += miniSection(); return r; }
     return {svg: '', steps: []};
   }
   var api = {draw: draw, frac: frac};
