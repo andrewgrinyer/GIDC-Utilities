@@ -320,8 +320,9 @@
     var rad = +sh.DoorHingeRadius || 0, corner = rad ? frac(rad) + '" radius' : 'square';
     var hn = hq ? (dbl ? Math.round(hq / 2) : hq) : 3, pre = !!l.jamb;
     // Andrew 23 Dec: handles are not always sold. None on the order = no handle
-    // marks or steps; Customer Supplied = say so, no handle steps.
-    var htype = String(l.handle_type || '').trim(), csH = /customer/i.test(htype), noH = !htype || /^none$/i.test(htype) || csH;
+    // marks or steps. Customer Supplied: we still install them, so marks and
+    // steps stay, with a "Customer Supplied Handles" label.
+    var htype = String(l.handle_type || '').trim(), csH = /customer/i.test(htype), noH = !htype || /^none$/i.test(htype);
     // swing code from the order (Quotation Utility / Final Measure / portal):
     // LI, LO, RI, RO = hinge side LOOKING INTO THE ROOM, then swings In or Out
     var code = String(l.swing_code || '').toUpperCase(), side = code[0] === 'L' ? 'L' : code[0] === 'R' ? 'R' : '', way = code[1] === 'I' ? 'in' : code[1] === 'O' ? 'out' : '';
@@ -358,9 +359,9 @@
     out += '<line x1="20" y1="' + bot + '" x2="340" y2="' + bot + '" stroke="#17171A" stroke-width="2"/>';
     var ly = bot + 22, li = 0, line = function(t){ out += '<text x="10" y="' + (ly + 16 * li++) + '" class="gl-s">' + t + '</text>'; };
     line('<tspan fill="#C80000">\u25a0</tspan> ' + hn + ' hinges' + (dbl ? ' per door' : '') + (hs ? ', ' + hs + ', ' + corner + ' corners' : ''));
-    if(csH) line('Customer Supplied Handles');
-    else if(noH) line('No handles on this order');
-    else line('<tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door (A) · \u25cb inactive handle on P' : 'Handle, ' + esc(l.handle_type || 'as ordered')));
+    if(noH) line('No handles on this order');
+    else line('<tspan fill="#17171A">\u25cf</tspan> ' + (dummy ? 'Dummy handles, both doors' : ast ? 'Handle on the active door (A) · \u25cb inactive handle on P' : csH ? 'Customer Supplied Handles' : 'Handle, ' + esc(l.handle_type || 'as ordered')));
+    if(csH && (dummy || ast)) line('Customer Supplied Handles');
     if(dummy) line('<tspan fill="#0a7a3a">\u25a0</tspan> 2 mag catches at the head, where the doors meet');
     if(ast) line('<tspan fill="#2563eb">\u25a0</tspan> Flush bolt at the top of the passive door (P) · grey = astragal');
     if(side) line('Order: ' + code + ' = hinges ' + (side === 'L' ? 'left' : 'right') + (way ? ', swings ' + way + (way === 'in' ? ' (away from you)' : ' (toward you)') : ''));
@@ -379,7 +380,6 @@
       'Recheck the reveal: straight across the top and the same gap width on both sides.');
     if(dbl) steps.push('Check both doors meet at the same height, the top reveals match and both side reveals match.');
     steps.push('Added: Check the ' + D + ' swing' + (dbl ? '' : 's') + ' freely and ' + (dbl ? 'do' : 'does') + ' not rub on the floor or carpet.');
-    if(csH) steps.push('Customer Supplied Handles.');
     if(dummy){ if(!noH) steps.push('Install the dummy handles level and square.'); }
     else if(ast){
       if(!noH) steps.push('Install the handle on the active door (A), level and square, and make sure it latches.', 'Install the inactive handle on the passive door (P), level and square with the active handle.');
