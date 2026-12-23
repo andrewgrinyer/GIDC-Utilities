@@ -7,7 +7,7 @@
 <title>Grinyer · Installer</title>
 <!-- gidc-guard
      who: admin, user and installer. can_use_installer() in the database.
-     Tools 3.113, Andrew 22 and 23 Dec 2026: the installer app. The day's
+     Tools 3.114, Andrew 22 and 23 Dec 2026: the installer app. The day's
      jobs come from the calendar of the truck the installer confirms on the
      morning checklist (Access Appointments, GMC 1, GMC 2, Ford, Muffin).
      Leave By with traffic, the drive and a Finish By time between jobs, the
@@ -22,7 +22,8 @@
 <script src="/guard.js"></script>
 <script src="../hwscan/scan-core.js"></script>
 <script src="../hwscan/zxing-library-0.21.3.min.js"></script>
-<script src="layouts.js?v=3.113"></script>
+<script src="layouts.js?v=3.114"></script>
+<script src="schedule1.js?v=3.114"></script>
 <style>
 :root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--okbg:#e8f6ec;--warn:#C2410C;--warnbg:#fff4e5;--blue:#1e40af;--bluebg:#eff6ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -144,12 +145,34 @@ var TRUCK_FRESH_MIN = 5;
 
 /* ---------- the morning checklist ----------
    Andrew's items, and the ones Claude suggested, marked so he can keep or drop them. */
+/* Andrew 23 Dec: the Ford (over 4,500 kg) gets the full Ontario daily
+   inspection, Schedule 1 (schedule1.js). GMC 1, GMC 2 and Muffin are under
+   that weight and get the short check: no gas, plus washer fluid, snow
+   brush, tires, oil and lights. */
+var FULL_INSPECTION = ['Ford'];
 var VEHICLE = [
-  {k: 'tires', t: 'Tires Look Good'},
-  {k: 'lights', t: 'Lights And Signals Work'},
+  {k: 'tires', t: 'Tire Check'},
+  {k: 'oil', t: 'Oil Check'},
+  {k: 'lights', t: 'Light Check'},
+  {k: 'washer', t: 'Washer Fluid'},
+  {k: 'brush', t: 'Snow Brush In The Truck'},
   {k: 'dash', t: 'No Dash Warning Lights'},
-  {k: 'fuel', t: 'Fuel Over Half', mine: 1},
   {k: 'straps', t: 'Ladder And Load Straps Secure', mine: 1}
+];
+/* Andrew 23 Dec: "a quick morning toolbox safety meeting checklist. This
+   needs to take place of an actual toolbox meeting." So it is the record:
+   every topic covered, and every crew member on the truck ticked present by
+   name, saved with the date, truck and jobs. Topics drafted by Claude. */
+var TOOLBOX = [
+  {k: 'jobs', t: 'Today\u2019s Jobs Reviewed: Stairs, Tight Spaces, Pets, Anything The Office Noted'},
+  {k: 'ppe', t: 'Safety Glasses, Hearing Protection, Gloves And Safety Boots On Hand'},
+  {k: 'lift', t: 'Lifting: Two People For Solid Core, Mirror And Tall Doors'},
+  {k: 'ladder', t: 'Ladders Checked, Three Points Of Contact'},
+  {k: 'tools', t: 'Saws And Tools Have Guards, Batteries And Cords Are Sound'},
+  {k: 'dust', t: 'Dust: Masks For Sanding And Cutting, Clean As You Go'},
+  {k: 'winter', t: 'Slips: Ice And Snow At Driveways And Steps'},
+  {k: 'drive', t: 'Driving: Seatbelts, No Phone, Load Secured Before Moving'},
+  {k: 'emerg', t: 'First Aid Kit Location And The Nearest Hospital For Today\u2019s Area'}
 ];
 var ONTRUCK = [
   {k: 'materials', t: 'Extra Install Materials'},
@@ -175,11 +198,11 @@ var DONE_CHECKS = [
 
 var S = {
   day: ymd(new Date()), truck: null, data: null, orders: {}, eta: {}, map: 'none', titan: '',
-  chk: {}, odo: '', problem: {}, route: location.hash || '', last: null, latePrompt: null,
+  chk: {}, odo: '', problem: {}, s1d: {}, plate: '', loc: '', tb: {topics: {}, present: {}, crew: {}}, showS1: false, majorSent: false, route: location.hash || '', last: null, latePrompt: null,
   done: {}, sigDirty: false, busy: {}, camOn: false
 };
-try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
-function save(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, done: S.done, truck: S.truck})); } catch(e) {} }
+try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || S.tb; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
+function save(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, done: S.done, truck: S.truck, s1d: S.s1d, loc: S.loc, tb: S.tb})); try { if(S.truck) localStorage.setItem('gidc:installer:plate:' + S.truck, S.plate || ''); } catch(e) {} void(0); } catch(e) {} }
 
 /* ---------- loading the day ---------- */
 function load(truck){
@@ -332,34 +355,98 @@ function top(title, sub, backTo){
 }
 function foot(inner){ return '<div class="foot"><div class="in">' + inner + '</div></div>'; }
 
+function isFull(){ return FULL_INSPECTION.indexOf(S.truck) >= 0; }
+function crewNames(){
+  var n = {}, me = (S.data && S.data.me) || '';
+  if(me) n[me] = 1;
+  jobs().forEach(function(j){ String(j.team || '').split(/\s*(?:,|&|\band\b|\/|;)\s*/i).forEach(function(x){ x = x.trim(); if(x.length > 1) n[x] = 1; }); });
+  Object.keys(S.tb.crew).forEach(function(x){ n[x] = 1; });
+  return Object.keys(n);
+}
+function startState(){
+  var st = {total: 0, done: 0, major: [], minor: [], problems: [], ready: false};
+  if(isFull()){
+    GidcSchedule1.parts.forEach(function(p){ var v = S.chk['s1_' + p.n]; st.total++; if(v){ st.done++; if(v === 'major' || v === 'minor') st[v].push(p); } });
+    st.total += 3; st.done += (S.plate ? 1 : 0) + (S.loc ? 1 : 0) + (S.chk.s1_sign ? 1 : 0);
+  } else {
+    VEHICLE.forEach(function(i){ st.total++; if(S.chk[i.k]){ st.done++; if(S.chk[i.k] === 'problem') st.problems.push(i.t); } });
+  }
+  ONTRUCK.forEach(function(i){ st.total++; if(S.chk[i.k]) st.done++; });
+  TOOLBOX.forEach(function(i){ st.total++; if(S.tb.topics[i.k]) st.done++; });
+  var present = Object.keys(S.tb.present).filter(function(k){ return S.tb.present[k]; });
+  st.total++; if(present.length) st.done++;
+  st.odo = /^\d{3,7}$/.test(String(S.odo).replace(/\s/g, ''));
+  st.ready = !!S.truck && st.done === st.total && st.odo && !st.major.length;
+  return st;
+}
+function s1Defects(p, col){
+  var picked = (S.s1d[p.n] || {})[col] || [];
+  return p[col].map(function(d, i){ var on = picked.indexOf(i) >= 0;
+    return '<div class="ck" data-s1d="' + p.n + '|' + col + '|' + i + '" style="font-size:13.5px;padding:6px 2px"><div class="box ' + (on ? (col === 'major' ? 'no' : 'on') : '') + '" style="width:22px;height:22px">' + (on ? '\u2713' : '') + '</div>' + esc(d) + '</div>'; }).join('');
+}
 function screenStart(){
-  var d = S.data, trucks = (d && d.trucks) || [];
+  var d = S.data, trucks = (d && d.trucks) || [], st = startState();
   var paints = {}; jobs().forEach(function(j){ doorsOf(j).forEach(function(l){ if(l.colour) paints[l.colour] = 1; }); });
   var paintList = Object.keys(paints).join(', ');
-  var all = VEHICLE.concat(ONTRUCK), done = all.filter(function(i){ return S.chk[i.k]; }).length;
-  var vProblem = VEHICLE.some(function(i){ return S.chk[i.k] === 'problem'; });
-  var ready = S.truck && done === all.length && /^\d{3,7}$/.test(String(S.odo).replace(/\s/g, ''));
-  return top('Start My Day', esc(dayLabel(new Date())) + '<br>' + done + ' of ' + all.length, null) +
+  var html = top('Start My Day', esc(dayLabel(new Date())) + '<br>' + st.done + ' of ' + st.total, null) +
     '<div class="wrap">' +
     '<div class="sec">Which Truck Are You In Today?</div><div class="trucks">' +
     trucks.map(function(t){ return '<button data-truck="' + esc(t.truck) + '" class="' + (t.truck === S.truck ? 'on' : '') + '">' + esc(t.truck) +
       '<small>' + (t.jobs ? t.jobs + ' job' + (t.jobs === 1 ? '' : 's') + ' today' : 'No jobs today') + (t.truck === S.truck ? ' · Picked' : '') + '</small></button>'; }).join('') +
     '</div><div class="sm" style="margin:6px 2px 0">Your jobs come from this truck\u2019s calendar in Access, and Titan tracks this truck for you today.</div>' +
-    '<div class="prog"><i style="width:' + Math.round(100 * done / all.length) + '%"></i></div>' +
-    '<div class="sec">Quick Vehicle Check' + (S.truck ? ' · ' + esc(S.truck) : '') + '</div><div class="card" style="padding:4px 10px">' +
-    VEHICLE.map(function(i){ var v = S.chk[i.k]; return '<div class="ck" style="cursor:default">' + esc(i.t) + (i.mine ? ' <span class="mine">Added By Claude</span>' : '') +
-      '<div class="yn"><button data-v="' + i.k + '" data-val="ok" class="' + (v === 'ok' ? 'y' : '') + '">OK</button><button data-v="' + i.k + '" data-val="problem" class="' + (v === 'problem' ? 'x' : '') + '">Problem</button></div></div>'; }).join('') +
-    '<div class="ck" style="cursor:default">Odometer<div class="yn"><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '" style="width:130px;text-align:right"></div></div></div>' +
-    (vProblem ? '<div class="card"><label class="f" style="margin-top:0">What Is The Problem?</label><textarea id="pnote" rows="2" placeholder="Rear signal light out">' + esc(S.problem.note || '') + '</textarea>' +
-      '<button class="btn gh sm" id="pphoto" style="margin-top:8px">' + (S.problem.image ? '\u2713 Photo Added' : '\ud83d\udcf7 Add A Photo') + '</button>' +
-      '<div class="sm" style="margin-top:6px">The office gets this by email with the photo when you confirm.</div></div>' : '') +
-    '<div class="sec">On The Truck</div><div class="card" style="padding:4px 10px">' +
+    '<div class="prog"><i style="width:' + Math.round(100 * st.done / st.total) + '%"></i></div>';
+  if(isFull()){
+    var S1 = GidcSchedule1;
+    html += '<div class="sec">Ontario Daily Inspection · ' + esc(S.truck) + '</div>' +
+      '<div class="card" style="font-size:13.5px"><b>' + esc(S1.title) + '</b><div class="sm">' + esc(S1.law) + '. Valid for 24 hours. A major defect means the truck must not be driven.</div>' +
+      '<button class="btn gh sm" id="s1copy" style="margin-top:8px">View The Schedule 1 Defect List</button>' +
+      '<label class="f">Licence Plate</label><input id="plate" type="text" autocapitalize="characters" value="' + esc(S.plate) + '" placeholder="Ontario plate">' +
+      '<label class="f">Where Inspected</label><input id="loc" type="text" value="' + esc(S.loc) + '" placeholder="Town or highway">' +
+      '<label class="f">Odometer</label><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '"></div>' +
+      '<div class="card" style="padding:4px 10px">' + S1.parts.map(function(p){
+        var v = S.chk['s1_' + p.n];
+        var opts = [['none', 'OK', 'y']].concat(p.minor.length ? [['minor', 'Minor', 'x']] : []).concat(p.major.length ? [['major', 'Major', 'x']] : []).concat(p.na ? [['na', 'N/A', 'y']] : []);
+        return '<div class="ck" style="cursor:default;flex-wrap:wrap"><span style="flex:1;min-width:150px">' + p.n + '. ' + esc(p.t) + '</span><div class="yn">' +
+          opts.map(function(o){ return '<button data-s1="' + p.n + '" data-val="' + o[0] + '" class="' + (v === o[0] ? o[2] : '') + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+          (v === 'minor' || v === 'major' ? '<div style="width:100%;padding:2px 0 4px 6px">' + s1Defects(p, v) + '</div>' : '') + '</div>';
+      }).join('') + '</div>' +
+      (st.minor.length || st.major.length ? '<div class="card"><label class="f" style="margin-top:0">Describe The Defect</label><textarea id="pnote" rows="2">' + esc(S.problem.note || '') + '</textarea>' +
+        '<button class="btn gh sm" id="pphoto" style="margin-top:8px">' + (S.problem.image ? '\u2713 Photo Added' : '\ud83d\udcf7 Add A Photo') + '</button>' +
+        '<div class="sm" style="margin-top:6px">' + (st.major.length ? 'A major defect: do not drive the ' + esc(S.truck) + '. Tell the office now, or pick another truck.' : 'Minor defects are recorded and emailed to the office when you confirm. You may drive.') + '</div></div>' : '') +
+      '<div class="card"><div class="ck" data-c="s1_sign"><div class="box ' + (S.chk.s1_sign ? 'on' : '') + '">' + (S.chk.s1_sign ? '\u2713' : '') + '</div><div>' + esc(S1.statement) +
+        '<div class="sm">Inspector: ' + esc((d && d.me) || '') + ' · ' + hm(new Date()) + '</div></div></div></div>';
+  } else {
+    html += '<div class="sec">Quick Vehicle Check' + (S.truck ? ' · ' + esc(S.truck) : '') + '</div><div class="card" style="padding:4px 10px">' +
+      VEHICLE.map(function(i){ var v = S.chk[i.k]; return '<div class="ck" style="cursor:default">' + esc(i.t) + (i.mine ? ' <span class="mine">Added By Claude</span>' : '') +
+        '<div class="yn"><button data-v="' + i.k + '" data-val="ok" class="' + (v === 'ok' ? 'y' : '') + '">OK</button><button data-v="' + i.k + '" data-val="problem" class="' + (v === 'problem' ? 'x' : '') + '">Problem</button></div></div>'; }).join('') +
+      '<div class="ck" style="cursor:default">Odometer<div class="yn"><input id="odo" type="number" inputmode="numeric" placeholder="km" value="' + esc(S.odo) + '" style="width:130px;text-align:right"></div></div></div>' +
+      (st.problems.length ? '<div class="card"><label class="f" style="margin-top:0">What Is The Problem?</label><textarea id="pnote" rows="2" placeholder="Rear signal light out">' + esc(S.problem.note || '') + '</textarea>' +
+        '<button class="btn gh sm" id="pphoto" style="margin-top:8px">' + (S.problem.image ? '\u2713 Photo Added' : '\ud83d\udcf7 Add A Photo') + '</button>' +
+        '<div class="sm" style="margin-top:6px">The office gets this by email with the photo when you confirm.</div></div>' : '');
+  }
+  html += '<div class="sec">On The Truck</div><div class="card" style="padding:4px 10px">' +
     ONTRUCK.map(function(i){ return '<div class="ck" data-c="' + i.k + '"><div class="box ' + (S.chk[i.k] ? 'on' : '') + '">' + (S.chk[i.k] ? '\u2713' : '') + '</div><div style="flex:1">' + esc(i.t) +
       (i.paint ? '<div class="sm">' + (paintList ? 'Today: ' + esc(paintList) : 'Colours show once the order details are in') + '</div>' : '') + '</div>' +
       (i.mine ? '<span class="mine">Added By Claude</span>' : '') + '</div>'; }).join('') + '</div>' +
-    '</div>' + foot('<button class="btn red" id="confirm"' + (ready ? '' : ' disabled') + '>' + (ready ? 'Confirm And Lock My Day' : !S.truck ? 'Pick Your Truck' : 'Finish The Checklist') + '</button>');
+    '<div class="sec">Toolbox Safety Meeting</div><div class="card" style="padding:4px 10px"><div class="sm" style="padding:6px 2px">This is today\u2019s toolbox meeting. Go through each topic together. Topics drafted by Claude.</div>' +
+    TOOLBOX.map(function(i){ var on = S.tb.topics[i.k]; return '<div class="ck" data-tb="' + i.k + '"><div class="box ' + (on ? 'on' : '') + '">' + (on ? '\u2713' : '') + '</div>' + esc(i.t) + '</div>'; }).join('') +
+    '<div class="sm" style="padding:8px 2px 2px;font-weight:700">Crew Present (each person taps their name)</div>' +
+    crewNames().map(function(n){ var on = S.tb.present[n]; return '<div class="ck" data-crew="' + esc(n) + '"><div class="box ' + (on ? 'on' : '') + '">' + (on ? '\u2713' : '') + '</div>' + esc(n) + '</div>'; }).join('') +
+    '<div class="row2" style="padding:6px 0 8px"><input id="crewAdd" type="text" placeholder="Add a name"><button class="btn gh sm" id="crewBtn" style="flex:0 0 90px">Add</button></div></div>' +
+    '</div>';
+  var label = st.ready ? 'Confirm And Lock My Day' : !S.truck ? 'Pick Your Truck' : st.major.length ? 'Major Defect: Do Not Drive' : 'Finish The Checklist';
+  html += foot(st.major.length ? '<button class="btn org" id="majorTell">Major Defect: Tell The Office Now</button>' + (S.majorSent ? '<div class="sm" style="text-align:center">The office has been told. Pick another truck above, or wait for the office.</div>' : '')
+                               : '<button class="btn red" id="confirm"' + (st.ready ? '' : ' disabled') + '>' + label + '</button>');
+  return html;
 }
-
+function s1Sheet(){
+  var S1 = GidcSchedule1;
+  return '<div class="dim" id="s1dim"><div class="sheet"><div style="display:flex;align-items:center"><b style="flex:1;font-size:17px">' + esc(S1.title) + '</b><button class="btn gh sm" id="s1close" style="width:auto">Close</button></div>' +
+    '<div class="sm" style="margin:4px 0 8px">' + esc(S1.law) + '. Full text: ' + esc(S1.url) + '</div>' +
+    '<table class="dt"><tr><th>Part</th><th>Minor Defects</th><th>Major Defects</th></tr>' +
+    S1.parts.map(function(p){ return '<tr><td><b>' + p.n + '. ' + esc(p.t) + '</b></td><td>' + p.minor.map(esc).join('<br>') + '</td><td style="color:#7f1d1d">' + p.major.map(esc).join('<br>') + '</td></tr>'; }).join('') +
+    '</table></div></div>';
+}
 function screenToday(){
   var js = jobs(), now = new Date(), st = loadState();
   var pending = js.filter(function(j){ return !isDone(j); });
@@ -570,7 +657,7 @@ function draw(){
   else html = screenToday();
   var keepScan = document.activeElement && document.activeElement.id === 'scanIn';
   var y = window.scrollY;
-  $('app').innerHTML = html + (S.latePrompt ? lateSheet() : '');
+  $('app').innerHTML = html + (S.latePrompt ? lateSheet() : '') + (S.showS1 && r === '#start' ? s1Sheet() : '');
   window.scrollTo(0, S.scrollReset ? 0 : y); S.scrollReset = false;
   wire();
   if($('scanIn') && (keepScan || r === '#load') && !S.camOn) setTimeout(function(){ if($('scanIn')) $('scanIn').focus({preventScroll: true}); }, 30);
@@ -584,12 +671,23 @@ function alertMsg(t){ S.last = {ok: false, text: t}; draw(); }
 function wire(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function(el){ el.onclick = function(e){ e.preventDefault(); go(el.getAttribute('data-go')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-truck]'), function(el){ el.onclick = function(){
-    var t = el.getAttribute('data-truck'); S.truck = t; save();
+    var t = el.getAttribute('data-truck'); S.truck = t; try { S.plate = localStorage.getItem('gidc:installer:plate:' + t) || ''; } catch(e) {} S.majorSent = false; save();
     rpc('installer_set_day', {p_day: S.day, p_truck: t}).then(function(){ return load(t); }).then(draw).catch(function(e){ alertMsg(e.message); });
   }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-v]'), function(el){ el.onclick = function(){ S.chk[el.getAttribute('data-v')] = el.getAttribute('data-val'); save(); draw(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-c]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-c'); S.chk[k] = S.chk[k] ? '' : 'ok'; save(); draw(); }; });
-  if($('odo')) $('odo').oninput = function(){ S.odo = this.value; save(); var b = $('confirm'); if(b){ var ok = S.truck && VEHICLE.concat(ONTRUCK).every(function(i){ return S.chk[i.k]; }) && /^\d{3,7}$/.test(S.odo); b.disabled = !ok; b.textContent = ok ? 'Confirm And Lock My Day' : 'Finish The Checklist'; } };
+  if($('odo')) $('odo').oninput = function(){ S.odo = this.value; save(); refreshConfirm(); };
+  if($('plate')) $('plate').oninput = function(){ S.plate = this.value.toUpperCase(); save(); refreshConfirm(); };
+  if($('loc')) $('loc').oninput = function(){ S.loc = this.value; save(); refreshConfirm(); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-s1]'), function(el){ el.onclick = function(){ var n = el.getAttribute('data-s1'); S.chk['s1_' + n] = el.getAttribute('data-val'); save(); draw(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-s1d]'), function(el){ el.onclick = function(){ var p = el.getAttribute('data-s1d').split('|'), n = p[0], col = p[1], i = +p[2];
+    S.s1d[n] = S.s1d[n] || {}; var a = S.s1d[n][col] = S.s1d[n][col] || []; var at = a.indexOf(i); if(at >= 0) a.splice(at, 1); else a.push(i); save(); draw(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tb]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-tb'); S.tb.topics[k] = !S.tb.topics[k]; save(); draw(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-crew]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-crew'); S.tb.present[k] = S.tb.present[k] ? '' : new Date().toISOString(); save(); draw(); }; });
+  if($('crewBtn')) $('crewBtn').onclick = function(){ var v = ($('crewAdd').value || '').trim(); if(v.length > 1){ S.tb.crew[v] = 1; S.tb.present[v] = new Date().toISOString(); save(); draw(); } };
+  if($('s1copy')) $('s1copy').onclick = function(){ S.showS1 = true; draw(); };
+  if($('s1close')) $('s1close').onclick = function(){ S.showS1 = false; draw(); };
+  if($('majorTell')) $('majorTell').onclick = majorTell;
   if($('pnote')) $('pnote').oninput = function(){ S.problem.note = this.value; };
   if($('pphoto')) $('pphoto').onclick = function(){ takePhoto(function(data){ S.problem.image = data; draw(); }); };
   if($('confirm')) $('confirm').onclick = confirmDay;
@@ -618,10 +716,39 @@ function wire(){
 function signReady(){ var f = S.sign; return f && f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance'); }
 
 /* ---------- actions ---------- */
+function refreshConfirm(){ var b = $('confirm'); if(!b) return; var st = startState(); b.disabled = !st.ready; b.textContent = st.ready ? 'Confirm And Lock My Day' : 'Finish The Checklist'; }
+/* What gets saved: the whole morning, so the record stands on its own. */
+function dayRecord(st){
+  var r = {truck: S.truck, onTruck: {}, toolbox: {topics: TOOLBOX.filter(function(i){ return S.tb.topics[i.k]; }).map(function(i){ return i.t; }),
+           crew: Object.keys(S.tb.present).filter(function(k){ return S.tb.present[k]; }).map(function(k){ return {name: k, at: S.tb.present[k]}; }),
+           jobs: jobs().map(function(j){ return j.client; })}, at: new Date().toISOString()};
+  ONTRUCK.forEach(function(i){ r.onTruck[i.k] = !!S.chk[i.k]; });
+  if(isFull()){
+    r.schedule1 = {law: GidcSchedule1.law, plate: S.plate, location: S.loc, odometer: +S.odo, operator: '2372503 Ontario Inc dba Grinyer Interior Doors & Closets',
+      inspector: (S.data && S.data.me) || '', signed: !!S.chk.s1_sign, statement: GidcSchedule1.statement,
+      parts: GidcSchedule1.parts.map(function(p){ var v = S.chk['s1_' + p.n], dd = (S.s1d[p.n] || {})[v] || [];
+        return {n: p.n, part: p.t, result: v, defects: (v === 'minor' || v === 'major') ? dd.map(function(i){ return p[v][i]; }) : []}; }),
+      note: S.problem.note || ''};
+    r.schedule1.none_found = !st.minor.length && !st.major.length;
+  } else {
+    r.vehicle = {}; VEHICLE.forEach(function(i){ r.vehicle[i.k] = S.chk[i.k]; });
+  }
+  return r;
+}
+function defectLines(st){
+  return st.minor.concat(st.major).map(function(p){ var v = S.chk['s1_' + p.n], dd = (S.s1d[p.n] || {})[v] || [];
+    return (v === 'major' ? 'MAJOR' : 'Minor') + ': ' + p.n + '. ' + p.t + (dd.length ? ' (' + dd.map(function(i){ return p[v][i]; }).join('; ') + ')' : ''); });
+}
+function majorTell(){
+  var st = startState(), b = $('majorTell'); b.disabled = true; b.textContent = 'Telling The Office…';
+  fn({action: 'problem', day: S.day, truck: S.truck, items: ['DO NOT DRIVE: major defect on the daily inspection'].concat(defectLines(st)), note: S.problem.note || '', image: S.problem.image || ''})
+    .then(function(){ S.majorSent = true; draw(); }).catch(function(e){ b.disabled = false; alertMsg(e.message); });
+}
 function confirmDay(){
-  var b = $('confirm'); b.disabled = true; b.textContent = 'Saving…';
-  var probs = VEHICLE.filter(function(i){ return S.chk[i.k] === 'problem'; }).map(function(i){ return i.t; });
-  rpc('installer_set_day', {p_day: S.day, p_truck: S.truck, p_checklist: S.chk, p_odometer: +S.odo, p_problems: probs.length ? probs.join('; ') + (S.problem.note ? ': ' + S.problem.note : '') : null, p_confirm: true})
+  var b = $('confirm'), st = startState(); if(!st.ready) return;
+  b.disabled = true; b.textContent = 'Saving…';
+  var probs = isFull() ? defectLines(st) : st.problems;
+  rpc('installer_set_day', {p_day: S.day, p_truck: S.truck, p_checklist: dayRecord(st), p_odometer: +S.odo, p_problems: probs.length ? probs.join('; ') + (S.problem.note ? ': ' + S.problem.note : '') : null, p_confirm: true})
     .then(function(){ return probs.length ? fn({action: 'problem', day: S.day, truck: S.truck, items: probs, note: S.problem.note || '', image: S.problem.image || ''}).catch(function(){}) : null; })
     .then(function(){ return load(S.truck); }).then(function(){ go('#today'); })
     .catch(function(e){ b.disabled = false; b.textContent = 'Confirm And Lock My Day'; alertMsg(e.message); });

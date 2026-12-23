@@ -40,16 +40,17 @@ const ORDERS = {
     picks: [{ line_key: '5211|floor_guide|bypass|black', item_key: 'floor_guide|bypass|black', kind: 'Floor Guides', item: 'Bypass Floor Guide', colour: 'Black', qty: 2, doors: ['1'] }] },
 };
 const state = { myday: null, loads: [], events: [], photos: [], signoffs: [], n: 1 };
-function day() {
-  return { day: D, truck: 'GMC 2', me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3 }, { truck: 'Ford', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
-    myday: state.myday, jobs: J, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null };
+function day(t) {
+  t = t || 'GMC 2';
+  return { day: D, truck: t, me: 'Mike Sample', trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3 }, { truck: 'Ford', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
+    myday: state.myday, jobs: t === 'Ford' ? [{ appt_id: 9, day: D, starts_at: D + 'T09:00:00', minutes: 120, truck: 'Ford', kind: 'Install', client: 'Lee, K', address: '3 Sample Ave', city: 'Cambridge', team: 'Sam, Mike', doors: 3 }] : J, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null };
 }
 async function routes(page) {
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
     const u = route.request().url(), body = route.request().postDataJSON ? (() => { try { return route.request().postDataJSON(); } catch { return {}; } })() : {};
     const j = (x, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(x) });
     if (u.includes('/rest/v1/profiles')) return j([{ id: 'u1', name: 'Mike Sample', role: 'admin', active: true, measure_tech: false }]);
-    if (u.includes('/rpc/installer_day')) return j(day());
+    if (u.includes('/rpc/installer_day')) return j(day(body.p_truck));
     if (u.includes('/rpc/installer_set_day')) { state.myday = { day: D, truck: body.p_truck, confirmed_at: body.p_confirm ? new Date().toISOString() : null }; return j(state.myday); }
     if (u.includes('/rpc/order_detail')) return j(ORDERS[body.p_order] || {});
     if (u.includes('/rpc/install_load_scan')) { const r = { id: state.n++, appt_id: body.p_appt, item: body.p_item, qty: body.p_qty, at: new Date().toISOString() }; state.loads.push(r); return j(r); }
@@ -81,9 +82,20 @@ async function routes(page) {
   const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   const shot = async (n) => { await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
   await page.goto('http://localhost:8781/installer/'); await page.waitForSelector('.trucks'); await shot('01-start-my-day');
-  for (const k of ['tires', 'lights', 'dash', 'fuel', 'straps']) await page.click(`[data-v="${k}"][data-val="ok"]`);
+  for (const k of ['tires', 'oil', 'lights', 'washer', 'brush', 'dash', 'straps']) await page.click(`[data-v="${k}"][data-val="ok"]`);
   for (const k of ['materials', 'battery', 'paint', 'cleaner', 'visa', 'floor', 'vacuum', 'spares', 'firstaid']) await page.click(`[data-c="${k}"]`);
+  for (const k of ['jobs', 'ppe', 'lift', 'ladder', 'tools', 'dust', 'winter', 'drive', 'emerg']) await page.click(`[data-tb="${k}"]`);
+  for (const n of await page.$$eval('[data-crew]', els => els.map(e => e.getAttribute('data-crew')))) await page.click(`[data-crew="${n}"]`);
   await page.fill('#odo', '84512'); await shot('02-start-checklist-done');
+  // Ford: full Schedule 1 daily inspection, one minor defect, then a major one blocks the day
+  await page.click('[data-truck="Ford"]'); await page.waitForSelector('[data-s1="1"]');
+  for (let n = 1; n <= 23; n++) { const na = await page.$(`[data-s1="${n}"][data-val="na"]`); await page.click(na ? `[data-s1="${n}"][data-val="na"]` : `[data-s1="${n}"][data-val="none"]`); }
+  await page.click('[data-s1="14"][data-val="minor"]'); await page.click('[data-s1d="14|minor|0"]');
+  await page.fill('#plate', 'AB12345'); await page.fill('#loc', 'Waterloo'); await page.fill('#odo', '201330');
+  await page.click('[data-c="s1_sign"]'); await shot('02b-ford-schedule1-minor');
+  await page.click('#s1copy'); await shot('02c-ford-schedule1-list'); await page.click('#s1close');
+  const mj = await page.$('[data-s1="17"][data-val="major"]'); await mj.click(); await page.click('[data-s1d="17|major|0"]'); await shot('02d-ford-major-blocks');
+  await page.click('[data-truck="GMC 2"]'); await page.waitForSelector('[data-v="tires"]');
   await page.click('#confirm'); await page.waitForSelector('.leave'); await shot('03-today');
   await page.click('[data-go="#load"]'); await page.waitForSelector('#scanIn');
   for (const c of ['15001', '15004', '15005', '15006', '15007', '9006V', '9006L']) { await page.fill('#scanIn', c); await page.press('#scanIn', 'Enter'); await page.waitForTimeout(150); }
@@ -93,7 +105,6 @@ async function routes(page) {
   for (const c of ['9006R', '15008', '15009', '15010', '15011', '15101', '15102', '15103', '9101V', '9101L', '9101R', '9101F']) { await page.fill('#scanIn', c); await page.press('#scanIn', 'Enter'); await page.waitForTimeout(120); }
   state.loads.push({ id: 900, appt_id: 1, item: '5210|hinge|3.5" square|satin nickel', qty: 1 }, { id: 901, appt_id: 1, item: '5210|handle|collins|chrome', qty: 1 }, { id: 902, appt_id: 1, item: '5210|track|72|', qty: 1 }, { id: 903, appt_id: 2, item: '5211|floor_guide|bypass|black', qty: 2 });
   await page.evaluate(() => history.back()); await page.waitForTimeout(300);
-  console.log('loads', state.loads.length, state.loads.map(l => l.item).join(' '));
   await page.goto('http://localhost:8781/installer/#job/1'); await page.reload(); await page.waitForSelector('.dt'); await shot('05-job');
   await page.click('[data-go="#layout/1/9006"]'); await page.waitForSelector('.draw svg'); await shot('06-layout-bypass');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
@@ -118,9 +129,6 @@ async function routes(page) {
   await page.mouse.move(box.x + 30, box.y + 50); await page.mouse.down();
   for (let i = 0; i < 30; i++) await page.mouse.move(box.x + 30 + i * 9, box.y + 50 + Math.sin(i / 2) * 20);
   await page.mouse.up();
-  console.log('try:', await page.evaluate(() => { window.scrollTo(0, 500); return window.scrollY; }));
-  console.log('scroll:', await page.evaluate(() => [window.scrollY, document.scrollingElement.scrollHeight, innerHeight, getComputedStyle(document.body).overflow, getComputedStyle(document.documentElement).overflow]));
-  console.log('at point:', await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e && (e.id || e.className || e.tagName); }, [box.x + 60, box.y + 50]), box);
   await shot('11-sign-off');
   await page.click('#signoff'); await page.waitForSelector('.leave'); await shot('12-today-after-job-1');
   // running late: the clock pushed past Job 2's start
