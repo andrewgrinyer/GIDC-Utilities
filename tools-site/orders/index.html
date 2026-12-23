@@ -173,6 +173,7 @@ window.addEventListener('hashchange', route);
 
 function loadList(){
   $('app').innerHTML = '<div class="card muted">Loading the orders…</div>';
+  rpc('hw_codes_to_sort', {}).then(function(x){ S.sort = x || []; if(!S.d && S.list) drawList(); }).catch(function(){});
   rpc('order_detail_list', {p_q: S.q || null}).then(function(rows){ S.list = rows || []; drawList(); })
     .catch(function(e){ $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
 }
@@ -189,7 +190,10 @@ function drawList(){
         (o.dealer ? ' <span class="tag t-info">Dealer</span>' : '') + '</td><td>' + esc(o.address || '') + '</td><td><span class="st">' + esc(o.status) + '</span></td>' +
         '<td>' + day(o.cut) + '</td><td class="num">' + o.openings + '</td><td>' + (o.dealer ? '<span class="muted">No Hardware</span>' :
         (o.picked ? o.picked + ' picked' : '<span class="muted">Not Started</span>') + (o.short ? ' <span class="tag t-warn">' + o.short + ' Short</span>' : '')) + '</td></tr>'; }).join('') +
-      '</table></div>' : '<div class="muted">No orders.</div>') + '</div>';
+      '</table></div>' : '<div class="muted">No orders.</div>') + '</div>' +
+    ((S.sort || []).length ? '<div class="card"><h2>Bar Codes To Sort Out <span class="n">Admins only. Scanned in the shop but not matched: not found, or not clear from the product data. The shop ticked these by hand.</span></h2><table class="list"><tr><th>Code</th><th>What Happened</th><th>Product Data</th><th>Orders</th><th>Scans</th><th>Last</th></tr>' +
+      S.sort.map(function(x){ return '<tr><td><b>' + esc(String(x.code).replace(/^G:0*/, '')) + '</b></td><td>' + esc(x.result === 'cant_tell' ? 'Not Clear' : 'Not Found') + '</td><td>' + esc(x.note || '') + '</td><td>' + esc((x.orders || []).join(', ')) + '</td><td class="num">' + x.times + '</td><td>' + esc(new Date(x.last).toLocaleString()) + '</td></tr>'; }).join('') +
+      '</table></div>' : '');
   Array.prototype.forEach.call(document.querySelectorAll('[data-o]'), function(tr){
     tr.onclick = function(){ location.hash = 'o=' + tr.getAttribute('data-o'); }; });
 }
@@ -324,14 +328,15 @@ function drawPick(){
   var d = S.d, h = d.header, P = d.picks || [], T = pickedTotals(), pct = T.need ? Math.round(100 * T.got / T.need) : 0;
   if(h.dealer){ $('app').innerHTML = '<div class="err">Dealer orders carry no hardware. <a href="#o=' + h.order_id + '">Back to the order</a></div>'; return; }
   var t = S.toast;
-  var toast = t ? '<div class="toast ' + t.cls + '">' + (t.photo ? '<img src="' + esc(t.photo) + '" alt="">' : '') + '<span>' + esc(t.text) + '</span></div>'
+  var toast = t ? '<div class="toast ' + t.cls + '">' + (t.photo ? '<img src="' + esc(t.photo) + '" alt="">' : '') + '<span>' + esc(t.text) + '</span>' +
+      (t.undo ? '<button class="grey" id="undoBtn" style="margin-left:auto">Undo</button>' : '') + '</div>'
                 : '<div class="toast idle">' + (S.mayPick ? 'Scan a box. Each scan counts it off the list.' : 'You can look at this list. Picking is for the office and the shop.') + '</div>';
   var body = '', lastK = '';
   P.forEach(function(p, i){
     if(p.kind !== lastK){ body += '<tr class="band"><td colspan="6">' + esc(KIND[p.kind] || p.kind) + '</td></tr>'; lastK = p.kind; }
     var got = Math.min(+p.picked, +p.qty), done = !p.wait && got >= +p.qty;
     var cls = p.wait ? 'wait' : p.short && !done ? 'short' : done ? 'done' : S.cur === p.line_key ? (S.curBad ? 'bad' : 'cur') : '';
-    var codeTxt = (part(p) ? part(p) + ' · ' : '') + (S.known[p.item_key] ? '<b>' + S.known[p.item_key] + ' code' + (S.known[p.item_key] > 1 ? 's' : '') + ' saved</b>' : '<span class="code no">No Bar Code Yet: Scan It And Teach It Once</span>');
+    var codeTxt = part(p) || '';
     body += '<tr class="' + cls + '"><td style="width:44px"><span class="tk ' + (done ? 'g' : p.wait ? 'q' : p.short ? 'r' : '') + '">' + (done ? '✓' : p.wait ? '?' : p.short ? '!' : '') + '</span></td>' +
       '<td><b>' + esc(p.item) + '</b><div class="code">' + codeTxt + '</div>' + (p.note ? '<div class="note">' + esc(p.note) + '</div>' : '') +
         (p.short ? '<div class="note" style="color:#b91c1c"><b>SHORT</b>' + (p.short_note ? ': ' + esc(p.short_note) : '') + '</div>' : '') + '</td>' +
@@ -355,7 +360,7 @@ function drawPick(){
   (P.length ? '<div class="card" style="padding:0;overflow:hidden"><table class="pick">' + body + '</table></div>' : '<div class="card muted">No hardware on this order.</div>') +
   ((d.pick_notes || []).length ? '<div class="card">' + pickNotes(d) + '</div>' : '') +
   (S.err ? '<div class="err">' + esc(S.err) + '</div>' : '') +
-  '<div class="card foot noprint"><div class="hint">Every scan counts one; a box that holds more (hinges come 2 to a box) counts its whole box. A code the system has never seen is looked up once and you say which row it is. The minus and plus buttons change a count by hand. Short marks a row as missing.</div>' +
+  '<div class="card foot noprint"><div class="hint">Every scan counts one; a box that holds more (hinges come 2 to a box) counts its whole box. A box the system has never seen is looked up and matched to this order by itself; Undo takes a wrong tick back. Barcode Not Found means tick it by hand. The minus and plus buttons change a count by hand. Short marks a row as missing.</div>' +
     '<div class="big" style="color:' + (T.need && T.got >= T.need && !T.short ? '#16a34a' : '#9ca3af') + '">' + (T.need && T.got >= T.need ? (T.short ? 'Picked, With Shorts' : 'All Hardware Picked') : 'Still To Pick: ' + (T.need - T.got)) + '</div></div>';
   wirePick();
 }
@@ -369,6 +374,7 @@ function wirePick(){
     b.onclick = function(){ var p = P[+b.getAttribute('data-s')];
       if(p.short){ setRow(p, null, false, null); return; }
       S.shortFor = p; drawShort(); }; });
+  var ub = $('undoBtn'); if(ub) ub.onclick = function(){ var id = S.toast && S.toast.undo; if(id) undoScan(id); };
   var cb = $('camBtn'); if(cb) cb.onclick = function(){ if(S.cam) stopCam(); else startCam(); draw(); };
   if(S.teach) wireTeach();
   if(S.cam && $('video') && S.cam.stream && $('video').srcObject !== S.cam.stream){ $('video').srcObject = S.cam.stream; var pl = $('video').play(); if(pl && pl.catch) pl.catch(function(){}); }
@@ -404,19 +410,35 @@ function beep(ok){
     o.frequency.value = ok ? 1200 : 300; g.gain.value = 0.15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? 0.12 : 0.45)); } catch(e) {}
   if(navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
 }
-function scanned(raw, how){
+/* Andrew 23 Dec: no teaching while picking. A new code is looked up once
+   (barcodelookup.com, kept in hw_lookups) and the database matches the
+   product to the order by itself (hw_match in sql/order-page.sql): one fit
+   is ticked, with Undo; anything else says plainly why. */
+function scanned(raw, how, again){
   if(S.view !== 'p' || !S.d || !S.mayPick || S.busy) return;
   var r = C.readCode(raw); if(!r.clean) return;
   var key = r.keys[0];
   S.busy = true;
   rpc('hw_pick_scan', {p_order: S.order, p_code: key, p_how: how}).then(function(res){
     S.busy = false; S.err = '';
-    if(res.result === 'unknown'){ beep(false); say('warn', 'New Bar Code ' + r.clean + '. Looking it up…'); startTeach(r, how); return; }
+    if(res.result === 'unknown' && !again && r.digits){
+      say('warn', 'New Bar Code ' + r.clean + '. Looking it up…'); draw();
+      return GIDCAuth.api('/functions/v1/hw-code-lookup', {method: 'POST', body: JSON.stringify({code: r.digits})})
+        .then(function(x){ return x.json().catch(function(){ return {}; }); }, function(){ return {}; })
+        .then(function(look){ if(look && look.error && !look.found && look.reason == null) { S.err = look.error; draw(); return; } scanned(raw, how, true); });
+    }
+    if(res.result === 'unknown'){ beep(false); say('warn', 'Barcode Not Found (' + r.clean + '). Tick it by hand; the office will sort the code out.'); draw(); return; }
     S.cur = res.line_key || null; S.curBad = !res.ok;
     beep(res.ok);
-    say(res.ok ? 'ok' : 'bad', (res.ok ? '✓ ' : '✗ ') + res.message + (res.ok && res.doors ? ' · Doors ' + res.doors.join(', ') : ''), res.photo_url);
+    var calm = res.result === 'not_found' || res.result === 'cant_tell';
+    say(res.ok ? 'ok' : calm ? 'warn' : 'bad', (res.ok ? '' : calm ? '' : '✗ ') + res.message + (res.ok && res.doors ? ' · Doors ' + res.doors.join(', ') : ''), res.photo_url);
+    if(res.ok && res.auto && res.scan_id) S.toast.undo = res.scan_id;
     return reloadPicks();
   }).catch(function(e){ S.busy = false; S.err = e.message; draw(); });
+}
+function undoScan(id){
+  rpc('hw_pick_undo', {p_order: S.order, p_scan: id}).then(function(){ say('warn', 'Undone. That box is not counted.'); return reloadPicks(); })
+    .catch(function(e){ S.err = e.message; draw(); });
 }
 
 /* ---------- teach a new code ---------- */
