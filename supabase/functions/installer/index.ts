@@ -111,7 +111,7 @@ const pick = (o: Record<string, unknown>, names: string[]) => {
   for (const n of names) for (const k of Object.keys(o)) if (k.toLowerCase() === n.toLowerCase() && o[k] != null && o[k] !== "") return o[k];
   return undefined;
 };
-function readTitan(body: unknown): { unit: string; lat: number; lng: number; speed: number | null; heading: number | null; at: string | null }[] {
+function readTitan(body: unknown): { unit: string; lat: number; lng: number; speed: number | null; heading: number | null; at: string | null; odo: number | null }[] {
   const rows: Record<string, unknown>[] = [];
   const walk = (v: unknown, depth: number) => {
     if (depth > 4 || v == null) return;
@@ -128,6 +128,7 @@ function readTitan(body: unknown): { unit: string; lat: number; lng: number; spe
     lat: Number(pick(o, ["latitude", "lat"])), lng: Number(pick(o, ["longitude", "lng", "lon", "long"])),
     speed: Number.isFinite(Number(pick(o, ["speed", "speedKph", "speed_kph"]))) ? Number(pick(o, ["speed", "speedKph", "speed_kph"])) : null,
     heading: Number.isFinite(Number(pick(o, ["headingDegrees", "heading", "direction", "bearing"]))) ? Number(pick(o, ["headingDegrees", "heading", "direction", "bearing"])) : null,
+    odo: Number.isFinite(Number(pick(o, ["odometerKm", "odometer_km", "odometer"]))) && Number(pick(o, ["odometerKm", "odometer_km", "odometer"])) > 0 ? Number(pick(o, ["odometerKm", "odometer_km", "odometer"])) : null,
     at: (() => { const t = pick(o, ["eventTimeUTC", "timestamp", "dateTime", "date_time", "gpsTime", "gps_time", "time", "lastUpdate", "last_update"]); const d = t ? new Date(String(t)) : null; return d && !isNaN(+d) ? d.toISOString() : null; })(),
   })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng) && Math.abs(r.lat) <= 90 && Math.abs(r.lng) <= 180);
 }
@@ -237,7 +238,8 @@ Deno.serve(async (req) => {
               if (!hit) continue;
               await rest(`position ${t.truck}`, `install_trucks?truck=eq.${encodeURIComponent(t.truck)}`, { method: "PATCH",
                 body: JSON.stringify({ lat: hit.lat, lng: hit.lng, speed_kmh: hit.speed, heading: hit.heading,
-                  located_at: hit.at ?? new Date().toISOString(), sample: false }) });
+                  located_at: hit.at ?? new Date().toISOString(), sample: false,
+                  ...(hit.odo != null ? { odometer_km: hit.odo, odometer_at: hit.at ?? new Date().toISOString() } : {}) }) });
             }
             const again = await rest("trucks again", "install_trucks?select=*&order=sort");
             if (again.ok) trucks = await again.json();

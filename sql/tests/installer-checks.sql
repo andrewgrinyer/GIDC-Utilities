@@ -31,7 +31,7 @@ select r->>'truck' as truck, jsonb_array_length(r->'jobs') as jobs, r->'jobs'->0
   from installer_day(current_date) r;
 \echo -- installer changes to Ford, then confirms the checklist
 select truck, confirmed_at is null as not_confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'Ford'));
-select truck, confirmed_at is not null as confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'Ford', '{"tires":"ok"}', 84512, null, true));
+select truck, confirmed_at is not null as confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'Ford', '{"schedule1":{},"toolbox":{}}', 84512, null, true));
 select r->>'truck' as now_truck, jsonb_array_length(r->'jobs') as jobs from installer_day(current_date) r;
 \echo -- back to GMC 2: a new truck needs a new check (want not confirmed)
 select truck, confirmed_at is null as not_confirmed from jsonb_populate_record(null::install_days, installer_set_day(current_date, 'GMC 2'));
@@ -78,7 +78,7 @@ select install_invited('Mike, Dan', 'Dan Sample') as dan,
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
 \echo -- start of day on GMC 2 (want GMC 2, jobs 1,2)
-select installer_set_day(current_date, 'GMC 2', '{}', 84512, null, true) is not null as set;
+select installer_set_day(current_date, 'GMC 2', '{"vehicle":{},"toolbox":{}}', 84512, null, true) is not null as set;
 select r->>'truck' as driving, (select string_agg(x->>'appt_id', ',' order by (x->>'appt_id')::int) from jsonb_array_elements(r->'jobs') x) as jobs, r->>'calendar' as calendar from installer_day(current_date) r;
 \echo -- partway through: job 1 arrived above, now switch to Ford (want Ford, jobs 1,2, switched from GMC 2, Ford position, not confirmed)
 select (installer_set_day(current_date, 'Ford'))->>'switched_from' as switched_from;
@@ -147,4 +147,18 @@ reset role;
 \echo -- not callable from outside: installer_day_for (want error)
 set role authenticated;
 select installer_day_for(current_date, null, md5('sam')::uuid);
+reset role;
+
+\echo -- no skipping on a real day: skipped, no odometer, no vehicle check (want 3 errors)
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select installer_set_day(current_date, 'GMC 1', '{"skipped":true,"vehicle":{},"toolbox":{}}', 1, null, true);
+select installer_set_day(current_date, 'GMC 1', '{"vehicle":{},"toolbox":{}}', null, null, true);
+select installer_set_day(current_date, 'GMC 1', '{"toolbox":{}}', 1, null, true);
+reset role;
+\echo -- Titan odometer reaches the app (want 132818)
+update install_trucks set odometer_km = 132817.87, odometer_at = now() where truck = 'Ford';
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select round((r->'position'->>'odometer_km')::numeric) as odo from installer_day(current_date, 'Ford') r;
 reset role;

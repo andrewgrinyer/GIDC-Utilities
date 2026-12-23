@@ -172,6 +172,9 @@ create table if not exists public.install_trucks (
   share_url    text                            -- Titan's own live tracking link for this truck, if they give one
 );
 alter table public.install_trucks add column if not exists share_url text;
+-- Andrew 23 Dec: the odometer fills in from Titan (odometerKm on the same poll)
+alter table public.install_trucks add column if not exists odometer_km numeric;
+alter table public.install_trucks add column if not exists odometer_at timestamptz;
 insert into public.install_trucks (truck, sort) values
   ('GMC 1', 1), ('GMC 2', 2), ('Ford', 3), ('Muffin', 4)
   on conflict (truck) do nothing;
@@ -421,7 +424,7 @@ begin
     'signoffs', (select coalesce(jsonb_agg(jsonb_build_object('appt_id', s.appt_id, 'signed_at', s.signed_at,
                  'paid_in_full', s.paid_in_full, 'needs_attention', s.needs_attention, 'who', s.who_name, 'signed_name', s.signed_name)), '[]')
                  from install_signoffs s where s.appt_id = any(ids)),
-    'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample)
+    'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample, 'odometer_km', odometer_km, 'odometer_at', odometer_at)
                    from install_trucks where truck = t),
     'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path) order by c.order_id, c.name), '[]')
                   from install_closet_files c where c.order_id in
@@ -507,6 +510,11 @@ begin
   if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
   if not exists (select 1 from install_trucks where truck = p_truck) then raise exception 'no such truck'; end if;
   if p_day < current_date - 1 or p_day > current_date + 1 then raise exception 'only today'; end if;
+  -- Andrew 23 Dec: nobody skips the checks on a real day (Skip is Practice only, on the phone)
+  if p_confirm and (p_checklist is null or p_checklist ? 'skipped' or p_odometer is null
+                    or not (p_checklist ? 'vehicle' or p_checklist ? 'schedule1') or not (p_checklist ? 'toolbox')) then
+    raise exception 'the checklist is not done';
+  end if;
   select name into nm from profiles where id = auth.uid();
   insert into install_days (day, installer, installer_name, truck, checklist, odometer, problems, confirmed_at)
   values (p_day, auth.uid(), nm, p_truck, coalesce(p_checklist, '{}'::jsonb), p_odometer, p_problems,
