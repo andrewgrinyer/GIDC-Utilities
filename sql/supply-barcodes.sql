@@ -131,3 +131,14 @@ begin
 end $$;
 revoke all on function public.supply_code_remove(text) from public, anon;
 grant execute on function public.supply_code_remove(text) to authenticated;
+
+-- codes saved from the hinge cards in Tools 3.135 (only in hw_codes) join their item once
+insert into public.supply_codes (code, digits, item_id, pack_qty, title, photo_url, by_id, by_name, made_at)
+select h.code, coalesce(nullif(regexp_replace(coalesce(h.raw, ''), '\D', '', 'g'), ''), ltrim(substr(h.code, 3), '0')), i.id, h.pack_qty, h.title, h.photo_url, h.taught_by, h.taught_name, h.taught_at
+from public.supply_items i
+cross join lateral (select public.supply_pick_of(i.id) pk) p
+join public.hw_codes h on h.source = 'taught' and h.code like 'G:%'
+  and h.item_key = public.hw_norm_key(h.kind || '|' || (p.pk->>'item') || '|' || (p.pk->>'colour'))
+where i.category = 'hardware' and i.uses = 'hinge' and p.pk is not null
+order by coalesce(i.spec, '') ~ 'Aged Bronze'   -- a Matte Black code goes on the Black hinge, not Aged Bronze
+on conflict (code) do nothing;
