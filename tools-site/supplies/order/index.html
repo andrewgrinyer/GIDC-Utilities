@@ -195,7 +195,8 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
 
   <div class="find"><input id="find" type="search" placeholder="Search items: name, supplier, size, colour" aria-label="Search items" autocomplete="off"><button class="plain small" id="lowonly" aria-pressed="false" title="Only items below their minimum, or that run short in the next two weeks">Low or running out</button><span class="tiny" id="findn"></span></div>
 
-  <h2 class="withbtn">Stock <button class="plain small" id="newitem">New item</button><span id="csbtns" style="display:contents"></span></h2>
+  <h2 class="withbtn">Stock <button class="save small" id="scanin">Scan In Stock</button><button class="plain small" id="newitem">New item</button><span id="csbtns" style="display:contents"></span></h2>
+  <div id="scanbox"></div>
   <div class="stock" id="stock"><div class="empty">Loading&hellip;</div></div>
 
   <h2 class="withbtn">New order
@@ -305,6 +306,7 @@ function niceSpec(sp){ return String(sp || '').split(';').map(function(b){ retur
 
 /* ---- what was read ------------------------------------------------------ */
 var ME = null, CAT = null, ITEMS = [], SUPPLIERS = [], COUNTS = [], ORDERS = [], SCHED = [];
+var SCANS = [];             // Scan In Stock boxes (Tools 3.137, sql/supply-barcodes.sql)
 var PALLETS = null, AHEAD = [], PALLET_ERR = '';  // pallets from the dealer portal, for Packaging Materials
 var QTY = {};              // what is typed in the new order, by item id
 var panel = null;          // which little form is open
@@ -376,10 +378,12 @@ function load(){
           '&order=requested_at.desc&limit=300')
         .catch(function(){ return get('/rest/v1/supply_orders?select=*,supply_order_lines(*)&category=eq.' + encodeURIComponent(CODE) +
           '&order=requested_at.desc&limit=300'); }),
-      getAll('/rest/v1/supply_schedule?select=*&need_on=gte.' + addDays(TODAY, -400) + '&order=need_on.asc,access_order_id.asc')
+      getAll('/rest/v1/supply_schedule?select=*&need_on=gte.' + addDays(TODAY, -400) + '&order=need_on.asc,access_order_id.asc'),
+      get('/rest/v1/supply_stock_scans?select=*,supply_items!inner(category)&supply_items.category=eq.' + encodeURIComponent(CODE) +
+          '&received_on=gte.' + addDays(TODAY, -400) + '&order=made_at.desc&limit=2000').catch(function(){ return []; })
     ]);
   }).then(function(r){
-    ITEMS = r[0] || []; SUPPLIERS = r[1] || []; COUNTS = r[2] || []; ORDERS = r[3] || []; SCHED = r[4] || [];
+    ITEMS = r[0] || []; SUPPLIERS = r[1] || []; COUNTS = r[2] || []; ORDERS = r[3] || []; SCHED = r[4] || []; SCANS = r[5] || [];
     /* the scan days behind each line (22 December); without them every
        line comes off on its planned day, as before */
     return rpc('supply_taken', {p_from: addDays(TODAY, -400)})
@@ -596,6 +600,9 @@ function receiptsFor(it){
   ORDERS.forEach(function(o){ (o.supply_order_lines || []).forEach(function(l){
     if(l.item_id === it.id) receiptsOf(o, l).forEach(function(r){ if(r.received_on) out.push(r); });
   }); });
+  /* boxes scanned in that are on no purchase order count like a receipt */
+  SCANS.forEach(function(x){ if(x.item_id === it.id && Number(x.loose_qty) > 0)
+    out.push({qty: Number(x.loose_qty), received_on: x.received_on, created_at: x.made_at, scan: true}); });
   return out;
 }
 function linesFor(it, test){
@@ -610,7 +617,11 @@ function stockOf(it){
   var ins = receiptsFor(it);
   if(!last) ins.forEach(function(r){ if(!firstIn || r.received_on < firstIn) firstIn = r.received_on; });
   if(!last && firstIn) since = addDays(firstIn, -1);
-  var got = sum(ins.filter(function(r){ return !since || r.received_on > since; }), function(r){ return r.qty; });
+  /* a box scanned in after a count on the same day counts too (a count is
+     the end of its day, but a scan knows its minute) */
+  var scanned = {}; SCANS.forEach(function(x){ (x.receipt_ids || []).forEach(function(id){ scanned[id] = 1; }); });
+  var got = sum(ins.filter(function(r){ return !since || r.received_on > since ||
+    (last && r.received_on === since && (r.scan || scanned[r.id]) && r.created_at > last.created_at); }), function(r){ return r.qty; });
   var split = splitRows(it, since);
   var used = since ? unitsFor(it, split.off.map(function(x){ return x.s; })) : 0;
   var hows = {};
@@ -1346,7 +1357,16 @@ GIDCAuth.whoami().then(function(me){
   });
   load();
 });
+/* for supplies/order/stock-scan.js: reload and read the stock of one item */
+window.GIDCSupplies = {
+  reload: function(){ return load(); },
+  item: function(id){ return ITEMS.filter(function(x){ return x.id === id; })[0] || null; },
+  onHand: function(id){ var it = window.GIDCSupplies.item(id); if(!it) return null; var st = stockOf(it); return st.now; },
+  qtyText: qtyText, list: function(){ return CODE; }
+};
 })();
 </script>
+<script src="barcodes.js"></script>
+<script src="stock-scan.js"></script>
 </body>
 </html>

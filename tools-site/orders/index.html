@@ -22,8 +22,7 @@
 <script src="/guard.js"></script>
 <script src="/hwscan/scan-core.js"></script>
 <script src="/hwscan/zxing-library-0.21.3.min.js"></script>
-<script src="labels.js"></script>
-<script src="/cutting/drawings.js"></script>
+<script src="/cutting/drawings.js?v=3.132"></script>
 <script src="/cutting/pdfjs-3.11.174.min.js"></script>
 <script src="/orders/drawing.js"></script>
 <style>
@@ -478,44 +477,42 @@ function undoScan(id){
 }
 
 /* ---------- read box labels from a photo (Andrew 23 Dec) ----------
-   "Reader on the device" and "maybe it can read a group of labels together
-   as well?". The photo is read here on the phone (tesseract, files in
-   orders/ocr/, nothing is sent anywhere but the words). labels.js gathers
-   the words into one entry per label; hw_pick_labels decides what each one
-   is with the same rules as a scanned box, ticks what fits, and says what
-   it could not read. One tap undoes the whole photo. */
-var OCR = null;
-function ocrWorker(){
-  if(OCR) return OCR;
-  var base = location.origin + '/orders/ocr/';
-  OCR = Tesseract.createWorker('eng', 1, {workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: false, workerBlobURL: false,
-          logger: function(m){ if(S.lab && S.lab.busy && m.status === 'recognizing text'){ S.lab.pct = Math.round((m.progress || 0) * 100); var e = $('labPct'); if(e) e.textContent = S.lab.pct + '%'; } }})
-    .then(function(w){ return w.setParameters({tessedit_pageseg_mode: '11'}).then(function(){ return w; }); });
-  OCR.catch(function(){ OCR = null; });
-  return OCR;
-}
-function loadScript(src){ return new Promise(function(ok, no){ if(window.Tesseract) return ok();
-  var sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = function(){ no(new Error('The label reader could not load.')); }; document.head.appendChild(sc); }); }
+   "maybe it can read a group of labels together as well?", then "the photo
+   app isn't working ... maybe we should try the ai option?". The photo goes
+   to the hw-label-read function, where Claude copies the item number and
+   the words on each label, at any angle. Claude only reads: hw_pick_labels
+   decides what each label is with the same rules as a scanned box, ticks
+   what fits, and says what it could not read. A label Claude was not sure
+   of is sent with no words, so it shows Could Not Read. One tap undoes the
+   whole photo. */
 function sha(buf){ return crypto.subtle.digest('SHA-256', buf).then(function(h){ return Array.prototype.map.call(new Uint8Array(h), function(b){ return ('0' + b.toString(16)).slice(-2); }).join(''); }); }
+/* the biggest size Claude reads without shrinking it again: long edge 2576,
+   and at most 4784 squares of 28 pixels */
+function aiSize(w, h){
+  var k = Math.min(1, 2576 / Math.max(w, h));
+  while(k > 0.05 && Math.ceil(w * k / 28) * Math.ceil(h * k / 28) > 4784) k *= 0.99;
+  return {w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k))};
+}
 function photoCanvas(file){
   return new Promise(function(ok, no){ var u = URL.createObjectURL(file), im = new Image();
-    im.onload = function(){ var W = 3200, k = Math.min(1, W / Math.max(im.naturalWidth, im.naturalHeight)) ;
-      var c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    im.onload = function(){ var z = aiSize(im.naturalWidth, im.naturalHeight);
+      var c = document.createElement('canvas'); c.width = z.w; c.height = z.h;
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c); };
     im.onerror = function(){ no(new Error('That photo could not be opened.')); }; im.src = u; });
 }
 function readLabels(file){
   if(!S.mayPick || (S.lab && S.lab.busy)) return;
-  S.lab = {busy: true, pct: 0}; draw();
+  S.lab = {busy: true}; draw();
   var hash, canvas;
   file.arrayBuffer().then(function(b){ return sha(b); }).then(function(h){ hash = h; return photoCanvas(file); })
-    .then(function(c){ canvas = c; return loadScript('ocr/tesseract.min.js'); })
-    .then(function(){ return ocrWorker(); })
-    .then(function(w){ return w.recognize(canvas, {}, {blocks: true, text: false}); })
-    .then(function(r){
-      var lines = [];
-      (r.data.blocks || []).forEach(function(b){ (b.paragraphs || []).forEach(function(p){ (p.lines || []).forEach(function(l){ lines.push(l); }); }); });
-      var labs = GidcLabels.group(lines);
+    .then(function(c){ canvas = c;
+      var q = 0.85, data = c.toDataURL('image/jpeg', q);
+      while(data.length > 4800000 && q > 0.4){ q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+      return GIDCAuth.api('/functions/v1/hw-label-read', {method: 'POST', body: JSON.stringify({order: S.order, photo: hash, image: data.split(',')[1]})}); })
+    .then(function(r){ return r.json().catch(function(){ return {ok: false, message: 'The label reader did not answer. Scan the boxes or try again.'}; }); })
+    .then(function(res){
+      if(!res || !res.ok) throw new Error((res && (res.message || res.error)) || 'The label reader did not answer.');
+      var labs = (res.labels || []).map(function(x){ return {mpn: x.clear ? x.mpn : null, text: x.clear ? (x.text || '') : '', shown: [x.mpn, x.text].filter(Boolean).join(' '), unclear: !x.clear, box: x.box}; });
       var th = document.createElement('canvas'), k = 720 / canvas.width; th.width = 720; th.height = Math.round(canvas.height * k);
       th.getContext('2d').drawImage(canvas, 0, 0, th.width, th.height);
       S.lab = {busy: false, hash: hash, labels: labs, thumb: th, k: k};
@@ -534,15 +531,15 @@ function sendLabels(again){
 var LABEL_WORD = {ok: 'Counted', already: 'More Than Needed', not_on_order: 'Not On This Order', wrong_colour: 'Wrong Colour', unread: 'Could Not Read'};
 function labelCard(){
   var L = S.lab; if(!L) return '';
-  var out = '<div class="card noprint lab"><h2>Label Photo' + (L.busy ? ' <span class="n">Reading the labels… <b id="labPct">' + (L.pct || 0) + '%</b> (a group photo can take 20 seconds)</span>' : '') + '</h2>';
+  var out = '<div class="card noprint lab"><h2>Label Photo' + (L.busy ? ' <span class="n">Reading the labels… (a group photo can take 30 seconds)</span>' : '') + '</h2>';
   if(L.error) out += '<div class="err">' + esc(L.error) + '</div>';
-  if(L.none) out += '<div class="warnbox">No labels found in that photo. Hold the phone closer, keep the labels square to the camera and in good light, then try again.</div>';
+  if(L.none) out += '<div class="warnbox">No labels found in that photo. Hold the phone closer, with the labels facing the camera in good light, then try again.</div>';
   if(L.ask === 'same_photo') out += '<div class="warnbox">' + esc(L.askMsg) + '</div>';
   if(L.ask === 'earlier_photo') out += '<div class="warnbox">' + esc(L.askMsg) + ' Boxes already counted in the last photo must not be in this one.</div>' +
       '<div class="btns" style="justify-content:flex-start"><button class="red" id="labAgain">Yes, Different Boxes: Count Them</button><button class="grey" id="labCancel">Cancel</button></div>';
   if(L.res){
     var R = L.res.labels || [], groups = {};
-    R.forEach(function(x){ var key = x.result === 'ok' || x.result === 'already' ? x.result + '|' + (x.item || '') + '|' + (x.colour || '') : x.result + '|' + (x.read || '') + '|' + (x.why || '');
+    R.forEach(function(x, i){ var src = (L.labels || [])[i] || {}; if(src.unclear) x = Object.assign({}, x, {why: 'Not Clear In The Photo. Take It Closer Or Scan The Box.', read: src.shown ? src.shown + ' (not sure)' : ''}); var key = x.result === 'ok' || x.result === 'already' ? x.result + '|' + (x.item || '') + '|' + (x.colour || '') : x.result + '|' + (x.read || '') + '|' + (x.why || '');
       var g = (groups[key] = groups[key] || {x: x, n: 0}); g.n++; g.x = x; });
     var G = Object.keys(groups).map(function(k){ return groups[k]; }).sort(function(a, b){ return (a.x.result === 'ok' ? 0 : 1) - (b.x.result === 'ok' ? 0 : 1); });
     out += '<div class="note">' + R.length + (R.length === 1 ? ' label' : ' labels') + ' found, ' + L.res.counted + ' counted.' +

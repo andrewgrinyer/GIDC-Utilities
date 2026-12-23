@@ -721,13 +721,15 @@ returns text language sql immutable as $$
                 when 'JAZ' then 'Jazz' when 'LON' then 'Longitude' when 'SIE' then 'Siena' when 'ELR' then 'Eller'
                 when 'BWE' then 'Bowery' when 'PLY' then 'Plymouth' when 'GEO' then 'Georgian' when 'BEL' then 'Bell'
                 when 'BRK' then 'Brookshire' when 'ALX' then 'Alexandria' when 'AND' then 'Andover' when 'WTN' then 'Whitney'
-                when 'MAN' then 'Manhattan' when 'NBK' then 'Northbrook' when 'SIE' then 'Siena' else null end;
+                when 'MAN' then 'Manhattan' when 'NBK' then 'Northbrook' when 'SEV' then 'Seville' else null end;
 $$;
 create or replace function public.hw_trim_name(p text)
 returns text language sql immutable as $$
   select case p when 'COL' then 'Collins' when 'RWD' then 'Rosewood' when 'KIN' then 'Kinsler' when 'CEN' then 'Century'
                 when 'ALD' then 'Alden' when 'CAM' then 'Camelot' when 'ADD' then 'Addison' when 'UPL' then 'Upland'
-                when 'GRW' then 'Greenwich' when 'ROS' then 'Round' when 'MER' then 'Merano' else null end;
+                when 'GRW' then 'Greenwich' when 'ROS' then 'Round' when 'MER' then 'Merano'
+                -- Upland is ULD on Schlage boxes (Cichon, 23 Dec: F10LAT622ULD)
+                when 'ULD' then 'Upland' else null end;
 $$;
 
 -- what one product is, from its item number, title and colour words
@@ -755,7 +757,7 @@ begin
   if kind is null and tl ~ '(lever|knob|door handle|handleset)' and tl !~ 'bifold' then kind := 'handle'; end if;
   if kind = 'handle' then
     if style is null then
-      foreach f in array array['Latitude','Dempsey','Accent','Merano','Jazz','Longitude','Siena','Eller','Bowery','Plymouth','Georgian','Bell','Brookshire','Alexandria','Andover','Whitney','Manhattan','Northbrook'] loop
+      foreach f in array array['Latitude','Dempsey','Accent','Merano','Jazz','Longitude','Siena','Eller','Bowery','Plymouth','Georgian','Bell','Brookshire','Alexandria','Andover','Whitney','Manhattan','Northbrook','Seville'] loop
         if tl ~ ('\m' || lower(f) || '\M') then style := coalesce(style, f); end if;
       end loop;
     end if;
@@ -894,7 +896,7 @@ grant execute on function public.hw_codes_to_sort() to authenticated;
 -- ---------- 7c. box labels read from a photo (Andrew 23 Dec) ---------
 -- Andrew chose "Reader on the device" and asked "maybe it can read a group
 -- of labels together as well?". The page reads the printed labels in a
--- photo (tesseract, on the phone) and sends one entry per label it found:
+-- photo (Claude reads it, hw-label-read function, section 7d) and sends one entry per label it found:
 -- {mpn, text}. Each label goes through the same rules as a scanned box
 -- (hw_product, hw_match): nothing is guessed, and a label it can't make
 -- sense of comes back unread. One photo is one batch: p_photo is the
@@ -921,7 +923,7 @@ begin
     a := case when mpn is not null then public.hw_product(mpn, null, null) end;
     -- a Schlage label names the style but never says "lever": a style name makes it a handle
     b := case when txt <> '' then public.hw_product(null, txt ||
-           case when txt ~* '\m(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook)\M' then ' lever' else '' end, null) end;
+           case when txt ~* '\m(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook|seville)\M' then ' lever' else '' end, null) end;
     bad := false;
     if a->>'kind' is not null and b->>'kind' is not null then
       foreach k in array array['kind','style','finish','trim'] loop
@@ -969,6 +971,116 @@ end $$;
 revoke all on function public.hw_pick_photo_undo(integer, text) from public, anon;
 grant execute on function public.hw_pick_photo_undo(integer, text) to authenticated;
 
+-- ---------- 7d. labels read by AI (Andrew 23 Dec) --------------------
+-- Andrew: "the photo app isn't working ... maybe we should try the ai
+-- option?". The label photo now goes to the hw-label-read function, which
+-- asks Claude to copy the words on each label. Claude only reads; what a
+-- label IS and whether it fits the order is still decided above by
+-- hw_pick_labels with the same strict rules. This log keeps a daily limit,
+-- what each read cost, and the answer, so the same photo is never paid for
+-- twice. Only the function writes here, AS THE CALLER, through these two.
+create table if not exists public.hw_label_reads (
+  id bigserial primary key,
+  made_at timestamptz not null default now(),
+  order_id integer,
+  photo text not null,
+  by_id uuid,
+  by_name text,
+  status text not null default 'reading',   -- reading, done, failed
+  labels jsonb,
+  model text,
+  in_tokens integer,
+  out_tokens integer,
+  cost_usd numeric(10,5),
+  ms integer,
+  error text
+);
+create index if not exists hw_label_reads_day on public.hw_label_reads (made_at);
+create index if not exists hw_label_reads_photo on public.hw_label_reads (photo);
+alter table public.hw_label_reads enable row level security;   -- no policies: only the functions below
+
+-- the daily limits, in one place
+create or replace function public.hw_label_limits()
+returns jsonb language sql immutable as $$ select jsonb_build_object('day_all', 150, 'day_person', 60) $$;
+
+create or replace function public.hw_label_read_start(p_order integer, p_photo text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare lim jsonb := public.hw_label_limits(); n_all int; n_me int; old record; nid bigint;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  if coalesce(p_photo, '') !~ '^[0-9a-f]{16,64}$' then raise exception 'photo fingerprint missing'; end if;
+  -- the same photo read in the last day: give the same answer, pay nothing
+  select * into old from public.hw_label_reads
+   where photo = p_photo and status = 'done' and made_at > now() - interval '1 day' order by id desc limit 1;
+  if found then return jsonb_build_object('ok', true, 'cached', true, 'labels', old.labels, 'id', old.id); end if;
+  select count(*), count(*) filter (where by_id = auth.uid()) into n_all, n_me
+    from public.hw_label_reads where made_at > date_trunc('day', now() at time zone 'America/Toronto') at time zone 'America/Toronto'
+     and status <> 'failed';
+  if n_all >= (lim->>'day_all')::int then
+    return jsonb_build_object('ok', false, 'message', 'The Label Reader Has Read ' || n_all || ' Photos Today, The Daily Limit. Scan The Boxes Or Tick Them By Hand.');
+  end if;
+  if n_me >= (lim->>'day_person')::int then
+    return jsonb_build_object('ok', false, 'message', 'You Have Read ' || n_me || ' Label Photos Today, The Daily Limit For One Person. Scan The Boxes Or Tick Them By Hand.');
+  end if;
+  insert into public.hw_label_reads (order_id, photo, by_id, by_name) values (p_order, p_photo, auth.uid(), public.hw_me()) returning id into nid;
+  return jsonb_build_object('ok', true, 'cached', false, 'id', nid, 'today', n_all + 1);
+end $$;
+revoke all on function public.hw_label_read_start(integer, text) from public, anon;
+grant execute on function public.hw_label_read_start(integer, text) to authenticated;
+
+create or replace function public.hw_label_read_done(p_id bigint, p_ok boolean, p_labels jsonb, p_model text,
+  p_in integer, p_out integer, p_cost numeric, p_ms integer, p_error text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  update public.hw_label_reads set status = case when p_ok then 'done' else 'failed' end, labels = p_labels, model = p_model,
+         in_tokens = p_in, out_tokens = p_out, cost_usd = p_cost, ms = p_ms, error = left(p_error, 500)
+   where id = p_id and by_id = auth.uid() and status = 'reading';
+  return jsonb_build_object('ok', found);
+end $$;
+revoke all on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) from public, anon;
+grant execute on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) to authenticated;
+
+-- ---------- 7e. bar codes on hinge items (Andrew 23 Dec) -------------
+-- "We need the option to teach hinges, it does not recognize the Onward
+-- codes, so let's do this through the inventory tool", then "the add bar
+-- code ... is a nightmare. no need for a camera scanner, need a simple
+-- button and then a text field to enter the scan and a save button showing
+-- it worked", and "add the photo of the hardware item to the displayed
+-- box". On Order Supplies, Hardware, every hinge item has Add Barcode: the
+-- item already says size, corner and finish, so the code is saved straight
+-- into hw_codes in the words the pick rows use (section 4) and Pick Hardware
+-- ticks that box by itself. A code already on another item is never moved
+-- quietly. The photo is barcodelookup.com's (hw_lookups, copied into
+-- hw_codes.photo_url, so it all clears with their data if we ever stop).
+-- No stock changes. Matte Black hinges stand in for Aged Bronze, so an
+-- Aged Bronze or Black hinge item is the Matte Black pick row.
+drop function if exists public.hw_hinge_choices();
+drop function if exists public.hw_teach_waiting();
+drop function if exists public.hw_hinges_taught();
+drop function if exists public.hw_teach_hinge(text, text, text, text, integer);
+
+-- 'size=3.5; corner=5/8 radius; finish=Black' -> {item: '3 1/2" Hinge · 5/8" Radius', colour: 'Matte Black'}
+create or replace function public.hw_hinge_of_spec(p_spec text)
+returns jsonb language plpgsql immutable as $$
+declare sz text; cr text; fin text;
+begin
+  sz := btrim((regexp_match(coalesce(p_spec, ''), 'size=([^;]+)'))[1]);
+  cr := lower(btrim((regexp_match(coalesce(p_spec, ''), 'corner=([^;]+)'))[1]));
+  fin := btrim((regexp_match(coalesce(p_spec, ''), 'finish=([^;]+)'))[1]);
+  sz := case sz when '3' then '3' when '3.5' then '3 1/2' when '4' then '4' else null end;
+  cr := case when cr = 'square' then 'Square' when cr ~ '^1/4' then '1/4" Radius' when cr ~ '^5/8' then '5/8" Radius' else null end;
+  fin := case when fin in ('Black', 'Aged Bronze', 'Matte Black') then 'Matte Black' else nullif(fin, '') end;
+  if sz is null or cr is null or fin is null then return null; end if;
+  return jsonb_build_object('item', sz || '" Hinge · ' || cr, 'colour', fin,
+    'key', public.hw_norm_key('hinge|' || sz || '" Hinge · ' || cr || '|' || fin));
+end $$;
+
+-- the Add Barcode functions moved to sql/supply-barcodes.sql (every item, 23 Dec)
+drop function if exists public.hw_item_codes();
+drop function if exists public.hw_item_code_add(uuid, text, integer);
+drop function if exists public.hw_item_code_remove(text);
+
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1003,7 +1115,10 @@ begin
         then ' If This Is A Schlage Custom Box, The White Label Can Say Another Handle: Read The Label.' else '' end);
   end if;
   rows := public.order_pick_lines(p_order);
-  select x into r from jsonb_array_elements(rows) x where x->>'item_key' = c.item_key limit 1;
+  -- a round pull box fills a Round (Back) row too; a row still short comes first
+  select x into r from jsonb_array_elements(rows) x
+   where x->>'item_key' = c.item_key or regexp_replace(x->>'item_key', ' \((front|back)\)', '') = c.item_key
+   order by coalesce((x->>'picked')::int, 0) >= coalesce((x->>'qty')::int, 0), x->>'item_key' = c.item_key desc limit 1;
   if r is null then
     select x into same from jsonb_array_elements(rows) x where x->>'kind' = c.kind and public.hw_norm_key(x->>'item') = public.hw_norm_key(c.item) limit 1;
     insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how,

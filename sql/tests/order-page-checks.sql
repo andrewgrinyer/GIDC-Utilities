@@ -189,3 +189,25 @@ select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(pub
 select pg_temp.ok((public.hw_pick_photo_undo(9220, (select x->>'photo' from lb))->>'undone')::int = 2, 'one tap undoes the whole first photo');
 select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(public.order_pick_lines(9220)) x where x->>'hname' = 'Dempsey') = 1, 'only the second photo''s box is left');
 select pg_temp.ok((select public.hw_pick_labels(9220, '[{"mpn":"FC21 DMP622RWD","text":""}]'::jsonb, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true)->>'counted') = '1', 'an undone photo can be read again');
+
+-- Cichon 23 Dec: Upland trim is ULD on the box
+select pg_temp.ok((public.hw_product('F10LAT622ULD', 'Schlage F10LAT622ULD Latitude Passage Door Lever Set - Black', '[black]')->>'trim') = 'Upland', 'ULD = Upland');
+select pg_temp.ok((public.hw_product('F40SEV619', null, null)->>'style') = 'Seville', 'SEV = Seville');
+
+-- AI label reads (Andrew 23 Dec): daily limit, same photo paid once
+create temp table rd as select public.hw_label_read_start(9220, 'dddddddddddddddddddddddddddddddd') x;
+select pg_temp.ok((select (x->>'ok')::boolean and not (x->>'cached')::boolean from rd), 'first read of a photo starts');
+select pg_temp.ok((public.hw_label_read_done((select (x->>'id')::bigint from rd), true, '[{"mpn":"FC21 DMP622RWD","text":"Dempsey"}]', 'claude-opus-5-6', 4000, 300, 0.022, 9000)->>'ok')::boolean, 'read saved');
+select pg_temp.ok((public.hw_label_read_start(9220, 'dddddddddddddddddddddddddddddddd')->>'cached')::boolean, 'same photo again: saved answer, no new read');
+select pg_temp.ok(not has_table_privilege('public.hw_label_reads', 'insert'), 'pickers cannot write the read log directly');
+reset role;
+insert into public.hw_label_reads (order_id, photo, by_id, status) select 9220, 'eeee', '00000000-0000-0000-0000-00000000000a', 'done' from generate_series(1, 60);
+set role authenticated;
+select pg_temp.ok((public.hw_label_read_start(9220, 'ffffffffffffffffffffffffffffffff')->>'ok')::boolean = false, 'daily limit for one person stops the reads');
+
+-- hinge spec words (Add Barcode lives in sql/supply-barcodes.sql, tests sql/tests/supply-barcodes.sh)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((public.hw_hinge_of_spec('size=3.5; corner=5/8 radius; finish=Black')->>'item') = '3 1/2" Hinge · 5/8" Radius', 'spec to pick item');
+select pg_temp.ok((public.hw_hinge_of_spec('size=3; corner=square; finish=Aged Bronze')->>'colour') = 'Matte Black', 'Aged Bronze hinge item is Matte Black');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
