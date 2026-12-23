@@ -896,7 +896,7 @@ grant execute on function public.hw_codes_to_sort() to authenticated;
 -- ---------- 7c. box labels read from a photo (Andrew 23 Dec) ---------
 -- Andrew chose "Reader on the device" and asked "maybe it can read a group
 -- of labels together as well?". The page reads the printed labels in a
--- photo (tesseract, on the phone) and sends one entry per label it found:
+-- photo (Claude reads it, hw-label-read function, section 7d) and sends one entry per label it found:
 -- {mpn, text}. Each label goes through the same rules as a scanned box
 -- (hw_product, hw_match): nothing is guessed, and a label it can't make
 -- sense of comes back unread. One photo is one batch: p_photo is the
@@ -970,6 +970,76 @@ begin
 end $$;
 revoke all on function public.hw_pick_photo_undo(integer, text) from public, anon;
 grant execute on function public.hw_pick_photo_undo(integer, text) to authenticated;
+
+-- ---------- 7d. labels read by AI (Andrew 23 Dec) --------------------
+-- Andrew: "the photo app isn't working ... maybe we should try the ai
+-- option?". The label photo now goes to the hw-label-read function, which
+-- asks Claude to copy the words on each label. Claude only reads; what a
+-- label IS and whether it fits the order is still decided above by
+-- hw_pick_labels with the same strict rules. This log keeps a daily limit,
+-- what each read cost, and the answer, so the same photo is never paid for
+-- twice. Only the function writes here, AS THE CALLER, through these two.
+create table if not exists public.hw_label_reads (
+  id bigserial primary key,
+  made_at timestamptz not null default now(),
+  order_id integer,
+  photo text not null,
+  by_id uuid,
+  by_name text,
+  status text not null default 'reading',   -- reading, done, failed
+  labels jsonb,
+  model text,
+  in_tokens integer,
+  out_tokens integer,
+  cost_usd numeric(10,5),
+  ms integer,
+  error text
+);
+create index if not exists hw_label_reads_day on public.hw_label_reads (made_at);
+create index if not exists hw_label_reads_photo on public.hw_label_reads (photo);
+alter table public.hw_label_reads enable row level security;   -- no policies: only the functions below
+
+-- the daily limits, in one place
+create or replace function public.hw_label_limits()
+returns jsonb language sql immutable as $$ select jsonb_build_object('day_all', 150, 'day_person', 60) $$;
+
+create or replace function public.hw_label_read_start(p_order integer, p_photo text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare lim jsonb := public.hw_label_limits(); n_all int; n_me int; old record; nid bigint;
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  if coalesce(p_photo, '') !~ '^[0-9a-f]{16,64}$' then raise exception 'photo fingerprint missing'; end if;
+  -- the same photo read in the last day: give the same answer, pay nothing
+  select * into old from public.hw_label_reads
+   where photo = p_photo and status = 'done' and made_at > now() - interval '1 day' order by id desc limit 1;
+  if found then return jsonb_build_object('ok', true, 'cached', true, 'labels', old.labels, 'id', old.id); end if;
+  select count(*), count(*) filter (where by_id = auth.uid()) into n_all, n_me
+    from public.hw_label_reads where made_at > date_trunc('day', now() at time zone 'America/Toronto') at time zone 'America/Toronto'
+     and status <> 'failed';
+  if n_all >= (lim->>'day_all')::int then
+    return jsonb_build_object('ok', false, 'message', 'The Label Reader Has Read ' || n_all || ' Photos Today, The Daily Limit. Scan The Boxes Or Tick Them By Hand.');
+  end if;
+  if n_me >= (lim->>'day_person')::int then
+    return jsonb_build_object('ok', false, 'message', 'You Have Read ' || n_me || ' Label Photos Today, The Daily Limit For One Person. Scan The Boxes Or Tick Them By Hand.');
+  end if;
+  insert into public.hw_label_reads (order_id, photo, by_id, by_name) values (p_order, p_photo, auth.uid(), public.hw_me()) returning id into nid;
+  return jsonb_build_object('ok', true, 'cached', false, 'id', nid, 'today', n_all + 1);
+end $$;
+revoke all on function public.hw_label_read_start(integer, text) from public, anon;
+grant execute on function public.hw_label_read_start(integer, text) to authenticated;
+
+create or replace function public.hw_label_read_done(p_id bigint, p_ok boolean, p_labels jsonb, p_model text,
+  p_in integer, p_out integer, p_cost numeric, p_ms integer, p_error text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  update public.hw_label_reads set status = case when p_ok then 'done' else 'failed' end, labels = p_labels, model = p_model,
+         in_tokens = p_in, out_tokens = p_out, cost_usd = p_cost, ms = p_ms, error = left(p_error, 500)
+   where id = p_id and by_id = auth.uid() and status = 'reading';
+  return jsonb_build_object('ok', found);
+end $$;
+revoke all on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) from public, anon;
+grant execute on function public.hw_label_read_done(bigint, boolean, jsonb, text, integer, integer, numeric, integer, text) to authenticated;
 
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')

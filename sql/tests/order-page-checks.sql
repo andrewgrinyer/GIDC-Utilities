@@ -193,3 +193,14 @@ select pg_temp.ok((select public.hw_pick_labels(9220, '[{"mpn":"FC21 DMP622RWD",
 -- Cichon 23 Dec: Upland trim is ULD on the box
 select pg_temp.ok((public.hw_product('F10LAT622ULD', 'Schlage F10LAT622ULD Latitude Passage Door Lever Set - Black', '[black]')->>'trim') = 'Upland', 'ULD = Upland');
 select pg_temp.ok((public.hw_product('F40SEV619', null, null)->>'style') = 'Seville', 'SEV = Seville');
+
+-- AI label reads (Andrew 23 Dec): daily limit, same photo paid once
+create temp table rd as select public.hw_label_read_start(9220, 'dddddddddddddddddddddddddddddddd') x;
+select pg_temp.ok((select (x->>'ok')::boolean and not (x->>'cached')::boolean from rd), 'first read of a photo starts');
+select pg_temp.ok((public.hw_label_read_done((select (x->>'id')::bigint from rd), true, '[{"mpn":"FC21 DMP622RWD","text":"Dempsey"}]', 'claude-opus-5-6', 4000, 300, 0.022, 9000)->>'ok')::boolean, 'read saved');
+select pg_temp.ok((public.hw_label_read_start(9220, 'dddddddddddddddddddddddddddddddd')->>'cached')::boolean, 'same photo again: saved answer, no new read');
+select pg_temp.ok(not has_table_privilege('public.hw_label_reads', 'insert'), 'pickers cannot write the read log directly');
+reset role;
+insert into public.hw_label_reads (order_id, photo, by_id, status) select 9220, 'eeee', '00000000-0000-0000-0000-00000000000a', 'done' from generate_series(1, 60);
+set role authenticated;
+select pg_temp.ok((public.hw_label_read_start(9220, 'ffffffffffffffffffffffffffffffff')->>'ok')::boolean = false, 'daily limit for one person stops the reads');
