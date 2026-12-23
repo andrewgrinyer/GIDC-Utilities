@@ -91,7 +91,7 @@
     for(var i = 0; i < n; i++){
       var x = x0 + i * each + (n === 4 && i >= 2 ? gap : 0);
       out += '<rect x="' + x + '" y="' + top + '" width="' + each + '" height="' + (bot - top) + '" class="gl-f"/>';
-      out += '<text x="' + (x + each / 2) + '" y="236" text-anchor="middle" class="gl-t">' + names[i] + '</text>';
+      out += '<text x="' + (x + each / 2) + '" y="150" text-anchor="middle" class="gl-t">' + names[i] + '</text>';
     }
     var pins = [x0 + 9]; if(n === 4) pins.push(x1 - 9); else pins.push(null);
     pins.forEach(function(px){ if(px == null) return;
@@ -99,15 +99,36 @@
       out += '<rect x="' + (px - 9) + '" y="' + bot + '" width="18" height="9" fill="#C80000"/>'; });
     if(n === 2) out += '<circle cx="' + (x0 + 2 * each - 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/>';
     else { out += '<circle cx="' + (x0 + 2 * each - 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/><circle cx="' + (x0 + 2 * each + gap + 9) + '" cy="' + (top + 8) + '" r="4" fill="#2563eb"/>'; }
+    // Knobs (Andrew 23 Dec): on the LEAD door (B, and C on doubles), on its
+    // hinge side (the edge hinged to the pivot door), 36" up from the bottom
+    // of the door; centred on the stile on a door with a pattern, 2" in from
+    // that edge on a flat door.
+    var styles = (l.panels || []).map(function(p){ return p.style || ''; }).concat([l.style || '']).join(' ');
+    var flat = /flat|slab|plain|smooth|mirror/i.test(styles) && !/shaker|panel|raised|recess|groove|v-?groove|bead/i.test(styles);
+    var inch = pw ? each / pw : each / 15, kh = ph || 79, ky = bot - (bot - top) * 36 / kh, kin = (flat ? 2 : 1.75) * inch;
+    var knobAt = [x0 + each + kin]; if(n === 4) knobAt.push(x0 + 3 * each + gap - kin);
+    if(!flat) [x0 + each, x0 + 3 * each + gap].slice(0, n === 4 ? 2 : 1).forEach(function(ex, k){
+      var sx = k === 0 ? ex : ex - 3.5 * inch;   // a 3 1/2" stile, shown for reference
+      out += '<rect x="' + sx + '" y="' + top + '" width="' + (3.5 * inch) + '" height="' + (bot - top) + '" fill="none" stroke="#9a9aa2" stroke-dasharray="3 3"/>'; });
+    knobAt.forEach(function(kx){ out += '<circle cx="' + kx + '" cy="' + ky + '" r="6" fill="#17171A"/>'; });
+    var kx0 = knobAt[0];
+    out += '<line x1="' + (kx0 + 14) + '" y1="' + ky + '" x2="' + (kx0 + 14) + '" y2="' + bot + '" class="gl-d"/>' +
+      '<line x1="' + (kx0 + 8) + '" y1="' + ky + '" x2="' + (kx0 + 20) + '" y2="' + ky + '" class="gl-d"/><line x1="' + (kx0 + 8) + '" y1="' + bot + '" x2="' + (kx0 + 20) + '" y2="' + bot + '" class="gl-d"/>' +
+      '<text x="' + (kx0 + 18) + '" y="' + (ky + (bot - ky) / 2) + '" class="gl-r">36"</text>' +
+      '<text x="' + (kx0 - 14) + '" y="' + (ky - 12) + '" class="gl-r">Knob</text>';
+    out += '<text x="10" y="456" class="gl-s"><tspan fill="#17171A">\u25cf</tspan> Knob' + (n === 4 ? 's' : '') + ': 36" up, ' + (flat ? '2" in from the hinge edge' : 'centred on the stile (dotted)') + '</text>';
     out += '<text x="10" y="424" class="gl-s"><tspan fill="#C80000">\u25cf</tspan> Pivot pins and floor bracket' + (n === 4 ? 's (both jambs)' : ' (jamb side)') + '</text>';
     out += '<text x="10" y="440" class="gl-s"><tspan fill="#2563eb">\u25cf</tspan> Guide wheel' + (n === 4 ? 's' : '') + ' in the track</text>';
-    out += '<text x="180" y="466" text-anchor="middle" class="gl-r">' + (pw ? 'Each panel ' + frac(pw) + '" x ' + frac(ph) + '" · ' : '') + 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"</text>';
+    out += '<text x="180" y="482" text-anchor="middle" class="gl-r">' + (pw ? 'Each panel ' + frac(pw) + '" x ' + frac(ph) + '" · ' : '') + 'Opening ' + frac(ow) + '" x ' + frac(oh) + '"</text>';
     var steps = ['Top track tight to the head jamb, centred.',
       'Floor bracket' + (n === 4 ? 's' : '') + ' plumb under the top pivot' + (n === 4 ? 's' : '') + '.',
       n === 4 ? 'Hang A and B, then C and D. Set the height at the pivots.' : 'Hang A and B. Set the height at the pivot.',
-      n === 4 ? 'Aligners on the back of B and C so the pair closes flush.' : 'Knob on panel B.'];
+      n === 4 ? 'Aligners on the back of B and C so the pair closes flush.' : 'B is the lead door (the one that moves along the track).',
+      'Knob' + (n === 4 ? 's on the lead doors B and C' : ' on the lead door B') + ', on the hinge side (the edge hinged to ' + (n === 4 ? 'A and D' : 'A') + '), 36" up from the bottom of the door, ' +
+        (flat ? '2" in from that edge (flat door).' : 'centred on the stile (door with a pattern).'),
+      'Hinged on the other jamb? Same rule, mirrored: always the lead door, on the hinge side.'];
     if(l.mini_valance) steps.push('Top mini valance over the track, full opening width.');
-    return {svg: '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
+    return {svg: '<svg viewBox="0 0 ' + W + ' ' + (H + 14) + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>', steps: steps};
   }
 
   function draw(l){
