@@ -279,7 +279,7 @@
 
   // Top mini valance on a bifold (Cutting rule, Andrew 20 Dec): pine 3/4" x
   // 3 1/2", a 1/4" shorter than the opening, with an 11 mm x 1 1/4" MDF door
-  // stop as the face, narrow part down. Orange = how it goes up is a guess.
+  // stop as the face, narrow part down. Track under the pine (Andrew confirmed 23 Dec).
   function miniSection(){
     var k = 16, x = 170, top = 50, o = CSS + '<style>.gl-q{font:italic 700 11px Segoe UI,Arial,sans-serif;fill:#b06a00}.gl-w{fill:#f2e1bf;stroke:#8a6a2a}</style>';
     o += '<text x="10" y="18" class="gl-t">SECTION · CUT THROUGH THE TOP FROM THE SIDE</text>';
@@ -293,7 +293,7 @@
     o += '<text x="' + (fx + ft + 8) + '" y="' + (top + 12) + '" class="gl-s">Door stop face</text><text x="' + (fx + ft + 8) + '" y="' + (top + 26) + '" class="gl-s">11 mm x 1 1/4"</text><text x="' + (fx + ft + 8) + '" y="' + (top + 40) + '" class="gl-s">narrow part down</text>';
     var ty = top + 0.75 * k;
     o += '<rect x="' + (x + 8) + '" y="' + ty + '" width="' + (pw - 16) + '" height="' + (0.6 * k) + '" fill="#17171A"/>';
-    o += '<text x="' + (x - 8) + '" y="' + (ty + 10) + '" text-anchor="end" class="gl-q">Track under the pine (guess)</text>';
+    o += '<text x="' + (x - 8) + '" y="' + (ty + 10) + '" text-anchor="end" class="gl-s">Track under the pine</text>';
     var dy = ty + 0.6 * k + 3, dx = x + pw / 2 - 11;
     o += '<rect x="' + dx + '" y="' + dy + '" width="22" height="' + (300 - dy) + '" class="gl-f"/>';
     o += '<text x="' + (dx - 8) + '" y="200" text-anchor="end" class="gl-t">BIFOLD</text>';
