@@ -18,7 +18,8 @@
 //               falls back to its own estimate, marked as one.
 //   on_way      the installer is leaving for a job: makes the customer's
 //               private tracking link (ends on arrival or after 6 hours)
-//               and emails it, once per job.
+//               and emails it, once per job. HELD (no email) unless the
+//               secret CUSTOMER_EMAILS is on (Andrew 23 Dec: not while testing).
 //   late        running late: logs it and emails the office, who call the
 //               next customer.
 //   problem     a Problem on the morning vehicle check, or leaving short.
@@ -355,7 +356,10 @@ Deno.serve(async (req) => {
       const link = `${Deno.env.get("TRACK_PAGE_URL") ?? "https://dealers.gidc.ca/track.html"}?t=${token}`;
       const eta = clean(body.eta, 20);   // "10:42 AM", worked out by the app
       let sent = false;
-      if (to) {
+      // Andrew 23 Dec: no customer emails while the app is being tested. Only
+      // CUSTOMER_EMAILS=on (a Supabase secret, set when Andrew says so) sends.
+      const customerEmails = (Deno.env.get("CUSTOMER_EMAILS") ?? "").trim().toLowerCase() === "on";
+      if (to && customerEmails) {
         const first = clean(j.first_name, 40) || "there";
         sent = await mail([to], "Your Grinyer Installers Are On Their Way", page("Your Installers Are On Their Way",
           `<p style="font-size:15px;line-height:1.5">Hi ${esc(first)},</p>` +
@@ -363,8 +367,8 @@ Deno.serve(async (req) => {
           `<p style="margin:22px 0"><a href="${esc(link)}" style="background:#C80000;color:#fff;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:10px;display:inline-block">Track Your Installers Live</a></p>` +
           `<p style="font-size:13px;color:#6E6E76;line-height:1.5">The map shows the truck until it arrives, then the link stops working. Questions? Reply to this email or call the office.</p>`));
       }
-      await logEvent(j, "on_way", { emailed_to: to ? to.replace(/^(.).*(@.*)$/, "$1***$2") : null, eta, link_expires: exp }, sent);
-      return json({ ok: true, emailed: sent, no_email: !to });
+      await logEvent(j, "on_way", { emailed_to: sent && to ? to.replace(/^(.).*(@.*)$/, "$1***$2") : null, held: !!to && !customerEmails, eta, link_expires: exp }, sent);
+      return json({ ok: true, emailed: sent, no_email: !to, held: !!to && !customerEmails });
     }
 
     // ---------------- running late ----------------
