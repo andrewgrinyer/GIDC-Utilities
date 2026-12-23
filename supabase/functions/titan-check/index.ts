@@ -53,6 +53,12 @@ Deno.serve(async (req) => {
         const again = await call(api, { headers: { Accept: "application/json", Authorization: `Access-Key ${tok}`, Token: key } });
         if (again.ok || again.status === 204) { r = again; note = "Worked with TITAN_ACCESS_KEY and TITAN_TOKEN swapped. "; }
       }
+      // and once on the version 1 address, in case only "Current Locations" (not V2) is on
+      if (r.status === 401) {
+        const v1 = await call(api.replace("/api/v2/", "/api/v1/"), { headers: { Accept: "application/json", Authorization: `Access-Key ${key}`, Token: tok } });
+        if (v1.ok || v1.status === 204) { r = v1; note += "Worked on the version 1 address. "; }
+        else note += `Version 1 address said ${v1.status}. `;
+      }
       status = r.status;
       const text = await r.text();
       if (r.ok && text.trim()) {
