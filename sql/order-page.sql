@@ -1076,57 +1076,10 @@ begin
     'key', public.hw_norm_key('hinge|' || sz || '" Hinge · ' || cr || '|' || fin));
 end $$;
 
--- every hinge item on the list with its bar codes and photo
-create or replace function public.hw_item_codes()
-returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare out jsonb;
-begin
-  if not public.can_pick_hardware() then return null; end if;
-  select coalesce(jsonb_agg(jsonb_build_object('item_id', i.id, 'pick', h.v->>'item', 'colour', h.v->>'colour',
-           'codes', coalesce((select jsonb_agg(jsonb_build_object('code', c.code, 'digits', coalesce(c.raw, ltrim(substring(c.code from 3), '0')),
-                      'pack', c.pack_qty, 'title', c.title, 'photo_url', c.photo_url, 'by', c.taught_name) order by c.taught_at)
-                      from public.hw_codes c where c.item_key = h.v->>'key'), '[]'::jsonb))), '[]'::jsonb)
-    into out
-    from public.supply_items i cross join lateral (select public.hw_hinge_of_spec(i.spec) v) h
-   where i.category = 'hardware' and i.uses = 'hinge' and h.v is not null;
-  return out;
-end $$;
-revoke all on function public.hw_item_codes() from public, anon;
-grant execute on function public.hw_item_codes() to authenticated;
-
-create or replace function public.hw_item_code_add(p_item uuid, p_scan text, p_pack integer default 2)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare h jsonb; d text; k text; old record; lk record;
-begin
-  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
-  select public.hw_hinge_of_spec(spec) into h from public.supply_items where id = p_item and category = 'hardware' and uses = 'hinge';
-  if h is null then return jsonb_build_object('ok', false, 'message', 'This item does not say its hinge size, corner and finish, so a bar code cannot go on it.'); end if;
-  d := regexp_replace(coalesce(p_scan, ''), '\D', '', 'g');
-  if length(d) not in (8, 12, 13, 14) then
-    return jsonb_build_object('ok', false, 'message', 'That is not a box bar code (' || left(btrim(coalesce(p_scan, '')), 30) || '). Scan the bar code with the long number under it.');
-  end if;
-  k := 'G:' || lpad(d, 14, '0');
-  select * into old from public.hw_codes where code = k;
-  if found and old.item_key <> h->>'key' then
-    return jsonb_build_object('ok', false, 'message', 'Bar Code ' || d || ' Is Already On ' || old.item || ' · ' || old.colour || '. Remove It There First If That Is Wrong.');
-  end if;
-  if found then return jsonb_build_object('ok', true, 'already', true, 'digits', d, 'message', 'Already Saved On This Hinge.'); end if;
-  select * into lk from public.hw_lookups x where lpad(x.code, 14, '0') = lpad(d, 14, '0') and x.found order by x.looked_up_at desc limit 1;
-  perform public.hw_teach(k, d, 'hinge', h->>'item', h->>'colour', greatest(1, least(50, coalesce(p_pack, 2))), lk.title, lk.photo_url, 'taught');
-  return jsonb_build_object('ok', true, 'digits', d, 'title', lk.title, 'photo_url', lk.photo_url, 'message', 'Saved.');
-end $$;
-revoke all on function public.hw_item_code_add(uuid, text, integer) from public, anon;
-grant execute on function public.hw_item_code_add(uuid, text, integer) to authenticated;
-
-create or replace function public.hw_item_code_remove(p_code text)
-returns jsonb language plpgsql security definer set search_path = public as $$
-begin
-  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
-  delete from public.hw_codes where code = p_code and kind = 'hinge';
-  return jsonb_build_object('ok', found);
-end $$;
-revoke all on function public.hw_item_code_remove(text) from public, anon;
-grant execute on function public.hw_item_code_remove(text) to authenticated;
+-- the Add Barcode functions moved to sql/supply-barcodes.sql (every item, 23 Dec)
+drop function if exists public.hw_item_codes();
+drop function if exists public.hw_item_code_add(uuid, text, integer);
+drop function if exists public.hw_item_code_remove(text);
 
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
@@ -1162,7 +1115,10 @@ begin
         then ' If This Is A Schlage Custom Box, The White Label Can Say Another Handle: Read The Label.' else '' end);
   end if;
   rows := public.order_pick_lines(p_order);
-  select x into r from jsonb_array_elements(rows) x where x->>'item_key' = c.item_key limit 1;
+  -- a round pull box fills a Round (Back) row too; a row still short comes first
+  select x into r from jsonb_array_elements(rows) x
+   where x->>'item_key' = c.item_key or regexp_replace(x->>'item_key', ' \((front|back)\)', '') = c.item_key
+   order by coalesce((x->>'picked')::int, 0) >= coalesce((x->>'qty')::int, 0), x->>'item_key' = c.item_key desc limit 1;
   if r is null then
     select x into same from jsonb_array_elements(rows) x where x->>'kind' = c.kind and public.hw_norm_key(x->>'item') = public.hw_norm_key(c.item) limit 1;
     insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how,
