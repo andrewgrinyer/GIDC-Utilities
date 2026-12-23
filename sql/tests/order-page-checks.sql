@@ -189,3 +189,7 @@ select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(pub
 select pg_temp.ok((public.hw_pick_photo_undo(9220, (select x->>'photo' from lb))->>'undone')::int = 2, 'one tap undoes the whole first photo');
 select pg_temp.ok((select sum((x->>'picked')::int) from jsonb_array_elements(public.order_pick_lines(9220)) x where x->>'hname' = 'Dempsey') = 1, 'only the second photo''s box is left');
 select pg_temp.ok((select public.hw_pick_labels(9220, '[{"mpn":"FC21 DMP622RWD","text":""}]'::jsonb, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true)->>'counted') = '1', 'an undone photo can be read again');
+
+-- Cichon 23 Dec: Upland trim is ULD on the box
+select pg_temp.ok((public.hw_product('F10LAT622ULD', 'Schlage F10LAT622ULD Latitude Passage Door Lever Set - Black', '[black]')->>'trim') = 'Upland', 'ULD = Upland');
+select pg_temp.ok((public.hw_product('F40SEV619', null, null)->>'style') = 'Seville', 'SEV = Seville');

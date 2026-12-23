@@ -7,7 +7,7 @@
    can't make sense of is passed on as unread, never guessed. */
 (function(root){
   var PART = /\bF\s?[CG]?\s?(\d{2,3})\s?([A-Z]{3})\s?(\d{3})\s?([A-Z]{3})?\b/;
-  var STYLE = /\b(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook)\b/i;
+  var STYLE = /\b(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook|seville)\b/i;
   var WORDS = /\b(passage|privacy|dummy|combined|rosewood|collins|kinsler|century|alden|camelot|addison|upland|greenwich|matte|black|bronze|nickel|chrome|brass|satin|aged|trim|decorative)\b/ig;
   function fix(t){ /* the reader mixes O/0, I/l/1, S/5 inside item numbers only */
     return t.replace(/\bF\s?C?\s?[0-9OIlS]{2,3}\s?[A-Z]{3}\s?[0-9OIlS]{3}\s?[A-Z]{3}?\b/g, function(m){

@@ -721,13 +721,15 @@ returns text language sql immutable as $$
                 when 'JAZ' then 'Jazz' when 'LON' then 'Longitude' when 'SIE' then 'Siena' when 'ELR' then 'Eller'
                 when 'BWE' then 'Bowery' when 'PLY' then 'Plymouth' when 'GEO' then 'Georgian' when 'BEL' then 'Bell'
                 when 'BRK' then 'Brookshire' when 'ALX' then 'Alexandria' when 'AND' then 'Andover' when 'WTN' then 'Whitney'
-                when 'MAN' then 'Manhattan' when 'NBK' then 'Northbrook' when 'SIE' then 'Siena' else null end;
+                when 'MAN' then 'Manhattan' when 'NBK' then 'Northbrook' when 'SEV' then 'Seville' else null end;
 $$;
 create or replace function public.hw_trim_name(p text)
 returns text language sql immutable as $$
   select case p when 'COL' then 'Collins' when 'RWD' then 'Rosewood' when 'KIN' then 'Kinsler' when 'CEN' then 'Century'
                 when 'ALD' then 'Alden' when 'CAM' then 'Camelot' when 'ADD' then 'Addison' when 'UPL' then 'Upland'
-                when 'GRW' then 'Greenwich' when 'ROS' then 'Round' when 'MER' then 'Merano' else null end;
+                when 'GRW' then 'Greenwich' when 'ROS' then 'Round' when 'MER' then 'Merano'
+                -- Upland is ULD on Schlage boxes (Cichon, 23 Dec: F10LAT622ULD)
+                when 'ULD' then 'Upland' else null end;
 $$;
 
 -- what one product is, from its item number, title and colour words
@@ -755,7 +757,7 @@ begin
   if kind is null and tl ~ '(lever|knob|door handle|handleset)' and tl !~ 'bifold' then kind := 'handle'; end if;
   if kind = 'handle' then
     if style is null then
-      foreach f in array array['Latitude','Dempsey','Accent','Merano','Jazz','Longitude','Siena','Eller','Bowery','Plymouth','Georgian','Bell','Brookshire','Alexandria','Andover','Whitney','Manhattan','Northbrook'] loop
+      foreach f in array array['Latitude','Dempsey','Accent','Merano','Jazz','Longitude','Siena','Eller','Bowery','Plymouth','Georgian','Bell','Brookshire','Alexandria','Andover','Whitney','Manhattan','Northbrook','Seville'] loop
         if tl ~ ('\m' || lower(f) || '\M') then style := coalesce(style, f); end if;
       end loop;
     end if;
@@ -921,7 +923,7 @@ begin
     a := case when mpn is not null then public.hw_product(mpn, null, null) end;
     -- a Schlage label names the style but never says "lever": a style name makes it a handle
     b := case when txt <> '' then public.hw_product(null, txt ||
-           case when txt ~* '\m(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook)\M' then ' lever' else '' end, null) end;
+           case when txt ~* '\m(latitude|dempsey|accent|merano|jazz|longitude|siena|eller|bowery|plymouth|georgian|bell|brookshire|alexandria|andover|whitney|manhattan|northbrook|seville)\M' then ' lever' else '' end, null) end;
     bad := false;
     if a->>'kind' is not null and b->>'kind' is not null then
       foreach k in array array['kind','style','finish','trim'] loop
