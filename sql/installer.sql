@@ -122,6 +122,7 @@ insert into public.install_trucks (truck, sort) values
 update public.install_trucks set titan_unit = 'GMC 1' where truck = 'GMC 1' and titan_unit is null;
 update public.install_trucks set titan_unit = 'GMC 2' where truck = 'GMC 2' and titan_unit is null;
 update public.install_trucks set titan_unit = 'Isuzu' where truck = 'Ford' and titan_unit is null;
+update public.install_trucks set titan_unit = 'Service Van' where truck = 'Muffin' and titan_unit is null;   -- Andrew 23 Dec: Muffin is the Service Van
 
 create table if not exists public.install_days (
   id             bigserial primary key,
