@@ -78,6 +78,8 @@ begin
   -- added by later files (change-orders.sql, supplier-logins.sql); kept if there
   if 'change_order' = any(has) then cols := cols || ', p.change_order'; end if;
   if 'supplier_name' = any(has) then cols := cols || ', p.supplier_name'; end if;
+  -- installer.sql (Tools 3.124) adds this; kept if it is there
+  if 'install_manager' = any(has) then cols := cols || ', p.install_manager'; end if;
   cols := cols || ', d.name as dealer_name';
   execute 'drop view if exists public.portal_users';
   execute format('create view public.portal_users as select %s from public.profiles p '

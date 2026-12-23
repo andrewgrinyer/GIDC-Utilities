@@ -160,6 +160,47 @@ async function routes(page) {
   await nj.screenshot({ path: `${OUT}/12c-no-installs-found.png` });
   console.log('no jobs test:', (await nj.textContent('.leave')).includes('No Installs Found') ? 'PASS' : 'FAIL', 'office told:', state.nojobs || 0);
   await nj.close();
+  // MANAGER VIEW (Andrew 23 Dec): pick a truck, see the team, open one, nothing saved
+  const mg = await ctx.newPage(); await routes(mg); mg.on('pageerror', (e) => errs.push(e.message));
+  const writes = [], modes = [];
+  const iso = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  const mikeDay = { ...day('GMC 2'), me: 'Mike Sample', mode: null, manager: true,
+    myday: { day: D, truck: 'GMC 2', confirmed_at: iso(7, 12), odometer: 84512, checklist: { truck: 'GMC 2', onTruck: { jobs: true, ppe: true, lift: true, materials: true }, vehicle: { tires: 'ok', oil: 'ok', lights: 'ok' },
+      toolbox: { topics: ['Lifting Doors Safely'], crew: [{ name: 'Mike Sample', at: iso(7, 5) }, { name: 'Dan Sample', at: iso(7, 6) }] } } },
+    loads: [{ id: 1, appt_id: 1, item: 'door|15001', qty: 1, at: iso(7, 20), who: 'Dan Sample' }, { id: 2, appt_id: 1, item: 'door|15004', qty: 1, at: iso(7, 21), who: 'Mike Sample' }],
+    events: [{ id: 7, appt_id: 1, kind: 'on_way', at: iso(7, 58), who: 'Mike Sample' }, { id: 8, appt_id: 1, kind: 'arrived', at: iso(8, 27), who: 'Mike Sample' }],
+    photos: [{ appt_id: 1, door_no: '1', side: 'inside', at: iso(9, 40), who: 'Dan Sample' }], signoffs: [] };
+  const danDay = { ...mikeDay, me: 'Dan Sample', jobs: [J[0]], myday: { day: D, truck: 'GMC 1', switched_from: 'GMC 2', switched_at: iso(7, 30), confirmed_at: null, checklist: {} }, events: [], loads: [], photos: [] };
+  const tv = { day: D, truck: 'GMC 2', trucks: [{ truck: 'GMC 1' }, { truck: 'GMC 2' }, { truck: 'Ford', unit: 'Isuzu' }, { truck: 'Muffin' }],
+    calendar: J.map((x) => ({ appt_id: x.appt_id, client: x.client, starts_at: x.starts_at, team: x.team })),
+    team: [{ id: 'u2', name: 'Dan Sample', scheduled: 'GMC 2', driving: 'GMC 1', switched_from: 'GMC 2', switched_at: iso(7, 30), app: { ...danDay, progress: {} } },
+           { id: 'u1', name: 'Mike Sample', scheduled: 'GMC 2', driving: 'GMC 2', confirmed_at: iso(7, 12), progress_at: iso(10, 2), app: { ...mikeDay, progress: { 1: { gaps: iso(9, 50), touchup: iso(10, 2) } } } }] };
+  await mg.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
+    const u = route.request().url(); let body = {}; try { body = route.request().postDataJSON() || {}; } catch {}
+    const j = (x) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(x) });
+    if (u.includes('/rpc/install_truck_view')) return j(tv);
+    if (u.includes('/rpc/install_mode_set')) { modes.push(body.p_mode); return j(body.p_mode); }
+    if (u.includes('/rpc/installer_day')) return j({ ...day('GMC 2'), manager: true, myday: null, jobs: [] });
+    if (/rpc\/(installer_set_day|install_load_scan|install_load_undo|install_event|install_progress_save)/.test(u) || (u.includes('/functions/v1/installer') && !['eta', 'closet', 'positions'].includes(body.action))) { writes.push(u.split('/').pop() + ' ' + (body.action || '')); return j({}); }
+    return route.fallback();
+  });
+  const mshot = async (n) => { await mg.waitForTimeout(450); await mg.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+  await mg.goto('http://localhost:8781/installer/#manage'); await mg.waitForSelector('[data-mtruck]'); await mshot('20-manager-pick-truck');
+  await mg.click('[data-mtruck="GMC 2"]'); await mg.waitForSelector('[data-mview]'); await mshot('21-manager-gmc2-team');
+  await mg.click('[data-mview="u1"]'); await mg.waitForSelector('#mExit'); await mg.waitForSelector('.leave'); await mshot('22-view-only-mike-today');
+  await mg.goto('http://localhost:8781/installer/#start'); await mg.waitForSelector('.trucks'); await mshot('23-view-only-mike-start');
+  await mg.click('[data-truck="Ford"]'); await mg.waitForTimeout(200); await mshot('23b-view-only-tap-blocked');
+  await mg.goto('http://localhost:8781/installer/#done/1'); await mg.waitForSelector('[data-dc]'); await mg.click('[data-dc]'); await mshot('24-view-only-mike-job1-ticks');
+  const viewWrites = writes.length;
+  await mg.click('#mExit'); await mg.waitForSelector('[data-mprac]');
+  await mg.click('[data-mprac="u2"]'); await mg.waitForSelector('#mReset'); await mshot('25-practice-dan-start');
+  await mg.goto('http://localhost:8781/installer/#job/1'); await mg.waitForSelector('.dt'); await mshot('26-practice-dan-job');
+  await mg.goto('http://localhost:8781/installer/#start'); await mg.waitForSelector('[data-truck]'); await mg.click('[data-truck="Muffin"]'); await mg.waitForTimeout(400);
+  await mg.click('[data-v="tires"][data-val="ok"]'); await mg.waitForTimeout(300); await mshot('27-practice-dan-switched-truck');
+  const pd = await mg.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('practice')).map((k) => localStorage.getItem(k)).join(''));
+  console.log('practice kept on the phone:', pd.includes('Muffin') && pd.includes('"tires":"ok"') ? 'PASS' : 'FAIL');
+  console.log('manager view: writes sent in view', viewWrites, 'in practice', writes.length - viewWrites, 'modes', modes.join(','), viewWrites + writes.length === 0 && modes[0] === 'view' ? 'PASS' : 'FAIL');
+  await mg.close();
   console.log('errors:', errs.length ? errs : 'none');
   // office view and customer page on a laptop and phone
   const o = await ctx.newPage(); await routes(o); await o.setViewportSize({ width: 1280, height: 800 });

@@ -119,11 +119,11 @@ a{color:var(--red)}
 var $ = function(id){ return document.getElementById(id); };
 function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function api(path, opts){ return GIDCAuth.api(path, opts); }
-function rpc(fn, args){
+function rpc0(fn, args){
   return api('/rest/v1/rpc/' + fn, {method: 'POST', body: JSON.stringify(args || {})})
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok){ var e = new Error(j.message || j.error || 'Refused'); e.status = r.status; throw e; } return j; }); });
 }
-function fn(body){
+function fn0(body){
   return api('/functions/v1/installer', {method: 'POST', body: JSON.stringify(body)})
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if(!r.ok) throw new Error(j.error || ('Refused (' + r.status + ')')); return j; }); });
 }
@@ -202,12 +202,204 @@ var S = {
   done: {}, sigDirty: false, busy: {}, camOn: false
 };
 try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || S.tb; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
-function save(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, done: S.done, truck: S.truck, s1d: S.s1d, loc: S.loc, tb: S.tb})); try { if(S.truck) localStorage.setItem('gidc:installer:plate:' + S.truck, S.plate || ''); } catch(e) {} void(0); } catch(e) {} }
+var _prog = null;
+function save(){
+  if(M){ if(M.mode === 'practice'){ pData().state = {chk: S.chk, odo: S.odo, done: S.done, s1d: S.s1d, loc: S.loc, tb: S.tb}; pStore(); } return; }
+  // the ticked steps go to the server too, so the manager view can see them
+  clearTimeout(_prog); _prog = setTimeout(function(){ if(S.data && S.data.myday) rpc('install_progress_save', {p_day: S.day, p_done: S.done}).catch(function(){}); }, 1500);
+  save0();
+}
+function save0(){ try { localStorage.setItem('gidc:installer:' + S.day, JSON.stringify({chk: S.chk, odo: S.odo, done: S.done, truck: S.truck, s1d: S.s1d, loc: S.loc, tb: S.tb})); try { if(S.truck) localStorage.setItem('gidc:installer:plate:' + S.truck, S.plate || ''); } catch(e) {} void(0); } catch(e) {} }
+
+
+/* ---------- manager view (Andrew 23 Dec) ----------
+   Admins and Install Managers pick a truck and a day, see the team on it by
+   name and open any one of them to see exactly what their app shows and
+   what they have ticked, with who and when.
+   View Only: nothing can be saved. Practice: tap through that person's day;
+   every save stays on this phone under its own key, Reset wipes it. In both
+   the server refuses every write from this login (install_modes), so no
+   email, tracking link, CompanyCam photo or saved tick can leave by mistake. */
+var M = null;
+try { M = JSON.parse(sessionStorage.getItem('gidc:installer:mgr') || 'null'); } catch(e) { M = null; }
+function mSave(){ try { if(M) sessionStorage.setItem('gidc:installer:mgr', JSON.stringify({mode: M.mode, day: M.day, truck: M.truck, uid: M.uid, name: M.name})); else sessionStorage.removeItem('gidc:installer:mgr'); } catch(e) {} }
+function pKey(){ return 'gidc:installer:practice:' + M.day + ':' + M.uid; }
+function pData(){ if(!M.pd){ try { M.pd = JSON.parse(localStorage.getItem(pKey()) || 'null'); } catch(e) {} M.pd = M.pd || {state: null, myday: null, loads: [], events: [], photos: [], signoffs: [], undone: []}; } return M.pd; }
+function pStore(){ try { localStorage.setItem(pKey(), JSON.stringify(M.pd)); } catch(e) {} }
+var READS = {installer_day: 1, order_detail: 1, order_drawing_info: 1, install_truck_view: 1, install_mode_set: 1, hw_code_match: 1};
+var SAFE_FN = {closet: 1, eta: 1, positions: 1};
+function viewOnly(){ var e = new Error('View Only: Nothing Was Saved'); e.view = true; return Promise.reject(e); }
+function rpc(name, args){
+  if(!M || READS[name]) return rpc0(name, args);
+  if(M.mode !== 'practice') return viewOnly();
+  return Promise.resolve(practiceRpc(name, args || {}));
+}
+function fn(body){
+  if(!M || SAFE_FN[body.action]) return fn0(body);
+  if(body.action === 'no_jobs') return Promise.resolve({});
+  if(M.mode !== 'practice') return viewOnly();
+  return Promise.resolve(practiceFn(body));
+}
+function nowIso(){ return new Date().toISOString(); }
+function practiceRpc(name, a){
+  var pd = pData(), r = null;
+  if(name === 'installer_set_day'){
+    var old = pd.myday || (S.data && S.data.myday) || {}, t = a.p_truck, moved = old.truck && old.truck !== t;
+    r = pd.myday = Object.assign({}, old, {day: a.p_day, truck: t, checklist: a.p_checklist || old.checklist || {},
+      odometer: a.p_odometer || old.odometer || null, problems: a.p_problems || old.problems || null,
+      confirmed_at: a.p_confirm ? nowIso() : (moved ? null : old.confirmed_at || null),
+      switched_from: moved ? old.truck : old.switched_from || null, switched_at: moved ? nowIso() : old.switched_at || null});
+  } else if(name === 'install_load_scan'){
+    r = {id: -Date.now(), appt_id: a.p_appt, item: a.p_item, qty: a.p_qty || 1, at: nowIso(), who: 'Practice'}; pd.loads.push(r);
+  } else if(name === 'install_load_undo'){
+    pd.loads = pd.loads.filter(function(l){ return l.id !== a.p_id; }); if(a.p_id > 0) pd.undone.push(a.p_id);
+  } else if(name === 'install_event'){
+    r = {id: -Date.now(), appt_id: a.p_appt, kind: a.p_kind, detail: a.p_detail || {}, at: nowIso(), who: 'Practice'}; pd.events.push(r);
+  }
+  pStore(); return r || {};
+}
+function practiceFn(b){
+  var pd = pData(), kinds = {on_way: 'on_way', late: 'late', problem: b.short ? 'leaving_short' : 'problem', truck_change: 'truck_change'};
+  if(kinds[b.action]) pd.events.push({id: -Date.now(), appt_id: b.appt || null, kind: kinds[b.action], detail: {practice: true}, at: nowIso(), who: 'Practice'});
+  if(b.action === 'photo') pd.photos.push({appt_id: b.appt, door_no: b.door, side: b.side, at: nowIso(), who: 'Practice'});
+  if(b.action === 'signoff') pd.signoffs.push({appt_id: b.appt, signed_at: nowIso(), signed_name: b.name, who: 'Practice', paid_in_full: !!b.paid_in_full, needs_attention: b.needs_attention || ''});
+  pStore(); return {ok: true, practice: true};
+}
+/* one person's day as their phone shows it, from the manager view */
+function managerDay(){
+  return rpc0('install_truck_view', {p_day: M.day, p_truck: M.truck}).then(function(tv){
+    M.tv = tv;
+    var p = (tv.team || []).filter(function(x){ return x.id === M.uid; })[0];
+    if(!p) throw new Error(M.name + ' is no longer on ' + M.truck + ' for this day');
+    var d = p.app; d.me = p.name;
+    if(M.mode === 'practice'){
+      var pd = pData();
+      if(pd.myday) d.myday = pd.myday;
+      d.loads = (d.loads || []).filter(function(l){ return pd.undone.indexOf(l.id) < 0; }).concat(pd.loads);
+      d.events = (d.events || []).concat(pd.events);
+      d.photos = (d.photos || []).concat(pd.photos);
+      d.signoffs = (d.signoffs || []).concat(pd.signoffs);
+    }
+    return d;
+  });
+}
+/* put back what they ticked on the morning checklist, from what was saved */
+function fromRecord(d){
+  var c = (d.myday && d.myday.checklist) || {};
+  S.chk = {}; S.s1d = {}; S.tb = {topics: {}, present: {}, crew: {}}; S.odo = d.myday && d.myday.odometer ? String(d.myday.odometer) : ''; S.plate = ''; S.loc = '';
+  Object.keys(c.onTruck || {}).forEach(function(k){ if(c.onTruck[k]) S.chk[k] = 'ok'; });
+  Object.keys(c.vehicle || {}).forEach(function(k){ if(c.vehicle[k]) S.chk[k] = c.vehicle[k]; });
+  if(c.schedule1){
+    S.plate = c.schedule1.plate || ''; S.loc = c.schedule1.location || ''; if(c.schedule1.signed) S.chk.s1_sign = 'ok';
+    (c.schedule1.parts || []).forEach(function(p){ if(!p.result) return; S.chk['s1_' + p.n] = p.result;
+      var def = (window.GidcSchedule1 && GidcSchedule1.parts.filter(function(q){ return q.n === p.n; })[0]) || null;
+      if(def && def[p.result]) { S.s1d[p.n] = {}; S.s1d[p.n][p.result] = (p.defects || []).map(function(t){ return def[p.result].indexOf(t); }).filter(function(i){ return i >= 0; }); } });
+  }
+  var tb = c.toolbox || {};
+  TOOLBOX.forEach(function(i){ if((tb.topics || []).indexOf(i.t) >= 0) S.tb.topics[i.k] = true; });
+  (tb.crew || []).forEach(function(x){ S.tb.present[x.name] = x.at; S.tb.crew[x.name] = 1; });
+  S.done = (d.progress && typeof d.progress === 'object') ? JSON.parse(JSON.stringify(d.progress)) : {};
+}
+function mStart(mode, uid, name){
+  return rpc0('install_mode_set', {p_mode: mode}).then(function(){
+    M = {mode: mode, day: S.mgrDay || S.day, truck: S.mgrTruck, uid: uid, name: name}; mSave();
+    S.day = M.day; S.orders = {}; S.eta = {}; S.truck = null; S.data = null;
+    return load();
+  }).then(function(){
+    var st = M.mode === 'practice' && pData().state;
+    if(st){ S.chk = st.chk || {}; S.odo = st.odo || ''; S.done = st.done || {}; S.s1d = st.s1d || {}; S.loc = st.loc || ''; S.tb = st.tb || S.tb; }
+    go(confirmed() ? '#today' : '#start');
+  }).catch(function(e){ alertMsg(e.message); });
+}
+function mExit(){
+  M = null; mSave(); S.day = ymd(new Date()); S.orders = {}; S.eta = {}; S.data = null;
+  return rpc0('install_mode_set', {p_mode: null}).catch(function(){}).then(function(){
+    try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || {topics: {}, present: {}, crew: {}}; S.done = keep.done || {}; S.truck = keep.truck || null; } catch(e) {}
+    return load();
+  }).then(function(){ go('#manage'); }).catch(function(e){ alertMsg(e.message); });
+}
+function mReset(){
+  if(!M || M.mode !== 'practice' || !confirm('Wipe this practice day and start again?')) return;
+  try { localStorage.removeItem(pKey()); } catch(e) {}
+  M.pd = null; S.data = null; load().then(function(){ go('#start'); });
+}
+function mBanner(){
+  if(!M) return (S.data && S.data.manager && S.route !== '#manage') ? '<a href="#manage" data-go="#manage" style="display:block;background:var(--ink);color:#fff;padding:7px 12px;font-size:13.5px;font-weight:700;text-decoration:none">Manager View \u203a <span style="font-weight:500">See what any truck sees</span></a>' : '';
+  var p = M.mode === 'practice';
+  return '<div style="position:sticky;top:0;z-index:30;background:' + (p ? 'var(--blue)' : 'var(--warn)') + ';color:#fff;padding:7px 12px;font-size:13.5px;font-weight:700;display:flex;gap:8px;align-items:center">' +
+    '<span style="flex:1">' + (p ? 'Practice' : 'View Only') + ' · ' + esc(truckLabel(M.truck)) + ' · ' + esc(M.name) + ' · ' + esc(dayLabel(at(M.day + 'T12:00:00'))) +
+    '<br><span style="font-weight:500;font-size:12px">' + (p ? 'Nothing is sent or saved for real. No emails, no tracking, no CompanyCam.' : 'Exactly what ' + esc(M.name.split(' ')[0]) + ' sees. Nothing can be changed.') + '</span></span>' +
+    (p ? '<button id="mReset" style="background:#fff;color:var(--blue);border:0;border-radius:8px;padding:6px 9px;font:700 13px inherit">Reset</button>' : '') +
+    '<button id="mExit" style="background:#fff;color:var(--ink);border:0;border-radius:8px;padding:6px 9px;font:700 13px inherit">Exit</button></div>';
+}
+function tickCount(prog){ var n = 0, last = ''; Object.keys(prog || {}).forEach(function(a){ var o = prog[a] || {}; Object.keys(o).forEach(function(k){ if(o[k]){ n++; if(typeof o[k] === 'string' && o[k] > last) last = o[k]; } }); }); return {n: n, last: last}; }
+function tm(iso){ return iso ? hm(new Date(iso)) : ''; }
+/* the picker: a day, a truck, then the team on it */
+function screenManage(){
+  var tv = S.tv, day = S.mgrDay || S.day, trucks = (tv && tv.trucks) || (S.data && S.data.trucks) || [];
+  var days = [-1, 0, 1].map(function(o){ var d = new Date(); d.setDate(d.getDate() + o); return ymd(d); });
+  var html = top('Manager View', 'See what a<br>truck sees', '#today') + '<div class="wrap">' +
+    '<div class="sec">Day</div><div class="trucks" style="grid-template-columns:1fr 1fr 1fr">' + days.map(function(d, i){
+      return '<button data-mday="' + d + '" class="' + (d === day ? 'on' : '') + '">' + ['Yesterday', 'Today', 'Tomorrow'][i] + '<small>' + esc(dayLabel(at(d + 'T12:00:00'))) + '</small></button>'; }).join('') + '</div>' +
+    '<div class="sec">Truck</div><div class="trucks">' + trucks.map(function(t){
+      return '<button data-mtruck="' + esc(t.truck) + '" class="' + (t.truck === S.mgrTruck ? 'on' : '') + '">' + esc(truckLabel(t.truck)) + '</button>'; }).join('') + '</div>';
+  if(!S.mgrTruck) return html + '<div class="card muted" style="margin-top:10px">Pick a truck to see its team.</div></div>';
+  if(!tv || tv.truck !== S.mgrTruck || tv.day !== day) return html + '<div class="card muted" style="margin-top:10px">Loading\u2026</div></div>';
+  var cal = tv.calendar || [], team = tv.team || [];
+  html += '<div class="sec">' + esc(truckLabel(tv.truck)) + ' Calendar · ' + cal.length + ' Install' + (cal.length === 1 ? '' : 's') + '</div>' +
+    (cal.length ? '<div class="card">' + cal.map(function(j){ return '<div style="padding:3px 0"><b>' + hm(at(j.starts_at)) + '</b> ' + esc(j.client || '') + '<div class="sm">Invited: ' + esc(j.team || 'nobody') + '</div></div>'; }).join('') + '</div>' : '<div class="card muted">Nothing booked in this calendar.</div>') +
+    '<div class="sec">The Team · ' + team.length + '</div>';
+  if(!team.length) html += '<div class="card muted">Nobody is invited to these installs and nobody is driving this truck.</div>';
+  team.forEach(function(p){
+    var a = p.app || {}, md = a.myday || {}, c = md.checklist || {}, tk = tickCount(a.progress);
+    var mine = (a.jobs || []).map(function(j){ return j.client; });
+    var crew = ((c.toolbox || {}).crew || []).map(function(x){ return esc(x.name) + ' ' + tm(x.at); });
+    var s1 = c.schedule1, defects = s1 ? (s1.parts || []).filter(function(x){ return x.result === 'minor' || x.result === 'major'; }) : [];
+    var ev = (a.events || []), lds = (a.loads || []).reduce(function(n, l){ return n + l.qty; }, 0);
+    var rows = [];
+    rows.push(['Truck', p.driving ? esc(truckLabel(p.driving)) + (p.driving !== tv.truck ? ' <span class="tag o">Scheduled ' + esc(p.scheduled || tv.truck) + '</span>' : '') +
+      (p.switched_from ? ' <span class="tag o">Switched From ' + esc(truckLabel(p.switched_from)) + ' ' + tm(p.switched_at) + '</span>' : '') : '<span class="muted">Not picked yet · scheduled ' + esc(p.scheduled || '') + '</span>']);
+    rows.push(['Checklist', md.confirmed_at ? '<span class="tag g">Locked ' + tm(md.confirmed_at) + '</span>' + (md.odometer ? ' Odometer ' + esc(md.odometer) : '') : '<span class="tag r">Not Done</span>']);
+    if(s1) rows.push(['Inspection', defects.length ? defects.map(function(x){ return '<span class="tag ' + (x.result === 'major' ? 'r' : 'o') + '">' + esc(x.result) + ': ' + esc(x.part) + '</span>'; }).join(' ') : '<span class="tag g">Schedule 1, No Defects</span>']);
+    else if(md.problems) rows.push(['Problems', esc(md.problems)]);
+    rows.push(['Safety Meeting', crew.length ? crew.join(', ') : '<span class="muted">Nobody ticked</span>']);
+    rows.push(['Jobs', mine.length ? mine.map(esc).join(', ') : '<span class="muted">None</span>']);
+    rows.push(['Progress', lds + ' loaded · ' + tk.n + ' steps ticked' + (tk.last ? ' (last ' + tm(tk.last) + ')' : '') + ' · ' + (a.photos || []).length + ' photos · ' + (a.signoffs || []).length + ' of ' + mine.length + ' signed off']);
+    var tl = ev.map(function(e){ return {at: e.at, t: ({arrived: 'Arrived', started: 'Started', on_way: 'On The Way', late: 'Running Late', note: 'Note', leaving_short: 'Left Short', problem: 'Problem', truck_change: 'Truck Change'}[e.kind] || e.kind) + ' · ' + (cal.concat(a.jobs || []).filter(function(j){ return j.appt_id === e.appt_id; })[0] || {}).client, who: e.who}; })
+      .concat((a.loads || []).map(function(l){ return {at: l.at, t: 'Scanned On The Truck' + (l.qty > 1 ? ' x ' + l.qty : '') + ' · ' + ((a.jobs || []).filter(function(j){ return j.appt_id === l.appt_id; })[0] || {}).client, who: l.who}; }))
+      .concat((a.photos || []).map(function(f){ return {at: f.at, t: 'Photo Door ' + f.door_no + ' ' + (f.side || ''), who: f.who}; }))
+      .concat([].concat.apply([], Object.keys(a.progress || {}).map(function(ap){ var o = a.progress[ap] || {}; return Object.keys(o).filter(function(k){ return typeof o[k] === 'string'; }).map(function(k){
+        var c = DONE_CHECKS.filter(function(x){ return x.k === k; })[0]; return {at: o[k], t: '\u2713 ' + (c ? c.t : k) + ' · ' + ((a.jobs || []).filter(function(j){ return String(j.appt_id) === ap; })[0] || {}).client, who: p.name}; }); })))
+      .concat((a.signoffs || []).map(function(s){ return {at: s.signed_at, t: 'Signed Off · ' + ((a.jobs || []).filter(function(j){ return j.appt_id === s.appt_id; })[0] || {}).client, who: s.who}; }))
+      .sort(function(x, y){ return String(x.at).localeCompare(String(y.at)); });
+    html += '<div class="card"><div style="display:flex;align-items:center;gap:8px"><div style="font-size:18px;font-weight:800;flex:1">' + esc(p.name) + '</div></div>' +
+      '<table class="dt" style="margin-top:4px">' + rows.map(function(r){ return '<tr><td style="width:30%;color:var(--mut)">' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>' +
+      (tl.length ? '<div class="sec" style="margin-top:8px">Who Did What, When</div>' + tl.map(function(x){ return '<div class="sm"><b>' + tm(x.at) + '</b> ' + esc(x.t) + (x.who ? ' · ' + esc(x.who) : '') + '</div>'; }).join('') : '') +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button class="btn" data-mview="' + esc(p.id) + '" data-mname="' + esc(p.name) + '">See What They See</button>' +
+      '<button class="btn gh" data-mprac="' + esc(p.id) + '" data-mname="' + esc(p.name) + '">Practice Their Day</button></div></div>';
+  });
+  return html + '</div>';
+}
+function mLoadTruck(){
+  var day = S.mgrDay || S.day, t = S.mgrTruck; if(!t) return;
+  rpc0('install_truck_view', {p_day: day, p_truck: t}).then(function(tv){ S.tv = tv; draw(); }).catch(function(e){ alertMsg(e.message); });
+}
+/* View Only: taps that would change something do nothing (the server refuses them too) */
+document.addEventListener('click', function(e){
+  if(!M || M.mode !== 'view') return;
+  var el = e.target && e.target.closest && e.target.closest('[data-truck],[data-v],[data-c],[data-s1],[data-s1d],[data-tb],[data-crew],[data-dc],[data-shot],[data-undo],#confirm,#arrived,#leave,#short,#signoff,#crewBtn,#pphoto,#camBtn,#majorTell,#lateTell,#s1copy');
+  if(!el || el.id === 's1copy') return;
+  e.preventDefault(); e.stopPropagation(); S.last = {ok: false, text: 'View Only: Nothing Was Saved'}; flash('View Only: Nothing Was Saved');
+}, true);
+function flash(t){ var d = document.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;top:40%;transform:translateX(-50%);background:var(--warn);color:#fff;padding:12px 16px;border-radius:12px;font-weight:800;z-index:99'; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, 1400); }
 
 /* ---------- loading the day ---------- */
 function load(truck){
-  return rpc('installer_day', {p_day: S.day, p_truck: truck || S.truck || null}).then(function(d){
-    S.data = d; S.truck = d.truck || null; save();
+  var src = M ? managerDay().then(function(d){ var first = !S.data; S.data = d; if(first && !(M.mode === 'practice' && pData().state)) fromRecord(d); return d; })
+              : rpc('installer_day', {p_day: S.day, p_truck: truck || S.truck || null});
+  return src.then(function(d){
+    if(!M && d.mode){ rpc0('install_mode_set', {p_mode: null}).catch(function(){}); }   // a manager who left without Exit
+    S.data = d; S.truck = (M && M.mode === 'practice' && d.myday && d.myday.truck) || d.truck || null; save();
     // invited to nothing while installs are booked: tell the office once a day
     if(d.by_invite === false && d.day_jobs && !(d.jobs || []).length){
       var k = 'gidc:installer:nojobs:' + S.day;
@@ -368,7 +560,7 @@ function stopCam(){ if(CAM){ CAM.stop = true; if(CAM.stream) CAM.stream.getTrack
 
 /* ---------- screens ---------- */
 function top(title, sub, backTo){
-  return '<div class="top">' + (backTo != null ? '<button class="back" data-go="' + esc(backTo) + '">\u2039</button>' : '<img src="/cutting/grinyer-logo.png" alt="">') +
+  return mBanner() + '<div class="top">' + (backTo != null ? '<button class="back" data-go="' + esc(backTo) + '">\u2039</button>' : '<img src="/cutting/grinyer-logo.png" alt="">') +
     '<div class="t">' + esc(title) + '</div><div class="who">' + sub + '</div></div>';
 }
 function foot(inner){ return '<div class="foot"><div class="in">' + inner + '</div></div>'; }
@@ -686,6 +878,8 @@ var drawing = false;
 function draw(){
   var r = S.route || '', html;
   if(!S.data) return;
+  if(r === '#manage' && !M && S.data.manager){ html = screenManage(); }
+  else {
   if(!confirmed() && r !== '#start' && !/^#job\//.test(r) && r !== '#today') r = '#start';
   if(r === '#start') html = screenStart();
   else if(r === '#load') html = screenLoad();
@@ -694,6 +888,7 @@ function draw(){
   else if(/^#done\/\d+$/.test(r)) html = screenDone(r.split('/')[1]);
   else if(/^#sign\/\d+$/.test(r)) html = screenSign(r.split('/')[1]);
   else html = screenToday();
+  }
   var keepScan = document.activeElement && document.activeElement.id === 'scanIn';
   var y = window.scrollY;
   $('app').innerHTML = html + (S.latePrompt ? lateSheet() : '') + (S.showS1 && r === '#start' ? s1Sheet() : '');
@@ -702,12 +897,19 @@ function draw(){
   if($('scanIn') && (keepScan || r === '#load') && !S.camOn) setTimeout(function(){ if($('scanIn')) $('scanIn').focus({preventScroll: true}); }, 30);
   if(S.camOn && $('camv') && !CAM) startCam();
   if($('sigc')) sigPad($('sigc'));
+  if(M && M.mode === 'view') Array.prototype.forEach.call(document.querySelectorAll('#app input,#app textarea'), function(el){ el.readOnly = true; });
 }
 function go(h){ if(CAM && h !== '#load') stopCam(); S.route = h; S.scrollReset = true; if(location.hash !== h) history.pushState(null, '', h); draw(); }
 window.addEventListener('popstate', function(){ S.route = location.hash; S.scrollReset = true; draw(); });
 function alertMsg(t){ S.last = {ok: false, text: t}; draw(); }
 
 function wire(){
+  if($('mExit')) $('mExit').onclick = mExit;
+  if($('mReset')) $('mReset').onclick = mReset;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mday]'), function(el){ el.onclick = function(){ S.mgrDay = el.getAttribute('data-mday'); S.tv = null; draw(); mLoadTruck(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mtruck]'), function(el){ el.onclick = function(){ S.mgrTruck = el.getAttribute('data-mtruck'); S.tv = null; draw(); mLoadTruck(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mview]'), function(el){ el.onclick = function(){ mStart('view', el.getAttribute('data-mview'), el.getAttribute('data-mname')); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mprac]'), function(el){ el.onclick = function(){ mStart('practice', el.getAttribute('data-mprac'), el.getAttribute('data-mname')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function(el){ el.onclick = function(e){ e.preventDefault(); go(el.getAttribute('data-go')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-truck]'), function(el){ el.onclick = function(){
     var t = el.getAttribute('data-truck'); if(t === S.truck) return;
@@ -756,7 +958,7 @@ function wire(){
   if($('arrived')) $('arrived').onclick = function(){ var a = +S.route.split('/')[1];
     this.disabled = true; rpc('install_event', {p_appt: a, p_kind: 'arrived'}).then(function(row){ S.data.events.push(row); draw(); }).catch(function(e){ alertMsg(e.message); }); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-dc]'), function(el){ el.onclick = function(){ var a = +S.route.split('/')[1], k = el.getAttribute('data-dc');
-    S.done[a] = S.done[a] || {}; S.done[a][k] = !S.done[a][k]; save(); draw(); }; });
+    S.done[a] = S.done[a] || {}; S.done[a][k] = S.done[a][k] ? false : new Date().toISOString(); save(); draw(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-shot]'), function(el){ el.onclick = function(){ doorPhoto(el.getAttribute('data-shot'), el.getAttribute('data-where')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-st]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-st');
     if(k === 'paid') S.sign.paid = !S.sign.paid; else S.sign.ticks[k] = !S.sign.ticks[k]; draw(); }; });
