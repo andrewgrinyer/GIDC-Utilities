@@ -126,3 +126,36 @@ select pg_temp.ok((select (x->>'qty')::int from pa where x->>'item' = 'Latitude 
 create temp table pn as select public.order_detail(9101)->'pick_notes' x;
 select pg_temp.ok((select jsonb_array_length(x) from pn) = 2, 'two notes: no handles sold, customer supplied');
 select pg_temp.ok((select x->0->>'note' from pn) = 'No Handles Sold' and (select x->1->>'note' from pn) = 'Customer Supplied Handles', 'calm notes');
+
+-- automatic matching (Andrew 23 Dec): the real Dainard order and today's real lookups
+reset role;
+insert into public.cut_orders (access_order_id, order_no, client, cut_date, order_status, folder_found, lines, info) values
+(9219, '5217', 'Test, Dempsey', current_date, 'In Production', true,
+ '[{"id":11,"qty":1,"type":"Single Swing","type_id":1,"opening":"1","handle_type":"Passage","sheet":{"handle":"Dempsey","handle_style":"Schlage Custom","handle_finish":"Matte Black","trim_style":"Rosewood","DoorHingeQuantity":"2","DoorHingeSize":"3","DoorHingeRadius":"0.625"}},
+   {"id":12,"qty":1,"type":"Single Swing","type_id":1,"opening":"2","handle_type":"Privacy","sheet":{"handle":"Dempsey","handle_style":"Schlage Custom","handle_finish":"Matte Black","trim_style":"Rosewood","DoorHingeQuantity":"2","DoorHingeSize":"3","DoorHingeRadius":"0.625"}},
+   {"id":13,"qty":1,"type":"Single Swing","type_id":1,"opening":"3","handle_type":"Passage","sheet":{"handle":"Latitude","handle_style":"Schlage Residential","handle_finish":"Aged Bronze","trim_style":"Standard","DoorHingeQuantity":"2","DoorHingeSize":"3","DoorHingeRadius":"0.25"}}]', '{}');
+insert into public.hw_lookups (code, found, title, brand, mpn, raw) values
+ ('043156661695', true, 'Schlage FC21LAT716COL Custom Latitude Passage & Privacy Door Lever Set - Bronze', 'Schlage', 'FC21LAT716COL', '{"color":"[bronze]"}'),
+ ('14364711', false, null, null, null, null),
+ ('000000000777', true, 'Schlage F10 LAT 716 Latitude Hall and Closet Passage Lever, Aged Bronze', 'Schlage', 'F10 LAT 716', '{}'),
+ ('000000000778', true, 'Schlage FC21 DMP 622 RWD Custom Dempsey Passage & Privacy Lever Set, Matte Black', 'Schlage', 'FC21DMP622RWD', '{}'),
+ ('000000000779', true, 'National Hardware 3 in. Door Hinge 5/8 Radius Matte Black 2 Pack', 'National', 'N830', '{}'),
+ ('000000000780', true, 'Door Hinge Matte Black', 'X', 'H1', '{}'),
+ ('000000000781', true, 'Schlage Latitude Passage Lever', 'Schlage', '', '{}');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00043156661695')->>'result') = 'not_on_order', 'real relabelled box: barcode is Latitude Aged Bronze Collins, not on the Dempsey order');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00043156661695')->>'message') like '%Read The Label%', 'Custom box hint to read the label');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000014364711')->>'result') = 'not_found', 'lot code: Barcode Not Found, no teach');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000777')->>'result') = 'ok', 'Latitude passage Aged Bronze auto ticked');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000777')->>'result') = 'already', 'second one: already have all');
+create temp table a1 as select public.hw_pick_scan(9219, 'G:00000000000778') x;
+select pg_temp.ok((select x->>'result' from a1) = 'ok' and (select (x->>'auto')::boolean from a1), 'Dempsey combined box auto ticked');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000778')->>'result') = 'ok', 'second combined box fills the other row');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.order_pick_lines(9219)) x where x->>'hname' = 'Dempsey' and (x->>'picked')::int = 1) = 2, 'one Dempsey passage + one privacy');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000779')->>'picked') = '2', 'hinge 3in 5/8 matte black 2 pack counts 2');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000780')->>'result') = 'cant_tell', 'hinge with no size and corner: two rows fit, cant tell');
+select pg_temp.ok((select public.hw_pick_scan(9219, 'G:00000000000781')->>'result') = 'cant_tell', 'no finish stated: never guessed');
+select pg_temp.ok((public.hw_pick_undo(9219, (select (x->>'scan_id')::bigint from a1))->>'ok')::boolean, 'undo');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.order_pick_lines(9219)) x where x->>'hname' = 'Dempsey' and (x->>'picked')::int = 1) = 1, 'undo took one back');
+select pg_temp.ok((select count(*) from public.hw_codes) = (select count(*) from public.hw_codes where source <> 'barcodelookup' or true) and not exists (select 1 from public.hw_codes where code = 'G:00043156661695'), 'old barcode not saved as anything');

@@ -150,6 +150,7 @@ create table if not exists public.hw_pick_scans (
   made_at     timestamptz not null default now()
 );
 create index if not exists hw_pick_scans_order on public.hw_pick_scans (order_id, made_at desc);
+alter table public.hw_pick_scans add column if not exists note text;   -- what an automatic match read (product name or label)
 
 alter table public.hw_codes      enable row level security;
 alter table public.hw_lookups    enable row level security;
@@ -236,6 +237,7 @@ begin
         rows := jsonb_set(rows, array[k], coalesce(rows->k, jsonb_build_object('kind', 'handle', 'item',
                   hn || ' ' || p || case when coalesce(s->>'trim_style', 'Standard') not in ('', 'Standard') then ' · ' || (s->>'trim_style') || ' Rose' else '' end,
                   'colour', fin, 'qty', 0, 'doors', '[]'::jsonb, 'style', s->>'handle_style',
+                  'hname', hn, 'func', p, 'trim', case when coalesce(s->>'trim_style', 'Standard') not in ('', 'Standard') then s->>'trim_style' else null end,
                   'part', case p when 'Passage' then 'F10' when 'Privacy' then 'F40' when 'Dummy' then 'F170' else null end)));
         rows := jsonb_set(rows, array[k, 'qty'], to_jsonb((rows->k->>'qty')::int + 1));
         if not (rows->k->'doors') ? n then rows := jsonb_set(rows, array[k, 'doors'], (rows->k->'doors') || to_jsonb(n)); end if;
@@ -562,16 +564,233 @@ begin
   return (select to_jsonb(c) - 'taught_by' from public.hw_codes c where c.code = p_code);
 end $$;
 
+-- ---------- 7b. automatic matching (Andrew 23 Dec) -----------------------
+-- "it's asking for items to be added ... this should be automatic ... that's
+-- why we paid for the look up service". A code nobody taught is matched from
+-- what barcodelookup.com said (hw_lookups) or, later, from the item number
+-- read off the box label: the product is broken into kind, handle style,
+-- function, finish, trim (and hinge size and corner), then held against the
+-- order's pick rows. One fit = ticked; a combined Passage/Privacy box fills
+-- whichever of the two still needs one. Nothing is guessed: a finish the
+-- product does not state is never assumed. Nothing is saved in hw_codes, so
+-- a code stays a fact about the box, never about one order.
+create or replace function public.hw_finish_name(p text)
+returns text language sql immutable as $$
+  select case p when '622' then 'Matte Black' when '716' then 'Aged Bronze' when '619' then 'Satin Nickel'
+                when '608' then 'Satin Brass' when '625' then 'Bright Chrome' when '626' then 'Satin Chrome'
+                when '605' then 'Bright Brass' when '613' then 'Oil Rubbed Bronze' when '609' then 'Antique Brass'
+                when '643' then 'Aged Bronze' else null end;
+$$;
+-- Schlage style and trim codes in the item number (FC21 DMP 622 RWD = Custom
+-- combined, Dempsey, Matte Black, Rosewood). Only names we sell or have seen.
+create or replace function public.hw_style_name(p text)
+returns text language sql immutable as $$
+  select case p when 'LAT' then 'Latitude' when 'DMP' then 'Dempsey' when 'ACC' then 'Accent' when 'MER' then 'Merano'
+                when 'JAZ' then 'Jazz' when 'LON' then 'Longitude' when 'SIE' then 'Siena' when 'ELR' then 'Eller'
+                when 'BWE' then 'Bowery' when 'PLY' then 'Plymouth' when 'GEO' then 'Georgian' when 'BEL' then 'Bell'
+                when 'BRK' then 'Brookshire' when 'ALX' then 'Alexandria' when 'AND' then 'Andover' when 'WTN' then 'Whitney'
+                when 'MAN' then 'Manhattan' when 'NBK' then 'Northbrook' when 'SIE' then 'Siena' else null end;
+$$;
+create or replace function public.hw_trim_name(p text)
+returns text language sql immutable as $$
+  select case p when 'COL' then 'Collins' when 'RWD' then 'Rosewood' when 'KIN' then 'Kinsler' when 'CEN' then 'Century'
+                when 'ALD' then 'Alden' when 'CAM' then 'Camelot' when 'ADD' then 'Addison' when 'UPL' then 'Upland'
+                when 'GRW' then 'Greenwich' when 'ROS' then 'Round' when 'MER' then 'Merano' else null end;
+$$;
+
+-- what one product is, from its item number, title and colour words
+create or replace function public.hw_product(p_mpn text, p_title text, p_colour text default null)
+returns jsonb language plpgsql immutable as $$
+declare up text := upper(regexp_replace(coalesce(p_mpn, ''), '[^A-Za-z0-9]', '', 'g'));
+        tl text := lower(coalesce(p_title, '') || ' ' || coalesce(p_colour, ''));
+        m text[]; kind text; style text; funcs text[]; fin text; trm text; custom boolean := false;
+        sz text; corner text; f text; len int;
+begin
+  -- finish words: whole names only ("bronze" alone says nothing)
+  foreach f in array array['Matte Black','Aged Bronze','Satin Nickel','Satin Brass','Bright Chrome','Satin Chrome','Bright Brass','Oil Rubbed Bronze','Antique Brass'] loop
+    if position(lower(f) in tl) > 0 then fin := coalesce(fin, f); if fin <> f then fin := '?'; end if; end if;
+  end loop;
+  if fin = '?' then fin := null; end if;
+  m := regexp_match(up, '^(FC?)(\d{2,3})([A-Z]{3})(\d{3})([A-Z]{3})?');
+  if m is not null then
+    kind := 'handle'; custom := m[1] = 'FC';
+    funcs := case m[2] when '10' then array['Passage'] when '40' then array['Privacy'] when '170' then array['Dummy']
+                       when '172' then array['Dummy'] when '21' then array['Passage','Privacy'] else null end;
+    style := public.hw_style_name(m[3]);
+    fin := coalesce(public.hw_finish_name(m[4]), fin);
+    trm := public.hw_trim_name(m[5]);
+  end if;
+  if kind is null and tl ~ '(lever|knob|door handle|handleset)' and tl !~ 'bifold' then kind := 'handle'; end if;
+  if kind = 'handle' then
+    if style is null then
+      foreach f in array array['Latitude','Dempsey','Accent','Merano','Jazz','Longitude','Siena','Eller','Bowery','Plymouth','Georgian','Bell','Brookshire','Alexandria','Andover','Whitney','Manhattan','Northbrook'] loop
+        if tl ~ ('\m' || lower(f) || '\M') then style := coalesce(style, f); end if;
+      end loop;
+    end if;
+    if funcs is null then
+      funcs := case when tl ~ 'passage' and tl ~ 'privacy' then array['Passage','Privacy']
+                    when tl ~ '(privacy|bed (and|&) bath)' then array['Privacy']
+                    when tl ~ '(passage|hall (and|&) closet)' then array['Passage']
+                    when tl ~ '(dummy|non-turning|non turning)' then array['Dummy'] end;
+    end if;
+    if trm is null then
+      foreach f in array array['Collins','Rosewood','Kinsler','Century','Alden','Camelot','Addison','Upland','Greenwich'] loop
+        if tl ~ ('\m' || lower(f) || '\M') then trm := coalesce(trm, f); end if;
+      end loop;
+    end if;
+    custom := custom or tl ~ 'schlage custom';
+  elsif tl ~ 'hinge' then
+    kind := 'hinge';
+    sz := case when tl ~ '3[ -]?1/2|3\.5' then '3 1/2' when tl ~ '\m4(\.0)?\s*(in|"|inch|x)' then '4' when tl ~ '\m3(\.0)?\s*(in|"|inch|x)' then '3' end;
+    corner := case when tl ~ '5/8' then '5/8" Radius' when tl ~ '1/4' then '1/4" Radius' when tl ~ 'square' then 'Square' end;
+  elsif tl ~ '(magnetic catch|mag catch)' then kind := 'mag_catch';
+  elsif tl ~ 'flush bolt' then kind := 'flush_bolt';
+  elsif tl ~ 'floor guide' then kind := 'floor_guide';
+  elsif tl ~ 'finger pull' then kind := 'finger_pull';
+  elsif tl ~ 'roller' then kind := 'roller';
+  elsif tl ~ 'track' then kind := 'track';
+    len := (regexp_match(tl, '(\d{2})\s*(in|"|inch)'))[1]::int;
+  elsif tl ~ 'knob' then kind := 'bifold_knob';
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object('kind', kind, 'style', style, 'funcs', to_jsonb(funcs), 'finish', fin, 'trim', trm,
+           'custom', custom, 'size', sz, 'corner', corner, 'length', len,
+           'round', case when kind = 'finger_pull' and tl ~ 'round' then true when kind = 'finger_pull' and tl ~ 'square' then false end,
+           'pack', case when kind = 'hinge' then coalesce((regexp_match(tl, '(\d+)[ -]?pack'))[1]::int, (regexp_match(tl, 'pack of (\d+)'))[1]::int, 2)
+                        else coalesce((regexp_match(tl, '(\d+)[ -]?pack'))[1]::int, (regexp_match(tl, 'pack of (\d+)'))[1]::int, 1) end,
+           'name', nullif(btrim(coalesce(p_title, p_mpn, '')), '')));
+end $$;
+
+-- hold a product against the order: {result: ok|wrong_colour|not_on_order|cant_tell|already, line_key, why}
+create or replace function public.hw_match(p_order integer, p_prod jsonb)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare rows jsonb := public.order_pick_lines(p_order); k text := p_prod->>'kind'; fin text := p_prod->>'finish';
+        cand jsonb; fit jsonb; other jsonb; r jsonb; nm text := coalesce(p_prod->>'name', 'This box');
+begin
+  if k is null then return jsonb_build_object('result', 'cant_tell', 'why', 'Can''t tell what this is from: ' || nm); end if;
+  select coalesce(jsonb_agg(x), '[]') into cand from jsonb_array_elements(rows) x
+   where x->>'kind' = k and not x ? 'wait'
+     and (k <> 'handle' or (
+           (p_prod->>'style' is null or lower(x->>'hname') = lower(p_prod->>'style'))
+       and (p_prod->'funcs' is null or (p_prod->'funcs') ? (x->>'func'))
+       -- a named trim fits only the same trim; a box naming none fits a plain row
+       and (case when x->>'trim' is null then p_prod->>'trim' is null else p_prod->>'trim' is null or lower(x->>'trim') = lower(p_prod->>'trim') end)))
+     and (k <> 'hinge' or ((p_prod->>'size' is null or x->>'item' like (p_prod->>'size') || '" Hinge%')
+                       and (p_prod->>'corner' is null or x->>'item' like '%' || (p_prod->>'corner'))))
+     and (k <> 'track' or p_prod->>'length' is null or x->>'item' ~ ((p_prod->>'length') || '"'))
+     and (k <> 'finger_pull' or p_prod->>'round' is null or (x->>'item' ~* 'round') = (p_prod->>'round')::boolean);
+  if jsonb_array_length(cand) = 0 then
+    return jsonb_build_object('result', 'not_on_order', 'why', nm || ' Is Not On This Order. Put It Back.');
+  end if;
+  if k = 'handle' and (p_prod->>'style' is null or p_prod->'funcs' is null) then
+    return jsonb_build_object('result', 'cant_tell', 'why', 'The box does not say the ' || case when p_prod->>'style' is null then 'handle style' else 'function' end || ': ' || nm);
+  end if;
+  if k = 'handle' and p_prod->>'trim' is null and exists (select 1 from jsonb_array_elements(cand) x where x->>'trim' is not null) then
+    return jsonb_build_object('result', 'cant_tell', 'why', 'The box does not say the trim: ' || nm);
+  end if;
+  -- colour: never assumed
+  if exists (select 1 from jsonb_array_elements(cand) x where coalesce(x->>'colour', '') <> '') then
+    if fin is null then
+      return jsonb_build_object('result', 'cant_tell', 'why', 'The box does not say the finish: ' || nm);
+    end if;
+    select coalesce(jsonb_agg(x), '[]') into fit from jsonb_array_elements(cand) x where coalesce(x->>'colour', '') in ('', fin);
+    if jsonb_array_length(fit) = 0 then
+      select x into other from jsonb_array_elements(cand) x limit 1;
+      return jsonb_build_object('result', 'wrong_colour', 'why', 'Wrong Colour: ' || nm || ' Is ' || upper(fin) || '. This Order Needs ' || (other->>'colour') || '. Put It Back.');
+    end if;
+  else fit := cand;
+  end if;
+  -- the same kind of box can only fit two rows when one box is both (combined Passage/Privacy): take one still needing
+  if jsonb_array_length(fit) > 1 and not (k = 'handle' and jsonb_array_length(p_prod->'funcs') > 1) then
+    return jsonb_build_object('result', 'cant_tell', 'why', 'Two rows fit ' || nm || ': ' || (select string_agg(x->>'item', ' and ') from jsonb_array_elements(fit) x) || '. Tick it by hand.');
+  end if;
+  select x into r from jsonb_array_elements(fit) x where (x->>'picked')::int < (x->>'qty')::int order by (x->>'qty')::int - (x->>'picked')::int desc limit 1;
+  if r is null then
+    select x into r from jsonb_array_elements(fit) x limit 1;
+    return jsonb_build_object('result', 'already', 'line_key', r->>'line_key', 'why', 'Already Have All ' || (r->>'qty') || ' ' || (r->>'item') || '. Put It Back.');
+  end if;
+  return jsonb_build_object('result', 'ok', 'line_key', r->>'line_key', 'row', r);
+end $$;
+
+-- tick one matched row: the pack counts its whole box
+create or replace function public.hw_tick(p_order integer, p_row jsonb, p_pack integer, p_code text, p_how text, p_result text, p_note text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare need int := (p_row->>'qty')::int; got int := (p_row->>'picked')::int; add int := least(greatest(1, coalesce(p_pack, 1)), need - got); who text := public.hw_me(); sid bigint;
+begin
+  insert into public.hw_pick_marks (order_id, line_key, qty_picked, by_id, by_name, updated_at)
+  values (p_order, p_row->>'line_key', add, auth.uid(), who, now())
+  on conflict (order_id, line_key) do update set qty_picked = least(hw_pick_marks.qty_picked + add, need), by_id = auth.uid(), by_name = who, updated_at = now();
+  insert into public.hw_pick_scans (order_id, line_key, code, qty, how, result, by_name, note)
+  values (p_order, p_row->>'line_key', p_code, add, p_how, p_result, who, p_note) returning id into sid;
+  return jsonb_build_object('ok', true, 'result', 'ok', 'auto', p_result <> 'ok', 'scan_id', sid, 'line_key', p_row->>'line_key',
+    'item', p_row->>'item', 'colour', p_row->>'colour', 'picked', got + add, 'qty', need, 'added', add, 'doors', p_row->'doors',
+    'message', (p_row->>'item') || ' ' || (p_row->>'colour') || ' · ' || (got + add) || ' of ' || need);
+end $$;
+revoke all on function public.hw_tick(integer, jsonb, integer, text, text, text, text) from public, anon, authenticated;
+
+-- undo one scan's tick (the toast's Undo)
+create or replace function public.hw_pick_undo(p_order integer, p_scan bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare s record; who text := public.hw_me();
+begin
+  if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
+  select * into s from public.hw_pick_scans where id = p_scan and order_id = p_order and qty > 0 and line_key is not null;
+  if not found then raise exception 'Nothing to undo'; end if;
+  update public.hw_pick_marks set qty_picked = greatest(0, qty_picked - s.qty), by_id = auth.uid(), by_name = who, updated_at = now()
+   where order_id = p_order and line_key = s.line_key;
+  update public.hw_pick_scans set qty = 0, result = s.result || '_undone' where id = p_scan;
+  insert into public.hw_pick_scans (order_id, line_key, code, qty, how, result, by_name) values (p_order, s.line_key, s.code, -s.qty, 'Undo', 'undo', who);
+  return jsonb_build_object('ok', true, 'line_key', s.line_key);
+end $$;
+
+-- codes the shop could not use, for an admin to sort out (Andrew 23 Dec:
+-- the shop is never asked)
+create or replace function public.hw_codes_to_sort()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select case when exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin' and coalesce(p.active, true)) then (
+    select coalesce(jsonb_agg(x order by x->>'last' desc), '[]'::jsonb) from (
+      select jsonb_build_object('code', s.code, 'result', (array_agg(s.result order by s.made_at desc))[1],
+               'note', (array_agg(s.note order by s.made_at desc))[1], 'times', count(*), 'last', max(s.made_at),
+               'orders', (select jsonb_agg(distinct c.order_no) from public.cut_orders c where c.access_order_id = any(array_agg(s.order_id)))) x
+        from public.hw_pick_scans s
+       where s.result in ('not_found', 'cant_tell', 'unknown') and s.made_at > now() - interval '60 days'
+         and not exists (select 1 from public.hw_codes c where c.code = s.code)
+       group by s.code) q) else '[]'::jsonb end;
+$$;
+revoke all on function public.hw_codes_to_sort() from public, anon;
+grant execute on function public.hw_codes_to_sort() to authenticated;
+
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare c record; rows jsonb; r jsonb; got int; need int; add int; same jsonb; who text := public.hw_me();
+        lk record; prod jsonb; mt jsonb; res jsonb;
 begin
   if not public.can_pick_hardware() then raise exception 'not allowed'; end if;
   select * into c from public.hw_codes where code = p_code;
   if not found then
-    insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how, 'unknown', who);
-    return jsonb_build_object('ok', false, 'result', 'unknown', 'message', 'This bar code is not known yet. Teach it once and it is known for good.');
+    -- Andrew 23 Dec: no teaching. What barcodelookup.com said decides it.
+    select * into lk from public.hw_lookups h
+     where p_code ~ '^G:\d{14}$' and lpad(h.code, 14, '0') = substring(p_code from 3) order by h.looked_up_at desc limit 1;
+    if not found then
+      insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how, 'unknown', who);
+      return jsonb_build_object('ok', false, 'result', 'unknown', 'message', 'Looking this bar code up…');
+    end if;
+    if not lk.found then
+      insert into public.hw_pick_scans (order_id, code, how, result, by_name) values (p_order, p_code, p_how, 'not_found', who);
+      return jsonb_build_object('ok', false, 'result', 'not_found', 'message', 'Barcode Not Found. Tick it by hand; the office will sort the code out.');
+    end if;
+    prod := public.hw_product(lk.mpn, lk.title, lk.raw->>'color');
+    mt := public.hw_match(p_order, prod);
+    if mt->>'result' = 'ok' then
+      res := public.hw_tick(p_order, mt->'row', (prod->>'pack')::int, p_code, p_how, 'auto', lk.title);
+      return res || jsonb_build_object('title', lk.title, 'photo_url', lk.photo_url,
+        'message', '✓ ' || (res->>'message') || '. Matched From: ' || coalesce(lk.title, lk.mpn));
+    end if;
+    insert into public.hw_pick_scans (order_id, line_key, code, how, result, by_name, note)
+    values (p_order, mt->>'line_key', p_code, p_how, mt->>'result', who, lk.title);
+    return jsonb_build_object('ok', false, 'result', mt->>'result', 'line_key', mt->>'line_key', 'title', lk.title, 'photo_url', lk.photo_url,
+      'message', (mt->>'why') || case when coalesce((prod->>'custom')::boolean, false) and mt->>'result' in ('not_on_order', 'wrong_colour')
+        then ' If This Is A Schlage Custom Box, The White Label Can Say Another Handle: Read The Label.' else '' end);
   end if;
   rows := public.order_pick_lines(p_order);
   select x into r from jsonb_array_elements(rows) x where x->>'item_key' = c.item_key limit 1;
@@ -641,6 +860,9 @@ revoke all on function public.order_pick_lines(integer), public.order_detail(int
 grant execute on function public.order_pick_lines(integer), public.order_detail(integer), public.order_detail_list(text, date),
   public.hw_code_match(text), public.hw_teach(text, text, text, text, text, integer, text, text, text),
   public.hw_pick_scan(integer, text, text), public.hw_pick_set(integer, text, integer, boolean, text), public.hw_me() to authenticated;
+revoke all on function public.hw_match(integer, jsonb), public.hw_pick_undo(integer, bigint) from public, anon;
+revoke all on function public.hw_match(integer, jsonb) from authenticated;
+grant execute on function public.hw_pick_undo(integer, bigint) to authenticated;
 grant execute on function public.hw_lookup_save(text, boolean, text, text, text, text, text, jsonb) to service_role;
 
 select 'order page ready' as ok;
