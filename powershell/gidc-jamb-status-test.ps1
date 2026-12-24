@@ -1,0 +1,88 @@
+# =====================================================================
+#  GIDC  ·  Phase 1 jamb status: proof on a COPY of the TEST Access (24 Dec 2026)
+#  Copies "Grinyer_be TEST.accdb" to a scratch folder on this server's disk,
+#  sets up five orders in the COPY, runs gidc-jamb-status.ps1 on the copy and
+#  checks what it did. The live database and the TEST database are never
+#  written; the copy is deleted at the end. Prints order numbers only.
+#    A  seen at a status, booked Phase 1 (marker)     -> back to that status
+#    B  Revisit without the marker (a real revisit)   -> stays 12
+#    C  marker but the install is booked              -> stays 12
+#    D  never seen, marker                            -> worked out from doors
+#    E  marker and a real revisit later too           -> stays 12
+#  and every other order's status is unchanged.
+# =====================================================================
+param([string] $TestDb = "D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb")
+$ErrorActionPreference = "Stop"
+$inv = [Globalization.CultureInfo]::InvariantCulture
+$work = "C:\GIDC\jamb-status\proof-" + (Get-Date -Format "yyyyMMddHHmmss")
+New-Item -ItemType Directory -Path $work -Force | Out-Null
+$copy = Join-Path $work "Grinyer_be COPY.accdb"
+Copy-Item -LiteralPath $TestDb -Destination $copy
+"copy made: $copy"
+$writer = Join-Path $PSScriptRoot "gidc-jamb-status.ps1"
+function Lit($d) { return "#" + $d.ToString("MM/dd/yyyy HH:mm", $inv) + "#" }
+function Open-W { $c = New-Object -ComObject ADODB.Connection; foreach ($v in "16.0","12.0") { try { $c.Open("Provider=Microsoft.ACE.OLEDB.$v;Data Source=$copy"); return $c } catch { } }; throw "cannot open copy" }
+function Rows($cn, $sql) { $o = New-Object System.Collections.Generic.List[object]; $rs = $cn.Execute($sql)
+  while (-not $rs.EOF) { $h = @{}; for ($i = 0; $i -lt $rs.Fields.Count; $i++) { $h[$rs.Fields.Item($i).Name] = $rs.Fields.Item($i).Value }; $o.Add($h); $rs.MoveNext() }; $rs.Close(); return , $o }
+function Statuses { $cn = Open-W; try { $h = @{}; foreach ($r in (Rows $cn "select OrderID, OrderStatusID from Orders")) { $h[[int]$r["OrderID"]] = "$($r["OrderStatusID"])" }; return $h } finally { $cn.Close() } }
+function Appt($cn, $oid, $day, $note) {
+  [void]$cn.Execute("insert into Appointments (ApptTableName, ApptTableIDName, ApptTableIDValue, AutoApptID, ApptSubject, ApptSubjectLineNote, ApptDateTime, ApptDuration, ApptCalendarTableName, ApptCalendarTableIDName, ApptCalendarName, ApptAction, DateTimeCreated, CreatedBy)
+                     values ('Orders', 'OrderID', $oid, 5, 'PROOF revisit', '$note', $(Lit $day), 60, 'def_Trucks', 'TruckID', 'GMC Cube Van', 'ADD', Now(), 1)")
+}
+try {
+  $cn = Open-W
+  try {
+    $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where OrderStatusID = 6 and SalesDate >= DateAdd('m', -6, Date()) order by OrderID desc")
+    if ($pick.Count -lt 5) { throw "need 5 orders at In Production in the copy, found $($pick.Count)" }
+    $ids = @($pick | ForEach-Object { [int]$_["OrderID"] })
+    "orders used (in the COPY): " + (($pick | ForEach-Object { $_["OrderNo"] }) -join ", ")
+    # every one In Production with no install date to start; D is set to 12 before the first pass so it is never seen
+    foreach ($i in $ids) { [void]$cn.Execute("update Orders set InstallBookedDate = Null, RevisitBookedDate = Null where OrderID = $i") }
+    [void]$cn.Execute("update Orders set OrderStatusID = 12, RevisitBookedDate = $(Lit (Get-Date).Date.AddDays(3)) where OrderID = $($ids[3])")
+    Appt $cn $ids[3] (Get-Date).Date.AddDays(3).AddHours(8) '[Phase 1 Jambs] proof D'
+  } finally { $cn.Close() }
+
+  "-- pass 1 (seeds what each order was)"
+  & $writer -TestDatabase $copy -WorkDir $work -Once -WhatIf 6>&1 | Out-String
+  $before = Statuses
+
+  # the office books: Access puts each at 12 with a revisit date
+  $cn = Open-W
+  try {
+    $day = (Get-Date).Date.AddDays(2)
+    foreach ($k in 0, 1, 2, 4) { [void]$cn.Execute("update Orders set OrderStatusID = 12, RevisitBookedDate = $(Lit $day) where OrderID = $($ids[$k])") }
+    Appt $cn $ids[0] $day.AddHours(8) '[Phase 1 Jambs] 6 openings'
+    Appt $cn $ids[1] $day.AddHours(8) 'revisit hinge'
+    Appt $cn $ids[2] $day.AddHours(8) '[phase 1 jambs]'
+    [void]$cn.Execute("update Orders set InstallBookedDate = $(Lit $day.AddDays(20)) where OrderID = $($ids[2])")
+    Appt $cn $ids[4] $day.AddHours(8) '[Phase 1 Jambs]'
+    Appt $cn $ids[4] $day.AddDays(5).AddHours(8) 'repair'
+  } finally { $cn.Close() }
+  $booked = Statuses
+
+  "-- pass 2 (writes the copy)"
+  & $writer -TestDatabase $copy -WorkDir $work -Once 6>&1 | Out-String
+  $after = Statuses
+  "-- pass 3 (nothing more to do)"
+  & $writer -TestDatabase $copy -WorkDir $work -Once 6>&1 | Out-String
+  $again = Statuses
+
+  $fail = 0
+  function Check($name, $ok) { if ($ok) { "PASS $name" } else { "FAIL $name"; $script:fail++ } }
+  Check "A back to In Production" ($after[$ids[0]] -eq "6")
+  Check "B real revisit stays 12" ($after[$ids[1]] -eq "12")
+  Check "C install booked stays 12" ($after[$ids[2]] -eq "12")
+  Check "D never seen, worked out (4, 5 or 6)" (@("4", "5", "6") -contains $after[$ids[3]])
+  Check "E real revisit later stays 12" ($after[$ids[4]] -eq "12")
+  $other = @($booked.Keys | Where-Object { $ids -notcontains $_ -and $booked[$_] -ne $after[$_] }).Count
+  Check "no other order changed ($other)" ($other -eq 0)
+  $moved = @($after.Keys | Where-Object { $after[$_] -ne $again[$_] }).Count
+  Check "pass 3 changed nothing ($moved)" ($moved -eq 0)
+  "D was put at status " + $after[$ids[3]]
+  if (Test-Path (Join-Path $work "access-writes.csv")) { "-- change log"; Get-Content (Join-Path $work "access-writes.csv") }
+  if ($fail) { "SOME FAILED: $fail" } else { "ALL PASSED" }
+} finally {
+  Start-Sleep -Seconds 2
+  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  "copy deleted. Live and TEST Access were not written."
+}
