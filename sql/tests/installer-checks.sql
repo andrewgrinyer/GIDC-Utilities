@@ -206,12 +206,13 @@ drop table public.order_invoices;
 \echo -- Phase 1 jambs (Andrew 24 Dec): marker in the note, jamb sheet from the Quotation Utility, takeoff 3 pieces (double: 2 hinge + header)
 create table if not exists public.jobs (id text primary key, access_order_no text, data jsonb, updated timestamptz default now());
 insert into jobs values ('q-1', '25123', '{"openings":[
-  {"number":"1","location":"Main Bath","cond":"Rough Opening","jambW":4.625,"swingDir":"LI","openW":32.5,"openH":82,"options":[{"include":true,"v":{"doorType":"Single Swing","productType":"1.375 Hollow"}}]},
-  {"number":"2","location":"Office","cond":"Rough Opening","jambW":6.625,"swingDir":"RO","hingeMatch":true,"options":[{"include":true,"v":{"doorType":"Double Swing Dummy"}}]},
+  {"number":"1","location":"Main Bath","cond":"Rough Opening","jambW":4.625,"swingDir":"LI","openW":32.5,"openH":82,"height":80,"options":[{"include":true,"v":{"doorType":"Single Swing","productType":"1.375 Hollow"}}]},
+  {"number":"2","location":"Office","cond":"Rough Opening","jambW":6.625,"swingDir":"RO","hingeMatch":true,"height":84,"openW":90,"options":[{"include":true,"v":{"doorType":"Double Swing Dummy"}}]},
+  {"number":"4","location":"Den","cond":"Rough Opening","jambW":5.5,"height":96,"options":[{"include":true,"v":{"doorType":"Single Swing"}}]},
   {"number":"3","location":"Closet","cond":"Jamb","options":[]}]}', now()) on conflict do nothing;
 update install_jobs set notes = '[ phase 1 JAMBS ] two openings' where appt_id = 1;
 select appt_id, phase from install_jobs order by 1;
-select opening, piece, qty, jamb_w from jamb_takeoff('25123');
+select opening, piece, qty, jamb_w, length_in, stock_item is not null as has_stock, flag from jamb_takeoff('25123');
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
 select jsonb_array_length(x->'openings') as sheet_openings, jsonb_array_length(x->'takeoff') as pieces from installer_day(current_date) r, jsonb_array_elements(r->'jamb_sheets') x;

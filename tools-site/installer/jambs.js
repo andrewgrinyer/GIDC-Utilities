@@ -15,7 +15,7 @@
                hinge 11" up from the bottom of the jamb to its top, the rest
                evenly between.
    Nothing is assumed: a measurement the sheet does not have is shown as
-   missing, in red. Piece lengths wait for Andrew's rule. */
+   missing, in red. Stock pieces (7' or 8') come from jamb_takeoff in SQL. */
 (function(root){
   'use strict';
   function frac(v){
@@ -56,7 +56,7 @@
     var leg = p.dbl ? ['Hinge Side Jamb (Left)', 'Hinge Side Jamb (Right)'] : ['Hinge Side Jamb', 'Strike Side Jamb'];
     return leg.concat(['Header Jamb']).map(function(name, i){
       return {key: 'jamb:' + p.n + ':' + ['a', 'b', 'h'][i], name: name,
-        sub: (p.jambW ? frac(p.jambW) + '" Wide' : 'Jamb Width Not On The Sheet') + ' \u00b7 Length Rule To Come'};
+        sub: p.jambW ? frac(p.jambW) + '" Wide' : 'Jamb Width Not On The Sheet'};
     });
   }
   /* front view, looking into the room, to true proportions of the rough opening */

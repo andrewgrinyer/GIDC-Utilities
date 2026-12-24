@@ -526,7 +526,7 @@ function loadItems(j){
     ((sh && sh.takeoff) || []).forEach(function(t){
       var nm = t.piece === 'hinge' ? 'Hinge Side Jamb' : t.piece === 'strike' ? 'Strike Side Jamb' : 'Header Jamb';
       out.push({item: 'jamb:' + t.opening + ':' + t.piece, label: 'Door ' + t.opening + ' ' + nm, tap: true, qty: +t.qty || 1,
-        sub: [t.location, t.jamb_w ? GidcJambs.frac(t.jamb_w) + '" Wide' : 'Jamb Width Not On The Sheet', t.length_in ? GidcJambs.frac(t.length_in) + '" Long' : 'Length Rule To Come'].filter(Boolean).join(' \u00b7 ')});
+        sub: [t.location, t.jamb_w ? GidcJambs.frac(t.jamb_w) + '" Wide' : 'Jamb Width Not On The Sheet', t.length_in ? (t.length_in / 12) + ' ft Piece' : '', t.flag || ''].filter(Boolean).join(' \u00b7 ')});
     });
     if(o && !o._missing) (o.picks || []).forEach(function(p){
       if(p.wait || !/hinge/i.test((p.kind || '') + ' ' + (p.item || ''))) return;

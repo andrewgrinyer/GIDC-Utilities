@@ -823,12 +823,26 @@ revoke all on function public.install_jamb_sheets_for(integer[]) from public, an
 -- header"). ONE source for the installer materials list and for jamb stock
 -- in Order Supplies (that thread calls this, never its own math). One row
 -- per piece: a single has hinge, strike and header; a double has two hinge
--- legs and a header. length_in and stock_item (the Shop Supplies jamb item:
--- 4 5/8 or 6 5/8, 7' or 8', FJP primed) stay null until Andrew says which
--- piece each leg and header comes from.
+-- legs and a header. Stock (Shop Supplies, FJP primed, 4 5/8 or 6 5/8 wide;
+-- any other width takes 6 5/8 as the Quotation Utility prices it), Andrew 24 Dec:
+--   legs    doors up to 80" take 7' pieces; 84" and 96" doors take 8'.
+--   header  its own 7' piece; an opening wider than 84" takes 8'.
+-- Anything longer, or a door height not known, gets no stock piece and a flag.
+-- the Access line of one opening (cut_orders), null when there is none
+create or replace function public.install_order_line(p_order_no text, p_opening text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r jsonb;
+begin
+  begin
+    select l into r from cut_orders c, jsonb_array_elements(c.lines) l
+     where c.order_no = p_order_no and trim(l->>'opening') = trim(p_opening) limit 1;
+  exception when undefined_table or undefined_column then r := null; end;
+  return r;
+end $$;
+revoke all on function public.install_order_line(text, text) from public, anon, authenticated;
 drop function if exists public.jamb_takeoff(text);   -- its columns changed
 create or replace function public.jamb_takeoff(p_order_no text)
-returns table (opening text, location text, door_type text, piece text, jamb_w numeric, length_in numeric, qty integer, stock_item uuid)
+returns table (opening text, location text, door_type text, piece text, jamb_w numeric, length_in numeric, qty integer, stock_item uuid, flag text)
 language plpgsql stable security definer set search_path = public as $$
 begin
   begin
@@ -838,15 +852,33 @@ begin
                         (select o->'v'->>'doorType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o
                           where coalesce((o->>'include')::boolean, false) limit 1) as t
                    from q, jsonb_array_elements(coalesce(q.data->'openings', '[]'::jsonb)) with ordinality e(op, i)
-                  where op->>'cond' = 'Rough Opening')
-    select ops.op->>'number', ops.op->>'location', ops.t, p.piece,
-           case when coalesce(ops.op->>'jambW', '') ~ '^[0-9.]+$' then (ops.op->>'jambW')::numeric end,
-           null::numeric, p.qty, null::uuid
-      from ops, lateral (values ('hinge', case when coalesce(ops.t, '') ~* 'double' then 2 else 1 end),
-                                ('strike', case when coalesce(ops.t, '') ~* 'double' then 0 else 1 end),
-                                ('header', 1)) p(piece, qty)
-     where p.qty > 0
-     order by ops.i, case p.piece when 'hinge' then 1 when 'strike' then 2 else 3 end;
+                  where op->>'cond' = 'Rough Opening'),
+         sz as (select ops.*,
+                  case when coalesce(op->>'jambW', '') ~ '^[0-9.]+$' then (op->>'jambW')::numeric end as jw,
+                  coalesce(nullif(install_order_line(p_order_no, op->>'number')->>'order_h', '')::numeric,
+                           case when coalesce(op->>'height', '') ~ '^[0-9.]+$' then (op->>'height')::numeric end) as dh,
+                  coalesce(case when coalesce(op->>'openW', '') ~ '^[0-9.]+$' then (op->>'openW')::numeric end,
+                           nullif(install_order_line(p_order_no, op->>'number')->>'order_w', '')::numeric
+                             * case when coalesce(ops.t, '') ~* 'double' then 2 else 1 end) as ow
+                  from ops),
+         pc as (select sz.*, p.piece, p.qty,
+                  case when p.piece = 'header' then case when sz.ow is null or sz.ow <= 84 then 84 when sz.ow <= 96 then 96 end
+                       else case when sz.dh is null then null when sz.dh <= 80 then 84 when sz.dh <= 96 then 96 end end as len
+                  from sz, lateral (values ('hinge', case when coalesce(sz.t, '') ~* 'double' then 2 else 1 end),
+                                           ('strike', case when coalesce(sz.t, '') ~* 'double' then 0 else 1 end),
+                                           ('header', 1)) p(piece, qty)
+                 where p.qty > 0)
+    select pc.op->>'number', pc.op->>'location', pc.t, pc.piece, pc.jw, pc.len::numeric, pc.qty,
+           case when pc.jw is null or pc.len is null then null
+                when pc.jw = 4.625 and pc.len = 84 then 'cf26320c-a5b0-4c2c-8a3e-e8d4bb70d8cd'::uuid
+                when pc.jw = 4.625 and pc.len = 96 then 'de7ec892-7e79-4c76-ae4e-ec7b6cb38369'::uuid
+                when pc.len = 84 then '39e8485c-fa28-4349-bcd4-d48bb7ac507a'::uuid
+                else '880ff27a-fb86-45ab-8c08-eeb0c3f98662'::uuid end,
+           case when pc.jw is null then 'Jamb width not on the jamb sheet'
+                when pc.piece <> 'header' and pc.dh is null then 'Door height not known'
+                when pc.len is null then 'Longer than an 8 foot piece' end
+      from pc
+     order by pc.i, case pc.piece when 'hinge' then 1 when 'strike' then 2 else 3 end;
   exception when undefined_table or undefined_column then return; end;
 end $$;
 revoke all on function public.jamb_takeoff(text) from public, anon, authenticated;
