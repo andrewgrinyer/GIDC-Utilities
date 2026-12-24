@@ -195,7 +195,16 @@ html.editing .blk.drop-here{background:#CDEFD4;box-shadow:inset 0 0 0 .25em #1F6
 #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:70;background:#C80000;color:#fff;font-size:15px;font-weight:700;
   padding:10px 18px;border-radius:8px;box-shadow:0 6px 30px #0003;display:none;max-width:80vw;text-align:center}
 #toast.ok{background:#1F6E31}
-#toast.ask{background:#17171A;border:3px solid #C80000}
+#iwarn{position:fixed;inset:0;z-index:80;background:#C80000F2;display:none;align-items:center;justify-content:center;padding:4vh 4vw}
+#iwarn .box{background:#fff;border-radius:14px;max-width:780px;width:100%;padding:28px 34px;text-align:center;box-shadow:0 20px 60px #0006;color:#17171A}
+#iwarn .big{font-size:38px;font-weight:900;color:#C80000;letter-spacing:.02em;line-height:1.1;margin-bottom:14px}
+#iwarn p{font-size:19px;line-height:1.4;margin:8px 0}
+#iwarn .btns{margin-top:20px}
+#iwarn button{font:inherit;cursor:pointer;border:0;border-radius:10px}
+#iwarn .back{font-size:24px;font-weight:800;background:#17171A;color:#fff;padding:14px 44px}
+#iwarn .anyway{margin-top:18px}
+#iwarn .link{background:none;color:#7a7a82;text-decoration:underline;font-size:15px;padding:4px}
+#iwarn .yes{background:#C80000;color:#fff;font-size:16px;font-weight:700;padding:8px 18px;margin-top:6px}
 #toast .btns{margin-top:8px;display:flex;gap:10px;justify-content:center}
 #toast .btns button{font:inherit;font-size:14px;font-weight:700;border:0;border-radius:6px;padding:6px 14px;cursor:pointer;background:#C80000;color:#fff}
 #toast .btns button[data-a=no]{background:#fff;color:#17171A}
@@ -226,8 +235,9 @@ html.editing .r.lock .grip{color:transparent;cursor:not-allowed}
 <div id="msg"></div>
 <div id="ghost"></div>
 <div id="toast"></div>
+<div id="iwarn"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.6 &middot; Tools 3.139 &middot; 24 Dec 2026</div>
+<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.7 &middot; Tools 3.140 &middot; 24 Dec 2026</div>
 
 <script>
 (function(){
@@ -563,22 +573,37 @@ function send(d, l, dy, pl, lateOk){
   }).catch(function(err){
     localMoves = localMoves.filter(function(x){ return x !== lm; }); relayer();
     var m = err.message || 'The move was not saved';
-    if(/^LATE:/.test(m)){ askLate(m.replace(/^LATE:\s*/, ''), function(){ send(d, l, dy, pl, true); }); return; }
+    if(/^INSTALL:/.test(m)){ var info = {}; try { info = JSON.parse(m.slice(8)); } catch(e){}
+      installWarn(info, pl, function(){ send(d, l, dy, pl, true); }); return; }
     toast(m);
     if(/refresh/i.test(m)){ rev = null; tick(); }
   });
 }
-/* Package after the booked install: ask on the page before saving */
-function askLate(msg, yes){
-  var t = $('toast'); clearTimeout(toastT);
-  t.className = 'ask'; t.style.display = 'block';
-  t.innerHTML = esc(msg) + '<div class="btns"><button type="button" data-a="yes">Move Anyway</button><button type="button" data-a="no">Cancel</button></div>';
-  t.onclick = function(e){
-    var a = e.target.getAttribute && e.target.getAttribute('data-a'); if(!a) return;
-    t.onclick = null; t.style.display = 'none';
-    if(a === 'yes') yes();
+/* A booked install is fixed (Andrew 24 Dec: "Install dates can't be moved,
+   they're set in stone"). A move that leaves any step on or after the install
+   day gets this big red warning before anything is saved. Put It Back is the
+   main button; moving anyway takes a second, deliberate press. */
+function installWarn(info, pl, yes){
+  var w = $('iwarn'), steps = Object.keys(pl).map(function(s){ return STEPNAME[s] + ' ' + nice(pl[s]); }).join(', ');
+  var inst = info.install ? nice(String(info.install).slice(0, 10)) : 'the booked day';
+  w.innerHTML = '<div class="box"><div class="big">THIS WOULD PREVENT AN INSTALL</div>' +
+    '<p><b>' + esc(info.client || ('Order ' + (info.order_no || ''))) + '</b>' + (info.order_no ? ' &middot; order ' + esc(info.order_no) : '') + '</p>' +
+    '<p>Install booked <b>' + esc(inst) + '</b>' + (info.truck ? ' on <b>' + esc(info.truck) + '</b>' : '') + '. Install dates are fixed and are not moved.</p>' +
+    '<p>This move puts <b>' + esc(steps) + '</b>, so the doors will not be ready for the install.</p>' +
+    '<div class="btns"><button type="button" class="back" data-w="back">Put It Back</button></div>' +
+    '<div class="anyway"><button type="button" class="link" data-w="ask">Move it anyway</button></div></div>';
+  w.style.display = 'flex';
+  w.onclick = function(e){
+    var a = e.target.getAttribute && e.target.getAttribute('data-w'); if(!a) return;
+    if(a === 'back'){ w.style.display = 'none'; toast('Put back. Nothing changed.', true); }
+    else if(a === 'ask'){
+      w.querySelector('.anyway').innerHTML = '<p>Are you sure? The ' + esc(inst) + ' install will not have its doors.</p>' +
+        '<button type="button" class="yes" data-w="yes">Yes, Move It Anyway</button>';
+    }
+    else if(a === 'yes'){ w.style.display = 'none'; yes(); }
   };
 }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && $('iwarn').style.display === 'flex'){ $('iwarn').style.display = 'none'; } });
 document.addEventListener('pointerdown', function(e){
   if(!EDIT || drag || (e.button && e.button > 0)) return;
   var r = e.target.closest && e.target.closest('.r[data-o]'); if(!r) return;

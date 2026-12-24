@@ -31,7 +31,9 @@
 --      working days (Monday to Thursday, plus a Friday or weekend day with
 --      work on it); earlier steps never move (Andrew 24 Dec).
 --    Finished work cannot be moved: a step whose doors are all done.
---    Package landing after the booked install is warned about first.
+--    A booked install is fixed and never written. A move that leaves any
+--      step on or after the install day gets a big red warning first
+--      (Andrew 24 Dec); the admin can still go on in a second step.
 --    The move is checked against what the board holds for the order, with
 --      every move still waiting for the server laid over it.
 --    The step must still be on the day the screen showed (nobody moved it
@@ -126,7 +128,7 @@ revoke all on function public.sched_shift(date, integer, date) from public, anon
 -- shop working days (keeps its spacing), earlier steps never move, and a step
 -- whose doors are all done for the order (doors_done = doors) cannot move.
 -- Dropping a step before an earlier one is refused with the reason. A move
--- that puts Package after the booked install comes back as LATE and is only
+-- that leaves a step on or after the booked install comes back as INSTALL: and is only
 -- saved when the admin says so (p_late_ok).
 drop function if exists public.sched_move(integer, text, date, date);
 create or replace function public.sched_move(p_order integer, p_step text, p_from date, p_to date, p_late_ok boolean default false)
@@ -135,7 +137,7 @@ declare
   days jsonb; ono text; mid bigint; dates jsonb := '{}'::jsonb; moving text[] := '{}';
   steps text[] := array['cut','prime','paint','package'];
   names text[] := array['Cut','Prime','Paint','Package'];
-  i int; me int; n int := 0; s text; d numeric; x numeric; dd date; nd date; inst date;
+  i int; me int; n int := 0; s text; d numeric; x numeric; dd date; nd date; inst date; truck text; who text; latest date;
 begin
   if not public.can_edit_schedule() then raise exception 'Only an admin can move the schedule'; end if;
   if p_step is null or not (p_step = any(steps)) then raise exception 'Unknown step %', coalesce(p_step, '(none)'); end if;
@@ -143,7 +145,7 @@ begin
   if p_to < current_date - 30 or p_to > current_date + 400 then
     raise exception 'That day is too far away to move to';
   end if;
-  select max(order_no), max(install_date) into ono, inst from production_board_lines where access_order_id = p_order;
+  select max(order_no), max(install_date), max(client) into ono, inst, who from production_board_lines where access_order_id = p_order;
   if ono is null then raise exception 'That order is not on the schedule any more. The screen will refresh.'; end if;
 
   days := public.sched_order_days(p_order);
@@ -187,10 +189,28 @@ begin
   end loop;
   if moving = '{}' then return jsonb_build_object('ok', true, 'move', null, 'same', true); end if;
 
-  -- Package after the booked install: say so first
-  nd := coalesce((dates->>'pack')::date, nullif(days->>'package', 'two')::date);
-  if inst is not null and nd is not null and nd > inst and not coalesce(p_late_ok, false) then
-    raise exception 'LATE: Package would be on % but the install is booked for %.', to_char(nd, 'Dy Mon FMDD'), to_char(inst, 'Dy Mon FMDD');
+  -- A booked install is fixed (Andrew 24 Dec: "Install dates can't be moved
+  -- they're set in stone"); nothing here ever writes it. If the move leaves
+  -- any step ON or after the install day the doors cannot be ready, so the
+  -- page gets INSTALL: with the details and shows its big red warning; the
+  -- move is only saved when the admin goes through it (p_late_ok).
+  -- The install is the order's next install on a truck (production_board_installs,
+  -- revisits left out), else Orders.InstallBookedDate on the board lines, which
+  -- covers an install booked outside the weeks the server sends. Dealer
+  -- orders have no truck install and no booked install date.
+  select a.starts_at::date, a.truck into dd, truck from production_board_installs a
+   where a.access_order_id = p_order and coalesce(a.kind, '') <> 'Revisit' and a.starts_at::date >= current_date
+   order by a.starts_at limit 1;
+  if dd is not null and (inst is null or inst < current_date or dd < inst) then inst := dd; end if;
+  if inst is not null and inst < current_date then inst := null; end if;
+  latest := null;
+  foreach s in array steps loop
+    nd := coalesce(nullif(dates->>(case when s = 'package' then 'pack' else s end), '')::date, case when days->>s is null or days->>s = 'two' then null else (days->>s)::date end);
+    if nd is not null and (latest is null or nd > latest) then latest := nd; end if;
+  end loop;
+  if inst is not null and latest is not null and latest >= inst and not coalesce(p_late_ok, false) then
+    raise exception 'INSTALL:%', jsonb_build_object('order_no', ono, 'client', who, 'install', inst, 'truck', truck,
+                                                   'package', coalesce(dates->>'pack', days->>'package'), 'latest', latest)::text;
   end if;
 
   insert into sup_moves (date_id, order_no, dates, requested_by, requested_name, kind, source)

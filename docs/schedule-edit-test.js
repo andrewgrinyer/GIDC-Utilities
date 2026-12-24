@@ -1,7 +1,8 @@
 // Schedule Viewer edit mode (Tools 3.139) on made up data: an admin turns on
 // Edit Schedule; a Paint dropped before its Prime is refused; a Cut dragged a
 // day later takes Prime, Paint and Package along (Friday closed, skipped); a
-// finished step will not drag; a Package past the install asks first; Undo.
+// finished step will not drag; a move onto or past a booked install gets the
+// big red warning (Put It Back, or a second press to move anyway); Undo.
 // Database calls are answered by a stand in (no Supabase).
 //   node docs/schedule-edit-test.js /tmp/se
 const {chromium}=require('playwright');const fs=require('fs');const path=require('path');
@@ -29,7 +30,7 @@ function mk(){
   await p.evaluate(()=>{ window.__calls=[]; window.__moves=[];
     GIDCBoard.admin(function(name, body){ __calls.push([name, body]);
       if(name==='sched_moves_recent') return Promise.resolve(JSON.parse(JSON.stringify(__moves)));
-      if(name==='sched_move'){ if(!body.p_late_ok && body.p_step==='package' && body.p_to>'2026-12-22') return Promise.reject(new Error('LATE: Package would be on Wed Dec 23 but the install is booked for Tue Dec 22.'));
+      if(name==='sched_move'){ if(!body.p_late_ok && body.p_step==='package' && body.p_to>='2026-12-22') return Promise.reject(new Error('INSTALL:'+JSON.stringify({order_no:'5110',client:'Kowalski Test',install:'2026-12-22',truck:'GMC 1',package:body.p_to,latest:body.p_to})));
         const m={id:__moves.length+1,order_no:String(body.p_order-2),dates:GIDCBoard.lastMove().dates,status:'queued',source:'schedule'}; __moves.push(m); return Promise.resolve({ok:true,move:m.id,dates:m.dates}); }
       if(name==='sched_move_cancel'){ __moves.forEach(m=>{ if(m.id===body.p_id) m.status='cancelled'; }); return Promise.resolve({ok:true}); }
       return Promise.reject(new Error('unknown '+name)); }); });
@@ -64,9 +65,15 @@ function mk(){
   // package past the install (Tue 22) asks
   await drag('.r[data-o="5112"][data-step="package"]','.blk[data-step="package"][data-day="2026-12-23"]');
   await p.clock.runFor(300);
-  console.log('late ask:', (await p.textContent('#toast')));
-  await p.screenshot({path:OUT+'/5-late-ask.png'});
-  await p.click('#toast [data-a="yes"]'); await p.clock.runFor(4500);
+  console.log('install warning:', (await p.textContent('#iwarn')).replace(/\s+/g,' '));
+  await p.screenshot({path:OUT+'/5-install-warning.png'});
+  await p.click('#iwarn [data-w="back"]'); await p.clock.runFor(300);
+  console.log('after Put It Back package', await day('package'), '| calls', await p.evaluate(()=>__calls.filter(c=>c[0]==='sched_move').length));
+  await drag('.r[data-o="5112"][data-step="package"]','.blk[data-step="package"][data-day="2026-12-23"]');
+  await p.clock.runFor(300);
+  await p.click('#iwarn [data-w="ask"]'); await p.clock.runFor(100);
+  await p.screenshot({path:OUT+'/5b-install-warning-second-step.png'});
+  await p.click('#iwarn [data-w="yes"]'); await p.clock.runFor(4500);
   console.log('after Move Anyway package', await day('package'));
   console.log('moves bar:', (await p.textContent('#mvs')).replace(/\s+/g,' '));
   await p.click('#mvs [data-undo="2"]'); await p.clock.runFor(4500);
