@@ -3553,6 +3553,7 @@ function openPlan(op, o){
     return P;
   }
   const ws = bifold ? list : blankWidths(L, bH, list);
+  P.hs = hs; P.ws = ws;                       // 2.99.30: the sizes a bigger door could be
   /* 2.34, Andrew 18 Nov: a swing opening can be up to 0.400" over the stock
      door width (0.600" over the pair on a double) and still take that door;
      the door is then hung uncut on width and the reveal is a little wider. */
@@ -4271,6 +4272,64 @@ function sizeWarnings(op){
   if(BYPASS_TYPES.indexOf(t) >= 0 && w < 36)
     out.push('Bypass narrower than 36" is not recommended.');
   return out;
+}
+/* 2.99.30, Andrew 24 Dec: a swing door in a rough opening (we supply the jamb)
+   must be Min 1 1/2" narrower and Min 1 1/2" shorter than the rough opening;
+   the width is the whole door, both doors of a double. The door is judged at
+   the stock size ordered, not after any cut (Andrew's choice). A door that
+   breaks it stops the review. If the rough opening is 4" or more bigger than
+   the door either way, a bigger door is recommended: the biggest stock size
+   that still leaves Min 1 1/2", or a special order door up to that size. The
+   same limits as the installer jamb drawing (tools-site/installer/jambs.js
+   roughCheck and gapCheck, which read slabW/slabH). */
+const ROUGH_MIN = 1.5, ROUGH_UPSIZE = 4;
+function roughFit(op, o){
+  if(!o || op.cond !== 'Rough Opening' || !sized(op) || isGdl(o)) return null;
+  const P = openPlan(op, o);
+  if(!P || !P.swing || P.so || !(P.blankW > 0) || !(P.blankH > 0)) return null;
+  const per = P.per, W = P.W, H = P.H;
+  const doorW = r4(P.blankW * per), doorH = r4(P.blankH);
+  const gapW = r4(W - doorW), gapH = r4(H - doorH), F = {P, per, doorW, doorH, gapW, gapH};
+  F.tooBig = gapW < ROUGH_MIN - 0.001 || gapH < ROUGH_MIN - 0.001;
+  if(gapW >= ROUGH_UPSIZE - 0.001){
+    const most = r4((W - ROUGH_MIN) / per), n = (P.ws || []).filter(w => w > P.blankW + 0.001 && w <= most + 0.001).pop();
+    F.upW = n ? {blank:n} : {most};
+  }
+  if(gapH >= ROUGH_UPSIZE - 0.001){
+    const most = r4(H - ROUGH_MIN), n = (P.hs || []).filter(h => h > P.blankH + 0.001 && h <= most + 0.001).pop();
+    F.upH = n ? {blank:n} : {most};
+  }
+  return F;
+}
+function roughWarnings(op){
+  const out = [], seen = {};
+  op.options.filter(o => o.include && o.v.doorType).forEach(o => {
+    const F = roughFit(op, o); if(!F || seen[o.v.doorType]) return; seen[o.v.doorType] = 1;
+    const doors = F.per > 1 ? 'doors are' : 'door is', ro = sizeText(F.P.W) + '" x ' + sizeText(F.P.H) + '" rough opening';
+    if(F.tooBig){
+      const why = [];
+      if(F.gapW < ROUGH_MIN - 0.001) why.push(sizeText(F.doorW) + '" wide, only ' + sizeText(F.gapW) + '" narrower');
+      if(F.gapH < ROUGH_MIN - 0.001) why.push(sizeText(F.doorH) + '" high, only ' + sizeText(F.gapH) + '" shorter');
+      out.push({stop:true, t:'Door Too Big For The Rough Opening: the ' + doors + ' ' + why.join(' and ') + ' than the ' + ro +
+        '. The door must be Min 1 1/2" narrower and Min 1 1/2" shorter, so ' + (F.per > 1 ? 'each door can be' : 'the door can be') + ' up to ' +
+        sizeText(r4((F.P.W - ROUGH_MIN) / F.per)) + '" x ' + sizeText(r4(F.P.H - ROUGH_MIN)) + '". No stock door that size: special order it or check with the office. The review stays closed until then.'});
+    }
+    const up = [], them = F.per > 1 ? 'doors' : 'door';
+    if(F.upW) up.push('the rough opening is ' + sizeText(F.gapW) + '" wider than the ' + them + ': ' + (F.upW.blank
+      ? 'use ' + (F.per > 1 ? F.per + ' doors at ' : 'a ') + ftin(F.upW.blank) + ' (' + F.upW.blank + '")' + (F.per > 1 ? ' each' : '')
+      : 'no stock door fits, special order ' + (F.per > 1 ? F.per + ' doors up to ' + sizeText(F.upW.most) + '" each' : 'a door up to ' + sizeText(F.upW.most) + '" wide')));
+    if(F.upH) up.push('the rough opening is ' + sizeText(F.gapH) + '" taller than the ' + them + ': ' + (F.upH.blank
+      ? 'use ' + ftin(F.upH.blank) + ' (' + F.upH.blank + '") high'
+      : 'no stock door fits, special order up to ' + sizeText(F.upH.most) + '" high'));
+    if(up.length) out.push({t:'Recommend A Bigger Door' + (op.options.filter(x => x.include && x.v.doorType).length > 1 ? ' (' + o.v.doorType + ')' : '') +
+      ': ' + up.join('; ') + '.'});
+  });
+  return out;
+}
+/* the first opening, not yet signed, whose door is too big for its rough opening */
+function roughTooBig(job){
+  if(signedOk(job)) return null;
+  return job.openings.find(op => roughWarnings(op).some(x => x.stop)) || null;
 }
 const bifoldTooWide = op => isBifold(op) && widthNum(op) > BIFOLD_MAX;
 /* Glass is the Glass product type, or any style with lites in it. */
@@ -6662,6 +6721,7 @@ function renderReview(){
     if(bifoldTooWide(op)) notes.push('Opening ' + op.number + ': a bifold over ' + BIFOLD_MAX + '" is not available.');
     if(narrowGlass(op)) notes.push('Opening ' + op.number + ': glass door under 24" wide. Check with the office.');
     sizeWarnings(op).forEach(x => notes.push('Opening ' + op.number + ': ' + x));
+    roughWarnings(op).forEach(x => notes.push('Opening ' + op.number + ': ' + x.t));      // 2.99.30
   });
   if(prices && lines.some((l, i) => i < PAGE_ROWS.length && cv('R' + PAGE_ROWS[i]) === 'N/A'))
     notes.push('N/A means not available: that door style does not come in that bifold width. ' +
@@ -8679,6 +8739,7 @@ function renderJob(){
       if(narrowGlass(op))
         h += '<p class="warn">Glass door under 24" wide. Check with the office before ordering.</p>';
       sizeWarnings(op).forEach(x => { h += '<p class="warn">' + esc(x) + '</p>'; });
+      roughWarnings(op).forEach(x => { h += '<p class="warn' + (x.stop ? ' stop' : '') + '">' + esc(x.t) + '</p>'; });   // 2.99.30
       h += '</div>';
       if(!sized(op)) h += '<div class="o-h">' + sizeChips(op, 'height', HEIGHTS, 'Other height') + '</div>';
             h += '</div></div>';
@@ -8903,6 +8964,14 @@ document.addEventListener('click', async e => {
       state.openOpening = op.id; state.editOption = null; state.scrollTo = op.id;
       render();
       return toast('Opening ' + op.number + ': enter the quantity before Review order');
+    }
+    // 2.99.30, Andrew 24 Dec: no review while a door is too big for its rough opening
+    const big = job && roughTooBig(job);
+    if(big){
+      state.view = 'job'; document.body.classList.remove('reviewing');
+      state.openOpening = big.id; state.editOption = null; state.scrollTo = big.id;
+      render();
+      return toast('Opening ' + big.number + ': the door is too big for the rough opening');
     }
     return openReview();
   }
@@ -10739,6 +10808,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.29 · 23 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.30 · 24 Dec 2026</div>
 </body>
 </html>
