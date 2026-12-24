@@ -68,7 +68,7 @@
   /* front view, looking into the room, to true proportions of the rough opening */
   /* shims (Andrew 24 Dec): 4 a side for door heights 80 to 90, 5 a side for
      96; across the top 1 on a single, 3 on a double. Where each sits is not
-     given: drawn evenly from the top hinge to the bottom hinge on each side,
+     (Andrew 24 Dec): top and bottom shims at the very top and bottom of each leg, the rest evenly between,
      and centred (single) or at the quarters and middle (double) on the top. */
   function shimPlan(p){
     var side = !p.doorH ? 0 : p.doorH > 90 ? 5 : 4;
@@ -197,7 +197,8 @@
     // shims, in the gap between jamb and framing
     var sp = shimPlan(p), wedgeV = function(x, y, flip){ var a = flip ? -1 : 1; return '<polygon points="' + x + ',' + (y - 7) + ' ' + (x + a * g) + ',' + (y - 4) + ' ' + (x + a * g) + ',' + (y + 4) + ' ' + x + ',' + (y + 7) + '" class="jw"/>'; };
     if(sp.side){
-      var s0 = Y(hy ? hy.ys[0] + 1.75 : 8.75), s1 = Y(hy ? hy.ys[hy.ys.length - 1] + 1.75 : ih - 9.25);
+      // Andrew 24 Dec: the top shim at the very top of the leg, the bottom one at the very bottom, the rest evenly between
+      var s0 = iTop + 7, s1 = floor - 7;
       for(var n = 0; n < sp.side; n++){
         var yy = s0 + (s1 - s0) * n / (sp.side - 1);
         o += wedgeV(x0, yy, false) + wedgeV(x0 + w, yy, true);
@@ -304,7 +305,7 @@
     s.push('Check the rough opening for plumb, level and square, and the floor for level.');
     var sp = shimPlan(p);
     s.push(p.dbl ? 'Set both hinge side jambs, then the header.' : 'Set the hinge side jamb first, plumb both ways, then the header, then the strike side.');
-    s.push(sp.side ? 'Shim between the jamb and the framing: ' + sp.side + ' shims on each side and ' + sp.top + ' across the top.' : 'Shims: ' + sp.top + ' across the top; the side count needs the door height (4 a side for 80 to 90, 5 for 96).');
+    s.push(sp.side ? 'Shim between the jamb and the framing: ' + sp.side + ' shims on each side (one at the very top, one at the very bottom, the rest evenly between) and ' + sp.top + ' across the top.' : 'Shims: ' + sp.top + ' across the top; the side count needs the door height (4 a side for 80 to 90, 5 for 96).');
     var fw = insideW(p);
     if(fw) s.push('Finished inside width ' + frac(fw.max) + '" (slab plus 1/4"), as close to it as possible. It can go down to ' + frac(fw.min) + '", never wider.');
     var fh = insideH(p);
