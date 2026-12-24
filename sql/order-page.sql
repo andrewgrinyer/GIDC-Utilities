@@ -365,16 +365,22 @@ $$;
 -- the Quotation Utility's closet count
 create or replace function public.order_closets(p_order integer, p_count integer default 0)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare fs jsonb := '[]'::jsonb; k boolean := false;
+declare fs jsonb := '[]'::jsonb; k boolean := false; chk timestamptz; fnd boolean;
 begin
   begin
-    select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'path', c.path) order by c.name), '[]'::jsonb) into fs
+    select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'path', c.path, 'saved_at', c.saved_at) order by c.name), '[]'::jsonb) into fs
       from install_closet_files c where c.order_id = p_order;
   exception when undefined_table then fs := '[]'::jsonb; end;
+  -- when the server last compared the copies with the job folder (Andrew 24 Dec:
+  -- "mark draft ... I'd hate for the drawings to be updated on the server and not on the app")
+  begin
+    execute 'select checked_at, folder_found from public.install_closet_checks where order_id = $1' into chk, fnd using p_order;
+  exception when undefined_table or undefined_column then chk := null; fnd := null; end;
   begin select 'closets' = any(l.kinds) into k from order_list l where l.order_id = p_order;
   exception when undefined_table then k := false; end;
   if jsonb_array_length(fs) = 0 and coalesce(p_count, 0) = 0 and not coalesce(k, false) then return null; end if;
-  return jsonb_build_object('count', coalesce(p_count, 0), 'sold', coalesce(k, false), 'files', fs);
+  return jsonb_build_object('count', coalesce(p_count, 0), 'sold', coalesce(k, false), 'files', fs,
+                            'checked_at', chk, 'folder_found', fnd);
 end $$;
 revoke all on function public.order_closets(integer, integer) from public, anon, authenticated;
 

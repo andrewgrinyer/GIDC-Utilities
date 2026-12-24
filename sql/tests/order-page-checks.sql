@@ -247,3 +247,12 @@ select pg_temp.ok((public.order_detail(5210)->'closets'->>'sold')::boolean, 'clo
 select pg_temp.ok(jsonb_array_length(public.order_detail_lite(6001)->'doors') = 2 and (public.order_detail_lite(6001)->'doors'->0->>'opening') = '1', 'order with no cut date lists its doors, in order');
 select pg_temp.ok((public.order_detail_lite(6001)->'closets'->'files'->0->>'name') = 'Closet Design.pdf', 'closet PDF listed');
 reset role;
+-- closet copies show when they were last checked against the job folder (Andrew 24 Dec "mark draft")
+select pg_temp.ok((public.order_detail_lite(6001)->'closets'->>'checked_at') is null, 'no check table yet: checked_at empty');
+reset role;
+create table if not exists public.install_closet_checks (order_id integer primary key, checked_at timestamptz, folder_found boolean);
+insert into public.install_closet_checks values (6001, now() - interval '5 minutes', true) on conflict (order_id) do update set checked_at = excluded.checked_at;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok((public.order_detail_lite(6001)->'closets'->>'checked_at') is not null and (public.order_detail_lite(6001)->'closets'->>'folder_found')::boolean, 'checked time and folder found shown');
+reset role;

@@ -69,6 +69,16 @@
     '.dwbtns{display:flex;flex-direction:column;gap:4px}';
   document.head.appendChild(css);
 
+  function draftMark(c){
+    var g = c.getContext('2d'), w = c.width, h = c.height;
+    g.save(); g.translate(w / 2, h / 2); g.rotate(-Math.atan2(h, w));
+    g.font = 'bold ' + Math.round(Math.min(w, h) * 0.22) + 'px Arial, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(220, 38, 38, 0.22)'; g.fillText('DRAFT', 0, 0);
+    g.restore();
+    g.save(); g.fillStyle = 'rgba(220, 38, 38, 0.9)'; g.font = 'bold ' + Math.round(w * 0.018) + 'px Arial, sans-serif';
+    g.textAlign = 'center'; g.fillText('DRAFT COPY. CONFIRM WITH THE JOB FOLDER BEFORE MEASURING OR INSTALLING.', w / 2, Math.round(w * 0.03)); g.restore();
+  }
   root.GidcDoorDocs = {
     /* the buttons for one door row; i is the row's index */
     buttons: function(h, l, i, info, sheet){
@@ -87,22 +97,29 @@
       root.GidcOrderDrawing.show(l, 'Manufacturing', '<div class="dd-steps" style="font-size:15px"><b>The Prodim drawing for door ' + esc(l.opening) +
         ' has not been made yet.</b><br>It shows here once it is in the job folder.</div>');
     },
-    /* a closet PDF, every page (Andrew 24 Dec) */
-    openCloset: function(f){
+    /* a closet PDF, every page, marked DRAFT across each page (Andrew 24 Dec "we
+       should also mark draft. I'd hate for the drawings to be updated on the server
+       and not on the app and have something measured/installed wrong") */
+    openCloset: function(f, ck){
       root.GidcOrderDrawing.show({opening: '', location: f.name}, 'Closet', '<div class="muted">Opening the closet drawing\u2026</div>');
       var box = document.querySelector('#dwg .dwg-doc'), top = document.querySelector('#dwg .dwg-top b'), sub = document.querySelector('#dwg .dwg-top > span');
       if(top) top.textContent = 'Closet Drawing';
       if(sub) sub.textContent = f.name;
+      ck = ck || {old: true, text: 'Not Yet Checked Against The Job Folder.'};
+      var band = document.createElement('div');
+      band.style.cssText = 'margin:0 0 12px;padding:10px 14px;border-radius:8px;font-size:15px;border:2px solid ' + (ck.old ? '#dc2626;background:#fef2f2;color:#7f1d1d' : '#f59e0b;background:#fff7ed;color:#7c2d12');
+      band.innerHTML = '<b>DRAFT COPY.</b> ' + esc(ck.text) + ' Confirm With The Job Folder Before Measuring Or Installing.';
       root.GIDCAuth.api('/storage/v1/object/authenticated/install-closets/' + String(f.path).split('/').map(encodeURIComponent).join('/'), {cache: 'no-store'})
         .then(function(r){ if(!r.ok) throw new Error('Could not open the closet drawing.'); return r.arrayBuffer(); })
         .then(function(buf){ return root.pdfjsLib.getDocument({data: buf}).promise; })
         .then(function(doc){
-          box.innerHTML = '';
+          box.innerHTML = ''; box.appendChild(band);
           var chain = Promise.resolve();
           for(var i = 1; i <= doc.numPages; i++) (function(n){ chain = chain.then(function(){ return doc.getPage(n).then(function(pg){
             var vp = pg.getViewport({scale: 2}), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
             c.style.cssText = 'width:100%;max-width:900px;height:auto;display:block;margin:0 auto 12px;border:1px solid #e5e7eb';
-            box.appendChild(c); return pg.render({canvasContext: c.getContext('2d'), viewport: vp}).promise; }); }); })(i);
+            box.appendChild(c);
+            return pg.render({canvasContext: c.getContext('2d'), viewport: vp}).promise.then(function(){ draftMark(c); }); }); }); })(i);
           return chain;
         }).catch(function(e){ if(box) box.innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; });
     },
