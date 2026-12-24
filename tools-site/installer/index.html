@@ -118,6 +118,7 @@ a{color:var(--red)}
 <body>
 <div id="app"><div class="wrap"><div class="card">Loading your day…</div></div></div>
 <input type="file" id="shot" accept="image/*" capture="environment" hidden>
+<input type="file" id="proofIn" accept="image/*" hidden>
 <script>
 (function(){
 'use strict';
@@ -827,8 +828,13 @@ function screenLocked(){
    shown only when it applies. Hardware comes from the order page's pick rows,
    with colours. */
 function fields(pairs){
-  return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0'; })
+  return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0' && !/^none$/i.test(String(v).trim()); })
     .map(function(p){ return '<div><span>' + esc(p[0]) + '</span><b>' + (p[1] === true ? '\u2713 Yes' : esc(p[1])) + '</b></div>'; }).join('');
+}
+/* the door style: the panels' style names (doubles can differ), else the order's list */
+function styleOf(l){
+  var st = {}; (l.panels || []).forEach(function(p){ if(p.style) st[p.style] = 1; });
+  return Object.keys(st).join(' / ') || l.style_list || '';
 }
 function doorFields(l){
   var x = l.sheet || {}, ck = String(l.core || '').toUpperCase();
@@ -836,11 +842,11 @@ function doorFields(l){
   var w = l.cut_w > 0 ? l.cut_w : l.order_w, h = l.cut_h > 0 ? l.cut_h : l.order_h;
   var each = [3, 11].indexOf(l.type_id) >= 0 || (l.panels || []).length > 1;
   return fields([
-    ['Product', x.product], ['Door Type', l.type],
+    ['Door Style', styleOf(l)], ['Paint Colour', l.colour], ['Door Type', l.type],
     ['Opening Size', l.open_w > 0 ? frac(l.open_w) + ' w x ' + frac(l.open_h || 0) + ' h' : ''],
     ['Door Size', w > 0 ? frac(w) + ' x ' + frac(h || 0) + (each ? ' each' : '') : ''],
     ['Core', [core, String(l.thick || '').replace(/\s+"/, '"').trim()].filter(Boolean).join(' ')],
-    ['Paint Colour', l.colour], ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
+    ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
     ['Door Overlap', l.overlap], ['Swing', l.swing_code],
     ['Handle Type', l.handle_type], ['Handle', x.handle], ['Handle Style', x.handle_style], ['Handle Finish', x.handle_finish],
     ['Hinge Qty', x.DoorHingeQuantity], ['Hinge Size', x.DoorHingeSize], ['Hinge Radius', x.DoorHingeRadius],
@@ -887,14 +893,14 @@ function screenJob(id){
   var nav = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(addr(j));
   var rows = ds.map(function(l){
     var size = l.open_w ? frac(l.open_w) + ' x ' + frac(l.open_h) : '', x = l.sheet || {};
-    var hw = [x.handle, x.handle_finish].filter(Boolean).join(' \u00b7 ') || l.handle_type || '';
+    var hw = [x.handle, x.handle_finish].filter(function(v){ return v && !/^none$/i.test(v); }).join(' \u00b7 ') || (/^none$/i.test(l.handle_type || '') ? '' : l.handle_type || '');
     return '<tr class="tap" data-go="#layout/' + j.appt_id + '/' + l.id + '"><td><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td>' + esc(l.type || '') +
-      (l.colour ? '<div class="sm">' + esc(l.colour) + '</div>' : '') + (hw ? '<div class="sm">' + esc(hw) + '</div>' : '') + '</td><td>' + esc(size) + '</td><td>Details \u203a</td></tr>';
+      '<div class="sm"><b style="color:#17171A">' + esc(styleOf(l) || 'Style Not Set') + '</b> \u00b7 ' + esc(l.colour || 'Colour Not Set') + '</div>' + (hw ? '<div class="sm">' + esc(hw) + '</div>' : '') + '</td><td>' + esc(size) + '</td><td>Details \u203a</td></tr>';
   }).join('');
   var styles = {}; ds.forEach(function(l){ (l.panels || []).forEach(function(p){ if(p.style) styles[p.style] = 1; }); if(l.colour) styles[l.colour] = 1; });
   var doors = !o ? '<div class="sm">No Access order is linked to this appointment.</div>'
             : o._missing ? '<div class="note">' + (o._missing === 'function' ? 'The order details are not installed yet.' : 'Could not read the order: ' + esc(o._msg)) + '</div>'
-            : rows ? '<table class="dt"><tr><th>#</th><th>Location</th><th>Type</th><th>Opening</th><th></th></tr>' + rows + '</table><div class="sm" style="margin-top:4px">' + esc(Object.keys(styles).join(' · ')) + '</div>'
+            : rows ? '<table class="dt"><tr><th>#</th><th>Location</th><th>Type</th><th>Opening</th><th></th></tr>' + rows + '</table>'
             : '<div class="sm">No doors on this order.</div>';
   // Closet drawing PDFs, copied by the server from the customer's order folder
   // (Andrew 23 Dec: "Customer order folder").
@@ -974,7 +980,7 @@ function screenSign(appt){
   var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
   if(!(S.sign && S.sign.appt === j.appt_id)) S.sigDirty = false;
   var ds = photoDoors(j), f = S.sign = S.sign && S.sign.appt === j.appt_id ? S.sign : {appt: j.appt_id, sigData: '', ticks: {}, name: [j.first_name, j.last_name].filter(Boolean).join(' '), method: '', amount: '', paid: false, attention: ''};
-  var ok = f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance');
+  var ok = signReady();
   return top('Customer Sign Off', 'Job ' + (jobs().indexOf(j) + 1), '#done/' + appt) +
     '<div class="wrap"><div class="card" style="font-size:14px"><b>' + esc(j.client) + (j.order_no ? ' · Order ' + esc(j.order_no) : '') + '</b><br>' +
     ds.length + ' door' + (ds.length === 1 ? '' : 's') + ' installed: ' + esc(ds.map(function(d){ return d.no; }).join(', ')) + '</div>' +
@@ -987,6 +993,9 @@ function screenSign(appt){
     '<div class="sec">Payment</div><div class="card"><div class="row2">' +
     [['visa', 'Visa Machine'], ['cheque', 'Cheque'], ['etransfer', 'E Transfer'], ['balance', 'Balance Owing']].map(function(m){
       return '<button class="btn sm ' + (f.method === m[0] ? 'red' : 'gh') + '" data-pm="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
+    (f.method === 'etransfer' ? '<div class="sec" style="margin-top:8px">Proof Of E Transfer \u00b7 Required</div>' +
+      (f.proof ? '<div class="pic" id="proofBtn" style="background-image:url(' + f.proof + ');height:140px"><span class="ok">\u2713</span><span class="lb">Proof added \u00b7 tap to change</span></div>'
+               : '<button class="btn gh" id="proofBtn">\ud83d\udcf7 Add Proof It Was Sent</button><div class="sm">A photo or screenshot of the customer\u2019s E Transfer confirmation.</div>') : '') +
     (f.method && f.method !== 'balance' ? '<label class="f">Amount Collected</label><input id="amt" type="number" inputmode="decimal" step="0.01" placeholder="0.00" value="' + esc(f.amount) + '">' : '') +
     '<div class="ck" data-st="paid" style="margin-top:6px"><div class="box ' + (f.paid ? 'on' : '') + '">' + (f.paid ? '\u2713' : '') + '</div><div>Paid In Full<div class="sm">The office is emailed the payment at Finish Job. The customer\u2019s Thank You email ' + (CUSTOMER_TRACKING ? 'goes once this is ticked.' : 'is held while the app is tested.') + '</div></div></div></div>' +
     '<div class="card" style="padding:4px 10px"><div class="ck" data-st="photos"><div class="box ' + (f.ticks.photos ? 'on' : '') + '">' + (f.ticks.photos ? '\u2713' : '') + '</div><div>' + esc(PHOTO_OK) + '<div class="sm">Optional. Leave it unticked for No.</div></div></div></div>' +
@@ -1129,6 +1138,8 @@ function wire(){
     var w = window.open('', '_blank');
     fn({action: 'invoice', qbo_id: el.getAttribute('data-inv')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
       .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
+  if($('proofBtn')) $('proofBtn').onclick = function(){ var inp = $('proofIn'); inp.value = '';
+    inp.onchange = function(){ if(inp.files && inp.files[0]) shrink(inp.files[0], 1600, function(d){ if(d){ S.sign.proof = d; draw(); } }); }; inp.click(); };
   if($('sotest')) $('sotest').onclick = function(){
     var b = this; b.disabled = true; b.textContent = 'Sending\u2026';
     fn({action: 'signoff_test', appt: S.sign.appt, name: S.sign.name})
@@ -1162,7 +1173,7 @@ function wire(){
   if($('lateGo')) $('lateGo').onclick = function(){ S.latePrompt.snoozed = Date.now(); S.latePrompt = null; draw(); };
   if($('lateNote')) $('lateNote').oninput = function(){ S.latePrompt.note = this.value; };
 }
-function signReady(){ var f = S.sign; return f && f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance'); }
+function signReady(){ var f = S.sign; return f && f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance') && (f.method !== 'etransfer' || !!f.proof); }
 
 /* ---------- actions ---------- */
 function refreshConfirm(){ var b = $('confirm'); if(!b) return; var st = startState(); b.disabled = !st.ready; b.textContent = st.ready ? 'Confirm And Lock My Day' : 'Finish The Checklist'; }
@@ -1257,7 +1268,7 @@ function sigPad(c){
 function signOff(){
   var f = S.sign, b = $('signoff'); b.disabled = true; b.textContent = 'Saving…';
   fn({action: 'signoff', appt: f.appt, name: f.name.trim(), ticks: f.ticks, needs_attention: f.ticks.attn ? f.attention : '',
-      photos: !!f.ticks.photos, payment_method: f.method, amount: f.amount === '' ? null : +f.amount, paid_in_full: !!f.paid, signature: $('sigc').toDataURL('image/png')})
+      photos: !!f.ticks.photos, payment_method: f.method, amount: f.amount === '' ? null : +f.amount, paid_in_full: !!f.paid, proof: f.method === 'etransfer' ? f.proof || '' : '', signature: $('sigc').toDataURL('image/png')})
     .then(function(){ S.sign = null; return load(); }).then(function(){ go('#today'); })
     .catch(function(e){ b.disabled = false; b.textContent = 'Finish Job'; alertMsg(e.message); });
 }

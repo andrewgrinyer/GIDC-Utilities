@@ -53,6 +53,7 @@
 //
 // No imports, on purpose, like the other functions.
 
+import { CARE_GUIDE_NAME, CARE_GUIDE_PDF } from "./care-guide.ts";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -299,7 +300,7 @@ Deno.serve(async (req) => {
                                            : todo("No invoice was found for this order, so none is attached.")) +
         box("Your Signed Contract", contract ? `<p style="font-size:14px;margin:0">A copy of the contract you signed is attached.</p>`
                                              : todo("No signed contract was found for this order, so none is attached.")) +
-        box("Care And Maintenance", todo("Care and maintenance guide to come. It will be attached here.")) +
+        box("Caring For Your Doors", `<p style="font-size:14px;margin:0">Our Door Care Guide is attached: what to avoid, quiet hinges, and why sliding doors can change with the seasons. Call us any time for an adjustment.</p>`) +
         box("Your Warranty", todo("Warranty wording to come from Andrew. Nothing is promised here until it is written.")) +
         box("How Did We Do?", `<p style="font-size:14px;margin:0 0 8px">Tell us how the install went. Every answer comes straight to our office.</p>` +
             todo("The How Did We Do page is not built yet. Its button goes here.")) +
@@ -308,6 +309,7 @@ Deno.serve(async (req) => {
       const list: { filename: string; content: string }[] = [];
       if (pdf && inv) list.push({ filename: (inv.file_name || `Invoice ${inv.qbo_number}.pdf`).replace(/[\\/:*?"<>|]/g, " "), content: pdf });
       if (contract) list.push(contract);
+      list.push({ filename: CARE_GUIDE_NAME, content: CARE_GUIDE_PDF });
       return { subject: "Thank You From Grinyer Interior Doors & Closets", html, files: list.length ? list : undefined, inv, contract: !!contract };
     };
 
@@ -586,13 +588,24 @@ Deno.serve(async (req) => {
       const up = await call("store the signature", `${url}/storage/v1/object/${SIGN_BUCKET}/${path}`, {
         method: "POST", headers: { ...asService, "Content-Type": "image/png", "x-upsert": "false" }, body: png });
       if (!up.ok) return json({ error: "The signature could not be saved. Run installer.sql.", retry: true }, 500);
+      // Andrew 24 Dec: E Transfer needs proof it was sent (a photo or screenshot)
+      let proofPath: string | null = null, proofB64 = "";
+      if (String(body.payment_method ?? "") === "etransfer") {
+        const pm = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(String(body.proof ?? "").replace(/\s+/g, ""));
+        if (!pm || pm[2].length * 0.75 > 8 * 1024 * 1024) return json({ error: "Add the proof that the E Transfer was sent" }, 400);
+        proofB64 = pm[2];
+        proofPath = `${j.day}/${j.appt_id}-etransfer-${Date.now()}.${pm[1] === "jpeg" ? "jpg" : pm[1]}`;
+        const pu = await call("store the E Transfer proof", `${url}/storage/v1/object/${SIGN_BUCKET}/${proofPath}`, {
+          method: "POST", headers: { ...asService, "Content-Type": "image/" + pm[1], "x-upsert": "false" }, body: Uint8Array.from(atob(proofB64), (c) => c.charCodeAt(0)) });
+        if (!pu.ok) return json({ error: "The E Transfer proof could not be saved", retry: true }, 500);
+      }
       const amount = Number(body.amount);
       const row = {
         appt_id: j.appt_id, signed_name: name, ticks: typeof body.ticks === "object" && body.ticks ? body.ticks : {},
         needs_attention: clean(body.needs_attention, 600) || null, signature_path: path,
         payment_method: clean(body.payment_method, 30) || null,
         amount_collected: Number.isFinite(amount) && amount >= 0 && amount < 1000000 ? Math.round(amount * 100) / 100 : null,
-        paid_in_full: body.paid_in_full === true, photos_ok: body.photos === true, signed_at: new Date().toISOString(), who: user.id, who_name: myName,
+        paid_in_full: body.paid_in_full === true, photos_ok: body.photos === true, payment_proof_path: proofPath, signed_at: new Date().toISOString(), who: user.id, who_name: myName,
       };
       const s = await rest("save the sign off", "install_signoffs?on_conflict=appt_id", { method: "POST",
         headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(row) });
@@ -607,7 +620,9 @@ Deno.serve(async (req) => {
           `Paid In Full: <b>${row.paid_in_full ? "Yes" : "No"}</b>` +
           (inv ? `<br>QuickBooks Invoice ${esc(inv.qbo_number)}: total ${esc(money(inv.total))}, balance before today ${esc(money(inv.balance))}` : "<br>No QuickBooks invoice found for this order") +
           (row.needs_attention ? `<br><br><b style="color:#C80000">Needs Attention:</b> ${esc(row.needs_attention)}` : "") +
-          `</p><p style="font-size:13px;color:#6E6E76">Nothing was written to QuickBooks. Record the payment there.</p>`)).catch(() => false);
+          (proofPath ? "<br>E Transfer proof attached" : "") +
+          `</p><p style="font-size:13px;color:#6E6E76">Nothing was written to QuickBooks. Record the payment there.</p>`),
+        proofB64 ? [{ filename: "E Transfer Proof " + (j.order_no || j.appt_id) + "." + proofPath!.split(".").pop(), content: proofB64 }] : undefined).catch(() => false);
       // the customer's thank you: held until Andrew turns CUSTOMER_EMAILS on, and only when paid in full
       const customerEmails = (Deno.env.get("CUSTOMER_EMAILS") ?? "").trim().toLowerCase() === "on";
       const to = j.email && EMAIL.test(j.email) ? j.email : "";

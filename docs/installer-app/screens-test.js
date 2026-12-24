@@ -116,10 +116,10 @@ async function routes(page) {
   await page.click('[data-go="#layout/1/9006"]'); await page.waitForSelector('.draw svg'); await shot('06-layout-bypass');
   await page.goto('http://localhost:8781/installer/#layout/1/9001'); await page.waitForSelector('.fs'); await shot('06b-door-detail-swing');
   const dt = await page.textContent('.wrap');
-  console.log('door detail has build sheet fields:', /Collins Lever/.test(dt) && /Chrome/.test(dt) && /Hinge Qty/.test(dt) && /Solid Core/.test(dt) && /Hinge side tight/.test(dt) ? 'PASS' : 'FAIL');
+  console.log('door detail has build sheet fields:', /Collins Lever/.test(dt) && /Door Style/.test(dt) && /Pure White/.test(dt) && !/Elmira|Product/.test(dt) && /Chrome/.test(dt) && /Hinge Qty/.test(dt) && /Solid Core/.test(dt) && /Hinge side tight/.test(dt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('[data-inv]');
   const jt = await page.textContent('.wrap');
-  console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
+  console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /5 Panel Shaker/.test(jt) && !/Elmira/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('#leave'); await page.click('#leave'); await page.waitForSelector('#arrived'); await shot('09-job-on-the-way');
@@ -136,7 +136,10 @@ async function routes(page) {
   await shot('10-completion-photos');
   state.photos.push(...['4|inside', '6|outside', '6|inside', '7|outside', '7|inside'].map((x) => ({ appt_id: 1, door_no: x.split('|')[0], side: x.split('|')[1] })));
   await page.click('[data-dc="clean"]'); await page.goto('http://localhost:8781/installer/#sign/1'); await page.reload(); await page.waitForSelector('#sigc');
-  await page.click('[data-st="complete"]'); await page.click('[data-st="care"]'); await page.click('[data-st="photos"]'); await page.click('[data-pm="visa"]'); await page.fill('#amt', '1240.00'); await page.click('[data-st="paid"]');
+  await page.click('[data-st="complete"]'); await page.click('[data-st="care"]'); await page.click('[data-st="photos"]'); await page.click('[data-pm="etransfer"]'); await page.waitForSelector('#proofBtn');
+  await page.screenshot({ path: `${OUT}/11a-etransfer-needs-proof.png`, fullPage: true });
+  console.log('e transfer needs proof:', await page.locator('#proofBtn').count() === 1 ? 'PASS' : 'FAIL');
+  await page.click('[data-pm="visa"]'); await page.fill('#amt', '1240.00'); await page.click('[data-st="paid"]');
   await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(300);
   const box = await page.locator('#sigc').boundingBox();
   await page.mouse.move(box.x + 30, box.y + 50); await page.mouse.down();

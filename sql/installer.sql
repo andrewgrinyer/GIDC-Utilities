@@ -272,6 +272,9 @@ create table if not exists public.install_signoffs (
 -- Andrew 23 Dec: the social media photo permission at the final sign off,
 -- worded as the Quotation Utility's contract tick. Unticked = No.
 alter table public.install_signoffs add column if not exists photos_ok boolean not null default false;
+-- Andrew 24 Dec: "E-transfer should requested proof of sending": the photo
+-- or screenshot, in the private install-signoffs bucket.
+alter table public.install_signoffs add column if not exists payment_proof_path text;
 
 create table if not exists public.install_tracking (
   token       text primary key,
