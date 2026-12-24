@@ -109,7 +109,7 @@
       var band = document.createElement('div');
       band.style.cssText = 'margin:0 0 12px;padding:10px 14px;border-radius:8px;font-size:15px;border:2px solid ' + (ck.old ? '#dc2626;background:#fef2f2;color:#7f1d1d' : '#f59e0b;background:#fff7ed;color:#7c2d12');
       band.innerHTML = '<b>DRAFT COPY.</b> ' + esc(ck.text) + ' Confirm With The Job Folder Before Measuring Or Installing.';
-      root.GIDCAuth.api('/storage/v1/object/authenticated/install-closets/' + String(f.path).split('/').map(encodeURIComponent).join('/'), {cache: 'no-store'})
+      root.GIDCAuth.api('/storage/v1/object/authenticated/install-closets/' + String(f.path), {cache: 'no-store'})
         .then(function(r){ if(!r.ok) throw new Error('Could not open the closet drawing.'); return r.arrayBuffer(); })
         .then(function(buf){ return root.pdfjsLib.getDocument({data: buf}).promise; })
         .then(function(doc){
