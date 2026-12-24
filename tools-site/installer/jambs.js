@@ -103,6 +103,13 @@
       var hx = sd === 'L' ? jx + j - 3 : jx + jw - j - 3;
       ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + (jt + y * k) + '" width="6" height="' + hz + '" class="jh"/>'; });
     });
+    // the strike (Andrew 24 Dec): 36" up from the floor, on the strike side of a single
+    if(!p.dbl && left !== null){
+      var sx = left ? jx + jw - j - 3 : jx + j - 3, sy = top + h - 36 * k, shh = Math.max(9, 2.25 * k);
+      o += '<rect x="' + sx + '" y="' + (sy - shh / 2) + '" width="6" height="' + shh + '" fill="#17171A"/>' +
+        '<line x1="' + (left ? x0 + w + fr + 4 : x0 - fr - 4) + '" y1="' + sy + '" x2="' + (left ? x0 + w + fr + 4 : x0 - fr - 4) + '" y2="' + (top + h) + '" class="jd"/>' +
+        '<text x="' + (left ? x0 + w + fr + 8 : x0 - fr - 8) + '" y="' + (sy + (top + h - sy) / 2 + 4) + '" text-anchor="' + (left ? 'start' : 'end') + '" class="jx">36"</text>';
+    }
     // shims, in the gap between jamb and framing
     var sp = shimPlan(p), wedgeV = function(x, y, flip){ var a = flip ? -1 : 1; return '<polygon points="' + x + ',' + (y - 7) + ' ' + (x + a * g) + ',' + (y - 4) + ' ' + (x + a * g) + ',' + (y + 4) + ' ' + x + ',' + (y + 7) + '" class="jw"/>'; };
     if(sp.side){
@@ -130,7 +137,8 @@
     o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="' + (p.jambW ? 'jt' : 'jx') + '">' + (p.jambW ? 'Jamb ' + esc(frac(p.jambW)) + '" Wide' : 'Jamb Width Not On The Sheet') + '</text>';
     o += '<polygon points="96,' + (by + 46) + ' 104,' + (by + 49) + ' 104,' + (by + 55) + ' 96,' + (by + 58) + '" class="jw"/>' +
       '<text x="110" y="' + (by + 56) + '" class="jb">' + (sp.side ? 'Shims: ' + sp.side + ' each side, ' : 'Side shims need the door height, ') + sp.top + ' across the top</text>';
-    o += '<rect x="96" y="' + (by + 64) + '" width="6" height="10" class="jh"/><text x="110" y="' + (by + 73) + '" class="js">Hinges</text>';
+    o += '<rect x="96" y="' + (by + 64) + '" width="6" height="10" class="jh"/><text x="110" y="' + (by + 73) + '" class="js">Hinges</text>' +
+      (p.dbl ? '' : '<rect x="170" y="' + (by + 64) + '" width="6" height="10" fill="#17171A"/><text x="184" y="' + (by + 73) + '" class="js">Strike, 36" up from the floor</text>');
     return '<svg viewBox="0 0 ' + W + ' ' + (by + 82) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
   /* Andrew 24 Dec: the top view with the door partly open, showing the swing,
@@ -169,6 +177,7 @@
     var sp = shimPlan(p);
     s.push(p.dbl ? 'Set both hinge side jambs, then the header.' : 'Set the hinge side jamb first, plumb both ways, then the header, then the strike side.');
     s.push(sp.side ? 'Shim between the jamb and the framing: ' + sp.side + ' shims on each side and ' + sp.top + ' across the top.' : 'Shims: ' + sp.top + ' across the top; the side count needs the door height (4 a side for 80 to 90, 5 for 96).');
+    if(!p.dbl) s.push('Strike 36" up from the floor, on the strike side.');
     s.push('Keep the jamb faces flush with the wall on both sides.');
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
