@@ -221,6 +221,16 @@ function drawList(){
     b.onclick = function(){ S.kind = b.getAttribute('data-k'); drawList(); }; });
 }
 
+/* the PRLD robot's request for this order, for admins (Make Drawings, Andrew 24 Dec) */
+function robotState(h){
+  return rpc('can_request_prld_robot', {}).then(function(can){
+    if(can !== true) return {can: false};
+    return rpc('gidc_prld_robot_requests', {}).then(function(rows){
+      var r = null; (rows || []).forEach(function(x){ if(+x.access_order_id === +h.order_id && (!r || String(x.requested_at) > String(r.requested_at))) r = x; });
+      return {can: true, req: r};
+    });
+  }).catch(function(){ return {can: false}; });
+}
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
   Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {}),
@@ -357,6 +367,10 @@ function drawOrder(){
   var on = function(list, l){ return list.some(function(n){ return String(n).trim() === String(l.opening).trim(); }); };
   L.forEach(function(l){ l.build_down = on(bd, l); if(on(mv, l)) l.mini_valance = true;
     var r = portalRow(l.opening); l.swing_code = r ? String((r.final && r.final.swing) || r.swing || '').toUpperCase() : ''; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dwm]'), function(b){
+    b.onclick = function(){ robotState(h).then(function(rb){
+      GidcDoorDocs.openMissing(h, L[+b.getAttribute('data-dwm')], rb, function(){
+        return rpc('gidc_prld_robot_request', {p_orders: [{order_id: h.order_id, order_no: h.order_no, client: h.client}]}); }); }); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwi]'), function(b){
     b.onclick = function(){ GidcDoorDocs.openInstall(L[+b.getAttribute('data-dwi')]); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwj]'), function(b){
