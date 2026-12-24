@@ -45,7 +45,7 @@ const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs
 function day(t) {
   t = t || 'GMC 2';
   return { day: D, truck: t, me: 'Mike Sample', manager: true, trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
-    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }],
+    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf', checked_at: new Date(Date.now() - 4 * 60000).toISOString() }],
     invoices: [{ order_id: 5210, qbo_id: '777', number: '1291', total: 4980.5, balance: 1240, saved_at: D + 'T06:00:00Z' }] };
 }
 async function routes(page) {
@@ -64,6 +64,7 @@ async function routes(page) {
       loads: [{ truck: 'GMC 2', qty: 14 }], events: [{ id: 50, appt_id: 2, truck: 'GMC 2', kind: 'late', detail: { minutes: 25, note: 'Bypass track had to be shimmed' }, at: new Date().toISOString() }, { id: 51, truck: 'Ford', kind: 'checklist_problem', detail: { items: ['Lights And Signals Work'], note: 'Rear signal light out' }, who: 'Sam Sample', at: new Date().toISOString() }],
       photos: [], signoffs: [{ appt_id: 1, paid_in_full: true, signed_at: new Date().toISOString() }] });
     if (u.includes('/functions/v1/installer')) {
+      if (body.action === 'closet') return j({ url: 'https://files.test/closet.pdf' });
       if (body.action === 'no_jobs') { state.nojobs = (state.nojobs || 0) + 1; return j({ ok: true }); }
       if (body.action === 'truck_change') { state.tc.push(body.from + '>' + body.to); return j({ ok: true, emailed: true }); }
       if (body.action === 'eta') return j({ ok: true, map: 'google', legs: body.legs.map((l, i) => ({ seconds: [38, 22, 31][i % 3] * 60, meters: 30000, traffic: true })) });
@@ -76,6 +77,7 @@ async function routes(page) {
     if (u.includes('/functions/v1/install-track')) return j({ status: 'on_way', first: 'J', truck: { lat: 43.47, lng: -80.52, at: new Date().toISOString() }, minutes: 14 });
     return j({});
   });
+  await page.route('https://files.test/**', (r) => r.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(path.join(ROOT, 'measurement-app/closet-installation-details-paint.pdf')) }));
   await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(path.join(ROOT, 'tools-site/icon-192.png')) }));
 }
 (async () => {
@@ -123,6 +125,11 @@ async function routes(page) {
   const popSrc = await page.$eval('#orderPop iframe', f => f.getAttribute('src'));
   await page.click('#orderPopX'); const popGone = !(await page.$('#orderPop'));
   console.log('view order pop up:', /\/orders\/#o=5210$/.test(popSrc) && popGone ? 'PASS' : 'FAIL', popSrc);
+  await page.click('[data-closet]'); await page.waitForSelector('#closetPages canvas', { timeout: 20000 }); await page.waitForTimeout(1500);
+  const band = await page.$eval('#closetPop', (d) => d.textContent);
+  await page.screenshot({ path: `${OUT}/62-closet-draft.png` });
+  console.log('closet draft:', /Draft Copy\. Checked Against The Job Folder 4 Minutes Ago\. Confirm With The Job Folder Before Measuring Or Installing\./.test(band) ? 'PASS' : 'FAIL', band.slice(0, 160));
+  await page.click('#closetX');
   console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /5 Panel Shaker/.test(jt) && !/Elmira/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');

@@ -13,7 +13,9 @@
 // ACCEPTS  POST with x-gidc-key, and either { "heartbeat": true }
 //          or { "from": "2026-12-22", "to": "2027-01-05", "jobs": [ ... ] }
 //          which replaces every appointment from "from" to "to".
-//          { "action": "files" }  the closet PDFs up here already (path, sha)
+//          { "action": "files" }  the closet PDFs up here already (path, sha),
+//                                 plus closet_orders: open retail orders with closets
+//          { "action": "checked", "orders": [...] }  folder walk result (see below)
 //          { "action": "file", "order_id": 5210, "name": "Closet Design.pdf",
 //            "sha": "...", "data": "<base64>" }  one closet PDF from the
 //            customer's order folder (Andrew 23 Dec: "Customer order folder")
@@ -89,7 +91,12 @@ Deno.serve(async (req) => {
     if (b.action === "files") {
       const r = await call("files", `${url}/rest/v1/install_closet_files?select=path,sha`, { headers: asAdmin });
       if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
-      return json({ files: await r.json() });
+      // Order Details thread 24 Dec: every open retail order with closets
+      // (order_list), so its closet drawings go up too, not only installer jobs.
+      // Who may open them is unchanged: install_order_ok / can_see_order_detail.
+      const o = await call("closet orders", `${url}/rest/v1/order_list?select=order_id,client,sold,status&dealer=is.false&kinds=cs.%7Bclosets%7D`, { headers: asAdmin });
+      const orders = o.ok ? ((await o.json()) as { status?: string }[]).filter((x) => !/complet|cancel|invoic/i.test(String(x.status ?? ""))) : [];
+      return json({ files: await r.json(), closet_orders: orders });
     }
     if (b.action === "file") {
       const id = num(b.order_id), name = String(b.name ?? "").trim(), sha = String(b.sha ?? "").toLowerCase();
@@ -111,6 +118,43 @@ Deno.serve(async (req) => {
       await call("tidy", `${url}/rest/v1/install_closet_files?order_id=eq.${id}&name=eq.${encodeURIComponent(name)}&path=neq.${encodeURIComponent(path)}`,
         { method: "DELETE", headers: asAdmin });
       return json({ saved: path });
+    }
+    // After each closet walk (24 Dec): { "action": "checked", "orders": [{ "order_id": 5210,
+    // "found": true, "shas": ["..."] }] }. Every order gets its checked time. Only
+    // an order whose folder WAS found loses the files no longer in it (renamed or
+    // deleted on the server), so a missed folder or network hiccup never wipes a copy.
+    if (b.action === "checked") {
+      const list = Array.isArray(b.orders) ? b.orders as Record<string, unknown>[] : [];
+      if (!list.length) return json({ checked: 0, removed: 0 });
+      const now = new Date().toISOString();
+      const rows = list.map((o) => ({ order_id: num(o.order_id), checked_at: now, folder_found: o.found === true }))
+        .filter((o) => Number.isInteger(o.order_id) && (o.order_id as number) > 0);
+      const up = await call("checks", `${url}/rest/v1/install_closet_checks?on_conflict=order_id`, {
+        method: "POST", headers: { ...asAdmin, Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(rows) });
+      if (!up.ok) return json({ error: "Could not record the checks", detail: await up.text() }, 500);
+      const found = new Map<number, Set<string>>();
+      for (const o of list) {
+        const id = num(o.order_id);
+        if (o.found !== true || !Number.isInteger(id) || id <= 0) continue;
+        found.set(id, new Set((Array.isArray(o.shas) ? o.shas : []).map((x) => String(x).toLowerCase())));
+      }
+      let removed = 0;
+      if (found.size) {
+        const r = await call("have", `${url}/rest/v1/install_closet_files?select=path,order_id,sha&order_id=in.(${[...found.keys()].join(",")})`, { headers: asAdmin });
+        if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
+        const gone = ((await r.json()) as { path: string; order_id: number; sha: string }[])
+          .filter((f) => !found.get(f.order_id)?.has(String(f.sha).toLowerCase())).map((f) => f.path);
+        if (gone.length) {
+          const del = await call("unstore", `${url}/storage/v1/object/install-closets`, {
+            method: "DELETE", headers: asAdmin, body: JSON.stringify({ prefixes: gone.map((p) => decodeURIComponent(p)) }) });   // the row keeps the name URL encoded
+          if (!del.ok) return json({ error: "Could not remove old files", detail: await del.text() }, 500);
+          const q = gone.map((p) => `"${p.replace(/"/g, '\\"')}"`).join(",");
+          const d2 = await call("unrecord", `${url}/rest/v1/install_closet_files?path=in.(${encodeURIComponent(q)})`, { method: "DELETE", headers: asAdmin });
+          if (!d2.ok) return json({ error: "Could not remove old rows", detail: await d2.text() }, 500);
+          removed = gone.length;
+        }
+      }
+      return json({ checked: rows.length, removed });
     }
     if (b.heartbeat === true) {
       const r = await rpc({ p_jobs: null, p_from: null, p_to: null });
