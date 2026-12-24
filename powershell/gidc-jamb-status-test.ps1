@@ -33,8 +33,11 @@ function Appt($cn, $oid, $day, $note) {
 try {
   $cn = Open-W
   try {
-    $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where OrderStatusID = 6 and SalesDate >= DateAdd('m', -6, Date()) order by OrderID desc")
-    if ($pick.Count -lt 5) { throw "need 5 orders at In Production in the copy, found $($pick.Count)" }
+    # any five orders the program looks at (sold in the last 18 months), put at In Production in the COPY
+    $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) and OrderStatusID is not null and OrderStatusID not in (10, 13) order by OrderID desc")
+    if ($pick.Count -lt 5) { $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) order by OrderID desc") }
+    if ($pick.Count -lt 5) { throw "need 5 orders sold in the last 17 months in the copy, found $($pick.Count)" }
+    foreach ($p in $pick) { [void]$cn.Execute("update Orders set OrderStatusID = 6 where OrderID = $([int]$p["OrderID"])") }
     $ids = @($pick | ForEach-Object { [int]$_["OrderID"] })
     "orders used (in the COPY): " + (($pick | ForEach-Object { $_["OrderNo"] }) -join ", ")
     # every one In Production with no install date to start; D is set to 12 before the first pass so it is never seen
