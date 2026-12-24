@@ -66,7 +66,7 @@ function Log($m) {
     if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
     $f = Join-Path $LogDir $(if ($TestDatabase) { "jamb-status-test.log" } else { "jamb-status.log" })
     if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 2MB) { Remove-Item -LiteralPath $f -Force }
-    Add-Content -LiteralPath $f -Value ((Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "  " + $m)
+    Add-Content -LiteralPath $f -Value ((Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "  " + $m) -WhatIf:$false
   } catch { }
 }
 function Blank($v) { return ($null -eq $v -or $v -is [DBNull] -or "$v".Trim() -eq "") }
@@ -101,11 +101,11 @@ function Load-Seen {
   return $h
 }
 function Save-Seen($h) {
-  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force -WhatIf:$false | Out-Null }
   $o = [ordered]@{}; foreach ($k in ($h.Keys | Sort-Object)) { $o["$k"] = $h[$k] }
   $tmp = "$SeenFile.tmp"
   [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $o -Compress), (New-Object Text.UTF8Encoding($false)))
-  Move-Item -LiteralPath $tmp -Destination $SeenFile -Force
+  Move-Item -LiteralPath $tmp -Destination $SeenFile -Force -WhatIf:$false   # its own memory, kept in a dry run too
 }
 
 # ---- one pass: read, decide ---------------------------------------------------------
