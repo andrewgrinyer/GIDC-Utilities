@@ -236,7 +236,7 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
     <div id="setbody"></div>
   </details>
 </div>
-<div class="gidc-build">Order Supplies 1.8 &middot; 22 Dec 2026</div>
+<div class="gidc-build">Order Supplies 1.9 &middot; 24 Dec 2026</div>
 
 <script>
 (function(){
@@ -298,7 +298,11 @@ var USES = {
      roll of wrap); foam is every door's height plus 12", in inches,
      against the length of one roll. */
   pallet:        {label: 'Every pallet packed in the dealer portal', per: 'Used on each pallet, in this item\u2019s unit', cut: false, pallet: true, times: true},
-  door_foam:     {label: 'Foam: every door on a pallet, its height plus 12"', per: 'Length of one roll, inches', cut: false, pallet: true}
+  door_foam:     {label: 'Foam: every door on a pallet, its height plus 12"', per: 'Length of one roll, inches', cut: false, pallet: true},
+  /* Andrew, 24 December: jamb pieces come off on the day of the Phase 1
+     jamb install, from the same jamb takeoff the installer app lists
+     (supply_jamb_use, sql/supply-jambs.sql). spec says width and length. */
+  jamb:          {label: 'Jambs: Phase 1 jamb installs, from the jamb sheet', per: 'Pieces per unit', cut: false, spec: true, group: 'Jambs', jamb: true}
 };
 function isPallet(it){ return !!(it && USES[it.uses] && USES[it.uses].pallet); }
 /* "size=3.5; radius=0.25; finish=Black" read as "3.5, 0.25, Black" */
@@ -395,7 +399,13 @@ function load(){
       .then(function(r){ PALLETS = r[0] || []; AHEAD = r[1] || []; })
       .catch(function(err){ PALLETS = null; AHEAD = []; PALLET_ERR = err.message; });
   }).then(function(){
+    if(!ITEMS.some(function(it){ return it.uses === 'jamb'; })) return;
+    return rpc('supply_jamb_use', {p_from: addDays(TODAY, -400), p_to: addDays(TODAY, 27)})
+      .then(function(list){ JAMBS = jambRows(list || []); })
+      .catch(function(){ JAMBS = []; });
+  }).then(function(){
     if(PALLETS) SCHED = SCHED.concat(palletRows(PALLETS, AHEAD));
+    if(JAMBS.length) SCHED = SCHED.concat(JAMBS);
     draw();
   }).catch(function(err){
     message('bad', err.message); reportValue(err.message);
@@ -499,6 +509,16 @@ function palletRows(list, ahead){
   });
   return out;
 }
+/* Phase 1 jamb installs: taken rows (written once on the day) and the
+   ones still booked ahead, as schedule rows of the jamb items */
+var JAMBS = [];
+function jambRows(list){
+  return list.map(function(r){
+    return {access_order_id: r.access_order_id || ('J' + r.appt_id), order_no: r.order_no || '', job: (r.job || '') + ' (Phase 1 jambs)',
+            uses: 'jamb', spec: r.spec || '', cuts: [], need_on: r.day, amount: Number(r.qty) || 0, pulled_at: null,
+            jamb: true, appt_id: r.appt_id, booked: !!r.ahead};
+  });
+}
 /* "3 pallets, 41 doors shipping", for the next two weeks */
 function aheadText(){
   var rows = SCHED.filter(function(s){ return s.ahead && s.uses === 'pallet' && s.need_on <= addDays(TODAY, 13); });
@@ -530,6 +550,7 @@ function factKey(o, u, sp, ln, pt){ return [o, u, sp || '', Number(ln) || 0, pt 
 function takenOn(it, s){
   if(s.ahead) return null;
   if(s.pallet) return s.need_on <= TODAY ? {day: s.need_on, how: 'packed'} : null;
+  if(s.jamb) return !s.booked && s.need_on <= TODAY ? {day: s.need_on, how: 'install'} : null;
   var part = s.part || '';
   if(part === 'install') return s.install_on && s.install_on <= TODAY ? {day: s.install_on, how: 'install'} : null;
   var f = TAKEN[factKey(s.access_order_id, s.uses, s.spec, s.line_id, part)] || {};
