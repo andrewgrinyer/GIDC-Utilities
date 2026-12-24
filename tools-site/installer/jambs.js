@@ -97,8 +97,10 @@
     if(p.each){ ys = [7]; var last = legH - 11; for(var i = 1; i < p.each - 1; i++) ys.push(7 + (last - 7) * i / (p.each - 1)); ys.push(last); }
     var hz = Math.max(8, 3.5 * k);
     // the hinge count is the take off sheet's (by door height and core): none known = said so, nothing drawn
-    if(!p.each) o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 - 18) + '" text-anchor="middle" class="jx">Hinge Count Needs The Door Height</text>';
-    else o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 - 18) + '" text-anchor="middle" class="jt">' + p.each + ' Hinges' + (p.dbl ? ' Each Side' : '') + ', ' + esc(p.size) + '</text>';
+    var cy = top + h * 0.3;
+    if(!p.each) o += '<text x="' + (W / 2) + '" y="' + cy + '" text-anchor="middle" class="jx">Hinge Count</text><text x="' + (W / 2) + '" y="' + (cy + 15) + '" text-anchor="middle" class="jx">Needs Door Height</text>';
+    else o += '<text x="' + (W / 2) + '" y="' + cy + '" text-anchor="middle" class="jt">' + p.each + ' Hinges' + (p.dbl ? ' Each Side' : '') + '</text>' +
+      '<text x="' + (W / 2) + '" y="' + (cy + 15) + '" text-anchor="middle" class="js">' + esc(p.size) + '</text>';
     sides.forEach(function(sd){
       var hx = sd === 'L' ? jx + j - 3 : jx + jw - j - 3;
       ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + (jt + y * k) + '" width="6" height="' + hz + '" class="jh"/>'; });
@@ -127,7 +129,7 @@
     if(p.dbl){ o += lab('L', 'Hinge') + lab('R', 'Hinge'); }
     else if(left !== null){ o += lab(left ? 'L' : 'R', 'Hinge') + lab(left ? 'R' : 'L', 'Strike'); }
     else o += '<text x="' + (W / 2) + '" y="' + (top + h / 2) + '" text-anchor="middle" class="jx">Hinge Side Not On The Sheet</text>';
-    if(p.swing) o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 + 18) + '" text-anchor="middle" class="js">' + esc(SWING[p.swing] || p.swing) + '</text>';
+    if(p.swing) (SWING[p.swing] || p.swing).split(', ').forEach(function(t, n){ o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 + 18 + n * 14) + '" text-anchor="middle" class="js">' + esc(t) + '</text>'; });
     // dimensions and the key
     var by = top + h + 22;
     if(real){

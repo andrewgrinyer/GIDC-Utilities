@@ -241,7 +241,7 @@ async function routes(page) {
       { n: '1', location: 'Main Bath', jamb_w: 4.625, swing: 'LI', hinge_match: false, open_w: 32.5, open_h: 82, door_type: 'Single Swing', product: '1.375 Hollow' },
       { n: '4', location: 'Front Hall', jamb_w: 6.625, swing: null, hinge_match: true, open_w: null, open_h: null, door_type: 'Double Swing Dummy', product: '1.375 Solid' }],
     takeoff: [{ opening: '1', location: 'Main Bath', piece: 'hinge', jamb_w: 4.625, qty: 1, length_in: 84 }, { opening: '1', location: 'Main Bath', piece: 'strike', jamb_w: 4.625, qty: 1, length_in: 84 }, { opening: '1', location: 'Main Bath', piece: 'header', jamb_w: 4.625, qty: 1 },
-      { opening: '4', location: 'Front Hall', piece: 'hinge', jamb_w: 6.625, qty: 2 }, { opening: '4', location: 'Front Hall', piece: 'header', jamb_w: 6.625, qty: 1 }] }];
+      { opening: '4', location: 'Front Hall', piece: 'hinge', jamb_w: 6.625, qty: 2 }, { opening: '4', location: 'Front Hall', piece: 'header', jamb_w: 6.625, qty: 1 }, { opening: '1', piece: 'shims', qty: 1 }, { opening: '4', piece: 'shims', qty: 1 }] }];
   const jloads = [];
   await jp.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), jobs: JJ, jamb_sheets: sheet, loads: jloads, photos: [], signoffs: [], myday: { day: D, truck: 'GMC 2', confirmed_at: new Date().toISOString(), checklist: {} } }) }));
   await jp.route('**/rpc/install_load_scan', r => { const a = JSON.parse(r.request().postData()); const row = { id: jloads.length + 900, appt_id: a.p_appt, item: a.p_item, qty: a.p_qty, at: new Date().toISOString() }; jloads.push(row); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) }); });
@@ -257,7 +257,7 @@ async function routes(page) {
   const jaf = await jp.locator('[data-tapload]').count();
   await jp.goto('http://localhost:8781/installer/#sign/1'); await jp.waitForSelector('#sigc'); await jshot('55-phase1-sign-off');
   const ps = await jp.textContent('.wrap');
-  console.log('phase 1 jambs:', /Phase 1/.test(pj) && !/Invoice/.test(pj) && /Missing/.test(pj) && /Not on the jamb sheet/.test(pj2) && /CONFIRM EXISTING HINGE/.test(pj2) && jb4 === 5 && jaf === 4 && !/Payment|Invoice/.test(ps) ? "PASS" : "FAIL", jb4, jaf);
+  console.log('phase 1 jambs:', /Phase 1/.test(pj) && !/Invoice/.test(pj) && /Missing/.test(pj) && /Not on the jamb sheet/.test(pj2) && /CONFIRM EXISTING HINGE/.test(pj2) && jb4 === 6 && jaf === 5 && !/Payment|Invoice/.test(ps) ? "PASS" : "FAIL", jb4, jaf);
   await jc.close();
   // ODOMETER FROM TITAN: a fresh phone on GMC 2 gets 263325 filled in
   const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });

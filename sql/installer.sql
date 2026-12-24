@@ -871,17 +871,25 @@ begin
                                            ('strike', case when coalesce(sz.t, '') ~* 'double' then 0 else 1 end),
                                            ('header', 1)) p(piece, qty)
                  where p.qty > 0)
-    select pc.op->>'number', pc.op->>'location', pc.t, pc.piece, pc.jw, pc.len::numeric, pc.qty,
+    select r.opening, r.location, r.door_type, r.piece, r.jamb_w, r.length_in, r.qty, r.stock_item, r.flag from (
+    select pc.i, pc.op->>'number' as opening, pc.op->>'location' as location, pc.t as door_type, pc.piece, pc.jw as jamb_w,
+           pc.len::numeric as length_in, pc.qty,
            case when pc.jw is null or pc.len is null then null
                 when pc.jw = 4.625 and pc.len = 84 then 'cf26320c-a5b0-4c2c-8a3e-e8d4bb70d8cd'::uuid
                 when pc.jw = 4.625 and pc.len = 96 then 'de7ec892-7e79-4c76-ae4e-ec7b6cb38369'::uuid
                 when pc.len = 84 then '39e8485c-fa28-4349-bcd4-d48bb7ac507a'::uuid
-                else '880ff27a-fb86-45ab-8c08-eeb0c3f98662'::uuid end,
+                else '880ff27a-fb86-45ab-8c08-eeb0c3f98662'::uuid end as stock_item,
            case when pc.jw is null then 'Jamb width not on the jamb sheet'
                 when pc.piece <> 'header' and pc.dh is null then 'Door height not known'
-                when pc.len is null then 'Longer than an 8 foot piece' end
+                when pc.len is null then 'Longer than an 8 foot piece' end as flag
       from pc
-     order by pc.i, case pc.piece when 'hinge' then 1 when 'strike' then 2 else 3 end;
+    union all
+    -- shims (Andrew 24 Dec): 1/6 of a bundle per door jamb = one row per opening, qty 1 (the
+    -- Install Supplies item "Shims" counts 6 openings per bundle), even when the opening has a flag
+    select sz.i, sz.op->>'number', sz.op->>'location', sz.t, 'shims', null::numeric, null::numeric, 1,
+           '6ccb0f74-3196-4035-a169-e8b0430b6f2b'::uuid, null::text
+      from sz) r
+     order by r.i, case r.piece when 'hinge' then 1 when 'strike' then 2 when 'header' then 3 else 4 end;
   exception when undefined_table or undefined_column then return; end;
 end $$;
 revoke all on function public.jamb_takeoff(text) from public, anon, authenticated;
