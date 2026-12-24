@@ -1081,6 +1081,47 @@ drop function if exists public.hw_item_codes();
 drop function if exists public.hw_item_code_add(uuid, text, integer);
 drop function if exists public.hw_item_code_remove(text);
 
+-- ---------- 7f. the jamb sheet of one order (Andrew 24 Dec) ------------
+-- "buttons ... so we can open/review all associated drawings for each door.
+-- Jamb if applicable, manufacturing drawings, and install drawing." The
+-- jamb drawing is the Installer App's (installer/jambs.js), made from the
+-- Quotation Utility job linked to the Access order, openings marked Rough
+-- Opening. The same openings as install_jamb_sheets_for (sql/installer.sql),
+-- keyed by the order instead of an appointment, so Order Details shows it
+-- before an install is booked. A change to one should be made to the other.
+create or replace function public.order_jamb_sheet(p_order integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare no text; r jsonb;
+begin
+  if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
+  select c.order_no into no from cut_orders c where c.access_order_id = p_order limit 1;
+  if no is null then
+    begin select l.order_no into no from order_list l where l.order_id = p_order limit 1;
+    exception when undefined_table or undefined_column then no := null; end;
+  end if;
+  if no is null then return '[]'::jsonb; end if;
+  begin
+    select coalesce((select jsonb_agg(jsonb_build_object(
+             'n', op->>'number', 'location', op->>'location', 'jamb_w', op->'jambW', 'swing', op->>'swingDir',
+             'hinge_match', coalesce((op->>'hingeMatch')::boolean, false), 'existing', op->>'existingType',
+             'open_w', op->'openW', 'open_h', op->'openH', 'width', op->'width', 'height', op->'height',
+             'door_type', (select o->'v'->>'doorType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1),
+             'product', (select o->'v'->>'productType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1),
+             'contract', (select jsonb_build_object('slab_w', l->'slabW', 'slab_h', l->'slabH', 'width', l->'width', 'height', l->'height',
+                                  'style', l->>'doorStyle', 'door_type', l->>'doorType', 'opt', q.data->'portalLines'->>'opt')
+                            from jsonb_array_elements(coalesce(q.data->'portalLines'->'lines', '[]'::jsonb)) l
+                           where l->>'opening' = op->>'number' limit 1))
+           order by e.i)
+             from jsonb_array_elements(coalesce(q.data->'openings', '[]'::jsonb)) with ordinality e(op, i)
+            where op->>'cond' = 'Rough Opening'), '[]'::jsonb) into r
+      from jobs q where q.access_order_no = no
+     order by q.updated desc nulls last limit 1;
+  exception when undefined_table or undefined_column or invalid_text_representation then r := '[]'::jsonb; end;
+  return coalesce(r, '[]'::jsonb);
+end $$;
+revoke all on function public.order_jamb_sheet(integer) from public, anon;
+grant execute on function public.order_jamb_sheet(integer) to authenticated;
+
 -- ---------- 8. picking ------------------------------------------------
 create or replace function public.hw_pick_scan(p_order integer, p_code text, p_how text default 'Hand Scanner')
 returns jsonb language plpgsql security definer set search_path = public as $$

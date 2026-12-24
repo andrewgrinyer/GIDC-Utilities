@@ -211,3 +211,19 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a
 select pg_temp.ok((public.hw_hinge_of_spec('size=3.5; corner=5/8 radius; finish=Black')->>'item') = '3 1/2" Hinge · 5/8" Radius', 'spec to pick item');
 select pg_temp.ok((public.hw_hinge_of_spec('size=3; corner=square; finish=Aged Bronze')->>'colour') = 'Matte Black', 'Aged Bronze hinge item is Matte Black');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+
+-- jamb sheet for Order Details (Andrew 24 Dec)
+reset role;
+create table if not exists public.jobs (id text primary key, access_order_no text, data jsonb, updated timestamptz default now());
+insert into public.jobs values ('q-9', '5208', '{"openings":[
+  {"number":"1","location":"Powder","cond":"Rough Opening","jambW":4.625,"swingDir":"LI","openW":26.5,"openH":82,"options":[{"include":true,"v":{"doorType":"Single Swing"}}]},
+  {"number":"3","location":"Main Bath","cond":"Jamb","options":[]}],
+  "portalLines":{"opt":"A","lines":[{"opening":"1","slabW":24,"slabH":80}]}}', now()) on conflict do nothing;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok(jsonb_array_length(public.order_jamb_sheet(5210)) = 1, 'jamb sheet: rough openings only');
+select pg_temp.ok((public.order_jamb_sheet(5210)->0->'contract'->>'slab_w') = '24', 'jamb sheet: contract slab size');
+select pg_temp.ok(public.order_jamb_sheet(5207) = '[]'::jsonb, 'no jamb sheet = empty');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin perform public.order_jamb_sheet(5210); raise exception 'FAIL sales read the jamb sheet'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales cannot read the jamb sheet'; end $$;
+reset role;

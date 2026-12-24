@@ -25,6 +25,9 @@
 <script src="/cutting/drawings.js?v=3.132"></script>
 <script src="/cutting/pdfjs-3.11.174.min.js"></script>
 <script src="/orders/drawing.js"></script>
+<script src="/installer/layouts.js?v=3.147"></script>
+<script src="/installer/jambs.js?v=3.147"></script>
+<script src="/orders/door-docs.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
@@ -221,8 +224,9 @@ function drawList(){
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
   Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {}),
-               rpc('order_drawing_info', {p_order: S.order}).catch(function(){ return null; })]).then(function(r){
-    S.mayPick = r[1] === true; S.info = r[2] || {files: {}};
+               rpc('order_drawing_info', {p_order: S.order}).catch(function(){ return null; }),
+               rpc('order_jamb_sheet', {p_order: S.order}).catch(function(){ return []; })]).then(function(r){
+    S.mayPick = r[1] === true; S.info = r[2] || {files: {}}; S.jambs = r[3] || [];
     if(r[0]){ S.d = r[0]; draw(); return; }
     /* not on the Cutting schedule: GDL only, closets only, or no cut date yet */
     return rpc('order_detail_lite', {p_order: S.order}).then(function(d){
@@ -320,11 +324,9 @@ function drawOrder(){
        ? 'The door lines, drawings and hardware show here once Access has a Schedule Cut Date for this order.'
        : 'No doors on this order.') + '</div></div>' : '') +
   (h.lite ? '' : '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
-    '<tr><th>#</th><th class="noprint">Drawing</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
+    '<tr><th>#</th><th class="noprint">Drawings</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
     L.map(function(l, i){ var s = l.sheet || {};
-      var dk = window.GidcOrderDrawing ? GidcOrderDrawing.kindOf(h, l, S.info || {}) : 'none';
-      return '<tr><td><b>' + esc(l.opening) + '</b></td><td class="noprint">' + (l.gdl ? '<span class="note">GDL, None</span>' :
-        '<button class="dwlink' + (dk === 'missing' ? ' none' : '') + '" data-dw="' + i + '">' + (dk === 'missing' ? 'No Drawing Yet' : 'Open Drawing') + '</button>') + '</td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
+      return '<tr><td><b>' + esc(l.opening) + '</b></td><td class="noprint">' + (window.GidcDoorDocs ? GidcDoorDocs.buttons(h, l, i, S.info || {}, S.jambs) : '') + '</td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
         '<td>' + esc(l.type) + (l.gdl ? ' <span class="tag t-info">GDL</span>' : '') + '</td><td class="num">' + esc(l.qty) + '</td>' +
         '<td class="num">' + sz(l.open_w, l.open_h) + '</td><td class="num">' + (l.order_w ? sz(l.order_w, l.order_h) + '<div class="note">' + ft(l.order_w) + ' x ' + ft(l.order_h) + '</div>' : '') + '</td>' +
         '<td class="num">' + (+l.cut_w ? sz(l.cut_w, l.cut_h) : '') + '</td>' +
@@ -350,6 +352,15 @@ function drawOrder(){
   '<div class="note" style="text-align:center">From Access as the server read it ' + (h.pulled_at ? esc(new Date(h.pulled_at).toLocaleString()) : '') + '. Nothing here changes Access.</div>';
   Array.prototype.forEach.call(document.querySelectorAll('[data-dw]'), function(b){
     b.onclick = function(){ GidcOrderDrawing.open(h, L[+b.getAttribute('data-dw')], S.info || {files: {}}); }; });
+  /* install layout and jamb drawing (Andrew 24 Dec) need the swing and the build down marks the Installer App sets */
+  var bd = (S.info && S.info.build_down) || [], mv = (S.info && S.info.mini_valance) || [];
+  var on = function(list, l){ return list.some(function(n){ return String(n).trim() === String(l.opening).trim(); }); };
+  L.forEach(function(l){ l.build_down = on(bd, l); if(on(mv, l)) l.mini_valance = true;
+    var r = portalRow(l.opening); l.swing_code = r ? String((r.final && r.final.swing) || r.swing || '').toUpperCase() : ''; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dwi]'), function(b){
+    b.onclick = function(){ GidcDoorDocs.openInstall(L[+b.getAttribute('data-dwi')]); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dwj]'), function(b){
+    b.onclick = function(){ GidcDoorDocs.openJamb(L[+b.getAttribute('data-dwj')], S.jambs); }; });
   function f(k, v){ return '<div class="f"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>'; }
   function row(k, v){ return '<tr><td style="white-space:nowrap"><b>' + k + '</b></td><td>' + v + '</td></tr>'; }
 }
