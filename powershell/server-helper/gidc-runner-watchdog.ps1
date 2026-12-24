@@ -1,5 +1,6 @@
 # =====================================================================
 #  GIDC  :  GitHub runner watchdog (Andrew 19 Dec 2026: "this can't be a thing")
+#  Test without touching anything: -WhatIf (and -RunnerDir <copy of C:\GIDC\runner> to judge a copied log).
 #  SAFE TO RUN TWICE. Install: copy over C:\GIDC\jobs\gidc-runner-watchdog.ps1 (check the live path first).
 #
 #  Runs every 5 minutes as the GIDC live job "runner watchdog" (same login
@@ -29,9 +30,9 @@
 #  minutes, and writes what it did to its job log.
 #  Read only otherwise: it changes nothing else.
 # =====================================================================
-param([int] $StuckMinutes = 15, [int] $IdleMinutes = 60, [int] $HungJobMinutes = 130, [int] $OrphanMinutes = 5, [switch] $WhatIf)
+param([int] $StuckMinutes = 15, [int] $IdleMinutes = 60, [int] $HungJobMinutes = 130, [int] $OrphanMinutes = 5, [string] $RunnerDir = 'C:\GIDC\runner', [switch] $WhatIf)
 $ErrorActionPreference = 'Stop'
-$runner = 'C:\GIDC\runner'
+$runner = $RunnerDir   # a copy of the runner folder for a test with -WhatIf
 $task = 'GIDC GitHub runner'
 $stateFile = 'C:\GIDC\state\runner-watchdog.json'
 function Say([string] $m) { Write-Host ('{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $m) }
