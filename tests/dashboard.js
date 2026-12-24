@@ -25,11 +25,11 @@ const add = (s, n) => { const d = parse(s); d.setDate(d.getDate()+n); return iso
 const TODAY = iso(new Date());
 const firstMonday = (y, m) => { const d = new Date(y, m, 1); while(d.getDay() !== 1) d.setDate(d.getDate()+1); return d; };
 function monthOf(s){
-  const d = parse(s); let fm = firstMonday(d.getFullYear(), d.getMonth());
-  if(d < fm){ const p = new Date(d.getFullYear(), d.getMonth()-1, 1); fm = firstMonday(p.getFullYear(), p.getMonth()); }
-  const n = new Date(fm.getFullYear(), fm.getMonth()+1, 1); const end = firstMonday(n.getFullYear(), n.getMonth()); end.setDate(end.getDate()-1);
-  return {start: iso(fm), end: iso(end), name: fm.toLocaleDateString('en-CA',{month:'long', year:'numeric'}),
-          weeks: Math.round((end - fm)/86400000 + 1)/7};
+  // calendar months, 1st to the last day (Tools 3.104)
+  const d = parse(s); const st = new Date(d.getFullYear(), d.getMonth(), 1);
+  const end = new Date(d.getFullYear(), d.getMonth()+1, 0);
+  return {start: iso(st), end: iso(end), name: st.toLocaleDateString('en-CA',{month:'long', year:'numeric'}),
+          weeks: Math.round(Math.round((end - st)/86400000 + 1)/7)};
 }
 function weekOf(s){ const d = parse(s); const k = (d.getDay()+6)%7; d.setDate(d.getDate()-k);
   const st = iso(d); return {start: st, end: add(st, 6), name: 'Week of ' + st, weeks: 1}; }
@@ -45,8 +45,8 @@ const METRICS = [
   {key:'average_sale', label:'Average sale', section:'sold', sort:3, kind:'ratio', unit:'money', formula:'total_sales / sold_orders', source:'computed', better:'high'},
   {key:'retail_backlog_doors', label:'Retail backlog doors', section:'production', sort:1, kind:'level', unit:'count', source:'access', better:'low'},
 ].map(m => Object.assign({active:true, split_by:null, formula:null}, m));
-const TARGETS = [{metric:'sold_orders', period_start:'2026-01-05', weekly:5, monthly:null, floor_value:null, ceiling_value:null},
-                 {metric:'close_rate', period_start:'2026-01-05', weekly:null, monthly:0.55, floor_value:null, ceiling_value:null}];
+const TARGETS = [{metric:'sold_orders', period_start:'2026-01-01', weekly:5, monthly:null, floor_value:null, ceiling_value:null},
+                 {metric:'close_rate', period_start:'2026-01-01', weekly:null, monthly:0.55, floor_value:null, ceiling_value:null}];
 const REPS = ['Nick', 'Peter', 'Andrew'];
 // daily rows, as kpi_daily would hold them
 const DAILY = [];  // metric, on_date, dim, value

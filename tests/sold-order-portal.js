@@ -80,6 +80,25 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
     return {t:[...document.querySelectorAll('#app .note')].map(n => n.innerText).join(' | '), img:!!document.querySelector('#app img[alt="Customer signature"]')}; });
   check('sign off and measured file show, signature drawn', /Door colours signed off by Mary Smith/.test(so.t) && /White Dove OC-17, door 5: changed to Chantilly Lace OC-65/.test(so.t) &&
     /Measured Proliner file SMITH 12\.xml/.test(so.t) && /not on this order: 9/.test(so.t) && so.img, so);
+  // 2.34: hardware signed off, and where the Change Order stands
+  const co = await page.evaluate(() => {
+    state.order.form.finalMeasure.colourSignOff.hardware = [{opening:'3', handleType:'Bifold Knob', handleStyle:'N/A', hwColour:'Satin Nickel'}];
+    const changes = [{opening:'5', kind:'colour', was:'White Dove OC-17', now:'Chantilly Lace OC-65'},
+                     {opening:'3', kind:'hardware', was:'Bifold Knob, N/A, Matte Black', now:'Bifold Knob, N/A, Satin Nickel'}];
+    const out = {};
+    const text = () => [...document.querySelectorAll('#app .note')].map(n => n.innerText).join(' | ');
+    state.order.form.changeOrder = {id:'x', status:'waiting', at:'2026-12-19T15:00:00Z', changes}; render(); out.w = text();
+    state.order.form.changeOrder = {id:'x', status:'declined', at:'2026-12-19T16:00:00Z', by:'Ashley Office', reason:'Customer called back', changes}; render(); out.d = text();
+    state.order.form.changeOrder.status = 'approved'; render(); out.a = text();
+    out.build = document.body.innerText.includes('Dealer portal 2.34');
+    return out; });
+  check('hardware sign off shows', /Hardware changes signed off by Mary Smith/.test(co.w) && /Door 3: Bifold Knob, N\/A, Satin Nickel/.test(co.w), co.w);
+  check('waiting Change Order lists the changes and says where to decide', /Change Order waiting for a decision/.test(co.w) &&
+    /Door 5 paint colour: White Dove OC-17 to Chantilly Lace OC-65/.test(co.w) && /Door 3 hardware: Bifold Knob, N\/A, Matte Black to Bifold Knob, N\/A, Satin Nickel/.test(co.w) &&
+    /Decide it on the job in the Quotation Utility/.test(co.w), co.w);
+  check('declined shows who, the reason and back to contract', /Change Order declined\. Decided .* by Ashley Office/.test(co.d) && /Reason: Customer called back/.test(co.d) && /back to the contract/.test(co.d), co.d);
+  check('approved, no price change', /Change Order approved, no price change/.test(co.a), co.a);
+  await page.screenshot({path:'/tmp/shots/portal-change-order.png', fullPage:false});
   check('no page errors', !errs.length, errs);
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

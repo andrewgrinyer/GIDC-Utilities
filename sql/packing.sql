@@ -20,6 +20,9 @@
 --  pallet_orders, dealer_orders). The stickers are the Access
 --  DoorOrderPanelID, the same sticker Cutting and Finishing scan, found
 --  through cut_orders (sql/cutting.sql) by dealer_orders.access_order_id.
+--  Tools 3.34 (Andrew 19 Dec): each sticker also carries its door's stage,
+--  from finish_stage() in sql/finishing.sql (run that file first; it is
+--  live), so the screen shows where every door is (Cut, Sanded, Painted...).
 --  The packing order itself is worked out on the page, with the portal's
 --  own packing list rules (tools-site/packing-screen/packseq.js).
 --
@@ -34,6 +37,40 @@
 --    pack_mark()        a scan or a tap.
 --    pack_undo()        take back a tick.
 --    pack_done()        stamp the pallet Packed once every row is checked.
+--
+--  CLEARED FOR PACKING (Tools 3.39 + dealer portal 2.36, Andrew 20 Dec 2026)
+--    "Prevent partial pallets from getting packed." The shop sees every
+--    open pallet and its doors, but no door can be scanned or ticked On or
+--    Check until an admin presses Clear for Packing on that pallet in the
+--    dealer portal. Both screens show the status.
+--    can_clear_pallet() who may clear: admin only (an allowlist).
+--    pallets.cleared_at, pallets.cleared_by   when and who.
+--    pallet_clear()     clear a pallet, or take the clearance off.
+--    pallet_orders trigger: an order added, taken off or moved on a pallet
+--                       that is not packed takes its clearance off, so a
+--                       changed pallet is never packed against an old list.
+--    The first time this runs, pallets the shop had already started (any
+--    tick) or packed are marked cleared so work in hand is not stopped.
+--
+--  PALLET WEIGHT (Tools 3.40 + dealer portal 2.37, Andrew 20 Dec 2026)
+--    Once every door is on and checked, the Packing screen asks the shop for
+--    the pallet's weight (whole pallet, in lbs, as the customs papers' Shipment
+--    lbs). pack_weight() keeps it on the dealer portal pallet
+--    (pallets.weight_lbs, weight_by, weight_at) and the portal's Invoice
+--    pallet screen starts its Shipment lbs from it.
+--
+--  ADMIN OVERRIDE FOR A STICKER THAT WILL NOT SCAN (Tools 3.116, Andrew 23 Dec 2026)
+--    Andrew said no to a button the shop could use, and asked instead for
+--    "an override that an admin can use from their app only". An admin,
+--    signed in as themselves, can tick a door On or Check by hand when its
+--    sticker will not scan. The shop's logins (manufacturing, user) never see
+--    it and the database refuses it for anyone who is not an admin.
+--    can_override_pack() who may: admin only (an allowlist).
+--    pack_override()     the admin's tick; same rules as a scan (cleared,
+--                        not packed, Check needs On), kept as how = override
+--                        with the admin's name and login.
+--    pack_mark() now refuses a hand tick that names a sticker, so nobody but
+--    an admin can tick a stickered door without scanning it.
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
@@ -64,9 +101,54 @@ comment on function public.can_use_packing is
 revoke all on function public.can_use_packing() from public, anon;
 grant execute on function public.can_use_packing() to authenticated;
 
+-- Who may clear a pallet for packing: admins only.
+create or replace function public.can_clear_pallet()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_admin(), false);
+$$;
+comment on function public.can_clear_pallet is
+  'Who may clear a dealer portal pallet for packing (Andrew 20 Dec 2026): admin only. An allowlist.';
+revoke all on function public.can_clear_pallet() from public, anon;
+grant execute on function public.can_clear_pallet() to authenticated;
+
+-- Tools 3.116: who may tick a door whose sticker will not scan: admins only.
+create or replace function public.can_override_pack()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_admin(), false);
+$$;
+comment on function public.can_override_pack is
+  'Who may tick a door On or Check on the Packing screen when its sticker will not scan '
+  '(Andrew 23 Dec 2026): admin only, signed in as themselves. An allowlist.';
+revoke all on function public.can_override_pack() from public, anon;
+grant execute on function public.can_override_pack() to authenticated;
+
 -- ---------- 2. tables -------------------------------------------------
 alter table public.pallets add column if not exists packed_at timestamptz;
 alter table public.pallets add column if not exists packed_by text;
+-- Tools 3.39: cleared for packing. Only on the run that adds the column,
+-- a pallet already packed or with any tick on it counts as cleared, so the
+-- shop keeps going on work in hand. Later runs never touch clearances.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                    and table_name = 'pallets' and column_name = 'cleared_at') then
+    alter table public.pallets add column cleared_at timestamptz;
+    alter table public.pallets add column if not exists cleared_by text;
+    if to_regclass('public.pack_marks') is not null then
+      execute $u$update public.pallets p set cleared_at = now(), cleared_by = 'Already packing when clearance began'
+                  where p.packed_at is not null
+                     or exists (select 1 from public.pack_marks m where m.pallet_id = p.id and m.state = 'ok')$u$;
+    else
+      update public.pallets set cleared_at = now(), cleared_by = 'Already packing when clearance began'
+       where packed_at is not null;
+    end if;
+  end if;
+end $$;
+alter table public.pallets add column if not exists cleared_by text;
+-- Tools 3.40: the weight the shop puts in once the pallet is packed
+alter table public.pallets add column if not exists weight_lbs numeric;
+alter table public.pallets add column if not exists weight_by text;
+alter table public.pallets add column if not exists weight_at timestamptz;
 
 create table if not exists public.pack_marks (
   id              bigserial primary key,
@@ -87,7 +169,7 @@ create table if not exists public.pack_marks (
 alter table public.pack_marks drop constraint if exists pack_marks_pass_ok;
 alter table public.pack_marks add constraint pack_marks_pass_ok check (pass in ('on','check'));
 alter table public.pack_marks drop constraint if exists pack_marks_how_ok;
-alter table public.pack_marks add constraint pack_marks_how_ok check (how in ('scan','hand'));
+alter table public.pack_marks add constraint pack_marks_how_ok check (how in ('scan','hand','override'));
 alter table public.pack_marks drop constraint if exists pack_marks_state_ok;
 alter table public.pack_marks add constraint pack_marks_state_ok check (state in ('ok','undone'));
 create index if not exists pack_marks_pallet on public.pack_marks (pallet_id);
@@ -134,6 +216,8 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', p.id, 'name', p.name, 'built_on', p.built_on,
            'packed_at', p.packed_at, 'packed_by', p.packed_by,
+           'cleared_at', p.cleared_at, 'cleared_by', p.cleared_by,
+           'weight_lbs', p.weight_lbs, 'weight_by', p.weight_by, 'weight_at', p.weight_at,
            'dealer', (select x.name from dealers x where x.id = p.dealer_id),
            'orders', (select coalesce(jsonb_agg(jsonb_build_object(
                          'id', d.id, 'order_ref', d.order_ref, 'customer_name', d.customer_name,
@@ -143,7 +227,13 @@ begin
                          'access', (select jsonb_build_object('order_no', c.order_no, 'lines',
                                       (select coalesce(jsonb_agg(jsonb_build_object(
                                                 'id', l->'id', 'opening', l->'opening', 'type_id', l->'type_id',
-                                                'status', l->'status', 'panels', l->'panels')), '[]'::jsonb)
+                                                'status', l->'status',
+                                                -- Tools 3.34 (Andrew 19 Dec): each door's stage, the
+                                                -- same one the Finishing screen shows (finish_stage,
+                                                -- sql/finishing.sql: Access plus the shop's own marks)
+                                                'panels', (select coalesce(jsonb_agg(pp || jsonb_build_object(
+                                                             'stage', public.finish_stage((pp->>'id')::int))), '[]'::jsonb)
+                                                             from jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb)) pp))), '[]'::jsonb)
                                          from jsonb_array_elements(c.lines) l))
                                       from cut_orders c where c.access_order_id = d.access_order_id)
                        ) order by po.position nulls last, d.id), '[]'::jsonb)
@@ -168,18 +258,28 @@ grant execute on function public.pack_pallets() to authenticated;
 -- The page has matched the sticker to a packing list row; this keeps the
 -- tick. A second tick of the same sticker on the same pass is refused as
 -- already done. A check tick needs the door to be on first.
-create or replace function public.pack_mark(
-  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
-  p_panel integer default null, p_code text default null, p_out_of_order boolean default false)
+-- Tools 3.116: the rules live in pack_mark_do, which nobody can call
+-- straight; pack_mark (a scan, or a hand tick of a door with no sticker) and
+-- pack_override (an admin's tick of a sticker that will not scan) call it.
+create or replace function public.pack_mark_do(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid,
+  p_panel integer, p_code text, p_out_of_order boolean, p_how text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare who text; pal pallets; new_id bigint;
 begin
   if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  if p_how not in ('scan','hand','override') then raise exception 'Unknown tick'; end if;
+  if p_how = 'override' and not public.can_override_pack() then raise exception 'Not allowed'; end if;
   if p_pass not in ('on','check') then return jsonb_build_object('ok', false, 'message', 'Unknown pass'); end if;
   select * into pal from pallets where id = p_pallet;
   if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
   if pal.packed_at is not null then
     return jsonb_build_object('ok', false, 'message', 'Pallet ' || coalesce(pal.name, '') || ' is already packed. Undo its last check to open it again');
+  end if;
+  -- Tools 3.39 (Andrew 20 Dec): nothing goes on until an admin clears it
+  if pal.cleared_at is null then
+    return jsonb_build_object('ok', false, 'waiting', true, 'message', 'Pallet ' || coalesce(pal.name, '') ||
+      ' is Waiting for Clearance. An admin must press Clear for Packing on it in the dealer portal first');
   end if;
   if p_order is not null and not exists (select 1 from pallet_orders where pallet_id = p_pallet and order_id = p_order) then
     return jsonb_build_object('ok', false, 'message', 'That order is no longer on pallet ' || coalesce(pal.name, ''));
@@ -196,13 +296,45 @@ begin
   select name into who from profiles where id = auth.uid();
   insert into pack_marks (pallet_id, pass, row_key, order_id, panel_id, code, how, out_of_order, by_name)
     values (p_pallet, p_pass, p_row, p_order, p_panel, left(p_code, 40),
-            case when p_code is null then 'hand' else 'scan' end, coalesce(p_out_of_order, false), who)
+            p_how, coalesce(p_out_of_order, false), who)
     returning id into new_id;
   update pack_state set revision = revision + 1, changed_at = now() where id = 1;
   return jsonb_build_object('ok', true, 'id', new_id);
 end $$;
+revoke all on function public.pack_mark_do(uuid, text, text, uuid, integer, text, boolean, text) from public, anon, authenticated;
+
+create or replace function public.pack_mark(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
+  p_panel integer default null, p_code text default null, p_out_of_order boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  -- Andrew 18 Dec: the scan proves the door is there. A hand tick that names
+  -- a sticker is a stickered door ticked without its scan: admins only, by
+  -- pack_override (Tools 3.116, Andrew 23 Dec).
+  if nullif(trim(coalesce(p_code, '')), '') is null and p_panel is not null then
+    return jsonb_build_object('ok', false, 'message', 'Scan the sticker. Only an admin can tick a door with a sticker by hand');
+  end if;
+  return public.pack_mark_do(p_pallet, p_pass, p_row, p_order, p_panel, nullif(trim(coalesce(p_code, '')), ''),
+           p_out_of_order, case when nullif(trim(coalesce(p_code, '')), '') is null then 'hand' else 'scan' end);
+end $$;
 revoke all on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) from public, anon;
 grant execute on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) to authenticated;
+
+-- ---------- 4b. admin override: a sticker that will not scan (Tools 3.116) ----------
+-- Andrew 23 Dec 2026: only an admin, from their own login. One call per
+-- sticker (p_panel; empty for a bifold track sticker or a door with none).
+-- Kept as how = override with the admin's name (by_name) and login (by_id).
+create or replace function public.pack_override(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
+  p_panel integer default null, p_out_of_order boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_override_pack() then raise exception 'Not allowed'; end if;
+  return public.pack_mark_do(p_pallet, p_pass, p_row, p_order, p_panel, 'Admin override', p_out_of_order, 'override');
+end $$;
+revoke all on function public.pack_override(uuid, text, text, uuid, integer, boolean) from public, anon;
+grant execute on function public.pack_override(uuid, text, text, uuid, integer, boolean) to authenticated;
 
 -- ---------- 5. take back ------------------------------------------------------
 -- A door cannot come off while its check tick stands: take the check back
@@ -235,6 +367,9 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare who text; k int;
 begin
   if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  if not exists (select 1 from pallets where id = p_pallet and cleared_at is not null) then
+    return jsonb_build_object('ok', false, 'message', 'Waiting for Clearance');
+  end if;
   select count(distinct row_key) into k from pack_marks where pallet_id = p_pallet and pass = 'check' and state = 'ok';
   if coalesce(p_rows, 0) < 1 or k < p_rows then
     return jsonb_build_object('ok', false, 'message', k || ' of ' || coalesce(p_rows, 0) || ' checked');
@@ -246,5 +381,79 @@ begin
 end $$;
 revoke all on function public.pack_done(uuid, integer) from public, anon;
 grant execute on function public.pack_done(uuid, integer) to authenticated;
+
+-- ---------- 7. cleared for packing (Tools 3.39, Andrew 20 Dec 2026) ----------
+-- The admin's button on the dealer portal pallet. p_clear true clears it,
+-- false takes the clearance off (a packed pallet keeps its Packed time).
+create or replace function public.pallet_clear(p_pallet uuid, p_clear boolean default true)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; pal pallets;
+begin
+  if not public.can_clear_pallet() then raise exception 'Not allowed'; end if;
+  select * into pal from pallets where id = p_pallet;
+  if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
+  if p_clear and not exists (select 1 from pallet_orders where pallet_id = p_pallet) then
+    return jsonb_build_object('ok', false, 'message', 'There is nothing on ' || coalesce(pal.name, 'that pallet') || ' to pack');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  if p_clear then
+    update pallets set cleared_at = coalesce(cleared_at, now()), cleared_by = case when cleared_at is null then coalesce(who, 'Admin') else cleared_by end
+     where id = p_pallet;
+  else
+    update pallets set cleared_at = null, cleared_by = null where id = p_pallet;
+  end if;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'cleared', p_clear);
+end $$;
+revoke all on function public.pallet_clear(uuid, boolean) from public, anon;
+grant execute on function public.pallet_clear(uuid, boolean) to authenticated;
+
+-- ---------- 8. the pallet's weight (Tools 3.40, Andrew 20 Dec 2026) ----------
+-- The shop types it once the pallet is packed (every door on and checked).
+-- It can be typed again to correct it; the newest wins.
+create or replace function public.pack_weight(p_pallet uuid, p_lbs numeric)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare who text; pal pallets;
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  select * into pal from pallets where id = p_pallet;
+  if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
+  if pal.packed_at is null then
+    return jsonb_build_object('ok', false, 'message', 'Weigh pallet ' || coalesce(pal.name, '') || ' once every door is on and checked');
+  end if;
+  if p_lbs is null or p_lbs < 20 or p_lbs > 5000 then
+    return jsonb_build_object('ok', false, 'message', 'Type the whole pallet''s weight in pounds (20 to 5000)');
+  end if;
+  select name into who from profiles where id = auth.uid();
+  update pallets set weight_lbs = round(p_lbs, 1), weight_by = who, weight_at = now() where id = p_pallet;
+  update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'lbs', round(p_lbs, 1));
+end $$;
+revoke all on function public.pack_weight(uuid, numeric) from public, anon;
+grant execute on function public.pack_weight(uuid, numeric) to authenticated;
+
+-- An order added to, taken off or moved on a pallet that is not packed
+-- takes that pallet's clearance off, and the Packing screen hears at once.
+create or replace function public.pallet_orders_unclear()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare ids uuid[] := '{}';
+begin
+  if tg_op in ('INSERT', 'UPDATE') then ids := ids || new.pallet_id; end if;
+  if tg_op in ('DELETE', 'UPDATE') then ids := ids || old.pallet_id; end if;
+  if tg_op = 'UPDATE' and new.pallet_id is not distinct from old.pallet_id
+     and new.position is not distinct from old.position
+     and new.order_id is not distinct from old.order_id then
+    return null;
+  end if;
+  update pallets set cleared_at = null, cleared_by = null
+   where id = any(ids) and cleared_at is not null and packed_at is null;
+  if found then
+    update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  end if;
+  return null;
+end $$;
+drop trigger if exists pallet_orders_unclear on public.pallet_orders;
+create trigger pallet_orders_unclear after insert or update or delete on public.pallet_orders
+  for each row execute function public.pallet_orders_unclear();
 
 notify pgrst, 'reload schema';

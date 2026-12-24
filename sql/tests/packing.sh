@@ -12,8 +12,8 @@ $P t -f "$D"/mock-storage.sql >/dev/null || exit 1
 $P t -f "$D"/mock-dealer-sync.sql >/dev/null || exit 1
 $P t -f "$D"/mock-split-shape.sql >/dev/null || exit 1
 $P t -c "do \$\$ begin create role service_role nologin; exception when duplicate_object then null; end \$\$" >/dev/null
-files="cutting.sql packing.sql packing.sql"
-[ "$1" = after ] && files="cutting.sql packing.sql security-tighten.sql two-sided-access.sql email-verification.sql packing.sql"
+files="cutting.sql finishing.sql packing.sql packing.sql"
+[ "$1" = after ] && files="cutting.sql finishing.sql packing.sql security-tighten.sql two-sided-access.sql email-verification.sql packing.sql"
 for f in $files; do
   echo "== $f"; $P t -f "$D"/../$f >/dev/null 2>/tmp/gidc-sql-err || { echo FAIL; cat /tmp/gidc-sql-err; exit 1; }
 done

@@ -118,6 +118,14 @@ returns jsonb language sql immutable as $$
               else v end
 $$;
 
+-- A double swing's width on a portal row is each door's: half the opening.
+-- Anything else, or a width that is not a number, is left as it is.
+create or replace function public.gidc_half_double_swing(door_type text, w jsonb)
+returns jsonb language sql immutable as $$
+  select case when coalesce(door_type, '') ~* 'double\s*swing|french' and jsonb_typeof(w) = 'number'
+              then to_jsonb(trim_scale(round((w #>> '{}')::numeric / 2, 4))) else w end
+$$;
+
 -- One portal line in the shape the portal's newRow() makes, from a line
 -- of the signed contract. What the portal has no column for rides along
 -- under "sold", so the final measure can be checked against it.
@@ -132,7 +140,10 @@ returns jsonb language sql immutable as $$
     'doorType',    coalesce(l ->> 'doorType', ''),
     'doorStyle',   coalesce(l ->> 'doorStyle', ''),
     'height',      public.gidc_num_or_text(l -> 'height'),
-    'width',       public.gidc_num_or_text(l -> 'width'),
+    -- Andrew 19 Dec: the portal row holds each door's width, so a double swing
+    -- (whole opening 48 on the contract) arrives as 24; the order form puts the
+    -- whole opening back (the portal doubles a double swing's width on the way out)
+    'width',       public.gidc_half_double_swing(l ->> 'doorType', public.gidc_num_or_text(l -> 'width')),
     'reRail',      coalesce(l ->> 'reRail', ''),
     'reStile',     coalesce(l ->> 'reStile', ''),
     'paintColour', coalesce(l ->> 'paintColour', ''),
@@ -143,7 +154,7 @@ returns jsonb language sql immutable as $$
     'fromXml', false, 'fromSheet', false, 'fromJob', true,
     -- the size it arrived at, so the portal shows what the final measure changes
     'asRead', jsonb_build_object(
-      'width',  case when (l ->> 'width')  ~ '^\s*\d+(\.\d+)?\s*$' then to_jsonb((l ->> 'width')::numeric)  end,
+      'width',  case when (l ->> 'width')  ~ '^\s*\d+(\.\d+)?\s*$' then public.gidc_half_double_swing(l ->> 'doorType', to_jsonb((l ->> 'width')::numeric)) end,
       'height', case when (l ->> 'height') ~ '^\s*\d+(\.\d+)?\s*$' then to_jsonb((l ->> 'height')::numeric) end),
     'autoReRail', false, 'autoReStile', false,
     'sold', jsonb_strip_nulls(jsonb_build_object(
@@ -167,6 +178,35 @@ returns jsonb language sql immutable as $$
       'midPulls',    case when (l ->> 'midPulls') = 'true' then to_jsonb(true) end)))
 $$;
 
+-- Andrew 20 Dec: a GDL set's Quantity of Doors is held in Access like any
+-- bypass or bifold. GDL ByPass: the panels in the set (2, 3, 4). GDL BiFold:
+-- the leaves (1 up to 36", 2 above), each a pair of panels. The job's count
+-- (op.qty) is panels, except a bifold count set by hand, already 1 or 2 leaves.
+-- Same rule as gdlAccessQty in the Quotation Utility (2.99.22).
+create or replace function public.gidc_gdl_access_qty(door_type text, qty text, overridden boolean)
+returns integer language sql immutable as $$
+  select case
+    when coalesce(door_type, '') <> 'GDL BiFold'
+      then greatest(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1), 1)
+    when coalesce(overridden, false) and coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1) <= 2
+      then greatest(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1), 1)
+    else greatest(round(coalesce(case when qty ~ '^\s*\d+\s*$' then qty::int end, 1) / 2.0)::int, 1)
+  end
+$$;
+
+-- A job's GDL openings: opening number -> the Access quantity, from the
+-- included GDL option of each opening.
+create or replace function public.gidc_job_gdl_qty(d jsonb)
+returns jsonb language sql immutable as $$
+  select coalesce(jsonb_object_agg(op ->> 'number',
+           public.gidc_gdl_access_qty(o -> 'v' ->> 'doorType', op ->> 'qty',
+                                      coalesce((op ->> 'qtyOverride')::boolean, false))), '{}'::jsonb)
+    from jsonb_array_elements(coalesce(d -> 'openings', '[]'::jsonb)) a(op),
+         jsonb_array_elements(coalesce(op -> 'options', '[]'::jsonb)) b(o)
+   where coalesce((o ->> 'include')::boolean, false)
+     and o -> 'v' ->> 'productType' = 'GDL'
+$$;
+
 -- The lines: the signed contract if the app kept it, else every opening's
 -- ticked door type. Returns {from, lines}.
 create or replace function public.gidc_job_portal_lines(d jsonb)
@@ -176,12 +216,23 @@ declare
   lines jsonb;
 begin
   if jsonb_typeof(kept) = 'array' and jsonb_array_length(kept) > 0 then
+    -- Andrew 20 Dec: lines kept before Quotation Utility 2.99.22 carry 1 on a
+    -- GDL set; the doors come from the job's own opening
+    select jsonb_agg(case when l ->> 'productType' = 'GDL' and (l ->> 'qty') = '1'
+                               and public.gidc_job_gdl_qty(d) ? (l ->> 'opening')
+                          then jsonb_set(l, '{qty}', public.gidc_job_gdl_qty(d) -> (l ->> 'opening'))
+                          else l end order by k)
+      into kept
+      from jsonb_array_elements(kept) with ordinality x(l, k);
     return jsonb_build_object('from', 'signed', 'lines', kept);
   end if;
   select coalesce(jsonb_agg(jsonb_build_object(
            'opening',     op ->> 'number',
            'location',    op ->> 'location',
-           'qty',         case when o -> 'v' ->> 'productType' = 'GDL' then '1' else op ->> 'qty' end,
+           'qty',         case when o -> 'v' ->> 'productType' = 'GDL'
+                               then public.gidc_gdl_access_qty(o -> 'v' ->> 'doorType', op ->> 'qty',
+                                      coalesce((op ->> 'qtyOverride')::boolean, false))::text
+                               else op ->> 'qty' end,
            'productType', o -> 'v' ->> 'productType',
            'doorType',    o -> 'v' ->> 'doorType',
            'doorStyle',   o -> 'v' ->> 'doorStyle',
@@ -287,7 +338,12 @@ begin
     'panel_count',   doors,                      -- the portal works the panels out when it saves
     'files',         '[]'::jsonb,
     'created_at',    now(),
-    'created_by_name', 'Measurement app',
+    -- Andrew 19 Dec: Placed By is the person signed in to the Quotation
+    -- Utility: the one pressing Send to Dealer Portal, else the job's owner
+    'created_by_name', coalesce(nullif(trim((select p.name from public.profiles p where p.id = auth.uid())), ''),
+                                nullif(trim(j.owner_name), ''),
+                                nullif(trim((select p.name from public.profiles p where p.id = j.owner)), ''),
+                                'Quotation Utility'),
     -- 10 Dec: the live table needs created_by, and the hourly sync and the
     -- SQL editor have no login: the person pressing the button, else the
     -- rep who owns the job, else the first administrator

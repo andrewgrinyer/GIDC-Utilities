@@ -598,13 +598,17 @@ $QUERIES = @(
   # counted the same work twice. Estimates is joined in for the sale
   # type and the exclusion is the same clause the sold figures use.
   @{ metric = "retail_backlog_doors"
-     why    = "Doors outstanding on retail orders at statuses 1 to 9, product type Doors only, wholesale excluded. A reading of today."
+     # Andrew 24 Dec: a Phase 1 jamb install is booked in Access as a Revisit
+     # before the install, which puts the order at 12 Revisit/Repair Booked
+     # while its doors are still being made. Those orders (12 with no
+     # install date yet) stay in the backlog.
+     why    = "Doors outstanding on retail orders at statuses 1 to 9, or at 12 Revisit/Repair Booked with no install date yet (Phase 1 jambs), product type Doors only, wholesale excluded. A reading of today."
      sql    = "select '$today' as d, sum(dr.DoorQuantity) as v
                  from (DoorOrders as dr
                        inner join Orders as o on o.OrderID = dr.OrderID)
                        inner join Estimates as e on e.EstimateID = o.EstimateID
                 where dr.DoorProductTypeID = 1
-                  and o.OrderStatusID >= 1 and o.OrderStatusID <= 9@@SOLD@@" }
+                  and ((o.OrderStatusID >= 1 and o.OrderStatusID <= 9) or (o.OrderStatusID = 12 and o.InstallBookedDate is null))@@SOLD@@" }
 )
 
 # ---- and the two Andrew asked for on 14 October ----------------------

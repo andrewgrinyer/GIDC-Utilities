@@ -79,6 +79,25 @@
 #    -TemplateDetail names it outright once the supplies check has shown
 #    where it is.
 #
+#  WHEN IT COMES OFF THE SHELF (Andrew, 22 December 2026: Order Supplies
+#  must show exactly what is on hand). need_on above stays the day it is
+#  needed, for ordering. Each line now also says what takes it off stock:
+#    line     the Access DoorOrderID it belongs to (0 when it is per order)
+#    part     L or R   that bump stop's trim sticker scanned on Cutting
+#             V        the valance sticker (the valance, and the pine piece
+#                      the width of that opening)
+#             door     a door of the line scanned cut (rerail, astragal, and
+#                      the Add Pine piece of an opening with no valance)
+#             finish   the order's doors marked on Finishing (doors)
+#             install  the order's install day (all hardware, Andrew 22 Dec)
+#    install_on  Orders.InstallBookedDate, for hardware.
+#  Dealer orders have no hardware (Andrew, 22 December): an order whose
+#  first name is a house number and whose last name starts with a dealer
+#  code ("CDC Sheehy", "1630") sends none. Orders.DealerID is not used for
+#  this: it is empty on nearly every dealer order.
+#  Every line of an order is sent whenever the order is sent, so Supabase
+#  always replaces an order whole.
+#
 #  WHAT IT WILL NOT DO
 #    It only ever reads Access, with Mode=Read. No customer details go
 #    beyond the order number and the last name on the estimate, the same
@@ -123,7 +142,10 @@ param(
   # Days already passed that Access may still correct. Anything older is
   # left as Supabase has it, so supplies used stay used.
   [int] $DaysBack  = 14,
-  [int] $DaysAhead = 120
+  [int] $DaysAhead = 120,
+
+  # With -WhatIf: print every line as JSON too (read only checks).
+  [switch] $ShowJson
 )
 
 $ErrorActionPreference = "Stop"
@@ -307,11 +329,16 @@ for ($i = 0; $i -lt $orderIds.Count; $i += 200) {
     $id = [int]$r["OrderID"]
     $install[$id] = DayOf $r["I"]
     if ($TemplateColumn) { $template[$id] = DayOf $r["T"] }
-    $names[$id] = @{ no = [string]$r["OrderNo"]; job = $null }
+    $names[$id] = @{ no = [string]$r["OrderNo"]; job = $null; dealer = $false }
   }
-  foreach ($r in (Rows "select e.OrderID, e.LastName from Estimates as e where e.OrderID in ($chunk)")) {
+  foreach ($r in (Rows "select e.OrderID, e.LastName, e.FirstName from Estimates as e where e.OrderID in ($chunk)")) {
     $id = [int]$r["OrderID"]
     if ($names.ContainsKey($id) -and -not (Blank $r["LastName"])) { $names[$id].job = [string]$r["LastName"] }
+    # A dealer order: house number for a first name, dealer code first in
+    # the last name ("CDC Sheehy"). Andrew, 22 December: no hardware.
+    if ($names.ContainsKey($id) -and ("$($r["FirstName"])".Trim() -match '^\d+[A-Za-z]?$') -and ("$($r["LastName"])".Trim() -cmatch '^[A-Z]{2,5}\s')) {
+      $names[$id].dealer = $true
+    }
   }
   if ($detailIds.Count) {
     foreach ($r in (Rows ("select ps.OrderID, d.ProductTypeDetailID, d.ProductTypeDetailValue_DateTime as V
@@ -330,7 +357,7 @@ for ($i = 0; $i -lt $orderIds.Count; $i += 200) {
                                d.DoorOpeningWidth, d.DoorOpeningHeight, d.DoorOrderHeight,
                                d.DoorBumpStops, d.DoorBumpStopLength_L, d.DoorBumpStopLength_R,
                                d.DoorValanceLength, d.DoorAddPine, d.DoorTrackLength,
-                               d.DoorTypeID, d.DoorHingeQuantity, d.DoorHingeSize, d.DoorHingeRadius,
+                               d.DoorOrderID, d.DoorTypeID, d.DoorHingeQuantity, d.DoorHingeSize, d.DoorHingeRadius,
                                d.DoorHandleFinishID, d.DoorHandleID, d.DoorHandleStyleID, d.DoorHandleTypeID
                           from DoorOrders as d where d.OrderID in ($chunk)")) {
     $doorRows += $r
@@ -349,23 +376,33 @@ foreach ($id in $orderIds) {
 
 # ---- what each order uses ---------------------------------------------------------
 $byKey = [ordered]@{}
-function Use($id, $uses, $amount, $cuts, $spec = "") {
-  $k = "$id|$uses|$spec"
+function Use($id, $uses, $amount, $cuts, $spec = "", $line = 0, $part = "") {
+  $k = "$id|$uses|$spec|$line|$part"
   if (-not $byKey.Contains($k)) {
     $byKey[$k] = [pscustomobject]@{
-      order_id = $id
-      order_no = $names[$id].no
-      job      = $names[$id].job
-      uses     = $uses
-      spec     = $spec
-      need_on  = $needOn[$id].ToString("yyyy-MM-dd")
-      amount   = 0.0
-      cuts     = New-Object System.Collections.Generic.List[double]
+      order_id   = $id
+      order_no   = $names[$id].no
+      job        = $names[$id].job
+      uses       = $uses
+      spec       = $spec
+      need_on    = $needOn[$id].ToString("yyyy-MM-dd")
+      line       = [int]$line
+      part       = $part
+      install_on = $(if ($install[$id]) { $install[$id].ToString("yyyy-MM-dd") } else { $null })
+      amount     = 0.0
+      cuts       = New-Object System.Collections.Generic.List[double]
     }
   }
   $byKey[$k].amount += $amount
   foreach ($c in $cuts) { $byKey[$k].cuts.Add([Math]::Round($c, 3)) }
 }
+function LineOf($r) { if (Blank $r["DoorOrderID"]) { return 0 }; return [int]$r["DoorOrderID"] }
+# Hardware: on the install day, never on a dealer order (Andrew, 22 December).
+function Hw($id, $uses, $amount, $spec = "") {
+  if ($names[$id].dealer) { $script:dealerSkipped[$uses] = 1 + [int]$script:dealerSkipped[$uses]; return }
+  Use $id $uses $amount @() $spec 0 "install"
+}
+$dealerSkipped = @{}
 function FirstOf($r, $cols) { foreach ($c in $cols) { $v = Num $r[$c]; if ($v -gt 0) { return $v } }; return 0.0 }
 
 $valances = @{}     # one per opening: "order|opening" -> @{ length; width; height }
@@ -373,20 +410,23 @@ $pineOpenings = @{} # one piece per opening with a valance or Add Pine: "order|o
 foreach ($r in $doorRows) {
   $id = [int]$r["OrderID"]
   if (-not $needOn.ContainsKey($id)) { continue }
-  $day = $needOn[$id]
-  if ($day -lt $keep -or $day -gt $last) { continue }
+  # Every line of an order that was picked: Supabase replaces the order
+  # whole, so a line left out would be lost (22 December).
+  if ($needOn[$id] -gt $last) { continue }
   $qty = [int](Num $r["DoorQuantity"]); if ($qty -lt 1) { $qty = 1 }
+  $lid = LineOf $r
 
-  if ($DoorProductTypes -contains [int](Num $r["DoorProductTypeID"])) { Use $id "doors" $qty @() }
+  if ($DoorProductTypes -contains [int](Num $r["DoorProductTypeID"])) { Use $id "doors" $qty @() "" 0 "finish" }
 
   if (Yes $r["DoorReRail"]) {
     $w = FirstOf $r @("DoorOrderWidth", "DoorWidthManual", "DoorResizedWidth", "DoorOpeningWidth")
-    if ($w -gt 0) { Use $id "rerail" ($w * $qty) (@(1..$qty) | ForEach-Object { $w }) }
+    if ($w -gt 0) { Use $id "rerail" ($w * $qty) (@(1..$qty) | ForEach-Object { $w }) "" $lid "door" }
   }
 
+  # each bump stop is its own trim sticker on Cutting, L and R
   $bl = Num $r["DoorBumpStopLength_L"]; $br = Num $r["DoorBumpStopLength_R"]
-  $bump = @(@($bl, $br) | Where-Object { $_ -gt 0 })
-  if ($bump.Count) { Use $id "pine" (($bump | Measure-Object -Sum).Sum) $bump }
+  if ($bl -gt 0) { Use $id "pine" $bl @($bl) "" $lid "L" }
+  if ($br -gt 0) { Use $id "pine" $br @($br) "" $lid "R" }
 
   $vl = Num $r["DoorValanceLength"]
   $opening = if (Blank $r["DoorOpeningNumber"]) { "line" + $valances.Count + "_" + $pineOpenings.Count + "_" + $byKey.Count } else { [string]$r["DoorOpeningNumber"] }
@@ -395,14 +435,14 @@ foreach ($r in $doorRows) {
     $pw = FirstOf $r @("DoorOpeningWidth", "DoorTrackLength")
     if ($pw -le 0) { $pw = $vl }
     if ($pw -gt 0 -and (-not $pineOpenings.ContainsKey($vk) -or $pineOpenings[$vk].width -lt $pw)) {
-      $pineOpenings[$vk] = @{ id = $id; width = $pw }
+      $pineOpenings[$vk] = @{ id = $id; width = $pw; line = $lid; vk = $vk }
     }
   }
   if ($vl -gt 0) {
     $h = FirstOf $r @("DoorOpeningHeight", "DoorOrderHeight")
     $wd = FirstOf $r @("DoorOpeningWidth")
     if (-not $valances.ContainsKey($vk) -or $valances[$vk].length -lt $vl) {
-      $valances[$vk] = @{ id = $id; length = $vl; width = $(if ($wd -gt 0) { $wd } else { $vl }); height = $h }
+      $valances[$vk] = @{ id = $id; length = $vl; width = $(if ($wd -gt 0) { $wd } else { $vl }); height = $h; line = $lid }
     }
   }
 }
@@ -410,9 +450,14 @@ foreach ($v in $valances.Values) {
   $size = if ($v.height -gt 0 -and $v.height -le $SmallValanceMaxHeight) { "valance_small" }
           elseif ($v.height -gt $SmallValanceMaxHeight) { "valance_large" }
           else { "valance_small" }
-  Use $v.id $size $v.length @($v.length)
+  Use $v.id $size $v.length @($v.length) "" $v.line "V"
 }
-foreach ($p in $pineOpenings.Values) { Use $p.id "pine" $p.width @($p.width) }
+# The pine piece goes with the opening's valance sticker; with no valance
+# (Add Pine only) it comes off when a door of its line is cut.
+foreach ($p in $pineOpenings.Values) {
+  if ($valances.ContainsKey($p.vk)) { Use $p.id "pine" $p.width @($p.width) "" $valances[$p.vk].line "V" }
+  else { Use $p.id "pine" $p.width @($p.width) "" $p.line "door" }
+}
 
 # ---- astragals and hardware (Andrew, 23 November) ---------------------------------
 $unmatched = @{}
@@ -444,23 +489,23 @@ if (-not $NoHardware) {
     $n++
     $id = [int]$r["OrderID"]
     if (-not $needOn.ContainsKey($id)) { continue }
-    $day = $needOn[$id]
-    if ($day -lt $keep -or $day -gt $last) { continue }
+    if ($needOn[$id] -gt $last) { continue }
     $qty = [int](Num $r["DoorQuantity"]); if ($qty -lt 1) { $qty = 1 }
     $type = [int](Num $r["DoorTypeID"]); $prod = [int](Num $r["DoorProductTypeID"])
     $fin = LineFinish $r
 
     if ($AstragalDoorTypes -contains $type) {
       $h = FirstOf $r @("DoorOrderHeight", "DoorOpeningHeight")
-      Use $id $(if ($h -gt $Astragal7MaxHeight) { "astragal_8" } else { "astragal_7" }) 1 @()
-      if ($fin) { Use $id "flush_bolt" 1 @() ("finish=" + $fin) } else { Miss "flush bolt, no finish" }
+      # an astragal is cut in the shop: off when a door of the line is cut
+      Use $id $(if ($h -gt $Astragal7MaxHeight) { "astragal_8" } else { "astragal_7" }) 1 @() "" (LineOf $r) "door"
+      if ($fin) { Hw $id "flush_bolt" 1 ("finish=" + $fin) } elseif (-not $names[$id].dealer) { Miss "flush bolt, no finish" }
     }
 
     $hq = [int](Num $r["DoorHingeQuantity"])
     if ($hq -gt 0) {
       $sz = HingeSizeOf (Named $hw["DoorHingeSize"] $r["DoorHingeSize"])
       $cr = CornerOf (Named $hw["DoorHingeRadius"] $r["DoorHingeRadius"])
-      if ($sz -and $cr -and $fin) { Use $id "hinge" ($hq * $qty) @() ("size=$sz; corner=$cr; finish=$fin") }
+      if ($sz -and $cr -and $fin) { Hw $id "hinge" ($hq * $qty) ("size=$sz; corner=$cr; finish=$fin") }
       else { Miss ("hinges, " + $(if (-not $sz) { "size" } elseif (-not $cr) { "corner" } else { "finish" }) + " not read") }
     }
 
@@ -479,27 +524,31 @@ if (-not $NoHardware) {
   foreach ($b in $bypass.Values) {
     if ($b.width -le 0) { Miss "bypass track, no width"; continue }
     $tracks = TracksFor $b.width
-    foreach ($t in $tracks) { Use $b.id "track" 1 @() ("length=" + $t) }
+    foreach ($t in $tracks) { Hw $b.id "track" 1 ("length=" + $t) }
     $extra = [Math]::Max(0, ($b.doors - 2) - ($tracks.Count - 1) * 2)
-    if ($extra -gt 0) { Use $b.id "roller_set" $extra @() }
-    Use $b.id "floor_guide" $FloorGuidesPerSystem @()
+    if ($extra -gt 0) { Hw $b.id "roller_set" $extra }
+    Hw $b.id "floor_guide" $FloorGuidesPerSystem
     $pulls = if ($b.doors -le 3) { 4 } else { 2 * $b.doors }
-    if (-not $b.finish) { Miss "finger pulls, no finish"; continue }
+    if (-not $b.finish) { if (-not $names[$b.id].dealer) { Miss "finger pulls, no finish" }; continue }
     if ($b.square) {
-      Use $b.id "finger_pull" ($pulls / 2) @() ("shape=square; finish=" + $b.finish)
-      Use $b.id "finger_pull" ($pulls / 2) @() ("shape=round; finish=" + $b.finish)
+      Hw $b.id "finger_pull" ($pulls / 2) ("shape=square; finish=" + $b.finish)
+      Hw $b.id "finger_pull" ($pulls / 2) ("shape=round; finish=" + $b.finish)
     } else {
-      Use $b.id "finger_pull" $pulls @() ("shape=round; finish=" + $b.finish)
+      Hw $b.id "finger_pull" $pulls ("shape=round; finish=" + $b.finish)
     }
   }
 }
 
 $lines = @($byKey.Values | ForEach-Object {
   [pscustomobject]@{ order_id = $_.order_id; order_no = $_.order_no; job = $_.job; uses = $_.uses; spec = $_.spec
-                     need_on = $_.need_on; amount = [Math]::Round($_.amount, 3); cuts = @($_.cuts) } })
+                     need_on = $_.need_on; line = $_.line; part = $_.part; install_on = $_.install_on
+                     amount = [Math]::Round($_.amount, 3); cuts = @($_.cuts) } })
 Say ("{0} line(s) to send from {1} order(s)" -f $lines.Count, (@($lines | ForEach-Object { $_.order_id } | Select-Object -Unique)).Count) "Green"
 $fromWhat = $why.Values | Group-Object | ForEach-Object { "{0} by {1} date" -f $_.Count, $_.Name }
 if ($fromWhat) { Say ("  days needed: " + ($fromWhat -join ", ")) }
+if ($dealerSkipped.Count) {
+  Say ("  Dealer orders, no hardware sent: " + (($dealerSkipped.Keys | Sort-Object | ForEach-Object { "$_ " + $dealerSkipped[$_] }) -join ", "))
+}
 if ($unmatched.Count) {
   Say "  Not counted, Access did not say enough:" "Yellow"
   foreach ($k in $unmatched.Keys) { Say ("    {0}: {1} line(s)" -f $k, $unmatched[$k]) "Yellow" }
@@ -521,6 +570,14 @@ if ($WhatIfPreference) {
       $bits = $_.Group | Group-Object uses | Sort-Object Name | ForEach-Object { "{0} {1:N0}" -f $_.Name, (($_.Group | Measure-Object amount -Sum).Sum) }
       Say ("  {0}  {1}" -f $_.Name, ($bits -join ", "))
     }
+  if ($ShowJson) {
+    Say ""
+    Say "LINES-JSON-START"
+    for ($j = 0; $j -lt $lines.Count; $j += 200) {
+      Write-Output (@($lines[$j..([Math]::Min($j + 199, $lines.Count - 1))]) | ConvertTo-Json -Depth 5 -Compress)
+    }
+    Say "LINES-JSON-END"
+  }
   Say ""
   Say "This is what would be sent. Nothing has been." "Cyan"
   exit 0

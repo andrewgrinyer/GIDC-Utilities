@@ -31,6 +31,8 @@
 --  WHAT IS HERE
 --    can_use_finishing()  who may: admin, user, manufacturing (an allowlist,
 --                         the same people as the Cutting screen).
+--    can_see_finishing()  who may read it: those plus the sanding role.
+--    can_finish_step()    sanding marks sand and final_sand only (20 Dec).
 --    finish_marks         every mark: step sand, prime, final_sand, paint, qc_pass,
 --                         qc_repaint, qc_hold, one row per door (panel).
 --                         An order move shares one batch id, so Undo takes
@@ -42,6 +44,13 @@
 --    finish_mark()        a scan or a tap on one door.
 --    finish_order()       Prime & Paint: move a whole order.
 --    finish_undo()        take back a mark (and the rest of its batch).
+--    finish_door_packing() which open pallets a door is on (Passed tab).
+--    finish_send_back()   the Passed tab (Tools 3.96, Andrew 22 Dec): a door
+--                         that passed QC goes back to QC (step qc_back, Access
+--                         Painted), to Repaint or to Quality Hold, with why.
+--                         The pass stays in the history; a new mark is added.
+--                         If the door is on an open pallet it comes off it,
+--                         and that pallet is no longer packed.
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
@@ -63,9 +72,41 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','manufacturing'));
+                        and p.role in ('admin','user','manufacturing','painting'));
+    $b$ $f$, act);
+
+  -- Andrew, 20 Dec 2026: a Sanding team role that has only the Initial Sand
+  -- and Final Sand tabs (and the sanding supplies). Two helpers, both lists
+  -- of who may, so the sanding login never reaches Prime, Paint or QC:
+  --   can_see_finishing()     reads the screen: the finishing people + sanding.
+  --   can_finish_step(step)   marks a step: the finishing people for every
+  --                           step, sanding for sand and final_sand only.
+  execute format($f$
+    create or replace function public.can_see_finishing()
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select exists (select 1 from public.profiles p
+                      where p.id = auth.uid() %s
+                        and p.role in ('admin','user','manufacturing','sanding','painting'));
+    $b$ $f$, act);
+  execute format($f$
+    create or replace function public.can_finish_step(p_step text)
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select public.can_use_finishing()
+          or (p_step in ('sand','final_sand')
+              and exists (select 1 from public.profiles p
+                           where p.id = auth.uid() %s and p.role = 'sanding'));
     $b$ $f$, act);
 end $$;
+comment on function public.can_see_finishing is
+  'Who may read the Finishing screen: admin, user, manufacturing, and sanding (Andrew 20 Dec: '
+  'the Initial Sand and Final Sand tabs only). An allowlist.';
+comment on function public.can_finish_step is
+  'Who may mark a finishing step: can_use_finishing() for every step; the sanding role for '
+  'sand and final_sand only (Andrew 20 Dec). An allowlist.';
+revoke all on function public.can_see_finishing() from public, anon;
+grant execute on function public.can_see_finishing() to authenticated;
+revoke all on function public.can_finish_step(text) from public, anon;
+grant execute on function public.can_finish_step(text) to authenticated;
 comment on function public.can_use_finishing is
   'Who may use the Finishing screen (sanding, prime and paint, QC): admin, user (office) '
   'and manufacturing. An allowlist, so dealers, installers and any role added later are shut out.';
@@ -92,7 +133,7 @@ create table if not exists public.finish_marks (
 );
 alter table public.finish_marks drop constraint if exists finish_marks_step_ok;
 alter table public.finish_marks add constraint finish_marks_step_ok
-  check (step in ('sand','prime','final_sand','paint','qc_pass','qc_repaint','qc_hold'));
+  check (step in ('sand','prime','final_sand','paint','qc_pass','qc_repaint','qc_hold','qc_back'));
 alter table public.finish_marks drop constraint if exists finish_marks_how_ok;
 alter table public.finish_marks add constraint finish_marks_how_ok check (how in ('scan','hand','order'));
 alter table public.finish_marks drop constraint if exists finish_marks_state_ok;
@@ -115,8 +156,8 @@ alter table public.finish_marks enable row level security;
 alter table public.finish_state enable row level security;
 drop policy if exists finish_marks_read on public.finish_marks;
 drop policy if exists finish_state_read on public.finish_state;
-create policy finish_marks_read on public.finish_marks for select to authenticated using (public.can_use_finishing());
-create policy finish_state_read on public.finish_state for select to authenticated using (public.can_use_finishing());
+create policy finish_marks_read on public.finish_marks for select to authenticated using (public.can_see_finishing());
+create policy finish_state_read on public.finish_state for select to authenticated using (public.can_see_finishing());
 revoke insert, update, delete on public.finish_marks, public.finish_state from anon, authenticated;
 grant select on public.finish_marks, public.finish_state to authenticated;
 
@@ -126,9 +167,9 @@ grant select on public.finish_marks, public.finish_state to authenticated;
 drop policy if exists cut_orders_read_finishing on public.cut_orders;
 drop policy if exists cut_scans_read_finishing  on public.cut_scans;
 drop policy if exists cut_state_read_finishing  on public.cut_state;
-create policy cut_orders_read_finishing on public.cut_orders for select to authenticated using (public.can_use_finishing());
-create policy cut_scans_read_finishing  on public.cut_scans  for select to authenticated using (public.can_use_finishing());
-create policy cut_state_read_finishing  on public.cut_state  for select to authenticated using (public.can_use_finishing());
+create policy cut_orders_read_finishing on public.cut_orders for select to authenticated using (public.can_see_finishing());
+create policy cut_scans_read_finishing  on public.cut_scans  for select to authenticated using (public.can_see_finishing());
+create policy cut_state_read_finishing  on public.cut_state  for select to authenticated using (public.can_see_finishing());
 
 -- ---------- 3. where a door is ------------------------------------------
 -- The page has the same rules (stageOf in tools-site/finishing/index.html).
@@ -160,9 +201,10 @@ begin
   select step into m from finish_marks where panel_id = p_panel and state <> 'undone' order by made_at desc, id desc limit 1;
   if m is null then return greatest(acc, case when cut then 1 else 0 end); end if;
   ms := case m when 'sand' then 2 when 'prime' then 3 when 'final_sand' then 4 when 'paint' then 5
-               when 'qc_pass' then 6 when 'qc_repaint' then 3 when 'qc_hold' then 7 end;
-  -- a QC fail sends the door back (or holds it) whatever Access says
-  if m in ('qc_repaint','qc_hold') then return ms; end if;
+               when 'qc_pass' then 6 when 'qc_repaint' then 3 when 'qc_hold' then 7 when 'qc_back' then 5 end;
+  -- a QC fail, or a door sent back from the Passed tab, goes back (or is
+  -- held) whatever Access says
+  if m in ('qc_repaint','qc_hold','qc_back') then return ms; end if;
   return greatest(acc, ms);
 end $$;
 revoke all on function public.finish_stage(integer) from public, anon;
@@ -180,7 +222,7 @@ declare
   f_order int; f_no text; f_line jsonb; f_panel jsonb; how text := 'scan';
   s int; label text; who text; word text;
 begin
-  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if not public.can_finish_step(p_step) then raise exception 'Not allowed'; end if;
   if p_step not in ('sand','final_sand','qc_pass','qc_repaint','qc_hold') then
     return jsonb_build_object('ok', false, 'message', 'Unknown step ' || coalesce(p_step, ''));
   end if;
@@ -295,9 +337,11 @@ create or replace function public.finish_undo(p_mark bigint)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m finish_marks; k int;
 begin
-  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if not public.can_see_finishing() then raise exception 'Not allowed'; end if;
   select * into m from finish_marks where id = p_mark;
   if not found then return jsonb_build_object('ok', false, 'message', 'No such mark'); end if;
+  -- the sanding role takes back sanding marks only
+  if not public.can_finish_step(m.step) then raise exception 'Not allowed'; end if;
   if m.state = 'undone' then return jsonb_build_object('ok', true, 'message', 'Already taken back'); end if;
   if exists (select 1 from finish_marks x
               where x.state <> 'undone' and x.made_at > m.made_at
@@ -314,5 +358,98 @@ begin
 end $$;
 revoke all on function public.finish_undo(bigint) from public, anon;
 grant execute on function public.finish_undo(bigint) to authenticated;
+
+-- ---------- 7. the Passed tab: send a passed door back (Tools 3.96) -------------
+-- Andrew 22 Dec 2026: "a we passed tab ... that's searchable incase staff
+-- passes a doors that's failed or damaged a door and needs to move it back".
+-- Only the people who may pass QC may send a door back.
+
+-- the open pallets a door is on, for the warning on the screen
+create or replace function public.finish_door_packing(p_panel integer)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare out jsonb;
+begin
+  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if to_regclass('public.pack_marks') is null then return '[]'::jsonb; end if;
+  select coalesce(jsonb_agg(x order by x->>'name'), '[]'::jsonb) into out from (
+    select jsonb_build_object('pallet', p.id, 'name', p.name,
+             'on', bool_or(m.pass = 'on'), 'checked', bool_or(m.pass = 'check'),
+             'packed', p.packed_at is not null) as x
+      from pack_marks m join pallets p on p.id = m.pallet_id
+     where m.panel_id = p_panel and m.state = 'ok' and p.closed_at is null
+     group by p.id, p.name, p.packed_at) q;
+  return out;
+end $$;
+revoke all on function public.finish_door_packing(integer) from public, anon;
+grant execute on function public.finish_door_packing(integer) to authenticated;
+
+-- p_to: qc_back (back to QC, painted), qc_repaint (back to Final Sand) or qc_hold.
+-- p_reason: Passed By Mistake or Damaged. p_note: what is wrong (optional).
+create or replace function public.finish_send_back(
+  p_panel integer, p_to text, p_reason text, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  o record; l jsonb; p jsonb; f_order int; f_no text; f_line jsonb; f_panel jsonb;
+  label text; who text; why text; pal record; names text[] := '{}'; k int := 0;
+begin
+  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if p_to not in ('qc_back','qc_repaint','qc_hold') then
+    return jsonb_build_object('ok', false, 'message', 'Pick where the door goes');
+  end if;
+  if coalesce(p_reason, '') not in ('Passed By Mistake','Damaged') then
+    return jsonb_build_object('ok', false, 'message', 'Pick why: Passed By Mistake or Damaged');
+  end if;
+  for o in select * from cut_orders loop
+    for l in select x from jsonb_array_elements(o.lines) x loop
+      for p in select y from jsonb_array_elements(coalesce(l->'panels', '[]'::jsonb)) y loop
+        if (p->>'id')::int = p_panel then f_order := o.access_order_id; f_no := o.order_no; f_line := l; f_panel := p; end if;
+      end loop;
+    end loop;
+  end loop;
+  if f_order is null then
+    return jsonb_build_object('ok', false, 'message', 'Sticker ' || p_panel || ' is not on any order the screen holds');
+  end if;
+  label := 'Door ' || coalesce(f_line->>'opening', '?') || coalesce(f_panel->>'position', '') || ' on job ' || coalesce(f_no, '?');
+  if finish_stage(p_panel) <> 6 then
+    return jsonb_build_object('ok', false, 'order_id', f_order, 'panel', p_panel,
+      'message', label || ' has not passed QC, so there is nothing to send back');
+  end if;
+  if to_regclass('public.pack_marks') is not null then
+    if exists (select 1 from pallet_orders po join pallets pl on pl.id = po.pallet_id
+                 join dealer_orders d on d.id = po.order_id
+                where d.access_order_id = f_order and d.status::text = 'shipped'
+                  and exists (select 1 from pack_marks m where m.pallet_id = pl.id and m.panel_id = p_panel and m.state = 'ok')) then
+      return jsonb_build_object('ok', false, 'order_id', f_order, 'panel', p_panel,
+        'message', label || ' has shipped. Ask the office to sort it out');
+    end if;
+  end if;
+
+  why := p_reason || coalesce(': ' || nullif(btrim(coalesce(p_note, '')), ''), '');
+  select name into who from profiles where id = auth.uid();
+  insert into finish_marks (step, how, access_order_id, door_order_id, panel_id, note, by_name)
+    values (p_to, 'hand', f_order, (f_line->>'id')::int, p_panel, left(why, 300), who);
+
+  -- off any open pallet: it is no longer good to ship
+  if to_regclass('public.pack_marks') is not null then
+  for pal in select distinct pl.id, pl.name from pack_marks m join pallets pl on pl.id = m.pallet_id
+              where m.panel_id = p_panel and m.state = 'ok' and pl.closed_at is null loop
+    update pack_marks set state = 'undone', undone_at = now()
+     where pallet_id = pal.id and panel_id = p_panel and state = 'ok';
+    get diagnostics k = row_count;
+    update pallets set packed_at = null, packed_by = null where id = pal.id and packed_at is not null;
+    names := names || coalesce(pal.name, 'pallet');
+  end loop;
+  end if;
+  if cardinality(names) > 0 then
+    update pack_state set revision = revision + 1, changed_at = now() where id = 1;
+  end if;
+  update finish_state set revision = revision + 1, changed_at = now() where id = 1;
+  return jsonb_build_object('ok', true, 'order_id', f_order, 'order_no', f_no, 'panel', p_panel, 'pallets', to_jsonb(names),
+    'message', label || case p_to when 'qc_back' then ' sent back to QC' when 'qc_repaint' then ' sent back to repaint'
+                                  else ' put on Quality Hold' end ||
+               case when cardinality(names) > 0 then ' and taken off pallet ' || array_to_string(names, ', ') else '' end);
+end $$;
+revoke all on function public.finish_send_back(integer, text, text, text) from public, anon;
+grant execute on function public.finish_send_back(integer, text, text, text) to authenticated;
 
 notify pgrst, 'reload schema';

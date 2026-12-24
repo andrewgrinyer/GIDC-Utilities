@@ -227,7 +227,7 @@ table.cov{border-collapse:collapse;font-size:14px;margin-top:10px;background:var
     </details>
   </div>
 </div>
-<div class="gidc-build">Paint 1.8 &middot; 30 Nov 2026</div>
+<div class="gidc-build">Paint 1.9 &middot; 22 Dec 2026</div>
 
 <script>
 (function(){
@@ -328,6 +328,14 @@ function load(){
   ]).then(function(r){
     COLOURS = r[0] || []; LINES = r[1] || []; COUNTS = r[2] || []; ORDERS = r[3] || [];
     BYNAME = {}; COLOURS.forEach(function(c){ BYNAME[c.name] = c; });
+    /* the Finishing marks behind each order (22 December); without them
+       every coat comes off on its planned day, as before */
+    return GIDCAuth.api('/rest/v1/rpc/paint_taken', {method: 'POST', headers: GIDCAuth.headers(true),
+                                                     body: JSON.stringify({p_from: addDays(TODAY, -400)})})
+      .then(function(r){ return r.ok ? r.json() : []; })
+      .catch(function(){ return []; });
+  }).then(function(list){
+    MARKS = {}; (list || []).forEach(function(f){ MARKS[f.o] = f; });
     build(); draw();
   }).catch(function(err){
     message('bad', err.message); reportValue(err.message);
@@ -340,6 +348,18 @@ function load(){
    Primer on the prime date, paint on the paint date. A primer only line
    has no paint event. A line with no colour typed still needs paint, so
    it is shown, flagged, and counted under "No colour yet". */
+/* Andrew, 22 December 2026: stock shows exactly what is on hand. Primer
+   comes off the day the order's first door is marked Primed on Finishing,
+   paint the day its first door is marked Painted. An order never marked
+   still comes off on its planned day, the day after it, as before; one
+   the shop has started marking waits up to a week for the mark first. */
+var MARKS = {}, WAIT_DAYS = 7;
+function takenOn(e){
+  var f = MARKS[e.line.access_order_id];
+  var mark = f ? (e.kind === 'primer' ? f.prime_on : f.paint_on) : null;
+  if(mark && mark <= TODAY) return {day: mark, how: 'marked'};
+  return e.day <= addDays(TODAY, f ? -WAIT_DAYS : -1) ? {day: e.day, how: 'plan'} : null;
+}
 function build(){
   EVENTS = [];
   var pr = primerRow(), cu = customRow();
@@ -361,7 +381,7 @@ function sum(list, f){ return list.reduce(function(a, x){ return a + (Number(f(x
              + stocked paint received after that day
              - what the schedule used on every day after the count, up to
                and including yesterday.
-   Today's work is still to come, so it counts as need, not as used. */
+   Since 22 December a coat comes off on its Finishing mark (takenOn). */
 /* The colour on the shelf an order adds to, set by the database. An order
    from before that was recorded adds to a stocked colour of its name. */
 function shelfOf(o){ return o.stock_colour || (o.custom ? null : o.colour); }
@@ -402,19 +422,28 @@ function stockOf(c){
   }
   var mine = EVENTS.filter(function(e){ return e.item === c.name; });
   var received = sum(ins.filter(function(r){ return !since || r.received_on > since; }), function(r){ return r.gallons; });
-  var used = sum(mine.filter(function(e){ return (!since || e.day > since) && e.day < TODAY; }), function(e){ return e.gal; });
+  var off = [], toCome = [];
+  mine.forEach(function(e){
+    var t = takenOn(e);
+    if(!t){ if(e.day >= addDays(TODAY, -60)) toCome.push(e); return; }
+    if(since && t.day > since && t.day <= TODAY) off.push({e: e, t: t});
+  });
+  var used = sum(off, function(x){ return x.e.gal; });
+  var usedMarked = sum(off.filter(function(x){ return x.t.how === 'marked'; }), function(x){ return x.e.gal; });
   var onOrder = sum(ORDERS.filter(function(o){ return shelfOf(o) === c.name && o.status === 'requested'; }), function(o){ return toComeOf(o).gal; });
   var now = last ? Number(last.gallons) + received - used : firstIn ? received - used : null;
 
   var two = addDays(TODAY, 13);
-  var next = mine.filter(function(e){ return e.day >= TODAY && e.day <= two; });
+  /* still to come: needed in the next two weeks, or due already and not
+     marked done yet */
+  var next = toCome.filter(function(e){ return e.day <= two; });
   var need2 = sum(next, function(e){ return e.gal; }), doors2 = sum(next, function(e){ return e.doors; });
 
   /* the first day the stock in hand runs out, walking forward */
   var runsOut = null;
   if(now != null){
     var left = now, days = {};
-    mine.filter(function(e){ return e.day >= TODAY; }).forEach(function(e){ days[e.day] = (days[e.day] || 0) + e.gal; });
+    toCome.forEach(function(e){ var d = e.day < TODAY ? TODAY : e.day; days[d] = (days[d] || 0) + e.gal; });
     Object.keys(days).sort().some(function(d){ left -= days[d]; if(left < -0.05){ runsOut = d; return true; } return false; });
   }
 
@@ -422,10 +451,15 @@ function stockOf(c){
   var after = now == null ? null : now + onOrder - need2;
   var state = now == null ? 'unknown' : after < 0 ? 'short' : after < warn ? 'low' : 'ok';
   var suggest5 = state === 'short' || state === 'low' ? Math.max(1, Math.ceil((warn - after) / 5)) : 0;
-  return {last: last, now: now, received: received, used: used, onOrder: onOrder,
+  return {last: last, now: now, received: received, used: used, usedMarked: usedMarked, onOrder: onOrder,
           need2: need2, doors2: doors2, runsOut: runsOut, after: after, state: state, suggest5: suggest5};
 }
 
+function usedHow(s){
+  if(!s.usedMarked) return ' (by the schedule)';
+  if(s.usedMarked >= s.used - 0.001) return ' (marked on Finishing)';
+  return ' (' + g1(s.usedMarked) + ' marked on Finishing, ' + g1(s.used - s.usedMarked) + ' by the schedule)';
+}
 function card(c){
   var s = stockOf(c), other = c.kind === 'other';
   var chip = s.state === 'unknown' ? '<span class="chip grey">Not counted yet</span>'
@@ -434,9 +468,9 @@ function card(c){
            : '<span class="chip ok">OK</span>';
   var how = s.last
     ? 'Counted ' + g1(s.last.gallons) + ' gal on ' + esc(nice(s.last.counted_on)) +
-      (s.used ? ', less ' + g1(s.used) + ' used since' : '') +
+      (s.used ? ', less ' + g1(s.used) + ' used since' + usedHow(s) : '') +
       (s.received ? ', plus ' + g1(s.received) + ' received' : '')
-    : s.received ? 'Received ' + g1(s.received) + ' gal' + (s.used ? ', less ' + g1(s.used) + ' used since' : '') + '. Count it to be sure.'
+    : s.received ? 'Received ' + g1(s.received) + ' gal' + (s.used ? ', less ' + g1(s.used) + ' used since' + usedHow(s) : '') + '. Count it to be sure.'
     : 'Count it to start tracking.';
   var now = s.now;
   return '<div class="sc ' + s.state + '" data-card="' + esc(c.name) + '">' +

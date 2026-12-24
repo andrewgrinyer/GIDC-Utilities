@@ -85,7 +85,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','manufacturing'));
+                        and p.role in ('admin','manufacturing','painting'));
     $b$ $f$, act);
 end $$;
 comment on function public.can_use_supplies is
@@ -94,6 +94,37 @@ comment on function public.can_use_supplies is
   'later are shut out.';
 revoke all on function public.can_use_supplies() from public, anon;
 grant execute on function public.can_use_supplies() to authenticated;
+
+-- Andrew, 20 Dec 2026: the Sanding team role orders sanding supplies and
+-- nothing else. One list (a category) at a time: the supplies people for
+-- every list, sanding for the sanding list only. Its rules on the tables
+-- are in sql/sanding-role.sql; the same helper is there.
+do $$
+declare act text := '';
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'profiles'
+                and column_name = 'active')
+  then act := 'and coalesce(p.active, true)';
+  end if;
+  if exists (select 1 from pg_proc f join pg_namespace n on n.oid = f.pronamespace
+              where n.nspname = 'public' and f.proname = 'email_ok')
+  then act := act || ' and public.email_ok()';
+  end if;
+  execute format($f$
+    create or replace function public.can_use_supply_list(p_category text)
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select public.can_use_supplies()
+          or (p_category = 'sanding'
+              and exists (select 1 from public.profiles p
+                           where p.id = auth.uid() %s and p.role = 'sanding'));
+    $b$ $f$, act);
+end $$;
+comment on function public.can_use_supply_list(text) is
+  'Who may use one supplies list: can_use_supplies() for every list; the sanding role for '
+  'the sanding list only (Andrew 20 Dec 2026). An allowlist.';
+revoke all on function public.can_use_supply_list(text) from public, anon;
+grant execute on function public.can_use_supply_list(text) to authenticated;
 
 -- ---------- 2. categories and suppliers ---------------------------------
 create table if not exists public.supply_categories (
@@ -189,7 +220,7 @@ alter table public.supply_items add constraint supply_items_ok
          and (uses is null or uses in ('rerail', 'pine', 'valance_small', 'valance_large', 'doors',
                                        'astragal_7', 'astragal_8', 'hinge', 'track', 'roller_set',
                                        'floor_guide', 'finger_pull', 'flush_bolt',
-                                       'pallet', 'door_foam'))
+                                       'pallet', 'door_foam', 'jamb'))
          and (uses is null or coalesce(per_unit, 0) > 0)
          and (per_unit is null or per_unit < 100000)
          and waste_pct >= 0 and waste_pct <= 100
@@ -722,7 +753,8 @@ returns public.supply_orders language plpgsql volatile security definer set sear
 declare cat public.supply_categories; sup public.supply_suppliers; o public.supply_orders;
         who text; l jsonb; it public.supply_items; q numeric; n int := 0;
 begin
-  if not public.can_use_supplies() then
+  -- the sanding role orders from the sanding list only (sql/sanding-role.sql)
+  if not public.can_use_supply_list(p_category) then
     raise exception 'Only the shop and administrators can order supplies.' using errcode = '42501';
   end if;
   select * into cat from supply_categories where code = p_category;

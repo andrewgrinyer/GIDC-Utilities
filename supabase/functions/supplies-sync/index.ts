@@ -29,6 +29,9 @@
 //   finger_pull, flush_bolt. For the first four, cuts are inches and
 //   amount is their total; the rest are counts. spec says which size or
 //   colour (Andrew, 23 November), as "size=3.5; corner=1/4 radius; finish=Black".
+//   line, part, install_on (22 December 2026, may be left out): the Access
+//   DoorOrderID, what takes it off stock (L, R, V, door, finish, install)
+//   and the install day, for the exact stock on hand.
 //
 // WHAT IT DOES
 //   Checks every line, then hands the lot to supply_schedule_load() in one
@@ -86,7 +89,13 @@ type Incoming = {
   need_on?: string | null;
   amount?: number | string;
   cuts?: unknown;
+  line?: number | string | null;
+  part?: string | null;
+  install_on?: string | null;
 };
+/* What takes a line off stock (22 December 2026, sql/supply-exact-stock.sql):
+   a trim sticker (L, R, V), a door of the line, Finishing, the install day. */
+const PARTS = new Set(["", "L", "R", "V", "door", "finish", "install"]);
 
 const USES = new Set(["rerail", "pine", "valance_small", "valance_large", "doors",
   "astragal_7", "astragal_8", "hinge", "track", "roller_set", "floor_guide", "finger_pull", "flush_bolt"]);
@@ -140,7 +149,14 @@ Deno.serve(async (req) => {
       if (raw.length > 2000 || cuts.some((c) => !Number.isFinite(c) || c <= 0 || c >= 10000)) {
         dropped.push(`order ${id}: a cut`); continue;
       }
+      const line = l.line == null || l.line === "" ? 0 : Number(l.line);
+      if (!Number.isInteger(line) || line < 0) { dropped.push(`order ${id}: line ${l.line}`); continue; }
+      const part = String(l.part ?? "").trim();
+      if (!PARTS.has(part)) { dropped.push(`order ${id}: part ${l.part}`); continue; }
+      const install = day(l.install_on);
+      if (install && !DAY.test(install)) { dropped.push(`order ${id}: install day ${l.install_on}`); continue; }
       rows.push({
+        line, part, install_on: install,
         order_id: id,
         order_no: l.order_no == null ? null : String(l.order_no).slice(0, 40),
         job: l.job == null ? null : String(l.job).trim().slice(0, 120),

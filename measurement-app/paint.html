@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Choose Your Door Paint Colour, Grinyer Interior Doors &amp; Closets</title>
+<link rel="icon" href="icon-192.png">
+<!--
+  The homeowner's paint sign off (Andrew, 20 Dec 2026; Final Measure 1.31,
+  the paint-signoff function, sql/paint-signoff.sql). Opened from the email
+  link measurement.gidc.ca/paint#t=<secret>. No login: the secret in the
+  link is the key, and it never leaves the # so it reaches no server log.
+  The homeowner picks a colour for each group of doors (the four standard
+  Sherwin Williams colours or Benjamin Moore Chantilly Lace, Semi Gloss),
+  types their name and signs. The server records the time and IP address
+  and puts the colour on the order itself.
+-->
+<style>
+  :root{--ink:#17171A;--red:#C80000;--muted:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  .wrap{max-width:640px;margin:0 auto;padding:18px 14px calc(30px + env(safe-area-inset-bottom))}
+  .sheet{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+  .head{padding:20px 24px 14px;border-bottom:4px solid var(--red)}
+  .head img{display:block;width:230px;max-width:70%;height:auto}
+  .body{padding:22px 24px 26px}
+  h1{font-size:23px;line-height:1.25;margin:0 0 12px}
+  h2{font-size:17px;margin:22px 0 8px}
+  p{margin:0 0 12px}
+  .sub{color:var(--muted);font-size:14px}
+  .group{border:1px solid var(--rule);border-radius:10px;padding:14px;margin:0 0 12px}
+  .group b{font-size:16px}
+  .row{display:flex;gap:12px;align-items:center}
+  select,input[type=text]{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #C9C9CF;border-radius:8px;background:#fff;color:var(--ink);min-height:50px}
+  select:focus,input:focus{outline:2px solid var(--red);outline-offset:1px}
+  .sw{flex:none;width:50px;height:50px;border-radius:8px;border:1px solid #C9C9CF;background:repeating-linear-gradient(45deg,#fff 0 6px,#F0F0F2 6px 12px)}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin:4px 0 12px}
+  th{text-align:left;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;border-bottom:2px solid var(--rule);padding:6px 8px}
+  td{border-bottom:1px solid var(--rule);padding:7px 8px}
+  td i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #C9C9CF;vertical-align:-2px;margin-right:6px}
+  .warn{background:#FFF4F4;border-left:4px solid var(--red);padding:12px 14px;margin:14px 0;font-weight:600}
+  .confirm{font-size:16px;margin:18px 0 10px}
+  .pad{position:relative;margin-top:10px}
+  canvas{display:block;width:100%;height:190px;border:2px dashed #C9C9CF;border-radius:10px;background:#fff;touch-action:none}
+  .hint{position:absolute;left:14px;bottom:10px;color:#9A9AA2;pointer-events:none}
+  .btn{display:inline-block;font:inherit;font-weight:700;font-size:17px;border:0;border-radius:9px;padding:14px 22px;cursor:pointer;min-height:52px}
+  .btn.go{background:var(--red);color:#fff;width:100%;margin-top:16px}
+  .btn.go[disabled]{opacity:.55}
+  .btn.light{background:#fff;color:var(--ink);border:1px solid #C9C9CF;font-size:15px;min-height:42px;padding:8px 16px}
+  .err{color:var(--red);font-weight:600;margin-top:10px;min-height:1px}
+  .ok{font-size:54px;color:#1E7B34;line-height:1;margin:6px 0 10px}
+  .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:14px}
+  .foot a{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="sheet">
+    <div class="head"><img src="grinyer-logo.png" alt="Grinyer Interior Doors &amp; Closets"></div>
+    <div class="body" id="main"><p>Opening your paint sign off...</p></div>
+  </div>
+  <div class="foot">Grinyer Interior Doors &amp; Closets, 1177 Franklin Blvd, Cambridge, ON &nbsp;·&nbsp; 877 566 4052 &nbsp;·&nbsp; <a href="https://gidc.ca">gidc.ca</a></div>
+</div>
+<script>
+'use strict';
+const FN = 'https://baakegbtuygtldksmant.supabase.co/functions/v1/paint-signoff';
+const KEY = 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj';    // public by design
+// a guide on screen only: the real colour is the painted sample
+const SWATCH = {'Extra White':'#EEEFEA', 'Pure White':'#EDECE6', 'Alabaster':'#EDEAE0', 'Pearly White':'#E8E3D9', 'Chantilly Lace':'#F5F6F1'};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tc = s => String(s || '').replace(/\b([a-z])/g, m => m.toUpperCase());
+const token = (/[#&]t=([A-Za-z0-9_-]{40,60})/.exec(location.hash || '') || [])[1] || '';
+let V = null, sig = '', busy = false;
+
+async function api(body){
+  const r = await fetch(FN, {method:'POST', headers:{apikey:KEY, Authorization:'Bearer ' + KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok){ const e = new Error(j.error || 'The page could not reach Grinyer. Check your connection and try again.'); e.gone = j.gone; throw e; }
+  return j;
+}
+const paintText = p => p.name + ', ' + p.code + ' (' + p.maker + ')';
+const doorsText = g => 'Door' + (g.doors.length > 1 ? 's ' : ' ') + g.doors.join(', ') +
+  (g.locations && g.locations.length ? ' (' + [...new Set(g.locations)].join(', ') + ')' : '');
+
+function show(h){ $('main').innerHTML = h; window.scrollTo(0, 0); }
+function done(v){
+  const lines = (v.picks || []).map(p => '<tr><td>Door' + (p.doors.length > 1 ? 's ' : ' ') + esc(p.doors.join(', ')) + '</td><td><b>' + esc(p.to) + '</b>, Semi Gloss</td></tr>').join('');
+  show('<div class="ok">&#10003;</div><h1>Thank You, Your Paint Colour Is Confirmed</h1>' +
+    '<p>Signed by ' + esc(v.name || '') + (v.signedAt ? ' on ' + esc(new Date(v.signedAt).toLocaleString('en-CA', {dateStyle:'long', timeStyle:'short'})) : '') + '.</p>' +
+    (lines ? '<table><tr><th>Doors</th><th>Paint Colour</th></tr>' + lines + '</table>' : '') +
+    '<p class="sub">A copy is on its way to your email. If anything is not right, call us at 877 566 4052.</p>');
+}
+function form(){
+  const v = V, change = v.kind === 'change';
+  let h = '<h1>' + (change ? 'Confirm Your Door Paint Colour Change' : 'Choose the Paint Colour for Your New Doors') + '</h1>' +
+    '<p>Hello ' + esc(tc(v.customer || '')) + ',</p>' +
+    (v.address ? '<p class="sub">' + esc(v.address) + '</p>' : '') +
+    '<p>' + (change ? 'You asked to change the paint colour of your doors. Choose the new colour below and sign to confirm it.'
+                    : 'Please choose the paint colour for your new doors and sign to confirm it. It only takes a minute.') + '</p>' +
+    '<p>Choose from our four standard <b>Sherwin Williams</b> colours, or <b>Chantilly Lace</b> from <b>Benjamin Moore</b>. ' +
+    'Every colour is applied in our factory in a durable <b>Semi Gloss</b> finish.</p>' +
+    '<table><tr><th>Colour</th><th>Paint Code</th><th>Brand</th></tr>' + v.paints.map(p =>
+      '<tr><td><i style="background:' + (SWATCH[p.name] || '#fff') + '"></i><b>' + esc(p.name) + '</b></td><td>' + esc(p.code) + '</td><td>' + esc(p.maker) + '</td></tr>').join('') + '</table>' +
+    '<p class="sub">Colours on a screen are a guide only. Ask your salesperson to see a painted sample.</p>' +
+    '<h2>Your Doors</h2>';
+  v.colours.forEach((g, i) => {
+    h += '<div class="group"><b>' + esc(doorsText(g)) + '</b>' +
+      (g.colour && !/^no colour/i.test(g.colour) && !/^std white$/i.test(g.colour) ? '<div class="sub">On your order now: ' + esc(g.colour) + '</div>' : '') +
+      '<div class="row" style="margin-top:10px"><span class="sw" id="sw' + i + '"></span><select id="pick' + i + '" data-i="' + i + '" aria-label="Paint colour for ' + esc(doorsText(g)) + '">' +
+      '<option value="">Choose a Colour</option>' + v.paints.map(p => '<option value="' + esc(p.name) + '">' + esc(paintText(p)) + '</option>').join('') +
+      (g.keep ? '<option value="' + esc(g.colour) + '">Keep ' + esc(g.colour) + ' (On My Order)</option>' : '') +
+      '</select></div></div>';
+  });
+  if((v.hardware || []).length) h += '<h2>Hardware Changes</h2><div class="group">' + v.hardware.map(x =>
+    '<div><b>Door ' + esc(x.opening) + (x.location ? ', ' + esc(x.location) : '') + '</b>: ' + esc(x.now || '') +
+    (x.was ? ' <span class="sub">(was ' + esc(x.was) + ')</span>' : '') + '</div>').join('') + '</div>';
+  h += '<div class="warn">Please choose as soon as you can. A delay in choosing your paint colour adds to your lead time and can delay your installation.</div>' +
+    '<p class="sub">Custom colours are available for an extra charge. Please contact ' + esc(v.rep) + ' for more information.</p>' +
+    '<h2>Sign to Confirm</h2>' +
+    '<p class="confirm">I Confirm the Paint Colour' + (v.colours.length > 1 ? 's' : '') + ' Above' + ((v.hardware || []).length ? ' and the Hardware Changes' : '') +
+    '. My Doors Will Be Painted in ' + (v.colours.length > 1 ? 'These Colours' : 'This Colour') + ' in a Semi Gloss Finish, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
+    '<label for="nm" class="sub">Your Full Name</label><input type="text" id="nm" autocomplete="name" value="' + esc(tc(v.customer || '')) + '">' +
+    '<div class="pad"><canvas id="sig" aria-label="Sign here"></canvas><span class="hint" id="hint">Sign here with your finger or mouse</span></div>' +
+    '<div style="text-align:right;margin-top:8px"><button class="btn light" id="clr" type="button">Clear</button></div>' +
+    '<button class="btn go" id="go" type="button">Sign and Confirm</button><div class="err" id="err"></div>' +
+    '<p class="sub" style="margin-top:14px">This link works until ' + esc(new Date(v.expiresAt).toLocaleDateString('en-CA', {dateStyle:'long'})) + '. Questions? Call 877 566 4052.</p>';
+  show(h);
+  v.colours.forEach((g, i) => $('pick' + i).addEventListener('change', e => { $('sw' + i).style.background = SWATCH[e.target.value] || ''; }));
+  pad();
+  $('clr').onclick = () => { sig = ''; pad(); };
+  $('go').onclick = submit;
+}
+function pad(){
+  const cv = $('sig'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  const x = cv.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#17171A';
+  $('hint').style.display = sig ? 'none' : '';
+  let down = false;
+  const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { down = true; $('hint').style.display = 'none'; cv.setPointerCapture(e.pointerId); const [a, b] = at(e); x.beginPath(); x.moveTo(a, b); x.lineTo(a + 0.1, b + 0.1); x.stroke(); };
+  cv.onpointermove = e => { if(!down) return; const [a, b] = at(e); x.lineTo(a, b); x.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => { if(!down) return; down = false; sig = cv.toDataURL('image/png'); };
+}
+async function submit(){
+  if(busy) return;
+  const err = $('err'); err.textContent = '';
+  const picks = V.colours.map((g, i) => $('pick' + i).value);
+  if(picks.some(p => !p)){ err.textContent = 'Choose a colour for ' + (V.colours.length > 1 ? 'every group of doors' : 'your doors') + '.'; return; }
+  const name = $('nm').value.trim();
+  if(!name){ err.textContent = 'Type your full name.'; return; }
+  if(!sig){ err.textContent = 'Sign in the box.'; return; }
+  busy = true; $('go').disabled = true; $('go').textContent = 'Saving...';
+  try{ const v = await api({action:'sign', token, name, sig, picks}); done(v); }
+  catch(e){ err.textContent = e.message + ' Nothing was signed yet; please try again.'; $('go').disabled = false; $('go').textContent = 'Sign and Confirm'; }
+  busy = false;
+}
+(async () => {
+  if(!token) return show('<h1>This Link Is Not Complete</h1><p>Please open the link from your Grinyer email again, or call us at 877 566 4052.</p>');
+  try{
+    V = await api({action:'open', token});
+    try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
+    if(V.status === 'signed') return done(V);
+    form();
+  }catch(e){ show('<h1>' + (e.gone ? 'This Link No Longer Works' : 'We Could Not Open Your Paint Sign Off') + '</h1><p>' + esc(e.message) + '</p>'); }
+})();
+</script>
+</body>
+</html>

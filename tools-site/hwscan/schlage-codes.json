@@ -1,0 +1,5 @@
+{
+  "about": "Official Schlage bar codes for the Hardware Scan Test. Empty until the Schlage list arrives (thread Get Schlage hardware bar code list). One row per code: upc is the bar code digits as printed (12 digit UPC, 13 digit EAN or 14 digit GTIN all work), item is the Schlage item number, pack is Box Pack or Visual Pack.",
+  "updated": "",
+  "codes": []
+}

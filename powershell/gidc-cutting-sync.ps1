@@ -24,6 +24,9 @@
 #      Every change is logged (C:\GIDC\cutting\access-writes.csv) with the
 #      old value, so it can be put back.
 #
+#  20 Dec 2026: it also writes the door paint colour signed for at the
+#  paint sign off (Final Measure, on site or by email), see Write-Paint.
+#
 #  WHAT IT WRITES, AND ONLY THIS
 #    DoorOrders.DoorProductionStatusID of one door line becomes Cut, when
 #    every door (panel) on that line has been scanned, and only if the line
@@ -58,7 +61,13 @@ param(
   [int] $WeeksAhead = 4,
   [int] $ReadSeconds = 30,
   [int] $ScanSeconds = 5,
-  [int] $KeepBackups = 5,
+  [int] $StatusSeconds = 15,
+  [int] $KeepBackups = 24,          # one copy per hour that has a write
+  [string] $TestDatabase = "",       # write (and read) this COPY of Access instead
+  [string] $ScanFile = "",
+  [string] $StatusFile = "",         # test: write the Finishing/Packing targets in this file, report nothing
+  [string] $PaintFile = "",          # test: write the paint colours in this file, report nothing
+  [int] $TestPauseSeconds = 0,       # test only: wait inside the transaction (to kill the program there)           # test: write the scans in this file, report nothing to Supabase
   [int] $FolderMinutes = 10,
   [switch] $Once,
   [switch] $NoWrite,
@@ -67,6 +76,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
+if ($TestDatabase) { $WriteDatabase = $TestDatabase; $Database = $TestDatabase }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 $dry = -not $PSCmdlet.ShouldProcess("Supabase and Access", "send and write")
 
@@ -167,6 +177,22 @@ function Find-Drawings($folder) {
 
 # ---- one read of Access --------------------------------------------------------
 $script:folderCache = @{}
+# The rest of a door line the build sheet shows (Andrew 21 Dec: only what
+# applies to the order). Any column the line does not have is left out.
+function Sheet($l, $look) {
+  function Has($k) { return $l.ContainsKey($k) -and -not (Blank $l[$k]) }
+  function Id($k, $list) { if (Has $k) { try { return $look[$list][[int]$l[$k]] } catch { } }; return "" }
+  $o = [ordered]@{}
+  foreach ($k in @("DoorFloorGuideNumber", "DoorFingerPullNumber", "DoorRollerSetNumber", "DoorHingeQuantity", "DoorHingeSize", "DoorHingeRadius", "DoorTrackLength", "DoorTrackNumber")) {
+    if (Has $k) { $o[$k] = Str $l[$k] } }
+  foreach ($k in @("DoorAddPine", "DoorBarnTrack")) { if (Has $k) { $o[$k] = Bool $l[$k] } }
+  $o.product = Id "DoorProductTypeID" "prod"
+  $o.frame = Id "DoorFrameColourID" "col"; $o.insert_type = Id "DoorInsertTypeID" "col"; $o.insert = Id "DoorInsertColourID" "col"
+  $o.handle = Id "DoorHandleID" "hdl"; $o.handle_finish = Id "DoorHandleFinishID" "hfin"; $o.handle_style = Id "DoorHandleStyleID" "hsty"
+  $o.trim_style = Id "DoorTrimStyleID" "trim"
+  return $o
+}
+
 function Read-Snapshot {
   $w = Window
   $cn = Open-Db $Database
@@ -188,17 +214,36 @@ function Read-Snapshot {
       $nm = Str $r["DoorStyleMktgName"]; if (-not $nm) { $nm = Str $r["DoorStyleMfgName"] }; if (-not $nm) { $nm = Str $r["DoorMfgDoorName"] }
       $styles[[int]$r["DoorStyleID"]] = $nm }
     $handles = @{}; foreach ($r in (Rows $cn "select DoorHandleTypeID, DoorHandleType from def_DoorHandleTypes")) { $handles[[int]$r["DoorHandleTypeID"]] = Str $r["DoorHandleType"] }
+    # Build sheet names (Andrew 21 Dec). A list that will not read is left
+    # empty: the build sheet then just leaves that field off.
+    $look = @{}
+    foreach ($q in @(@("hfin", "select DoorHandleFinishID as I, DoorHandleFinish as N from def_DoorHandleFinishes"),
+                     @("hsty", "select DoorHandleStyleID as I, DoorHandleStyle as N from def_DoorHandleStyles"),
+                     @("hdl",  "select DoorHandleID as I, DoorHandle as N from def_DoorHandles"),
+                     @("trim", "select DoorTrimStyleID as I, DoorTrimStyle as N from def_DoorTrimStyles"),
+                     @("col",  "select DoorColourID as I, DoorColourName as N from def_DoorColours"),
+                     @("prod", "select DoorProductTypeID as I, DoorProductType as N from def_DoorProductTypes"))) {
+      $m = @{}; try { foreach ($r in (Rows $cn $q[1])) { if (-not (Blank $r["I"])) { $m[[int]$r["I"]] = Str $r["N"] } } } catch { Log "build sheet list $($q[0]) did not read: $($_.Exception.Message)" }
+      $look[$q[0]] = $m
+    }
     $dstat = @{};  foreach ($r in (Rows $cn "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) { $dstat[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"] }
     $ostat = @{};  foreach ($r in (Rows $cn "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $ostat[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"] }
 
-    $orders = @{}; $lines = @{}; $panels = @{}
+    $orders = @{}; $lines = @{}; $panels = @{}; $contact = @{}
     InChunks ($cut.Keys | Sort-Object) {
       param($chunk)
       foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.SalesDate, o.OrderStatusID, e.LastName, e.FirstName
                                 from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
         $orders[[int]$r["OrderID"]] = $r
       }
-      foreach ($r in (Rows $cn "select * from DoorOrders where DoorProductTypeID = 1 and OrderID in ($chunk)")) {
+      # phone and address for the build sheet header; never stops the read
+      try {
+        foreach ($r in (Rows $cn "select o.OrderID, e.PhoneNumbers, e.Address1, e.City, e.Province from Orders as o inner join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
+          $contact[[int]$r["OrderID"]] = $r
+        }
+      } catch { Log "build sheet contact did not read: $($_.Exception.Message)" }
+      # Andrew 20 Dec: GDL doors (product type 3) are not cut here, but their bump stops are
+      foreach ($r in (Rows $cn "select * from DoorOrders where (DoorProductTypeID = 1 or (DoorProductTypeID = 3 and (DoorBumpStops or DoorBumpStopLength_L > 0 or DoorBumpStopLength_R > 0))) and OrderID in ($chunk)")) {
         $oid = [int]$r["OrderID"]; if (-not $lines.ContainsKey($oid)) { $lines[$oid] = New-Object System.Collections.Generic.List[object] }
         $lines[$oid].Add($r)
       }
@@ -212,6 +257,7 @@ function Read-Snapshot {
 
   $out = New-Object System.Collections.ArrayList
   $files = @{}
+  $soonFrom = (Get-Date).Date.AddDays(-7).ToString("yyyy-MM-dd"); $soonTo = (Get-Date).Date.AddDays(14).ToString("yyyy-MM-dd")
   foreach ($oid in ($cut.Keys | Sort-Object)) {
     $o = $orders[$oid]; if (-not $o) { continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
@@ -219,10 +265,21 @@ function Read-Snapshot {
     # Looking through the job folders is the slow part of a read (about a
     # minute and a half for 78 orders on the first dry run, 18 Dec), so each
     # order's folder and drawings are looked up again only every
-    # $FolderMinutes minutes. A new drawing shows up within that time.
+    # $FolderMinutes minutes.
     $ck = "$oid|$last|$first|$($o['SalesDate'])"
     $c = $script:folderCache[$ck]
-    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) {
+      $folder = $c.folder; $pdfs = $c.pdfs
+      # Andrew 21 Dec: the screen must have the newest PDFs. Finding the job
+      # folder is the slow part; once it is known, the PDFs in it are listed
+      # again on every read for orders cut from a week ago to two weeks ahead,
+      # so a replaced drawing goes up on the next read, not in ten minutes.
+      if ($folder -and $cut[$oid] -ge $soonFrom -and $cut[$oid] -le $soonTo) {
+        $tf = Get-Date
+        $pdfs = Find-Drawings $folder; $c.pdfs = $pdfs
+        $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+      }
+    }
     else {
       $tf = Get-Date
       try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
@@ -241,6 +298,8 @@ function Read-Snapshot {
       $tid = if (Blank $l["DoorTypeID"]) { 0 } else { [int]$l["DoorTypeID"] }
       $hid = if (Blank $l["DoorHandleTypeID"]) { 0 } else { [int]$l["DoorHandleTypeID"] }
       $sid = if (Blank $l["DoorProductionStatusID"]) { 0 } else { [int]$l["DoorProductionStatusID"] }
+      $gdl = (-not (Blank $l["DoorProductTypeID"])) -and [int]$l["DoorProductTypeID"] -eq 3
+      if ($gdl) { $ps = @() }   # no doors to cut on a GDL line
       [void]$ls.Add([ordered]@{
         id = $lid; opening = Str $l["DoorOpeningNumber"]; location = Str $l["DoorLocation"]
         type_id = $tid; type = $types[$tid]; qty = Num $l["DoorQuantity"]
@@ -254,18 +313,23 @@ function Read-Snapshot {
         overlap = Num $l["DoorOrderOverlap"]
         restile = Bool $l["DoorReStile"]; rerail = Bool $l["DoorReRail"]
         astragal = Bool $l["DoorAstragal"]; flush_bolt = Bool $l["DoorFlushBolt"]; mag_catch = Bool $l["DoorMagCatch"]
-        bump_stops = Bool $l["DoorBumpStops"]; bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
-        valance = Num $l["DoorValanceLength"]
+        gdl = $gdl
+        bump_stops = (Bool $l["DoorBumpStops"]) -or ($gdl -and ((Num $l["DoorBumpStopLength_L"]) -gt 0 -or (Num $l["DoorBumpStopLength_R"]) -gt 0)); bump_l = Num $l["DoorBumpStopLength_L"]; bump_r = Num $l["DoorBumpStopLength_R"]
+        valance = $(if ($gdl) { $null } else { Num $l["DoorValanceLength"] })
+        floor_strip = $(if ($l.ContainsKey("DoorAddFloorStrip")) { Bool $l["DoorAddFloorStrip"] } else { $false })   # Andrew 20 Dec: drawn under bypass doors
         handle_type_id = $hid; handle_type = $handles[$hid]; bore = Bool $l["DoorBoreHandleHole"]
         router = Bool $l["DoorCutOnRouter"]; router_stop = Bool $l["DoorRouterStop"]
         jamb = Bool $l["DoorJamb"]; jamb_thick = Str $l["DoorJambThickness"]
         note = Str $l["DoorNote"]; status_id = $sid; status = $dstat[$sid]
+        sheet = (Sheet $l $look)
         panels = @($ps)
       })
     }
     [void]$out.Add([ordered]@{
       order_id = $oid; order_no = Str $o["OrderNo"]
       client = if ($last -and $first) { "$last, $first" } elseif ($last) { $last } else { $first }
+      info = [ordered]@{ sold = $(Day $o["SalesDate"]); street = $(if ($contact[$oid]) { Str $contact[$oid]["Address1"] } else { "" }); phone = $(if ($contact[$oid]) { Str $contact[$oid]["PhoneNumbers"] } else { "" })
+      address = $(if ($contact[$oid]) { (@((Str $contact[$oid]["Address1"]), (Str $contact[$oid]["City"]), (Str $contact[$oid]["Province"])) | Where-Object { $_ }) -join ", " } else { "" }) }
       cut_date = $cut[$oid]; order_status = $(if (Blank $o["OrderStatusID"]) { "" } else { $ostat[[int]$o["OrderStatusID"]] })
       folder_found = [bool]$folder
       drawings = @($pdfs | ForEach-Object { $_.Name })
@@ -305,11 +369,12 @@ function Send-Drawings($files) {
 function Backup-Today {
   $dir = Join-Path $WorkDir "backups"
   if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd") + ".accdb"
+  $name = "Grinyer_be-" + (Get-Date).ToString("yyyy-MM-dd-HH") + ".accdb"
   $to = Join-Path $dir $name
   if (Test-Path -LiteralPath $to) { return }
+  $t0 = Get-Date
   Copy-Item -LiteralPath $WriteDatabase -Destination $to
-  Log "backup copy: $to"
+  Log ("backup copy: {0} ({1} MB in {2:0.0} s)" -f $to, [int]((Get-Item -LiteralPath $to).Length / 1MB), ((Get-Date) - $t0).TotalSeconds)
   Get-ChildItem -LiteralPath $dir -Filter "Grinyer_be-*.accdb" | Sort-Object Name -Descending | Select-Object -Skip $KeepBackups |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 }
@@ -318,8 +383,13 @@ function Write-Scans($scans) {
   $in = Join-Path $WorkDir "incoming"
   if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
   $file = Join-Path $in ("scans-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
-  [IO.File]::WriteAllText($file, ($scans | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
-  $scans = @(Get-Content -LiteralPath $file -Raw | ConvertFrom-Json | ForEach-Object { $_ })   # work from the file, not the download
+  $text = ConvertTo-Json -InputObject @($scans) -Depth 6
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The scans file did not read back whole: $file" }
+  $scans = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })   # work from the file, not the download
 
   # trim scans and doors on a line not yet complete need no write at all
   $results = New-Object System.Collections.ArrayList
@@ -357,6 +427,8 @@ function Write-Scans($scans) {
             $back = $s.line_old_status
             if ($null -ne $back -and "$back" -ne "" -and $now -eq $cutId) {
               [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$back) where DoorOrderID = $lid and DoorProductionStatusID = $cutId")
+              $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+              if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$back) { throw "Read back failed on door line ${lid}: not put back" }
               $logRows += ('{0},{1},{2},{3},{4},undo' -f (Get-Date).ToString("s"), $s.id, $lid, $now, [int]$back)
               [void]$results.Add(@{ id = $s.id; state = "undone"; note = "Access put back to what it was" })
             } else {
@@ -366,24 +438,244 @@ function Write-Scans($scans) {
           }
           if ($now -eq 0 -or $beforeIds -contains $now) {
             [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $cutId where DoorOrderID = $lid")
+            $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+            if (-not $chk.Count -or [int]$chk[0]["S"] -ne $cutId) { throw "Read back failed on door line ${lid}: not Cut after the write" }
             $logRows += ('{0},{1},{2},{3},{4},cut' -f (Get-Date).ToString("s"), $s.id, $lid, $now, $cutId)
             [void]$results.Add(@{ id = $s.id; state = "written"; note = "Access: door line set to Cut"; old_status = $(if ($now) { $now } else { $null }) })
           } else {
             [void]$results.Add(@{ id = $s.id; state = "nothing"; note = "Access already shows this line past Cut" })
           }
         }
+        if ($TestPauseSeconds -gt 0 -and $TestDatabase) { Say "TEST: waiting $TestPauseSeconds s inside the transaction" "Yellow"; Start-Sleep -Seconds $TestPauseSeconds }
         $cn.CommitTrans() | Out-Null
       } catch {
         try { $cn.RollbackTrans() | Out-Null } catch { }
         throw
       }
     } finally { $cn.Close() }
+    # 3. check again with Access opened fresh, read only, before reporting Written
+    $want = @{}
+    foreach ($r in $results) { if ($r.state -eq "written" -or ($r.state -eq "undone" -and $r.note -like "Access put back*")) { $sc = $needDb | Where-Object { $_.id -eq $r.id } | Select-Object -First 1; if ($sc) { $want[[int]$sc.line] = $r } } }
+    if ($want.Count) {
+      $ro = Open-Db $WriteDatabase
+      try {
+        foreach ($lid in @($want.Keys)) {
+          $r = $want[$lid]; $sc = $needDb | Where-Object { $_.id -eq $r.id } | Select-Object -First 1
+          $got = Rows $ro "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+          $should = if ($r.state -eq "written") { $cutId } else { [int]$sc.line_old_status }
+          if (-not $got.Count -or [int]$got[0]["S"] -ne $should) { $r.state = "error"; $r.note = "Written, but Access did not show it when checked again. Look at door line $lid" }
+        }
+      } finally { $ro.Close() }
+    }
     if ($logRows.Count) {
       if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
       Add-Content -LiteralPath $csv -Value $logRows
     }
   }
-  [void](Api @{ action = "report"; results = @($results) })
+  if ($ScanFile) { foreach ($r in $results) { Say ("  scan {0}: {1}, {2}" -f $r.id, $r.state, $r.note) "Green" } }
+  else { [void](Api @{ action = "report"; results = @($results) }) }
+  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
+  return $results.Count
+}
+
+# ---- Finishing and Packing door statuses (Andrew 19 Dec, sql/door-status.sql) -------------
+#  The database says what each touched line SHOULD be. Here: download to a file,
+#  check it, then compare with Access and write locally in one transaction.
+#  Forward only; back only when Access still shows what this program wrote
+#  (Undo), so a line the office moved by hand is never pulled back.
+function Write-Statuses($lines) {
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
+  $file = Join-Path $in ("status-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((ConvertTo-Json -InputObject @($lines) -Depth 6))
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The status file did not read back whole: $file" }
+  $lines = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })
+
+  $results = New-Object System.Collections.ArrayList
+  if ($NoWrite) {
+    foreach ($l in $lines) { if (@($l.marks).Count) { [void]$results.Add(@{ line = [int]$l.line; order_id = [int]$l.order_id; state = "nothing"; note = "Not written: the server program runs with -NoWrite"; marks = @($l.marks) }) } }
+  } else {
+    if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
+    $cn = Open-Db $WriteDatabase -Write
+    $ids = @{}; $rank = @{}; $name = @{}
+    foreach ($r in (Rows $cn "select DoorProductionStatusID as I, DoorProductionStatusName as N, ProductTypeID as P, SortOrder as S from def_DoorProductionStatus")) {
+      if ([int]$r["P"] -ne 1) { continue }
+      $ids[(Str $r["N"])] = [int]$r["I"]; $rank[[int]$r["I"]] = [int]$r["S"]; $name[[int]$r["I"]] = Str $r["N"] }
+    $sideways = @($ids["Quality Hold"], $ids["Repaint (Doors Rejected)"])
+    $todo = New-Object System.Collections.ArrayList
+    try {
+      foreach ($l in $lines) {
+        $lid = [int]$l.line
+        $cur = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+        if (-not $cur.Count) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "error"; note = "Door line $lid is not in Access"; marks = @($l.marks) }); continue }
+        $now = if (Blank $cur[0]["S"]) { 0 } else { [int]$cur[0]["S"] }
+        $mine = ($null -ne $l.last_written -and "$($l.last_written)" -ne "" -and [int]$l.last_written -eq $now)
+        if (-not $l.target) {
+          # every Finishing mark on the line was taken back: put Access back if it still shows what this wrote
+          if ($mine -and $null -ne $l.old_status -and "$($l.old_status)" -ne "") { [void]$todo.Add(@{ l = $l; from = $now; to = [int]$l.old_status; state = "reverted" }) }
+          else { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "reverted"; note = "Nothing to put back"; marks = @($l.marks) }) }
+          continue
+        }
+        $want = $ids["$($l.target)"]
+        if (-not $want) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "error"; note = "Access has no status called $($l.target)"; marks = @($l.marks) }); continue }
+        if ($now -eq $want) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "nothing"; note = "Access already shows $($l.target)"; marks = @($l.marks) }); continue }
+        $rNow = if ($rank.ContainsKey($now)) { $rank[$now] } else { 0 }
+        $ok = ($rank[$want] -gt $rNow) -or ($sideways -contains $want -and $now -ne $ids["Hardware Installed"] -and $now -ne $ids["Ready for Install"]) -or $mine
+        if (-not $ok) { [void]$results.Add(@{ line = $lid; order_id = [int]$l.order_id; state = "nothing"; note = ("Access shows {0}; left as it is" -f $name[$now]); marks = @($l.marks) }); continue }
+        [void]$todo.Add(@{ l = $l; from = $now; to = $want; state = "written" })
+      }
+      if ($todo.Count) {
+        Backup-Today
+        $cn.BeginTrans() | Out-Null
+        try {
+          foreach ($t in $todo) {
+            $lid = [int]$t.l.line
+            [void]$cn.Execute("update DoorOrders set DoorProductionStatusID = $([int]$t.to) where DoorOrderID = $lid and DoorProductionStatusID = $([int]$t.from)")
+            $chk = Rows $cn "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+            if (-not $chk.Count -or [int]$chk[0]["S"] -ne [int]$t.to) { throw "Read back failed on door line ${lid}: not $($name[[int]$t.to]) after the write" }
+          }
+          if ($TestPauseSeconds -gt 0 -and $TestDatabase) { Say "TEST: waiting $TestPauseSeconds s inside the transaction" "Yellow"; Start-Sleep -Seconds $TestPauseSeconds }
+          $cn.CommitTrans() | Out-Null
+        } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; throw }
+      }
+    } finally { $cn.Close() }
+    if ($todo.Count) {
+      $ro = Open-Db $WriteDatabase
+      $logRows = @()
+      try {
+        foreach ($t in $todo) {
+          $lid = [int]$t.l.line
+          $got = Rows $ro "select DoorProductionStatusID as S from DoorOrders where DoorOrderID = $lid"
+          $good = $got.Count -and [int]$got[0]["S"] -eq [int]$t.to
+          $old = if ($null -ne $t.l.old_status -and "$($t.l.old_status)" -ne "") { [int]$t.l.old_status } else { [int]$t.from }
+          [void]$results.Add(@{ line = $lid; order_id = [int]$t.l.order_id; marks = @($t.l.marks); source = "$($t.l.source)"; status_id = [int]$t.to; old_status = $old;
+            state = $(if ($good) { $t.state } else { "error" });
+            note = $(if ($good) { "Access: {0} to {1}" -f $name[[int]$t.from], $name[[int]$t.to] } else { "Written, but Access did not show it when checked again. Look at door line $lid" }) })
+          $logRows += ('{0},status,{1},{2},{3},{4}' -f (Get-Date).ToString("s"), $lid, $t.from, $t.to, $t.l.source)
+        }
+      } finally { $ro.Close() }
+      $csv = Join-Path $WorkDir "access-writes.csv"
+      if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
+      Add-Content -LiteralPath $csv -Value $logRows
+    }
+  }
+  # only lines that changed something or carry marks are reported
+  $send = @($results | Where-Object { $_.state -ne "nothing" -or @($_.marks).Count })
+  if ($StatusFile) { foreach ($r in $results) { Say ("  line {0}: {1}, {2}" -f $r.line, $r.state, $r.note) "Green" } }
+  elseif ($send.Count) { [void](Api @{ action = "status_report"; results = $send }) }
+  Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
+  return $send.Count
+}
+
+# ---- 20 Dec: door paint colours from the paint sign off --------------------
+# Andrew, 20 Dec 2026: the paint colour signed for, at the house or by email
+# (sql/paint-signoff.sql), goes into Access by itself. Written the way the
+# door statuses are: downloaded to a file here first, then Access opened by
+# its LOCAL path and written in one transaction, with the hourly backup
+# copy and the change log. Only DoorOrders.DoorPaintColourID,
+# DoorPaintColourName (and DoorPaintColourCode where Access has it) of the
+# order's interior door lines, matched by door number, are written. A door
+# number Access cannot hold (12A) or a job not in Access yet is reported and
+# left: the colour then travels with the order when it is entered.
+$PaintCodes = @{ "extrawhite" = "SW 7006"; "purewhite" = "SW 7005"; "alabaster" = "SW 7008"; "pearlywhite" = "SW 7009"; "chantillylace" = "OC-65" }
+$PaintAlias = @{ "pearlywhite" = "pearly"; "chantillylace" = "chantilly" }
+function LooseP($v) { return ((Str $v).ToLowerInvariant() -replace '[^a-z0-9]', '') }
+function Write-Paint($writes) {
+  $in = Join-Path $WorkDir "incoming"
+  if (-not (Test-Path -LiteralPath $in)) { New-Item -ItemType Directory -Path $in -Force | Out-Null }
+  $file = Join-Path $in ("paint-" + (Get-Date).ToString("yyyyMMdd-HHmmss-fff") + ".json")
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes((ConvertTo-Json -InputObject @($writes) -Depth 8))
+  [IO.File]::WriteAllBytes($file, $bytes)
+  $sha = [BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($bytes))
+  $back = [IO.File]::ReadAllBytes($file)
+  if ([BitConverter]::ToString((New-Object Security.Cryptography.SHA256Managed).ComputeHash($back)) -ne $sha) { throw "The paint file did not read back whole: $file" }
+  $writes = @([Text.Encoding]::UTF8.GetString($back) | ConvertFrom-Json | ForEach-Object { $_ })
+  if ($NoWrite) { Say "Paint colours waiting ($($writes.Count) orders), not written: -NoWrite" "Yellow"; return 0 }
+  if ($WriteDatabase -like "\\*") { throw "WriteDatabase must be a path on this server's own disk, not $WriteDatabase" }
+
+  $results = New-Object System.Collections.ArrayList
+  $logRows = @()
+  $cn = Open-Db $WriteDatabase -Write
+  try {
+    # the colour list: by name, interior doors (product type 1) where the list says
+    $colours = Rows $cn "select * from def_DoorColours"
+    $byName = @{}; $custom = 0
+    foreach ($c in $colours) {
+      $pt = if ($c.ContainsKey("DoorProductTypeID") -and -not (Blank $c["DoorProductTypeID"])) { [int]$c["DoorProductTypeID"] } else { 1 }
+      if ($pt -ne 1) { continue }
+      $k = LooseP $c["DoorColourName"]; if ($k -and -not $byName.ContainsKey($k)) { $byName[$k] = $c }
+      if ($k -eq "customcolour" -or $k -eq "customcolor") { $custom = [int]$c["DoorColourID"] }
+    }
+    $hasCode = $null
+    foreach ($w in $writes) {
+      $res = @{ id = [long]$w.id; state = "done"; note = ""; lines = @() }
+      $no = Str $w.order_no
+      if ($no -notmatch '^\d+$') { $res.state = "error"; $res.note = "Access job number '$no' is not a number"; [void]$results.Add($res); continue }
+      $ord = Rows $cn "select OrderID from Orders where OrderNo = $no"
+      if (-not $ord.Count) { $res.note = "Job $no is not in Access yet: the colour goes in with the order"; [void]$results.Add($res); continue }
+      $oid = [int]$ord[0]["OrderID"]
+      $have = Rows $cn "select * from DoorOrders where OrderID = $oid"
+      if ($null -eq $hasCode) { $hasCode = ($have.Count -and $have[0].ContainsKey("DoorPaintColourCode")) }
+      $todo = @()
+      $lines = @()
+      foreach ($l in @($w.lines)) {
+        $op = Str $l.opening
+        $want = Str $l.colour
+        if ($op -notmatch '^\d+$') { $lines += @{ opening = $op; state = "skipped"; note = "Access door numbers are whole numbers" }; continue }
+        $hits = @($have | Where-Object { -not (Blank $_["DoorOpeningNumber"]) -and [int]$_["DoorOpeningNumber"] -eq [int]$op -and
+                                          ((Blank $_["DoorProductTypeID"]) -or [int]$_["DoorProductTypeID"] -eq 1) })
+        if (-not $hits.Count) { $lines += @{ opening = $op; state = "skipped"; note = "no interior door $op on job $no" }; continue }
+        $k = LooseP $want
+        if ($k -eq "stdwhite") { $id = 0; $name = $null; $code = $null }   # Andrew 19 Dec: STD White = not chosen, blank
+        else {
+          $hit = $byName[$k]; if (-not $hit -and $PaintAlias.ContainsKey($k)) { $hit = $byName[$PaintAlias[$k]] }
+          if ($hit) { $id = [int]$hit["DoorColourID"]; $name = Str $hit["DoorColourName"]; $code = $null }
+          else { $id = $custom; $name = $want; $code = $(if ($PaintCodes.ContainsKey($k)) { $PaintCodes[$k] } else { $null }) }
+        }
+        foreach ($h in $hits) {
+          $same = ([int](Num $h["DoorPaintColourID"]) -eq $id) -and ((Str $h["DoorPaintColourName"]) -eq (Str $name))
+          if ($same) { $lines += @{ opening = $op; line = [int]$h["DoorOrderID"]; state = "nothing"; note = "already $want" }; continue }
+          $todo += @{ line = [int]$h["DoorOrderID"]; opening = $op; id = $id; name = $name; code = $code; was = (Str $h["DoorPaintColourName"]); want = $want }
+        }
+      }
+      if ($todo.Count) {
+        Backup-Today
+        $cn.BeginTrans() | Out-Null
+        try {
+          foreach ($t in $todo) {
+            $nm = if ($null -eq $t.name) { "Null" } else { "'" + ($t.name -replace "'", "''") + "'" }
+            $cd = if ($null -eq $t.code) { "Null" } else { "'" + ($t.code -replace "'", "''") + "'" }
+            $set = "DoorPaintColourID = $([int]$t.id), DoorPaintColourName = $nm" + $(if ($hasCode) { ", DoorPaintColourCode = $cd" } else { "" })
+            [void]$cn.Execute("update DoorOrders set $set where DoorOrderID = $($t.line) and OrderID = $oid")
+            $chk = Rows $cn "select DoorPaintColourID as I, DoorPaintColourName as N from DoorOrders where DoorOrderID = $($t.line)"
+            if (-not $chk.Count -or [int](Num $chk[0]["I"]) -ne [int]$t.id -or (Str $chk[0]["N"]) -ne (Str $t.name)) { throw "Read back failed on door line $($t.line)" }
+          }
+          $cn.CommitTrans() | Out-Null
+        } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; $res.state = "error"; $res.note = "Nothing written on job ${no}: $($_.Exception.Message)"; $todo = @() }
+        foreach ($t in $todo) {
+          $lines += @{ opening = $t.opening; line = $t.line; state = "written"; note = "$($t.was) to $($t.want)" }
+          $logRows += ('{0},paint,{1},"{2}","{3}",job {4}' -f (Get-Date).ToString("s"), $t.line, ($t.was -replace '"', "'"), ($t.want -replace '"', "'"), $no)
+        }
+      }
+      $res.lines = $lines
+      if (-not $res.note) {
+        $wr = @($lines | Where-Object { $_.state -eq "written" })
+        $res.note = $(if ($wr.Count) { "Access job ${no}: " + (($wr | ForEach-Object { "door $($_.opening) $($_.note)" }) -join "; ") } else { "Access job $no already shows these colours" })
+        $sk = @($lines | Where-Object { $_.state -eq "skipped" }); if ($sk.Count) { $res.note += "; not written: " + (($sk | ForEach-Object { "door $($_.opening) ($($_.note))" }) -join "; ") }
+      }
+      [void]$results.Add($res)
+    }
+  } finally { $cn.Close() }
+  if ($logRows.Count) {
+    $csv = Join-Path $WorkDir "access-writes.csv"
+    if (-not (Test-Path -LiteralPath $csv)) { Set-Content -LiteralPath $csv -Value "time,scan,DoorOrderID,old_status,new_status,what" }
+    Add-Content -LiteralPath $csv -Value $logRows
+  }
+  if ($PaintFile) { foreach ($r in $results) { Say ("  write {0}: {1}, {2}" -f $r.id, $r.state, $r.note) "Green" } }
+  else { [void](Api @{ action = "paint_report"; results = @($results) }) }
   Move-Item -LiteralPath $file -Destination ($file -replace '\.json$', '.done.json') -Force
   return $results.Count
 }
@@ -392,7 +684,7 @@ function Write-Scans($scans) {
 function Run {
   if (-not $Key -and -not $dry) { throw "No GIDC_KPI_KEY on this machine." }
   if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
-  $lastHash = ""; $lastRead = [datetime]::MinValue; $lastBeat = Get-Date
+  $lastHash = ""; $lastRead = [datetime]::MinValue; $lastBeat = Get-Date; $lastStatus = [datetime]::MinValue
   Say "Cutting sync started. Reads Access every $ReadSeconds s, scans every $ScanSeconds s. $(if ($NoWrite) { 'NOT writing Access (-NoWrite).' })" "Cyan"
   Log "started (NoWrite=$NoWrite, dry=$dry)"
   while ($true) {
@@ -425,6 +717,16 @@ function Run {
         $p = Api @{ action = "pending" }
         $scans = @($p.scans | Where-Object { $_ })
         if ($scans.Count) { $n = Write-Scans $scans; Log "scans dealt with: $n" }
+        if (((Get-Date) - $lastStatus).TotalSeconds -ge $StatusSeconds) {
+          $lastStatus = Get-Date
+          $sp = Api @{ action = "status_pending" }
+          $todoLines = @($sp.lines | Where-Object { $_ })
+          if ($todoLines.Count) { $n = Write-Statuses $todoLines; if ($n) { Log "door statuses dealt with: $n" } }
+          # 20 Dec: paint colours from the paint sign off
+          $pp = Api @{ action = "paint_pending" }
+          $pw = @($pp.writes | Where-Object { $_ })
+          if ($pw.Count) { $n = Write-Paint $pw; if ($n) { Log "paint colours dealt with: $n" } }
+        }
         if (((Get-Date) - $lastBeat).TotalMinutes -ge 3) { [void](Api @{ action = "heartbeat" }); $lastBeat = Get-Date }
       }
     } catch {
@@ -437,4 +739,20 @@ function Run {
   }
 }
 
-if (-not $NoRun) { Run }
+if ($PaintFile) {
+  if (-not $TestDatabase) { throw "-PaintFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Paint @(Get-Content -LiteralPath $PaintFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n orders dealt with on the copy" "Cyan"
+} elseif ($StatusFile) {
+  if (-not $TestDatabase) { throw "-StatusFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Statuses @(Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n lines dealt with on the copy" "Cyan"
+} elseif ($ScanFile) {
+  # test on a copy: .\gidc-cutting-sync.ps1 -TestDatabase <copy.accdb> -ScanFile scans.json
+  if (-not $TestDatabase) { throw "-ScanFile only with -TestDatabase (a copy of Access)" }
+  if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+  $n = Write-Scans @(Get-Content -LiteralPath $ScanFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+  Say "$n scans dealt with on the copy" "Cyan"
+} elseif (-not $NoRun) { Run }

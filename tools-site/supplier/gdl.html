@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Grinyer · Concept SGA GDL Orders</title>
+
+<!-- gidc-guard
+     who: admin and manufacturing (can_use_supplier_orders() in
+     sql/supplier-orders.sql); only admins approve or turn down a date
+     (can_approve_supplier_dates(), enforced in the database).
+     Concept SGA (GDL) orders, 22 Dec 2026 (thread "Build GDL supplier tool"):
+     the Elmira door page (index.html) for GDL lines only (kind gdl, vendor
+     Concept SGA). Andrew 22 Dec:
+     - GDL doors need to arrive 5 (working) days before the install date; no
+       install date: by the order's Paint Date if the order has doors; neither:
+       staff must enter a Need By date (sup_need_by).
+     - No Concept SGA login yet: staff enter SGA's dates, confirmations and
+       shipping (Ready To Ship, Shipped, Partial Shipped) here.
+     - Approving a new SGA date writes only the GDL Delivery Date into Access
+       (Grinyer Door Line product, detail 14), through the server, with a
+       backup. Cut, Prime, Paint and Packaging are never moved from here. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'manufacturing']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<script src="/cutting/pdfjs-3.11.174.min.js"></script>
+<script src="/receiving/match.js"></script>
+<script src="sup-core.js"></script>
+<script src="sup-gdl.js"></script>
+<script src="sup-filter.js"></script>
+<script src="sup-done.js"></script>
+
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB;--n:#5B2A86;--n-soft:#F2EAFB}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:none;margin:0 auto;padding:20px 16px 70px}
+.back{display:inline-block;margin:0 0 6px;color:var(--red);font-weight:600;text-decoration:none}
+h1{font-size:26px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 10px;max-width:110ch}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+/* Andrew 22 Dec: a missed date is the red and white hash, until received or its dates move.
+   No confirmation yet stays plain light red; a new date waiting for an admin has the black edge and badge. */
+tr.flag td{background:#fff}
+tr.miss td,tr.flag.miss td{background:repeating-linear-gradient(135deg,#fff 0 10px,#F9D3D8 10px 20px)}
+tr.miss td.po,tr.miss td b{text-shadow:0 0 3px #fff,0 0 3px #fff}
+tr.flag td:first-child{box-shadow:inset 6px 0 #000}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
+.nd{display:inline-block;background:#B00020;color:#fff;border-radius:5px;padding:2px 8px;font-weight:800;font-size:11.5px;letter-spacing:.03em}
+.src{font-size:11px;color:var(--muted)}.src.a{color:var(--b);font-weight:700}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+button{font:inherit}
+.btn{display:inline-block;border-radius:8px;padding:6px 13px;font-weight:700;font-size:13px;border:1px solid var(--ink);cursor:pointer;background:#fff;color:var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn.rd{color:var(--r);border-color:var(--r)}.btn.go{background:var(--g);border-color:var(--g);color:#fff}
+.btn[disabled]{opacity:.45;cursor:default}
+.okay{border:2px solid #B00020;border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+.okay .hd{background:#B00020;color:#fff;padding:9px 14px;font-weight:800;font-size:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.okay .hd .cnt{background:#fff;color:#B00020;border-radius:999px;padding:0 9px}
+.okay .hd .who{margin-left:auto;font-weight:500;font-size:13px;opacity:.92}
+.top{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:900px){.top{grid-template-columns:1fr}}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center;cursor:pointer}
+.drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
+.sum{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:700px){.sum{grid-template-columns:repeat(3,1fr)}}
+.k.on{outline:2px solid var(--ink)}
+.k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
+.k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}
+.k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap;align-items:center}
+.tab{border:1px solid var(--rule);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tabs input[type=search]{margin-left:auto;font:inherit;padding:6px 12px;border:1px solid var(--rule);border-radius:9px;min-width:240px}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:0}
+@media(max-width:1000px){.side{grid-template-columns:1fr}}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}.side>div[style*=grid-column]+div{border-left:0}
+.side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
+input[type=date],input[type=text],select,textarea{font:inherit;padding:5px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
+input.req{border:1.5px solid var(--r)}
+.ov{position:fixed;inset:0;background:rgba(20,20,26,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.ov .card{width:100%;max-width:1400px;margin:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.ov .x{margin-left:auto;font-size:13px}
+.pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
+.msg{padding:10px 14px;color:var(--muted)}
+.err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
+.note{font-size:12.5px;color:var(--muted)}
+.gidc-build{position:fixed;right:10px;bottom:8px;z-index:60;font-size:11px;line-height:1;color:#8E8E99;opacity:.7;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+/* Andrew 22 Dec (later): no small scrolling box, like Supplier Door Orders. The whole page
+   scrolls and the column headings stick under the frozen tabs. */
+#list .card{overflow:visible}#list .tw{overflow:visible}
+#list .tw th{position:sticky;top:var(--tabsH, 56px);z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
+.what{white-space:normal;min-width:260px;max-width:360px;font-size:13px;line-height:1.35}.what div+div{margin-top:3px}
+.what .op{display:inline-block;min-width:18px;font-weight:700}
+.dl td{vertical-align:top}.dl .x{white-space:normal;max-width:240px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Supplier Orders &middot; Concept SGA (GDL)</h1>
+  <div id="state" class="sub">Reading&hellip;</div>
+  <div id="okay"></div>
+  <div class="top">
+    <label class="drop" id="drop"><b>Drop Order Confirmation Here</b>
+      <span class="mu">Concept SGA PDF, or tap to pick one. Read on this device, no AI. Finds our P.O. and the SGA order number, then opens it side by side with what we ordered.</span>
+      <input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
+    <div class="sum" id="sum"></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</div>
+<div id="ov"></div>
+<div class="gidc-build">Tools 3.109 &middot; 22 Dec 2026</div>
+
+<script>
+(function(){
+'use strict';
+var S = window.GidcSup, P = window.GidcRecv;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js';
+var $ = function(id){ return document.getElementById(id); };
+
+/* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+function tabsH(){
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
+var G = window.GidcGdl, NEEDS = {}, VENDOR = 'Concept SGA', KIND = 'gdl';
+var SHIPS = {}, D = null, ROWS = [], TAB = 'doors', SHOW_REC = false, F = GidcFilter.state(), CODES = [], SET = null, ADMIN = false;
+var BUCKET = 'supplier-confirmations', TZ = 'America/Toronto';
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmt(s){ if(!s) return ''; if(!S.isISO(String(s).slice(0,10))) return esc(s); s = String(s).slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts), t = S.iso(new Date());
+  var dd = new Intl.DateTimeFormat('en-CA', {timeZone: TZ}).format(d);
+  return (dd === S.today() ? 'Today' : fmt(dd)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: TZ}); }
+function today(){ return S.today(); }
+function dval(d){ return d ? (d.value || d.value_text || '') : ''; }
+function rpc(name, body){
+  return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {})}).then(function(r){
+    return r.text().then(function(t){
+      var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || ('Error ' + r.status));
+      return j;
+    });
+  });
+}
+function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
+function thick(t){ var n = +t; if(isNaN(n)) return String(t || '').replace(/\s*"\s*$/, ''); return n === 1.375 ? '1 3/8' : n === 1.75 ? '1 3/4' : n ? String(n) : ''; }
+
+/* ---------- building the rows ---------- */
+function build(){
+  SET = S.settingsFor((D.settings || []).filter(function(v){ return v.kind === KIND; }), VENDOR);
+  var accBy = {};
+  D.access.forEach(function(a){ var k = String(a.po || '').toUpperCase(); (accBy[k] = accBy[k] || []).push(a); });
+  Object.keys(accBy).forEach(function(k){ accBy[k].sort(function(x, y){ return (x.received - y.received) || (+y.order_no - +x.order_no); }); });
+  var datesBy = {}, confBy = {}, movesBy = {};
+  D.dates.forEach(function(d){ (datesBy[d.sup_order] = datesBy[d.sup_order] || []).push(d); });
+  D.confirmations.forEach(function(c){ (confBy[c.sup_order] = confBy[c.sup_order] || []).push(c); });
+  D.moves.forEach(function(m){ (movesBy[m.order_no] = movesBy[m.order_no] || []).push(m); });
+  SHIPS = {}; (D.shipments || []).forEach(function(x){ (SHIPS[x.sup_order] = SHIPS[x.sup_order] || []).push(x); });
+  var rows = [], seenPo = {};
+  D.orders.forEach(function(o){
+    var k = String(o.po || '').toUpperCase(), a = (accBy[k] || [])[0] || null;
+    seenPo[k] = true;
+    rows.push(mk(o, a, datesBy[o.id] || [], confBy[o.id] || [], a ? movesBy[a.order_no] || [] : []));
+  });
+  D.access.forEach(function(a){
+    var k = String(a.po || '').toUpperCase();
+    if(seenPo[k] || accBy[k][0] !== a) return;
+    if(!a.sent && a.received) return;
+    rows.push(mk(null, a, [], [], movesBy[a.order_no] || []));
+  });
+  /* Andrew 22 Dec: no list of what is not ordered yet. An order shows once it is sent. */
+  ROWS = rows.filter(function(r){ return r.group !== 'notsent'; });
+}
+function mk(o, a, dates, confs, moves){
+  var appr = dates.filter(function(d){ return d.status === 'approved'; });
+  var pend = dates.filter(function(d){ return d.status === 'pending'; });
+  var confirmed = appr[0] || null, revised = appr.length > 1 ? appr[appr.length - 1] : null;
+  if(revised && dval(revised) === dval(confirmed)) revised = null;
+  var promised = revised || confirmed;
+  var po = o ? o.po : a.po;
+  var group = !a ? 'check' : (!a.sent && !o) ? 'notsent' : 'doors';
+  var r = {o: o, a: a, po: po, dates: dates, confs: confs, moves: moves, pend: pend, confirmed: confirmed, revised: revised,
+           want: (o && o.initial_want) || (a && a.initial && a.initial.arrival) || (a && a.arrival) || null,
+           wantAuto: !(o && o.initial_want), cut: a ? a.cut : null, received: !!(a && a.received), group: group};
+  /* Andrew 22 Dec: a date the supplier just sent sets the status straight away (Access still waits for an admin) */
+  var lastPend = pend[pend.length - 1], forStatus = lastPend && dval(lastPend) ? lastPend : promised;
+  /* a confirmation kept with no arrival date yet (Andrew 22 Dec): red Date Missing flag until one is entered */
+  /* Received By GIDC comes from Access line by line (the Receiving app writes it there) */
+  r.recDoors = a ? (a.lines || []).reduce(function(n, l){ return n + (l.rec ? (+l.qty || 0) : 0); }, 0) : 0;
+  r.ships = o ? SHIPS[o.id] || [] : [];
+  r.dateMissing = confs.length > 0 && !dates.some(function(d){ return d.status !== 'turned_down' && (d.value || d.value_text); });
+  /* Need By (Andrew 22 Dec): install less 5 working days, else the Paint Date, else typed by staff */
+  var typed = a && NEEDS[a.order_no] ? NEEDS[a.order_no].date : null;
+  r.need = G.needOf(a, SET, typed); r.typed = a && NEEDS[a.order_no] || null;
+  /* no SGA date entered yet: the Delivery Date Access has is SGA's date */
+  var prom = dval(forStatus) || (a && a.arrival) || null;
+  r.st = G.statusOf({promised: prom, shipping: o && o.shipping, need: r.need.date, received: r.received, today: today(),
+                     dateMissing: r.dateMissing, doors: a ? +a.doors || 0 : 0, recDoors: r.recDoors});
+  return r;
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  var waiting = [];
+  ROWS.forEach(function(r){ r.pend.forEach(function(d){ waiting.push({r: r, d: d}); }); });
+  var seen = {};
+  waiting = waiting.filter(function(w){ if(seen[w.d.id]) return false; seen[w.d.id] = true; return true; });
+  drawOkay(waiting);
+  var doors = ROWS.filter(function(r){ return r.group === 'doors'; });
+  var open = doors.filter(function(r){ return !r.received; });
+  var cnt = {g: 0, y: 0, r: 0, b: 0};
+  open.forEach(function(r){ cnt[r.st.c]++; });
+  $('sum').innerHTML = '<div class="k nd2"><div class="n">' + waiting.length + '</div><div class="l">New Dates Need An Admin</div></div>' +
+    '<div class="k nd2' + (F.st.missing ? ' on' : '') + '" id="dmk" style="cursor:pointer" title="Show only these (tap again for all)"><div class="n">' + open.filter(function(r){ return r.dateMissing; }).length + '</div><div class="l">Date Missing</div></div>' +
+    '<div class="k r"><div class="n">' + cnt.r + '</div><div class="l">Late Or Will Miss Need By</div></div>' +
+    '<div class="k y"><div class="n">' + cnt.y + '</div><div class="l">No Date Or No Need By</div></div>' +
+    '<div class="k g"><div class="n">' + cnt.g + '</div><div class="l">On Track</div></div>' +
+    '<div class="k b"><div class="n">' + doors.filter(function(r){ return r.received; }).length + '</div><div class="l">Received</div></div>';
+  var n = function(g){ return ROWS.filter(function(r){ return r.group === g && (g !== 'doors' || !r.received); }).length; };
+  var tabs = [['doors', 'GDL Orders (' + open.length + ')'], ['check', 'Check (' + n('check') + ')']];
+  if(ADMIN) tabs.push(['settings', 'Settings']);
+  $('tabs').innerHTML = tabs.map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
+    '<label class="mu"><input type="checkbox" id="showrec"' + (SHOW_REC ? ' checked' : '') + '> Show received</label>' +
+    '<div id="fbar" style="flex-basis:100%"></div>';
+  $('tabs').querySelectorAll('[data-tab]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-tab'); draw(); }; });
+  $('showrec').onchange = function(){ SHOW_REC = this.checked; draw(); };
+  drawFilter();
+  $('dmk').onclick = function(){ F.st.missing = !F.st.missing; if(F.st.missing) TAB = 'doors'; draw(); };
+  drawList();
+}
+/* search bar and filters (Andrew 22 Dec), shared with the other supplier pages: supplier/sup-filter.js.
+   The red New Dates box above is never filtered, so a waiting approval can't be hidden. */
+var STATUSES = [['newdate', 'New Date Waiting'], ['missing', 'Date Missing'], ['noneed', 'Need By Missing'], ['miss', 'Late Or Will Miss Need By'],
+                ['behind', 'No Date Or No Need By'], ['track', 'On Track'], ['ready', 'Ready To Ship'], ['shipped', 'Shipped'], ['partial', 'Partial Shipped'], ['received', 'Received']];
+function keysOf(r){
+  var k = [], sh = r.o && r.o.shipping || '';
+  if(r.pend.length) k.push('newdate');
+  if(r.dateMissing) k.push('missing');
+  if(!r.received && !r.need.date) k.push('noneed');
+  if(r.received) k.push('received');
+  else if(r.st) k.push({r: 'miss', y: 'behind', g: 'track'}[r.st.c] || '');
+  if(sh === 'Ready To Ship') k.push('ready'); else if(sh === 'Shipped') k.push('shipped'); else if(sh === 'Partial Shipped') k.push('partial');
+  return k;
+}
+function infoOf(r){
+  return {text: [r.po, r.o && r.o.sales_order, r.a && r.a.order_no, r.a && r.a.sga_order, r.st && r.st.why, r.o && r.o.shipping].concat((r.a && r.a.lines || []).map(function(l){ return [l.location, l.type, l.style, l.frame, l.insert, l.insert_colour, l.note].join(' '); })), keys: keysOf(r), date: r.need.date, group: GidcFilter.groupOf(r.po, CODES)};
+}
+function drawFilter(){
+  var el = $('fbar'); if(!el) return;
+  var listTab = TAB === 'doors' || TAB === 'check';
+  CODES = GidcFilter.dealerCodes(ROWS.map(function(r){ return r.po; }));
+  var counts = {};
+  if(listTab) ROWS.filter(function(r){ return r.group === TAB; }).forEach(function(r){ keysOf(r).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; }); });
+  var opts = listTab ? {placeholder: 'Search P.O., customer, dealer, Access order or SGA order number', statuses: STATUSES, counts: counts, dates: true, dateLabel: 'Need By',
+                        groups: [['GRINYER', 'Grinyer Orders']].concat(CODES.map(function(c){ return [c, c + ' Orders']; }))}
+                     : {placeholder: 'Search P.O. or SGA order number'};
+  el.innerHTML = GidcFilter.html(F, opts);
+  GidcFilter.wire(el, F, opts, function(){ var dm = $('dmk'); if(dm) dm.classList.toggle('on', !!F.st.missing); drawList(); });
+}
+function hit(r){ return GidcFilter.match(F, infoOf(r)); }
+var ORD = {f: 0, r: 1, y: 2, g: 3, b: 4};
+function drawList(){
+  var L = $('list');
+  if(TAB === 'settings') return drawSettings();
+  var all = ROWS.filter(function(r){ return r.group === TAB && (SHOW_REC || F.st.received || !r.received || r.pend.length); });
+  var rows = all.filter(hit);
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
+  rows.sort(function(x, y){ var a = x.pend.length ? 'f' : x.st.c, b = y.pend.length ? 'f' : y.st.c;
+    return (ORD[a] - ORD[b]) || String(x.need.date || '9').localeCompare(String(y.need.date || '9')); });
+  var head = TAB === 'notsent' ? '<div class="grp" style="color:var(--n)">Not Sent Yet <span class="mu">In Access, GDL not ordered from SGA yet. Staff only.</span></div>'
+           : TAB === 'check' ? '<div class="grp">Check <span class="mu">Concept SGA orders with a P.O. no open Access GDL order has. Fix the P.O. in Access.</span></div>' : '';
+  if(!rows.length){ L.innerHTML = '<div class="card">' + head + '<div class="msg">Nothing here.</div></div>'; return; }
+  L.innerHTML = '<div class="card">' + head + '<div class="tw"><table><tr><th>SGA Order #</th><th>Date Ordered</th><th>Our P.O.</th><th>Access Order</th><th>GDL Doors</th><th>What Was Ordered</th>' +
+    '<th class="dt">Initial Delivery</th><th class="dt">Install</th><th class="dt">Need By</th><th class="dt">SGA Confirmed Date</th><th class="dt">SGA Revised Date</th><th>Shipping</th><th>Status</th><th>Confirmation</th></tr>' +
+    rows.map(function(r, i){
+      var o = r.o, a = r.a, p = r.pend[r.pend.length - 1];
+      var cls = 'row ' + (r.pend.length ? 'flag ' : '') + (TAB === 'notsent' ? 'n' : r.st.c) + (r.st.miss ? ' miss' : '');
+      var conf = r.confs.length ? '<span class="' + (lvl(r) === 'ok' ? 'ok' : lvl(r) === 'bad' ? 'no' : 'wa') + '">' + (lvl(r) === 'ok' ? 'Matches' : lvl(r) === 'bad' ? 'Problems' : 'Check') + '</span>'
+               : (o && o.sales_order ? '<span class="mu">None</span>' : '<span class="no">None</span>');
+      return '<tr class="' + cls + '" data-i="' + ROWS.indexOf(r) + '">' +
+        '<td>' + (o && o.sales_order ? esc(o.sales_order) : '<span class="mu">none yet</span>') + '</td>' +
+        '<td>' + (o && o.date_ordered ? fmt(o.date_ordered) : a && a.sales_date ? '<span class="mu">sold ' + fmt(a.sales_date) + '</span>' : '') + '</td>' +
+        '<td class="po">' + esc(r.po) + '</td><td>' + (a ? esc(a.order_no) : '<span class="no">not found</span>') + '</td>' +
+        '<td class="c">' + (a && a.doors || '') + '</td>' +
+        '<td class="what">' + whatCell(a) + '</td>' +
+        '<td>' + fmt(r.want) + '</td>' +
+        '<td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td>' +
+        '<td>' + needCell(r) + '</td>' +
+        '<td>' + fmt(dval(r.confirmed)) + '</td>' +
+        '<td>' + (p ? (r.revised ? '<span class="mu" style="text-decoration:line-through">' + fmt(dval(r.revised)) + '</span> ' : '') + '<b class="no">' + fmt(dval(p)) + '</b>' : fmt(dval(r.revised))) + '</td>' +
+        '<td>' + shipText(r) + '</td>' +
+        '<td style="white-space:normal;min-width:200px;max-width:280px">' + (r.pend.length ? '<span class="nd">NEW DATE &middot; NEEDS UPDATING</span> ' : '') + (r.dateMissing ? '<span class="nd">DATE MISSING</span> ' : '') +
+          (TAB === 'notsent' ? '<span class="tag n">' + esc(a && a.order_status || 'Not Sent') + '</span>' : '<span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>') + moveTag(r) + '</td>' +
+        '<td>' + conf + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  L.querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openOrder(ROWS[+tr.getAttribute('data-i')]); }; });
+}
+/* the Need By cell: the date and where it came from; a GDL only order with no install must have one typed */
+function needCell(r){
+  if(!r.a) return '';
+  if(!r.need.date) return '<span class="nd">ENTER NEED BY</span>';
+  return '<b>' + fmt(r.need.date) + '</b> <span class="src' + (r.need.from === 'typed' ? ' a' : '') + '">' + ({install: 'install', paint: 'paint', typed: 'typed'}[r.need.from] || '') + '</span>';
+}
+function lvl(r){ var c = r.confs[r.confs.length - 1]; return c && c.result && c.result.level || 'warn'; }
+function moveTag(r){
+  var m = r.moves[r.moves.length - 1];
+  if(!m) return '';
+  if(m.status === 'queued') return ' <span class="tag b">Going Into Access</span>';
+  if(m.status === 'failed') return ' <span class="tag r">Access Write Failed</span>';
+  return '';
+}
+
+function drawOkay(waiting){
+  if(!waiting.length){ $('okay').innerHTML = ''; return; }
+  waiting.sort(function(x, y){ return String(x.d.entered_at).localeCompare(String(y.d.entered_at)); });
+  $('okay').innerHTML = '<div class="okay"><div class="hd">NEW DATES &middot; NEEDS UPDATING <span class="cnt">' + waiting.length + '</span>' +
+    '<span class="who">' + (ADMIN ? 'Approve opens the move screen. Nothing goes into Access until you approve.' : 'Only a Grinyer admin can approve or turn down. Nothing goes into Access before that.') + '</span></div>' +
+    '<div class="tw"><table><tr><th>Entered</th><th>Our P.O.</th><th>SGA Order #</th><th class="dt">Initial Delivery</th><th class="dt">Current Date</th><th class="dt">New SGA Date</th><th>Change</th><th class="dt">Need By</th><th>Result</th><th>Note</th><th></th></tr>' +
+    waiting.map(function(w){
+      var r = w.r, d = w.d, cur = dval(r.revised || r.confirmed), nv = dval(d);
+      var ch = S.isISO(cur) && S.isISO(nv) ? S.daysBetween(cur, nv) : null;
+      var arr = S.isISO(nv) ? nv : null, nb = r.need.date, st = nb && arr ? (arr > nb ? '<span class="no">After Need By</span>' : '<span class="ok">In Time</span>') : '<span class="mu">' + (r.a ? (nv && !S.isISO(nv) ? esc(nv) : 'No Need By') : 'Not In Access') + '</span>';
+      return '<tr><td>' + when(d.entered_at) + '<br><span class="mu">' + esc(d.entered_name || d.entered_as) + '</span></td>' +
+        '<td class="po">' + esc(r.po) + '</td><td>' + esc(r.o && r.o.sales_order || '') + '</td>' +
+        '<td>' + fmt(r.a && r.a.initial && r.a.initial.arrival || '') + '</td><td>' + (fmt(cur) || '<span class="mu">none</span>') + '</td>' +
+        '<td class="no">' + fmt(nv) + '</td><td>' + (ch == null ? '' : ch > 0 ? '<span class="no">+' + ch + ' Days</span>' : ch < 0 ? '<span class="ok">' + (-ch) + ' Days Early</span>' : 'Same') + '</td>' +
+        '<td>' + fmt(r.need.date) + '</td><td>' + st + '</td><td style="white-space:normal;max-width:260px">' + esc(d.note || '') + '</td>' +
+        '<td>' + (ADMIN ? '<button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '<span class="mu">Waiting for an admin</span>') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+  $('okay').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-ap')); openMove(w.r, w.d); }; });
+  $('okay').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ var w = find(+b.getAttribute('data-td')); openTurnDown(w.r, w.d); }; });
+  function find(id){ for(var i = 0; i < waiting.length; i++) if(waiting[i].d.id === id) return waiting[i]; }
+}
+
+/* ---------- Settings (admins) ---------- */
+function drawSettings(){
+  $('list').innerHTML = '<div class="card"><div class="grp">Settings &middot; Concept SGA (GDL)</div><div style="padding:12px 14px">' +
+    '<p>GDL doors are needed <input type="text" id="nd" size="2" value="' + SET.need_days + '"> working day(s) before the install date (Andrew 22 Dec: 5).</p>' +
+    '<p class="mu">No install booked: the order’s Paint Date when it also has doors. Neither: staff type a Need By date on the order.</p>' +
+    '<button class="btn k" id="saveset">Save</button> <span id="setmsg" class="mu"></span></div></div>';
+  $('saveset').onclick = function(){
+    rpc('sup_save_settings', {p_vendor: VENDOR, p_date_kind: 'arrival', p_transit: 0, p_need: Math.max(0, +$('nd').value || 0), p_kind: KIND})
+      .then(function(){ $('setmsg').textContent = 'Saved.'; return reload(); }).catch(function(e){ $('setmsg').textContent = e.message; });
+  };
+}
+
+/* ---------- overlays ---------- */
+/* the confirming pop up, shown only after the save came back (Andrew 22 Dec, same as Elmira's page) */
+function done(head, ref, sub, note){ GidcDone.show({head: head, ref: ref, sub: sub, note: note, logo: 'grinyer-logo.png'}); }
+function refOf(po, so){ return [po, so ? 'SGA ' + so : ''].filter(Boolean).join(' \u00b7 '); }
+function overlay(html){
+  $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
+  $('ovbg').onclick = function(e){ if(e.target === this) close(); };
+  $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; });
+}
+function close(){ $('ov').innerHTML = ''; }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && $('ov').innerHTML) close(); });
+
+/* Andrew 22 Dec: the same doors are one line, shown exactly as Elmira sees them */
+function doorCell(g){ return esc([g.style, g.type].filter(Boolean).join(', ')); }
+function linesTable(a, cmp){
+  if(!a || !a.lines || !a.lines.length) return '<p class="mu">No door lines from Access.</p>';
+  if(cmp){
+    return '<table><tr><th>Door</th><th>Opening Size</th><th></th><th>Doors</th><th>On The Confirmation</th><th>Check</th></tr>' +
+      cmp.rows.map(function(x){ var g = x.group;
+        return '<tr><td style="white-space:normal">' + doorCell(g) + '</td>' +
+          '<td>' + g.w + ' x ' + g.h + '</td><td></td><td class="c">' + g.qty + '</td>' +
+          '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td>' +
+          '<td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>';
+      }).join('') +
+      cmp.extra.map(function(e){ return '<tr><td colspan="4" class="no">Not on our order</td><td style="white-space:normal">' + esc(e.extra + ' x ' + e.line.desc) + '</td><td class="no">Extra</td></tr>'; }).join('') + '</table>' +
+      '<p style="margin:10px 0 0"><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found' +
+      (cmp.level === 'ok' ? ', sizes and quantities match.' : cmp.level === 'warn' ? ', sizes and quantities match; check the notes.' : '.') + '</b> <span class="mu">Access has the opening sizes of GDL doors; SGA may print the opening or the door size, so check by eye. Prices are not checked.</span></p>';
+  }
+  var hasX = a.lines.some(function(l){ return extras(l).length; }), hasN = a.lines.some(function(l){ return l.note; });
+  return '<div style="overflow-x:auto"><table class="dl"><tr><th>Opening</th><th>Location</th><th>Door</th><th>Panels</th><th>Opening Size</th><th>Order Size</th><th>Frame</th><th>Insert</th>' +
+    (hasX ? '<th>Extras</th>' : '') + (hasN ? '<th>Note</th>' : '') + '<th>Received</th></tr>' + a.lines.map(function(l){
+    return '<tr><td class="c"><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td class="x" style="min-width:150px">' + esc([l.type, l.style].filter(Boolean).join(' ')) + '</td>' +
+      '<td class="c">' + (l.panels || l.qty || '') + '</td>' +
+      '<td>' + (l.w && l.h ? inch(l.w) + ' x ' + inch(l.h) : '<span class="mu">no size</span>') + '</td>' +
+      '<td>' + (l.ow && l.oh ? inch(l.ow) + ' x ' + inch(l.oh) : '') + (l.cut_h ? '<br><span class="mu">panel cut ' + inch(l.cut_h) + '</span>' : '') + '</td>' +
+      '<td>' + esc(l.frame || '') + '</td><td>' + esc([l.insert_colour, l.insert].filter(Boolean).join(' ')) + '</td>' +
+      (hasX ? '<td class="x">' + esc(extras(l).join(', ')) + '</td>' : '') + (hasN ? '<td class="x" style="min-width:160px">' + esc(l.note || '') + '</td>' : '') +
+      '<td class="' + (l.rec ? 'ok">Yes' : 'no">No') + '</td></tr>'; }).join('') + '</table></div>';
+}
+/* Andrew 22 Dec: "add more detail to the GDL door order page". What SGA makes, from the Access door
+   lines: type, style and model, panels, sizes, frame and insert, extras and the line note. */
+function inch(v){
+  v = +v; if(!isFinite(v) || !v) return '';
+  var w = Math.floor(v + 1e-9), f = Math.round((v - w) * 16);
+  if(f === 16){ w++; f = 0; }
+  if(!f) return w + '"';
+  var d = 16; while(f % 2 === 0){ f /= 2; d /= 2; }
+  return (w ? w + ' ' : '') + f + '/' + d + '"';
+}
+function extras(l){
+  var x = [];
+  if(l.bump || l.bump_l || l.bump_r) x.push('Bump stops' + (l.bump_l || l.bump_r ? ' L ' + (inch(l.bump_l) || 'none') + ' R ' + (inch(l.bump_r) || 'none') : ''));
+  if(l.valance) x.push('Valance ' + inch(l.valance));
+  if(l.track) x.push(l.track + ' track' + (l.track > 1 ? 's' : '') + (l.track_len ? ' ' + inch(l.track_len) : ''));
+  if(l.rollers) x.push(l.rollers + ' roller set' + (l.rollers > 1 ? 's' : ''));
+  if(l.guides) x.push(l.guides + ' floor guide' + (l.guides > 1 ? 's' : ''));
+  if(l.pulls) x.push(l.pulls + ' finger pull' + (l.pulls > 1 ? 's' : ''));
+  return x;
+}
+function whatCell(a){
+  if(!a || !a.lines || !a.lines.length) return '<span class="mu">no door lines</span>';
+  return a.lines.map(function(l){
+    var bits = [[l.type, l.style].filter(Boolean).join(' '),
+                (l.panels || l.qty) ? (l.panels || l.qty) + ' panel' + ((l.panels || l.qty) > 1 ? 's' : '') : '',
+                l.w && l.h ? inch(l.w) + ' x ' + inch(l.h) : '',
+                [l.frame ? l.frame + ' frame' : '', [l.insert_colour, l.insert].filter(Boolean).join(' ')].filter(Boolean).join(', ')].concat(extras(l));
+    return '<div><span class="op">' + esc(l.opening) + '</span> ' + esc(bits.filter(Boolean).join(' · ')) + (l.note ? ' <span class="mu">(' + esc(l.note) + ')</span>' : '') + '</div>';
+  }).join('');
+}
+/* shipping as entered for SGA, plus what our system has received */
+function shipText(r){
+  var o = r.o, a = r.a, doors = a ? +a.doors || 0 : 0, sent = r.ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0), t = esc(o && o.shipping || '');
+  if(o && o.shipping === 'Partial Shipped' && doors) t += ' <span class="mu">' + Math.min(sent, doors) + ' of ' + doors + '</span>';
+  if(r.received) t = '<b style="color:var(--b)">Received By GIDC</b>';
+  else if(r.recDoors > 0 && r.recDoors < doors) t += (t ? '<br>' : '') + '<b style="color:var(--b)">Partly Received ' + r.recDoors + ' of ' + doors + '</b>';
+  return t;
+}
+/* the order in the dealer portal, matched by its Access link; staff only */
+var PORTAL = 'https://dealers.gidc.ca/';
+function portalButton(a){
+  var id = a && D.portal && D.portal[a.order_no];
+  return id ? '<a class="btn" style="margin-left:8px;text-decoration:none" target="_blank" rel="noopener" href="' + PORTAL + '#order=' + encodeURIComponent(id) + '">Open In Dealer Portal</a>'
+            : '<button class="btn" style="margin-left:8px" disabled title="No dealer portal order is linked to this Access order">Not In The Dealer Portal</button>';
+}
+
+/* click a row: what was ordered, the dates, confirmations and every supplier date */
+function openOrder(r){
+  var a = r.a, o = r.o, i = a && a.initial || {};
+  var dt = function(n, k){ return '<tr><td>' + n + '</td><td>' + fmt(i[k]) + '</td><td>' + (a && a[k] ? '<b>' + fmt(a[k]) + '</b>' : '<span class="mu">none</span>') + '</td></tr>'; };
+  overlay('<div class="grp">' + esc(r.po) + (a ? ' &middot; Access Order ' + esc(a.order_no) + ' &middot; ' + esc(a.order_status || '') : ' &middot; <span class="no">no Access order</span>') +
+      (o && o.sales_order ? ' &middot; SGA ' + esc(o.sales_order) : '') + ' <span class="mu">' + (o ? ({sheet: 'From Sheet', supplier: 'Added By SGA', staff: 'Added By Staff', access: 'From Access'}[o.source] || '') : 'Added From Access') + '</span> <span class="tag ' + r.st.c + '">' + esc(r.st.why) + '</span>' + portalButton(a) + '<button class="btn x" data-close>Close</button></div>' +
+    '<div class="side"><div style="grid-column:1/-1;border-bottom:1px solid var(--rule)"><h4>GDL Ordered' + (a ? ' (' + a.doors + ' doors)' : '') + '</h4>' + linesTable(a) + '</div>' +
+      '<div><h4>Dates</h4><table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Now In Access</th></tr>' +
+      dt('GDL Delivery Date', 'arrival') + dt('Scheduled Paint Date (doors)', 'paint') +
+      '<tr><td>Install Booked</td><td></td><td>' + (a && a.install ? fmt(a.install) : '<span class="mu">not booked</span>') + '</td></tr>' +
+      '<tr><td>Date Ordered</td><td>' + fmt(o && o.date_ordered) + '</td><td></td></tr></table>' +
+      '<h4 style="margin-top:14px">Need By</h4><p style="margin:0">' + (r.need.date ? '<b>' + fmt(r.need.date) + '</b>, ' : '<span class="nd">ENTER NEED BY</span> ') + '<span class="mu">' + esc(r.need.why) + '</span></p>' +
+      (a && r.need.from !== 'install' && r.need.from !== 'paint' ? '<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="date" id="nb_date" value="' + (r.typed ? String(r.typed.date).slice(0, 10) : '') + '"> <button class="btn k" id="nb_save">Save Need By</button>' +
+        (r.typed ? ' <button class="btn" id="nb_clear">Clear</button> <span class="mu">typed by ' + esc(r.typed.by || '') + ' ' + when(r.typed.at) + '</span>' : '') + '</div><div id="nb_err"></div>' : '') +
+      shipBox(r) + movesHtml(r) +
+    '</div><div><h4>Confirmations</h4>' + (r.confs.length ? '<table>' + r.confs.map(function(c){
+        var lv = c.result && c.result.level;
+        return '<tr><td>' + esc(c.file_name || 'confirmation') + '</td><td>' + when(c.uploaded_at) + '<br><span class="mu">' + esc(c.uploaded_name || c.uploaded_as) + '</span></td>' +
+          '<td class="' + (lv === 'ok' ? 'ok' : lv === 'bad' ? 'no' : 'wa') + '">' + (lv === 'ok' ? 'All Lines Match' : lv === 'bad' ? 'Problems' : 'Check') + '</td>' +
+          '<td>' + (c.path ? '<button class="btn" data-conf="' + c.id + '">Open Side By Side</button>' : '') + '</td></tr>'; }).join('') + '</table>'
+        : '<p class="mu">None yet. Drop the PDF on the box at the top of the page.</p>') +
+      '<h4 style="margin-top:14px">Every SGA Date (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Note</th><th>Result</th></tr>' +
+        r.dates.map(function(d, k){
+          var res = d.status === 'pending' ? '<span class="nd">NEEDS UPDATING</span>' + (ADMIN ? ' <button class="btn k" data-ap="' + d.id + '">Approve</button> <button class="btn rd" data-td="' + d.id + '">Turn Down</button>' : '')
+                  : d.status === 'approved' ? '<span class="ok">Approved</span> <span class="mu">' + esc(d.decided_name || '') + (d.entered_as === 'sheet' ? '' : ' ' + when(d.decided_at)) + '</span>'
+                  : '<span class="no">Turned Down</span> <span class="mu">' + esc(d.decision_note || '') + '</span>';
+          return '<tr><td>' + (k + 1) + '</td><td>' + (d.entered_as === 'sheet' ? 'When the GDL tool started' : when(d.entered_at)) + '</td><td>' + esc(d.entered_as === 'sheet' ? 'From Access' : d.entered_name || d.entered_as) + '</td>' +
+            '<td><b>' + fmt(dval(d)) + '</b></td><td style="white-space:normal;max-width:200px">' + esc(d.note || '') + '</td><td style="white-space:normal">' + res + '</td></tr>';
+        }).join('') + '</table>' : '<p class="mu">No SGA dates yet.</p>') +
+      '<h4 style="margin-top:14px">Enter A New SGA Date</h4>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select>' +
+      ' <select id="nd_ship"><option value="">Shipping update</option><option>On Track</option><option>Delayed</option><option>Ready To Ship</option><option>Shipped</option></select>' +
+      ' <input type="text" id="nd_note" placeholder="Note" size="22"> <button class="btn k" id="nd_save">Save</button></div>' +
+      '<p class="note">The day the GDL doors arrive at our shop, as SGA said it. Saved as its own entry; it waits in the red box for an admin, even when an admin typed it.</p><div id="nd_err"></div>' +
+    '</div></div>');
+  $('ov').querySelectorAll('[data-conf]').forEach(function(b){ b.onclick = function(){
+    var c = r.confs.filter(function(x){ return x.id === +b.getAttribute('data-conf'); })[0]; showStored(r, c); }; });
+  $('ov').querySelectorAll('[data-ap]').forEach(function(b){ b.onclick = function(){ openMove(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-ap'); })[0]); }; });
+  $('ov').querySelectorAll('[data-td]').forEach(function(b){ b.onclick = function(){ openTurnDown(r, r.dates.filter(function(d){ return d.id === +b.getAttribute('data-td'); })[0]); }; });
+  $('ov').querySelectorAll('[data-cancelmove]').forEach(function(b){ b.onclick = function(){
+    b.disabled = true; rpc('sup_move_cancel', {p_id: +b.getAttribute('data-cancelmove')}).then(reload).then(close).then(function(){ done('Access Move Cancelled', refOf(r.po), 'Nothing will be written into Access for it.'); }).catch(function(e){ alertIn(b.parentNode, e.message); }); }; });
+  $('nd_save').onclick = function(){
+    var dv = $('nd_date').value, tv = $('nd_text').value, sh = $('nd_ship').value;
+    if(!dv && !tv && !sh){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock, TBD or a shipping update.</div>'; return; }
+    this.disabled = true;
+    rpc('sup_enter_date', {p_po: r.po, p_sales_order: o && o.sales_order || null, p_date: dv || null, p_text: dv ? null : tv || null, p_note: $('nd_note').value || null, p_shipping: sh || null, p_kind: KIND})
+      .then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close();
+        done('New Date Saved', refOf(r.po, o && o.sales_order), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '.' : (tv || sh) + '.', 'It waits for a Grinyer admin okay.'); })
+      .catch(function(e){ $('nd_save').disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+  var reopen = function(){ var nr = again(r); if(nr) openOrder(nr); else close(); };
+  if($('nb_save')) $('nb_save').onclick = function(){
+    var v = $('nb_date').value, b = this; if(!v){ $('nb_err').innerHTML = '<div class="err">Pick a date.</div>'; return; }
+    b.disabled = true;
+    rpc('sup_set_need_by', {p_order_no: a.order_no, p_date: v}).then(reload).then(reopen).then(function(){ done('Need By Saved', refOf(r.po, o && o.sales_order), 'Need By: ' + fmt(v) + '.'); })
+      .catch(function(e){ b.disabled = false; $('nb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+  if($('nb_clear')) $('nb_clear').onclick = function(){
+    this.disabled = true;
+    rpc('sup_set_need_by', {p_order_no: a.order_no, p_date: null}).then(reload).then(reopen).then(function(){ done('Need By Cleared', refOf(r.po, o && o.sales_order), 'The order shows Enter Need By again.'); })
+      .catch(function(e){ $('nb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+  wireShip(r);
+}
+/* ---------- shipping, typed by staff for SGA (no SGA login yet, Andrew 22 Dec) ---------- */
+function shipBox(r){
+  if(!r.a || r.received) return '';
+  var o = r.o, ready = o && /ready/i.test(o.shipping || ''), ships = r.ships || [];
+  return '<h4 style="margin-top:14px">SGA Shipping</h4><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
+    (ready ? '<button class="btn" data-sh="unready">Undo Ready To Ship</button>' : '<button class="btn" data-sh="ready">Ready To Ship</button>') +
+    ' <button class="btn" data-sh="ship">Shipped</button> <button class="btn" data-sh="part">Partial Shipped</button></div>' +
+    (ships.length ? '<table style="margin-top:6px"><tr><th>Entered</th><th>By</th><th>What</th><th></th></tr>' + ships.map(function(x){
+      return '<tr><td>' + when(x.entered_at) + '</td><td>' + esc(x.entered_name || '') + '</td><td>' + (x.full_order ? 'Whole order shipped' : esc((x.lines || []).map(function(l){ return l.qty + ' x ' + l.label; }).join(', '))) + '</td>' +
+        '<td><button class="btn" data-sh="unship" data-v="' + x.id + '">Undo</button></td></tr>'; }).join('') + '</table>' : '') + '<div id="sh_err"></div>';
+}
+function wireShip(r){
+  var o = r.o, so = o && o.sales_order || null;
+  $('ov').querySelectorAll('[data-sh]').forEach(function(b){ b.onclick = function(){
+    var act = b.getAttribute('data-sh');
+    if(act === 'part') return partial(r);
+    var call = act === 'ready' ? rpc('sup_ready_to_ship', {p_po: r.po, p_sales_order: so, p_ready: true, p_kind: KIND})
+             : act === 'unready' ? rpc('sup_ready_to_ship', {p_po: r.po, p_sales_order: so, p_ready: false, p_kind: KIND})
+             : act === 'ship' ? rpc('sup_ship', {p_po: r.po, p_sales_order: so, p_lines: null, p_back_date: null, p_kind: KIND})
+             : rpc('sup_ship_undo', {p_id: +b.getAttribute('data-v')});
+    var said = {ready: ['Marked Ready To Ship', 'SGA says the order is ready.'], unready: ['Ready To Ship Taken Back', 'The order is back to its date status.'],
+                ship: ['Marked Shipped', 'It shows Received once the doors are received in the Receiving app.'], unship: ['Shipment Taken Back', 'The shipment is removed.']}[act];
+    b.disabled = true;
+    call.then(reload).then(function(){ var nr = again(r); if(nr) openOrder(nr); else close(); done(said[0], refOf(r.po, so), said[1]); })
+      .catch(function(e){ b.disabled = false; $('sh_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  }; });
+}
+/* Partial Shipped: how many of each GDL line went; the rest is back ordered and needs its arrival date */
+function partial(r){
+  var o = r.o, so = o && o.sales_order || null, g = r.a && r.a.lines ? r.a.lines : [];
+  overlay('<div class="grp">Partial Shipment &middot; ' + esc(r.po) + (so ? ' &middot; SGA ' + esc(so) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:14px 18px"><table><tr><th>Opening</th><th>Door</th><th>Opening Size</th><th>Ordered</th><th>Shipped Now</th><th>Back Ordered</th></tr>' + g.map(function(x, i){
+      return '<tr><td>' + esc(x.opening) + '</td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td>' +
+        '<td><input type="number" class="pq" data-i="' + i + '" min="0" max="' + x.qty + '" value="0" style="width:70px"></td><td class="c bo" data-i="' + i + '">' + x.qty + '</td></tr>'; }).join('') + '</table>' +
+    '<p style="margin-top:12px"><b>Arrival Date At Our Shop For The Back Ordered Doors</b> <input type="date" id="pb_date"> <span class="mu">it waits for an admin</span></p>' +
+    '<button class="btn k" id="pb_save">Save Partial Shipment</button> <button class="btn" data-close>Cancel</button><div id="pb_err"></div></div>');
+  document.querySelectorAll('.pq').forEach(function(q){ q.oninput = function(){ var x = g[+q.getAttribute('data-i')]; if(!x) return;
+    var v = Math.max(0, Math.min(x.qty, +q.value || 0)); var c = document.querySelector('.bo[data-i="' + q.getAttribute('data-i') + '"]'); if(c) c.textContent = x.qty - v; }; });
+  $('pb_save').onclick = function(){
+    var lines = [].map.call(document.querySelectorAll('.pq'), function(q){ var x = g[+q.getAttribute('data-i')];
+      return {key: 'opening ' + x.opening, label: 'Opening ' + x.opening + ' ' + (x.style || '') + (x.w ? ' ' + x.w + ' x ' + x.h : ''), qty: Math.max(0, Math.min(x.qty, +q.value || 0))}; }).filter(function(l){ return l.qty > 0; });
+    if(!lines.length){ $('pb_err').innerHTML = '<div class="err">Enter how many doors shipped.</div>'; return; }
+    var back = g.reduce(function(n, x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return n + x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)); }, 0);
+    if(back > 0 && !$('pb_date').value){ $('pb_err').innerHTML = '<div class="err">' + back + ' door' + (back === 1 ? ' is' : 's are') + ' back ordered: enter the day they arrive.</div>'; return; }
+    var b = this, bd = $('pb_date').value; b.disabled = true;
+    rpc('sup_ship', {p_po: r.po, p_sales_order: so, p_lines: lines, p_back_date: bd || null, p_kind: KIND})
+      .then(reload).then(close).then(function(){ var sent = lines.reduce(function(n, l){ return n + l.qty; }, 0);
+        done('Partial Shipment Saved', refOf(r.po, so), sent + ' door' + (sent === 1 ? '' : 's') + ' shipped' + (back ? ', ' + back + ' back ordered' : '') + '.', back ? 'Back ordered doors arriving ' + fmt(bd) + ': that date waits for an admin.' : ''); })
+      .catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+function again(r){ return ROWS.filter(function(x){ return r.o ? x.o && x.o.id === r.o.id : !x.o && x.a && r.a && x.a.order_no === r.a.order_no; })[0] || ROWS.filter(function(x){ return x.po === r.po; })[0]; }
+function alertIn(el, m){ var d = document.createElement('div'); d.className = 'err'; d.textContent = m; el.appendChild(d); }
+function movesHtml(r){
+  if(!r.moves.length) return '';
+  return '<h4 style="margin-top:14px">Dates Sent To Access</h4><table><tr><th>Asked</th><th>By</th><th>Dates</th><th>Result</th></tr>' + r.moves.map(function(m){
+    var ds = Object.keys(m.dates || {}).map(function(k){ return ({arrival: 'GDL Delivery Date'}[k] || k) + ' ' + fmt(m.dates[k]); }).join(', ');
+    var res = m.status === 'queued' ? '<span class="tag b">Waiting For The Server</span>' + (ADMIN ? ' <button class="btn" data-cancelmove="' + m.id + '">Cancel</button>' : '')
+            : m.status === 'written' ? '<span class="ok">Written Into Access</span> <span class="mu">' + when(m.done_at) + '</span>'
+            : m.status === 'failed' ? '<span class="no">Failed</span> <span class="mu">' + esc(m.error || '') + '</span>' : '<span class="mu">Cancelled</span>';
+    return '<tr><td>' + when(m.requested_at) + '</td><td>' + esc(m.requested_name || '') + '</td><td style="white-space:normal">' + ds + '</td><td style="white-space:normal">' + res + '</td></tr>';
+  }).join('') + '</table>';
+}
+
+/* ---------- approve: only the GDL Delivery Date goes into Access (Andrew 22 Dec) ---------- */
+function openMove(r, d){
+  d._row = {po: r.po, so: r.o && r.o.sales_order || ''};
+  var a = r.a, nv = dval(d), arr = S.isISO(nv) ? nv : null, i = a && a.initial || {};
+  if(!a || !arr){
+    overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+      '<p><b>' + fmt(nv) + '</b> from ' + esc(d.entered_name || d.entered_as) + '.</p><p class="mu">' + (!a ? 'No Access GDL order has this P.O., so nothing goes into Access.' : 'Not a date, so nothing goes into Access.') + ' Approving saves it as the latest SGA date.</p>' +
+      '<input type="text" id="mv_note" placeholder="Note (optional)" size="40"> <button class="btn k" id="mv_go">Approve</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
+    $('mv_go').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
+    return;
+  }
+  var nb = r.need.date;
+  overlay('<div class="grp">Approve New Date &middot; ' + esc(r.po) + ' &middot; Access Order ' + esc(a.order_no) + (r.o && r.o.sales_order ? ' &middot; SGA ' + esc(r.o.sales_order) : '') +
+      ' <span class="mu">from ' + esc(d.entered_name || d.entered_as) + ' ' + when(d.entered_at) + (d.note ? ': ' + esc(d.note) : '') + '</span><button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:10px 14px"><div class="tw"><table><tr><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New</th><th>Why</th></tr>' +
+    '<tr><td><b>GDL Delivery Date</b></td><td>' + fmt(i.arrival) + '</td><td>' + fmt(a.arrival) + '</td><td><input type="date" id="mv_arrival" value="' + arr + '" class="req"></td><td class="mu">' + esc(d.entered_name || 'SGA') + '\u2019s new date' + (S.isISO(a.arrival) ? ', ' + (S.daysBetween(a.arrival, arr) >= 0 ? '+' : '') + S.daysBetween(a.arrival, arr) + ' days' : '') + '</td></tr>' +
+    '<tr><td>Need By</td><td colspan="3">' + (nb ? fmt(nb) : '<span class="mu">none</span>') + '</td><td class="mu">' + esc(r.need.why) + '</td></tr>' +
+    '<tr><td>Cut, Prime, Paint, Packaging, Install</td><td colspan="3" class="mu">never moved from here</td><td></td></tr></table></div>' +
+    '<div id="mv_warn"></div>' +
+    '<input type="text" id="mv_note" placeholder="Note (optional)" size="40"> <button class="btn k" id="mv_go">Approve And Write To Access</button> <button class="btn" id="mv_noaccess">Approve, Leave Access As It Is</button> <button class="btn" data-close>Cancel</button>' +
+    '<p class="note" style="margin:8px 0 0">The server writes the GDL Delivery Date into Access locally, with a backup, and reads it back. Saved with who approved and when.</p><div id="mv_err"></div></div>');
+  var check = function(){ var v = $('mv_arrival').value;
+    $('mv_warn').innerHTML = nb && v && v > nb ? '<div class="err">' + fmt(v) + ' is after the Need By (' + fmt(nb) + '). The order will show red.</div>' : ''; };
+  $('mv_arrival').onchange = check; check();
+  $('mv_go').onclick = function(){
+    var v = $('mv_arrival').value;
+    if(!v){ $('mv_err').innerHTML = '<div class="err">Enter the delivery date.</div>'; return; }
+    decide(d, true, $('mv_note').value, {arrival: v}, this);
+  };
+  $('mv_noaccess').onclick = function(){ decide(d, true, $('mv_note').value, null, this); };
+}
+function openTurnDown(r, d){
+  d._row = {po: r.po, so: r.o && r.o.sales_order || ''};
+  overlay('<div class="grp">Turn Down &middot; ' + esc(r.po) + ' &middot; ' + fmt(dval(d)) + '<button class="btn x" data-close>Close</button></div><div style="padding:12px 14px">' +
+    '<p>Say why. The note is kept beside the date.</p><input type="text" id="td_note" size="60" placeholder="Reason"> <button class="btn rd" id="td_go">Turn Down</button> <button class="btn" data-close>Cancel</button><div id="mv_err"></div></div>');
+  $('td_go').onclick = function(){
+    if(!$('td_note').value.trim()){ $('mv_err').innerHTML = '<div class="err">Say why.</div>'; return; }
+    decide(d, false, $('td_note').value, null, this);
+  };
+}
+function decide(d, ok, note, dates, btn){
+  btn.disabled = true;
+  rpc('sup_decide', {p_date_id: d.id, p_approve: ok, p_note: note || null, p_dates: dates})
+    .then(function(){ close(); return reload(); })
+    .then(function(){ var r = d._row || {};
+      if(ok) done('New Date Approved', refOf(r.po, r.so), 'Arrival at Grinyer: ' + fmt(dval(d)) + '.', dates ? 'The GDL Delivery Date is queued; the server writes it within a minute or two.' : 'Access was not changed.');
+      else done('New Date Turned Down', refOf(r.po, r.so), 'Your reason is kept beside the date.'); })
+    .catch(function(e){ btn.disabled = false; $('mv_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+
+/* ---------- dropping a confirmation ---------- */
+function readPdf(buf){
+  return pdfjsLib.getDocument({data: buf}).promise.then(function(doc){
+    var lines = [], p = Promise.resolve();
+    for(var n = 1; n <= doc.numPages; n++) (function(n){
+      p = p.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ lines = lines.concat(S.textLines(tc.items)); });
+    })(n);
+    return p.then(function(){ return {doc: doc, lines: lines}; });
+  });
+}
+function renderPages(doc, el){
+  var p = Promise.resolve();
+  for(var n = 1; n <= Math.min(doc.numPages, 4); n++) (function(n){
+    p = p.then(function(){ return doc.getPage(n); }).then(function(pg){
+      var v = pg.getViewport({scale: 1.6}), c = document.createElement('canvas');
+      c.width = v.width; c.height = v.height; el.appendChild(c);
+      return pg.render({canvasContext: c.getContext('2d'), viewport: v}).promise;
+    });
+  })(n);
+  return p;
+}
+function matchPo(read){
+  var po = String(read.po || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  var bySo = read.sales_order && ROWS.filter(function(r){ return r.o && r.o.sales_order === read.sales_order; })[0];
+  if(bySo) return bySo.po;
+  if(!po) return '';
+  var all = {}; ROWS.forEach(function(r){ all[String(r.po).toUpperCase()] = 1; }); D.access.forEach(function(a){ all[String(a.po).toUpperCase()] = 1; });
+  if(all[po]) return po;
+  // the same last name and house number, any dealer code or spacing
+  var num = (/(\d+)\s*$/.exec(po) || [])[1], words = po.replace(/\d+/g, ' ').split(/\s+/).filter(function(w){ return w.length > 2; });
+  var best = Object.keys(all).filter(function(k){ return num && new RegExp('\\b' + num + '$').test(k) && words.some(function(w){ return k.indexOf(w) >= 0; }); });
+  return best.length === 1 ? best[0] : '';
+}
+function onFile(f){
+  if(!f) return;
+  if(!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)){ window.alert ? null : null; showDropErr('That is not a PDF.'); return; }
+  f.arrayBuffer().then(function(buf){
+    var copy = buf.slice(0);
+    return readPdf(new Uint8Array(buf)).then(function(x){
+      var read = S.parseConfirmation(x.lines, P);
+      read.file_name = f.name;
+      openCompare({read: read, doc: x.doc, file: new Blob([copy], {type: 'application/pdf'}), name: f.name, po: matchPo(read)});
+    });
+  }).catch(function(e){ showDropErr('Could not read that PDF: ' + e.message); });
+}
+function showDropErr(m){ $('state').innerHTML = '<div class="err">' + esc(m) + '</div>'; }
+function rowForPo(po, so){
+  po = String(po || '').toUpperCase();
+  return ROWS.filter(function(r){ return r.o && so && r.o.sales_order === so; })[0] || ROWS.filter(function(r){ return String(r.po).toUpperCase() === po; })[0] || null;
+}
+function openCompare(x){
+  var r = rowForPo(x.po, x.read.sales_order), a = r && r.a;
+  var cmp = a ? S.compare(a.lines, x.read.lines) : null;
+  var hasDate = r && (r.confirmed || r.pend.length);
+  var opts = ROWS.filter(function(q){ return q.a && q.group === 'doors' && !q.received; }).map(function(q){ return q.po; })
+               .filter(function(v, i, s){ return s.indexOf(v) === i; }).sort();
+  overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (a ? ' &middot; Access Order ' + esc(a.order_no) : '') +
+      (x.read.sales_order ? ' &middot; SGA Order ' + esc(x.read.sales_order) : '') +
+      ' <span class="mu">' + (x.stored ? 'saved ' + when(x.stored.uploaded_at) : 'just dropped, not saved yet') + '</span><button class="btn x" data-close>Close</button></div>' +
+    (x.stored ? '' : '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + opts.map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      ' <b>SGA Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
+      ' <b>Arrival Date At Our Shop</b> <input type="date" id="cf_date"> <span class="mu">' + (hasDate ? '' : 'leave blank if not known: it is flagged Date Missing') + '</span>' +
+      ' <button class="btn k" id="cf_save">Save Confirmation</button>' +
+      '<span class="note">The new date waits in the red box for an admin. The PDF is kept with the order.</span><div id="cf_err" style="width:100%"></div></div>') +
+    '<div class="side"><div><h4>What We Ordered (Access) Against The Confirmation</h4>' +
+      (a ? linesTable(a, cmp) : '<p class="no">' + (x.read.po ? 'No open Access order has the P.O. \u201c' + esc(x.read.po) + '\u201d.' : 'The P.O. could not be read.') + ' Pick it below.</p>') +
+      (x.read.confirmation_date ? '<p class="note">A date read from the confirmation (' + fmt(x.read.confirmation_date) + ') may only be the day SGA made it. Type the delivery date yourself.</p>' : '') +
+    '</div><div><h4>Order Confirmation' + (x.read.sales_order ? ' (SGA ' + esc(x.read.sales_order) + ')' : '') + '</h4><div class="pages" id="pages"></div></div></div>');
+
+  renderPages(x.doc, $('pages'));
+  if(x.stored) return;
+  $('cf_po').onchange = function(){ x.po = this.value.toUpperCase().trim(); var y = Object.assign({}, x); openCompare(y); };
+  $('cf_save').onclick = function(){
+    var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, btn = this;
+    var rr = rowForPo(po, so), need = !(rr && (rr.confirmed || rr.pend.length));
+    if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
+    btn.disabled = true;
+    var path = 'concept-sga/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
+    var h = GIDCAuth.headers(false); h['Content-Type'] = 'application/pdf';
+    var aa = rr && rr.a, res = aa ? S.compare(aa.lines, x.read.lines) : {level: 'bad', rows: [], extra: [], note: 'No Access order'};
+    GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + path, {method: 'POST', headers: h, body: x.file})
+      .then(function(rp){ if(!rp.ok) return rp.text().then(function(t){ throw new Error('Could not keep the PDF: ' + t); }); })
+      .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read, p_kind: KIND,
+              p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
+      .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name), p_kind: KIND}) : null; })
+      .then(reload).then(function(){ close(); done('Confirmation Saved', refOf(po, so), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '. It waits for a Grinyer admin okay.' : 'No arrival date yet: it shows Date Missing until one is entered.'); })
+      .catch(function(e){ btn.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+function showStored(r, c){
+  var h = GIDCAuth.headers(false);
+  GIDCAuth.api('/storage/v1/object/' + BUCKET + '/' + c.path, {headers: h})
+    .then(function(rp){ if(!rp.ok) throw new Error('Could not open the PDF'); return rp.arrayBuffer(); })
+    .then(function(buf){ return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise; })
+    .then(function(doc){ openCompare({read: c.read || {}, doc: doc, po: r.po, stored: c, name: c.file_name}); })
+    .catch(function(e){ alertIn($('ov').querySelector('.card') || document.body, e.message); });
+}
+(function(){
+  var dz = $('drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
+  $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
+})();
+
+/* ---------- loading ---------- */
+function reload(){
+  return Promise.all([rpc('sup_staff_list', {p_kind: KIND}), rpc('sup_gdl_extra')]).then(function(x){
+    var j = x[0]; NEEDS = (x[1] && x[1].need_by) || {};
+    D = j; ADMIN = j.role === 'admin';
+    build(); draw();
+    var st = j.state || {}, last = st.last_seen ? new Date(st.last_seen) : null;
+    var old = !last || Date.now() - last > 15 * 60e3;
+    $('state').innerHTML = (old ? '<span class="no">The server has not reported since ' + (last ? when(st.last_seen) : 'never') + '. Access dates may be out of date.</span>'
+      : 'Access read ' + when(st.loaded_at || st.last_seen) + ' (' + (st.orders || 0) + ' orders).');
+        document.title = 'Grinyer \u00b7 Concept SGA GDL Orders';
+  });
+}
+GIDCAuth.load();
+GIDCAuth.whoami().then(function(me){
+  if(!me) return;
+  reload().catch(function(e){ $('state').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  setInterval(function(){ if(!$('ov').innerHTML && !document.hidden) reload().catch(function(){}); }, 30000);   // a supplier's new date shows within 30 seconds
+});
+})();
+</script>
+</body>
+</html>

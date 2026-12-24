@@ -1,0 +1,70 @@
+{
+ "job_id": "ax7fa8809367",
+ "invoice": {
+  "at": 1797871878319,
+  "opt": "B",
+  "rev": 1,
+  "docType": "Sales Contract - Cash BOGO",
+  "taxRate": 0.13,
+  "statusCard": false,
+  "saveTax": false,
+  "lines": [
+   {
+    "kind": "door",
+    "name": "Flat Slab",
+    "product": "1.375 Solid",
+    "doorType": "Double Pivot",
+    "desc": "Flat Slab",
+    "qty": 3,
+    "rate": 125.24,
+    "amount": 375.72
+   },
+   {
+    "kind": "svc",
+    "name": "Installation",
+    "desc": "Installation",
+    "qty": 3,
+    "rate": 249,
+    "amount": 747
+   },
+   {
+    "kind": "svc",
+    "name": "Paint",
+    "desc": "Standard Paint",
+    "qty": 3,
+    "rate": 159,
+    "amount": 477
+   },
+   {
+    "kind": "hw",
+    "name": "Mag",
+    "desc": "Mag",
+    "qty": 3,
+    "rate": 40,
+    "amount": 120
+   },
+   {
+    "kind": "hw",
+    "name": "Pivot/Prm Bifold",
+    "desc": "Pivot/Prm Bifold",
+    "qty": 3,
+    "rate": 150,
+    "amount": 450
+   },
+   {
+    "kind": "discount",
+    "name": "Discount",
+    "desc": "Discount",
+    "qty": 1,
+    "rate": -169.72,
+    "amount": -169.72
+   }
+  ],
+  "beforePromo": null,
+  "sub": 2000,
+  "tax": 260,
+  "fee": 0,
+  "grand": 2260,
+  "deposit": 1130
+ }
+}

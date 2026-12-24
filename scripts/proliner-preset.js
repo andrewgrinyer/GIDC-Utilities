@@ -32,7 +32,10 @@ const isSwing = r => /swing|pre[\s-]*hung/i.test(r.doorType || '');
 const inFile = r => /swing/i.test(r.doorType || '') && !/pre[\s-]*hung/i.test(r.doorType || '') &&
   !(((r.sold || {}).cond || r.cond) === 'Rough Opening');
 const isDouble = r => /double/i.test(r.doorType || '');
-const thick = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+/* Final Measure 1.29.1, Andrew 19 Dec: door thickness from the product type
+   (1.75 thick ones 1.750, every other 1.375), unless picked on Final Measure */
+const thickOfType = r => (/1\.75|1 3\/4/.test(r.productType || '') ? '1.750' : '1.375');
+const thick = r => { const t = (r.final || {}).thick; return t === '1.375' || t === '1.750' ? t : thickOfType(r); };
 // our swing code is hand then way, LI = Left In; the sample pairs Handing with SwingDirection
 function swingOf(r){
   const s = String((r.final && r.final.swing) || r.swing || (r.sold && r.sold.swing) || '').toUpperCase();
@@ -158,8 +161,20 @@ function gidcHinge(t){
   const m = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/i.exec(t || ''); if(!m) return GIDC.hinge;
   return GIDC.hinges.find(h => { const k = /([\d.]+)\s*Inch\s*([\d.]+)\s*R/.exec(h); return +k[1] === +m[1] && +k[2] === +m[2]; }) || GIDC.hinge;
 }
+/* Final Measure 1.28.2, Andrew 19 Dec: a double swing sold with a Dummy handle
+   (the handle type as changed at the house, else as sold) has the active door
+   default to Dummy Sch STD 2.375 BKST too, not the standard lock */
+const handleTypeOf = r => { const f = r.final || {}; return String((f.handle === 'changed' && f.newHandle && f.newHandle.handleType) || (r.sold || {}).handleType || r.handleType || ''); };
+const gidcActiveDefault = r => isDouble(r) && /^\s*dummy\s*$/i.test(handleTypeOf(r)) ? GIDC.passive : GIDC.lock;
 const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
-  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : GIDC.lock; };
+  const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : gidcActiveDefault(r); };
+/* Final Measure 1.31.1, Andrew 22 Dec: a double swing gets a handle height
+   field. The Proliner measures a single's handle on the door, but not a
+   double's, so the height typed in Final Measure goes into the opening's
+   LockPos field (GIDC Options 5.0), where the measured files carry 36 or 37.
+   Singles are left as they were. */
+const LOCK_HEIGHTS = ['34', '35', '36', '37', '38'], LOCK_HEIGHT = '36';
+const lockHeight = r => { const v = String((r.final || {}).lockH || ''); return LOCK_HEIGHTS.indexOf(v) >= 0 ? v : LOCK_HEIGHT; };
 const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
 function gidcMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
@@ -196,7 +211,7 @@ function gidcMeasurement(r){
            T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
-    T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
+    T(4) + '<HingePos/>\n' + T(4) + (dbl ? '<LockPos>' + lockHeight(r) + '</LockPos>\n' : '<LockPos/>\n') +
     T(3) + '</Measurement>\n';
 }
 function gidcPreset(o, when){

@@ -31,7 +31,14 @@
      date, or two weeks after its template date (Andrew chose the cut
      date first, 20 November). Cuts are fitted whole into stock lengths, so a
      valance is never pieced, with a waste allowance on top. -->
-<script>window.GIDC_TOOL = {who: 'shop'};</script>
+<!-- Tools 3.48, Andrew 20 Dec: the Sanding role opens the sanding list only,
+     to count, order and mark deliveries received. Items, suppliers and who
+     is copied stay with the shop. The database holds the same:
+     can_use_supply_list() in sql/sanding-role.sql. -->
+<script>window.GIDC_TOOL = {who: function(me){
+  var r = String(me && me.role || ''), list = (new URLSearchParams(location.search).get('c') || 'shop').toLowerCase();
+  return GIDCAuth.GROUPS.shop.indexOf(r) !== -1 || (r === 'sanding' && list === 'sanding');
+}};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/countsheet.js"></script>
@@ -147,6 +154,7 @@ table.sched{border-collapse:collapse;width:100%;font-size:14px;font-variant-nume
 .nocol{color:var(--warn);font-weight:600}
 
 details.set{margin-top:26px}
+body.sandonly #newitem,body.sandonly [data-edit],body.sandonly #settings,body.sandonly a.back{display:none}
 details.set summary{cursor:pointer;font-weight:600;font-size:15px}
 table.cov{border-collapse:collapse;font-size:14px;margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
 .cov th,.cov td{padding:7px 10px;border-bottom:1px solid var(--rule-soft);text-align:left}
@@ -187,7 +195,8 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
 
   <div class="find"><input id="find" type="search" placeholder="Search items: name, supplier, size, colour" aria-label="Search items" autocomplete="off"><button class="plain small" id="lowonly" aria-pressed="false" title="Only items below their minimum, or that run short in the next two weeks">Low or running out</button><span class="tiny" id="findn"></span></div>
 
-  <h2 class="withbtn">Stock <button class="plain small" id="newitem">New item</button><span id="csbtns" style="display:contents"></span></h2>
+  <h2 class="withbtn">Stock <button class="save small" id="scanin">Scan In Stock</button><button class="plain small" id="newitem">New item</button><span id="csbtns" style="display:contents"></span></h2>
+  <div id="scanbox"></div>
   <div class="stock" id="stock"><div class="empty">Loading&hellip;</div></div>
 
   <h2 class="withbtn">New order
@@ -227,7 +236,7 @@ h3.grp{grid-column:1 / -1;margin:10px 0 -2px;font-size:14px;color:var(--muted);t
     <div id="setbody"></div>
   </details>
 </div>
-<div class="gidc-build">Order Supplies 1.7 &middot; 17 Dec 2026</div>
+<div class="gidc-build">Order Supplies 1.9 &middot; 24 Dec 2026</div>
 
 <script>
 (function(){
@@ -289,7 +298,11 @@ var USES = {
      roll of wrap); foam is every door's height plus 12", in inches,
      against the length of one roll. */
   pallet:        {label: 'Every pallet packed in the dealer portal', per: 'Used on each pallet, in this item\u2019s unit', cut: false, pallet: true, times: true},
-  door_foam:     {label: 'Foam: every door on a pallet, its height plus 12"', per: 'Length of one roll, inches', cut: false, pallet: true}
+  door_foam:     {label: 'Foam: every door on a pallet, its height plus 12"', per: 'Length of one roll, inches', cut: false, pallet: true},
+  /* Andrew, 24 December: jamb pieces come off on the day of the Phase 1
+     jamb install, from the same jamb takeoff the installer app lists
+     (supply_jamb_use, sql/supply-jambs.sql). spec says width and length. */
+  jamb:          {label: 'Jambs and shims: Phase 1 jamb installs, from the jamb sheet', per: 'Jamb sheet pieces per unit (1 for a jamb piece, 6 for a bundle of shims)', cut: false, spec: true, group: 'Jambs', jamb: true}
 };
 function isPallet(it){ return !!(it && USES[it.uses] && USES[it.uses].pallet); }
 /* "size=3.5; radius=0.25; finish=Black" read as "3.5, 0.25, Black" */
@@ -297,6 +310,7 @@ function niceSpec(sp){ return String(sp || '').split(';').map(function(b){ retur
 
 /* ---- what was read ------------------------------------------------------ */
 var ME = null, CAT = null, ITEMS = [], SUPPLIERS = [], COUNTS = [], ORDERS = [], SCHED = [];
+var SCANS = [];             // Scan In Stock boxes (Tools 3.137, sql/supply-barcodes.sql)
 var PALLETS = null, AHEAD = [], PALLET_ERR = '';  // pallets from the dealer portal, for Packaging Materials
 var QTY = {};              // what is typed in the new order, by item id
 var panel = null;          // which little form is open
@@ -368,16 +382,30 @@ function load(){
           '&order=requested_at.desc&limit=300')
         .catch(function(){ return get('/rest/v1/supply_orders?select=*,supply_order_lines(*)&category=eq.' + encodeURIComponent(CODE) +
           '&order=requested_at.desc&limit=300'); }),
-      getAll('/rest/v1/supply_schedule?select=*&need_on=gte.' + addDays(TODAY, -400) + '&order=need_on.asc,access_order_id.asc')
+      getAll('/rest/v1/supply_schedule?select=*&need_on=gte.' + addDays(TODAY, -400) + '&order=need_on.asc,access_order_id.asc'),
+      get('/rest/v1/supply_stock_scans?select=*,supply_items!inner(category)&supply_items.category=eq.' + encodeURIComponent(CODE) +
+          '&received_on=gte.' + addDays(TODAY, -400) + '&order=made_at.desc&limit=2000').catch(function(){ return []; })
     ]);
   }).then(function(r){
-    ITEMS = r[0] || []; SUPPLIERS = r[1] || []; COUNTS = r[2] || []; ORDERS = r[3] || []; SCHED = r[4] || [];
+    ITEMS = r[0] || []; SUPPLIERS = r[1] || []; COUNTS = r[2] || []; ORDERS = r[3] || []; SCHED = r[4] || []; SCANS = r[5] || [];
+    /* the scan days behind each line (22 December); without them every
+       line comes off on its planned day, as before */
+    return rpc('supply_taken', {p_from: addDays(TODAY, -400)})
+      .then(function(list){ TAKEN = {}; (list || []).forEach(function(f){ TAKEN[factKey(f.o, f.u, f.sp, f.ln, f.pt)] = f; }); })
+      .catch(function(){ TAKEN = {}; });
+  }).then(function(){
     if(!ITEMS.some(isPallet)){ PALLETS = null; return; }
     return Promise.all([rpc('supply_pallet_use', {p_from: addDays(TODAY, -400)}), rpc('supply_pallet_ahead', {p_to: addDays(TODAY, 27)})])
       .then(function(r){ PALLETS = r[0] || []; AHEAD = r[1] || []; })
       .catch(function(err){ PALLETS = null; AHEAD = []; PALLET_ERR = err.message; });
   }).then(function(){
+    if(!ITEMS.some(function(it){ return it.uses === 'jamb'; })) return;
+    return rpc('supply_jamb_use', {p_from: addDays(TODAY, -400), p_to: addDays(TODAY, 27)})
+      .then(function(list){ JAMBS = jambRows(list || []); })
+      .catch(function(){ JAMBS = []; });
+  }).then(function(){
     if(PALLETS) SCHED = SCHED.concat(palletRows(PALLETS, AHEAD));
+    if(JAMBS.length) SCHED = SCHED.concat(JAMBS);
     draw();
   }).catch(function(err){
     message('bad', err.message); reportValue(err.message);
@@ -481,6 +509,16 @@ function palletRows(list, ahead){
   });
   return out;
 }
+/* Phase 1 jamb installs: taken rows (written once on the day) and the
+   ones still booked ahead, as schedule rows of the jamb items */
+var JAMBS = [];
+function jambRows(list){
+  return list.map(function(r){
+    return {access_order_id: r.access_order_id || ('J' + r.appt_id), order_no: r.order_no || '', job: (r.job || '') + ' (Phase 1 jambs)',
+            uses: 'jamb', spec: r.spec || '', cuts: [], need_on: r.day, amount: Number(r.qty) || 0, pulled_at: null,
+            jamb: true, appt_id: r.appt_id, booked: !!r.ahead};
+  });
+}
 /* "3 pallets, 41 doors shipping", for the next two weeks */
 function aheadText(){
   var rows = SCHED.filter(function(s){ return s.ahead && s.uses === 'pallet' && s.need_on <= addDays(TODAY, 13); });
@@ -489,6 +527,52 @@ function aheadText(){
 }
 /* what the stock is taken down by: real pallets and jobs only */
 function realRows(rows){ return rows.filter(function(s){ return !s.ahead; }); }
+
+/* ---- when a line comes off the shelf ----------------------------------------
+   Andrew, 22 December 2026: the card shows exactly what is on hand. A line
+   comes off on what the shop records, not on the day it was planned for:
+     L, R, V   that trim sticker scanned on Cutting (bump stops, valance,
+               and the pine piece that goes with the valance)
+     door      a door of the line scanned cut (rerail, astragal, Add Pine)
+     finish    the order's doors marked on Finishing: Initial Sand, or
+               Final Sand for an item whose taken_step says so
+     install   the order's booked install day (all hardware); no install
+               booked, it is still on the shelf
+     pallets   the day the pallet was packed (first Packing scan)
+   A line never scanned still comes off on its planned day, the day after
+   it, as before. If the shop has started scanning that order, the line
+   waits up to a week for its own scan first, so a job cut late is not
+   taken off early. A line from an older sync (no part) keeps the planned
+   day. The planned day (need_on) stays the day it is needed, so the
+   forecast and ordering never move later. */
+var TAKEN = {}, WAIT_DAYS = 7;
+function factKey(o, u, sp, ln, pt){ return [o, u, sp || '', Number(ln) || 0, pt || ''].join('|'); }
+function takenOn(it, s){
+  if(s.ahead) return null;
+  if(s.pallet) return s.need_on <= TODAY ? {day: s.need_on, how: 'packed'} : null;
+  if(s.jamb) return !s.booked && s.need_on <= TODAY ? {day: s.need_on, how: 'install'} : null;
+  var part = s.part || '';
+  if(part === 'install') return s.install_on && s.install_on <= TODAY ? {day: s.install_on, how: 'install'} : null;
+  var f = TAKEN[factKey(s.access_order_id, s.uses, s.spec, s.line_id, part)] || {};
+  var scan = null, started = false;
+  if(part === 'L' || part === 'R' || part === 'V' || part === 'door'){ scan = f.scan_on; started = !!f.cut_order; }
+  else if(part === 'finish'){ scan = it.taken_step === 'final_sand' ? f.final_on : f.sand_on; started = !!f.fin_order; }
+  if(scan && scan <= TODAY) return {day: scan, how: 'scan'};
+  return s.need_on <= addDays(TODAY, started ? -WAIT_DAYS : -1) ? {day: s.need_on, how: 'plan'} : null;
+}
+/* every line of an item, split into what came off after the count and
+   what is still to come */
+function splitRows(it, since){
+  var off = [], left = [];
+  SCHED.forEach(function(s){
+    if(s.uses !== it.uses || (s.spec || '') !== (it.spec || '')) return;
+    var t = takenOn(it, s);
+    if(!t){ if(s.ahead || s.need_on >= addDays(TODAY, -60) || (s.install_on && s.install_on >= TODAY)) left.push(s); return; }
+    if(since && t.day > since && t.day <= TODAY) off.push({s: s, t: t});
+  });
+  return {off: off, left: left};
+}
+var HOW_WORDS = {scan: 'scanned', plan: 'by the schedule', install: 'installed', packed: 'packed'};
 
 /* ---- packs and prices ---------------------------------------------------------
    Andrew, 27 November: Uline sells by the carton, bundle and case, and
@@ -537,6 +621,9 @@ function receiptsFor(it){
   ORDERS.forEach(function(o){ (o.supply_order_lines || []).forEach(function(l){
     if(l.item_id === it.id) receiptsOf(o, l).forEach(function(r){ if(r.received_on) out.push(r); });
   }); });
+  /* boxes scanned in that are on no purchase order count like a receipt */
+  SCANS.forEach(function(x){ if(x.item_id === it.id && Number(x.loose_qty) > 0)
+    out.push({qty: Number(x.loose_qty), received_on: x.received_on, created_at: x.made_at, scan: true}); });
   return out;
 }
 function linesFor(it, test){
@@ -551,23 +638,33 @@ function stockOf(it){
   var ins = receiptsFor(it);
   if(!last) ins.forEach(function(r){ if(!firstIn || r.received_on < firstIn) firstIn = r.received_on; });
   if(!last && firstIn) since = addDays(firstIn, -1);
-  var got = sum(ins.filter(function(r){ return !since || r.received_on > since; }), function(r){ return r.qty; });
-  var today = since && since < TODAY ? SCHED.filter(function(s){ return packedToday(s) && s.uses === it.uses && (s.spec || '') === (it.spec || ''); }) : [];
-  var used = since ? unitsFor(it, realRows(rowsFor(it, addDays(since, 1), addDays(TODAY, -1))).concat(today)) : 0;
+  /* a box scanned in after a count on the same day counts too (a count is
+     the end of its day, but a scan knows its minute) */
+  var scanned = {}; SCANS.forEach(function(x){ (x.receipt_ids || []).forEach(function(id){ scanned[id] = 1; }); });
+  var got = sum(ins.filter(function(r){ return !since || r.received_on > since ||
+    (last && r.received_on === since && (r.scan || scanned[r.id]) && r.created_at > last.created_at); }), function(r){ return r.qty; });
+  var split = splitRows(it, since);
+  var used = since ? unitsFor(it, split.off.map(function(x){ return x.s; })) : 0;
+  var hows = {};
+  split.off.forEach(function(x){ (hows[x.t.how] = hows[x.t.how] || []).push(x.s); });
+  var usedBy = Object.keys(hows).map(function(h){ return {how: h, n: unitsFor(it, hows[h])}; });
   var onOrder = sum(linesFor(it, function(o){ return o.status === 'requested'; }), function(x){ return toCome(x.o, x.l); });
   var now = last ? Number(last.qty) + got - used : firstIn ? got - used : null;
 
+  /* what is still to come: needed in the next two weeks, or needed
+     already and not off the shelf yet (cut late, install still ahead) */
   var two = addDays(TODAY, 13);
-  var next = rowsFor(it, TODAY, two);
+  var next = split.left.filter(function(s){ return s.need_on <= two; });
   var need2 = unitsFor(it, next);
-  var jobs2 = {}; next.forEach(function(s){ jobs2[s.access_order_id] = 1; });
+  var jobs2 = {}; next.forEach(function(s){ if(!s.pallet) jobs2[s.access_order_id] = 1; });
 
   /* the first day the stock in hand runs out, walking forward */
   var runsOut = null;
   if(now != null && it.uses){
-    var days = {}; rowsFor(it, TODAY, null).forEach(function(s){ days[s.need_on] = 1; });
+    var dayOf = function(s){ return s.need_on < TODAY ? TODAY : s.need_on; };
+    var days = {}; split.left.forEach(function(s){ days[dayOf(s)] = 1; });
     Object.keys(days).sort().some(function(d){
-      if(now - unitsFor(it, rowsFor(it, TODAY, d)) < -0.05){ runsOut = d; return true; }
+      if(now - unitsFor(it, split.left.filter(function(s){ return dayOf(s) <= d; })) < -0.05){ runsOut = d; return true; }
       return false;
     });
   }
@@ -576,7 +673,7 @@ function stockOf(it){
   var after = now == null ? null : now + onOrder - need2;
   var state = now == null ? 'unknown' : after < 0 ? 'short' : after < warn ? 'low' : 'ok';
   var suggest = state === 'short' || state === 'low' ? roundUp(it, Math.max(std, Math.ceil(warn - after))) : 0;
-  return {last: last, now: now, got: got, used: used, onOrder: onOrder, need2: need2,
+  return {last: last, now: now, got: got, used: used, usedBy: usedBy, onOrder: onOrder, need2: need2,
           jobs2: Object.keys(jobs2).length, runsOut: runsOut, after: after, state: state, suggest: suggest};
 }
 
@@ -586,10 +683,12 @@ function card(it){
            : s.state === 'short' ? '<span class="chip short">Runs short' + (s.runsOut ? ' ' + esc(nice(s.runsOut, true)) : '') + '</span>'
            : s.state === 'low' ? '<span class="chip low">Below minimum</span>'
            : '<span class="chip ok">OK</span>';
+  var usedText = s.used ? ', less ' + n1(s.used) + ' used since' +
+      (s.usedBy.length ? ' (' + s.usedBy.map(function(b){ return n1(b.n) + ' ' + HOW_WORDS[b.how]; }).join(', ') + ')' : '') : '';
   var how = s.last
     ? 'Counted ' + esc(qtyText(s.last.qty, u)) + ' on ' + esc(nice(s.last.counted_on)) +
-      (s.used ? ', less ' + n1(s.used) + ' used since' : '') + (s.got ? ', plus ' + n1(s.got) + ' received' : '')
-    : s.got ? 'Received ' + esc(qtyText(s.got, u)) + (s.used ? ', less ' + n1(s.used) + ' used since' : '') + '. Count it to be sure.'
+      usedText + (s.got ? ', plus ' + n1(s.got) + ' received' : '')
+    : s.got ? 'Received ' + esc(qtyText(s.got, u)) + usedText + '. Count it to be sure.'
     : 'Count it to start tracking.';
   var sub = [it.supplier_item, sup && sup.name].filter(Boolean).map(esc).join(' &middot; ');
   return '<div class="sc ' + s.state + '" data-card="' + esc(it.id) + '">' +
@@ -1272,13 +1371,23 @@ GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   ME = me;
   if(!me) return;              /* the guard is already holding the page */
+  if(GIDCAuth.isSanding && GIDCAuth.isSanding(me)) document.body.classList.add('sandonly');
   if(window.GIDCCountSheet) GIDCCountSheet.attach({
     buttons: $('csbtns'), items: countItems,
     get list(){ return CAT ? CAT.name : 'Supplies'; }, get prefix(){ return CAT ? CAT.po_prefix : ''; }
   });
   load();
 });
+/* for supplies/order/stock-scan.js: reload and read the stock of one item */
+window.GIDCSupplies = {
+  reload: function(){ return load(); },
+  item: function(id){ return ITEMS.filter(function(x){ return x.id === id; })[0] || null; },
+  onHand: function(id){ var it = window.GIDCSupplies.item(id); if(!it) return null; var st = stockOf(it); return st.now; },
+  qtyText: qtyText, list: function(){ return CODE; }
+};
 })();
 </script>
+<script src="barcodes.js"></script>
+<script src="stock-scan.js"></script>
 </body>
 </html>

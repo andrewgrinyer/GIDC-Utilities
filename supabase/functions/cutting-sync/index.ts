@@ -17,6 +17,10 @@
 //       one door drawing PDF from the job folder, into Storage cut-drawings
 //   { "action": "pending" }        scans the server has to write into Access
 //   { "action": "report", "results": [ { "id": 1, "state": "written", "note": "...", "old_status": 1 } ] }
+//   { "action": "status_pending" } what Finishing and Packing say each touched door line should be
+//   { "action": "status_report", "results": [ { "line": 1, "state": "written", "status_id": 7, ... } ] }
+//   { "action": "paint_pending" }  20 Dec: door paint colours signed for (sql/paint-signoff.sql)
+//   { "action": "paint_report", "results": [ { "id": 1, "state": "done", "note": "...", "lines": [...] } ] }
 //
 // It never touches Access. The server takes the pending scans, saves them on
 // its own disk, and writes Access locally (Andrew, 16 Dec 2026).
@@ -122,6 +126,20 @@ Deno.serve(async (req) => {
     }
 
     if (action === "pending") return json({ scans: await rpc("cut_pending", {}) });
+
+    // 19 Dec: Finishing and Packing door statuses (sql/door-status.sql)
+    if (action === "status_pending") return json({ lines: await rpc("door_status_targets", {}) });
+    if (action === "status_report") {
+      if (!Array.isArray(b.results)) return json({ error: "results must be a list" }, 400);
+      return json(await rpc("door_status_report", { p_results: b.results }));
+    }
+
+    // 20 Dec: the paint sign off, on site or by email (sql/paint-signoff.sql)
+    if (action === "paint_pending") return json({ writes: await rpc("paint_access_pending", {}) });
+    if (action === "paint_report") {
+      if (!Array.isArray(b.results)) return json({ error: "results must be a list" }, 400);
+      return json(await rpc("paint_access_report", { p_results: b.results }));
+    }
 
     if (action === "report") {
       if (!Array.isArray(b.results)) return json({ error: "results must be a list" }, 400);
