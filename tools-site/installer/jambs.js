@@ -231,8 +231,22 @@
     if(p.openH - p.cH < 1.5 - 0.001) out.push('the door is ' + frac(p.cH) + '" high, only ' + frac(Math.round((p.openH - p.cH) * 16) / 16) + '" under the ' + frac(p.openH) + '" rough opening (1 1/2" needed)');
     return out;
   }
+  /* Andrew 24 Dec: rough opening much bigger than the door. Over 3" = blocking at the shim locations;
+     4" or more = recommend a bigger door. Width compares all the doors of the opening. */
+  function gapCheck(p){
+    var out = {block: [], upsize: []};
+    if(!(p.openW > 0 && p.openH > 0 && p.cW > 0 && p.cH > 0)) return out;
+    var gw = p.openW - p.cW * (p.dbl ? 2 : 1), gh = p.openH - p.cH, r = function(v){ return frac(Math.round(v * 16) / 16); };
+    [['width', gw], ['height', gh]].forEach(function(d){
+      if(d[1] >= 4 - 0.001) out.upsize.push(d[0] + ' ' + r(d[1]) + '"');
+      else if(d[1] > 3 + 0.001) out.block.push(d[0] + ' ' + r(d[1]) + '"');
+    });
+    return out;
+  }
   function notes(p){
-    var n = [], fi = insideW(p), fh = insideH(p), rc = roughCheck(p);
+    var n = [], fi = insideW(p), fh = insideH(p), rc = roughCheck(p), gc = gapCheck(p);
+    if(gc.upsize.length) n.push({red: true, t: 'Rough Opening Is 4" Or More Bigger Than The Door (' + gc.upsize.join(', ') + '). A Bigger Door Is Recommended. Contact The Project Manager, Nick Matsias. If It Is Built As Is, Add Blocking At The Shim Locations.'});
+    if(gc.block.length) n.push({red: true, t: 'Rough Opening Is More Than 3" Bigger Than The Door (' + gc.block.join(', ') + '). Add Blocking At The Shim Locations.'});
     if(rc.length) n.push({red: true, t: 'Door Too Big For The Rough Opening: ' + rc.join('; ') + '. Do Not Build. Contact The Project Manager, Nick Matsias.'});
     if(p.contractMissing) n.push({red: true, t: 'The sales contract has no door size for this opening. Inside sizes are not shown. Check with the office.'});
     if(p.diff) n.push({red: true, t: 'The sales contract says ' + p.diff + '. The contract size is used here. Check with the office.'});
@@ -280,6 +294,9 @@
     var s = [];
     var rc = roughCheck(p);
     if(rc.length) s.push('STOP: ' + rc.join('; ') + '. Contact the project manager, Nick Matsias, before building.');
+    var gc = gapCheck(p);
+    if(gc.upsize.length) s.push('The rough opening is 4" or more bigger than the door (' + gc.upsize.join(', ') + '): a bigger door is recommended. Contact Nick Matsias before building.');
+    if(gc.block.length || gc.upsize.length) s.push('Add blocking at the shim locations before shimming (gap over 3").');
     if(p.missing.length) s.push('Missing from the jamb sheet: ' + p.missing.join(', ') + '. Check with the office before cutting or installing.');
     if(p.match) s.push(HINGE_NOTE + '.');
     if(p.jambW) s.push('Confirm the wall thickness first: jamb depth is the wall plus 1/8" (this ' + frac(p.jambW) + '" jamb suits a ' + frac(p.jambW - 0.125) + '" wall).');
@@ -298,5 +315,5 @@
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
   }
-  root.GidcJambs = {roughCheck: roughCheck, notes: notes, insideH: insideH, hingeYs: hingeYs, shaker: shaker, insideW: insideW, shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
+  root.GidcJambs = {gapCheck: gapCheck, roughCheck: roughCheck, notes: notes, insideH: insideH, hingeYs: hingeYs, shaker: shaker, insideW: insideW, shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
 })(window);
