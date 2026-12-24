@@ -4,7 +4,7 @@ select i.id, i.category, i.shop_name, i.supplier_item, i.spec, i.unit, i.uses, i
        i.warn_qty, i.standard_order, i.order_step, i.pack_name, i.price, i.taken_step,
        s.name as supplier, s.email as supplier_email,
        (select row_to_json(c) from (select * from public.supply_counts c where c.item_id = i.id
-          order by c.counted_at desc nulls last limit 1) c) as last_count,
+          order by c.counted_on desc, c.created_at desc limit 1) c) as last_count,
        (select count(*) from public.supply_schedule ss where ss.uses = i.uses and i.uses is not null) as schedule_rows
   from public.supply_items i
   left join public.supply_suppliers s on s.id = i.supplier_id
