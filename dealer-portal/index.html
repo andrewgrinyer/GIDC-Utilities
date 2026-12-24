@@ -1098,7 +1098,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    is enforced by the database, not here.
    ===================================================================== */
 
-const BUILD  = "Dealer portal 2.56 · 23 Dec 2026";
+const BUILD  = "Dealer portal 2.57 · 24 Dec 2026";
 const CONFIG = { supabaseUrl: "https://baakegbtuygtldksmant.supabase.co", supabaseAnonKey: "sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj" };
 const LISTS  = {
  "location": [
@@ -2998,6 +2998,10 @@ function parseProliner(text){
       /* 2.33: the lock (handle) type. Access only bores a handle hole when
          there is one, so None here means no Bore Handle Hole. */
       lockType:    (inner.querySelector("Locks") ? txt(inner.querySelector("Locks"), "Type") : ""),
+      /* 2.57, Andrew 24 Dec: the handle quantity and the passive leaf's
+         handle are shown on the order too (handleText, hdlOff) */
+      lockQty:     (inner.querySelector("Locks") ? txt(inner.querySelector("Locks"), "Quantity") : ""),
+      lockPassive: (inner.querySelector("Locks") ? txt(inner.querySelector("Locks"), "PassiveType") : ""),
       astragal:    astragal,
       /* 2.23, Andrew 25 Nov: the opening is each leaf's maximum required
          door, read off its outline (the full extent of the Active, and on a
@@ -3571,6 +3575,33 @@ function thickOff(r){
     : "ordered " + ord + '" thick where the Proliner slab is ' + Number(r.xmlThick) + '" thick';
 }
 
+/* 2.57, Andrew 24 Dec: THE HANDLE ON THE ORDER
+   The handle quantity and the handle chosen in the Proliner (Locks Quantity
+   and Type, and PassiveType on a double) are shown on every measured line.
+   A Double Swing Dummy should carry no handle in the Proliner: quantity 0 and
+   handle None. If the quantity is not 0 or the handle is not None the line is
+   flagged and the dealer is asked before submitting. An alert, never a block
+   (Andrew). Dealer orders only: Grinyer's own orders put real dummy handles
+   on a dummy pair (Final Measure 1.28.2). Empty when there is nothing to say. */
+const lockNone = v => /^\s*(none|n\/?a)?\s*$/i.test(String(v == null ? "" : v));
+function handleText(r){
+  if(!r || (r.lockType == null && r.lockQty == null)) return "";
+  const t = String(r.lockType || "").trim(), p = String(r.lockPassive || "").trim();
+  return (t || "None") + (p && p.toLowerCase() !== t.toLowerCase() ? " / passive " + p : "");
+}
+function hdlOff(r){
+  if(!r || !/dummy/i.test(String(r.doorType || "")) || !/swing/i.test(String(r.doorType || ""))) return "";
+  /* the order's own dealer, not the signed in account's (staff act for Grinyer) */
+  if(isHouseDealer(orderDealer())) return "";
+  const out = [];
+  const q = String(r.lockQty == null ? "" : r.lockQty).trim();
+  if(q !== "" && Number(q) !== 0) out.push("handle quantity is " + q);
+  const names = [r.lockType, r.lockPassive].filter(v => !lockNone(v)).map(v => String(v).trim());
+  if(names.length) out.push("handle is " + names.filter((v, i) => names.indexOf(v) === i).join(" and "));
+  return out.length ? "Double Swing Dummy but the Proliner " + out.join(" and the ") +
+    " (should be quantity 0 and handle None)" : "";
+}
+
 /* WHAT THE PROLINER GIVES US
  *
  * The coordinates in the file are cutting dimensions for the door, not the
@@ -3907,6 +3938,10 @@ function checks(r){
   if(qtyWrong) red("Quantity must be " + qtySays(type) + ' for "' +
                    (r.doorType || "") + '", not ' + qty);
 
+  /* 2.57: a dummy pair with a handle in the Proliner. Amber: asked, not stopped */
+  const dummyHandle = !!hdlOff(r);
+  if(dummyHandle) amber(hdlOff(r) + ". Check the handle in the Proliner.");
+
   /* thickness: what was ordered against what was measured */
   const thickMismatch = !!thickOff(r);
   if(thickMismatch) red("Thickness ordered " + parseFloat(r.productType) + '" but the Proliner slab is ' +
@@ -4190,7 +4225,7 @@ function checks(r){
   return {flags: f, bad: f.some(x => x.bad), any: f.length > 0,
           dw: dw, dh: dh, diffW: diffW, diffH: diffH, perLeaf: perLeaf,
           needsReRail: needsReRail, needsReStile: needsReStile,
-          qtyWrong: qtyWrong, thickMismatch: thickMismatch,
+          qtyWrong: qtyWrong, thickMismatch: thickMismatch, dummyHandle: dummyHandle,
           fGap: fGap, fReq: fReq, fBad: fBad, offStep: offStep, gapOpen: gapOpen,
           wSpare: wSpare, hSpare: hSpare,
           /* THE DELTAS: THE STANDARD BLANK AGAINST THE DOOR IT HAS TO BECOME
@@ -5854,6 +5889,8 @@ async function openOrder(id){
          lockDoorNumbers(state.order.form);
          /* what Access job it is linked to, for the admin panel */
          await loadAccessLink(state.order);
+         /* 2.57: orders read before the handle quantity was kept get it from the kept .xml */
+         await fillHandles(state.order);
          state.view = "order"; render(); }
   catch(err){ toast(err.message); }
 }
@@ -9021,6 +9058,20 @@ function renderOrder(){
       (offThick.length > 6 ? "<span>and " + (offThick.length - 6) + " more</span>" : "") +
       "</div></div>";
   }
+  /* 2.57: a Double Swing Dummy with a handle in the Proliner (an alert only) */
+  const dumH = rows.filter(r => hdlOff(r));
+  if(dumH.length){
+    h += '<div class="note warn"><b>' + dumH.length + " Double Swing Dummy line" +
+      (dumH.length === 1 ? " has" : "s have") + " a handle in the Proliner.</b> " +
+      "A dummy pair should have handle quantity 0 and handle None. Please check the " +
+      "Proliner before submitting." +
+      '<div class="offlist">' + dumH.slice(0, 6).map(r =>
+        "<span>" + esc("Opening " + (r.opening || "?") + (r.location ? " (" + r.location + ")" : "")) +
+        ": " + esc(handleText(r) + (r.lockQty != null && String(r.lockQty).trim() !== "" ? ", quantity " + String(r.lockQty).trim() : "")) +
+        "</span>").join("") +
+      (dumH.length > 6 ? "<span>and " + (dumH.length - 6) + " more</span>" : "") +
+      "</div></div>";
+  }
   if(offStep.length){
     h += '<div class="note warn"><b>' + offStep.length + " line" +
       (offStep.length === 1 ? " does" : "s do") +
@@ -9392,6 +9443,7 @@ function renderOrder(){
                     ["Diff and floor gap", "#3A7ABD", 3],
                     ["T-Astragal", "#1B3A5C", 1],
                     ["Hinge data", "#2E5F8A", 3],
+                    ["Handle data", "#3A7ABD", 2],
                     ["Flags", "#1B3A5C", 6]];
     if(priced) groups.push(["Wholesale", "#3A7ABD", 1]);
     const cols = groups.reduce((n,g) => n + g[2], 0);
@@ -9401,7 +9453,7 @@ function renderOrder(){
       .concat(COLS.map(c => c[3]))
       .concat([62, 52, 62, 62, 62, 62, 56, 56, 56, 50, 66, 66,
                72, 72, 72, 72, 72, 72, 72, 72,
-               60, 60, 66, 78, 44, 48, 56, 62, 58, 58, 62, 64, 66])
+               60, 60, 66, 78, 44, 48, 56, 44, 170, 62, 58, 58, 62, 64, 66])
       .concat(priced ? [96] : []);
     const TW = CW.reduce((a,b) => a + b, 0);
     h += '<div class="tablewrap grid"><table class="lines" style="width:' + TW + 'px">' +
@@ -9443,6 +9495,8 @@ function renderOrder(){
       '<th>Floor gap</th>' +
       '<th>T-Astragal</th>' +
       '<th>Size</th><th>Radius</th><th>Backset</th>' +
+      '<th title="Handle quantity in the Proliner">Qty</th>' +
+      '<th title="The handle chosen in the Proliner. A Double Swing Dummy should be None.">Handle</th>' +
       '<th>Dbl stile</th><th>W upsize</th>' +
       '<th>H upsize</th><th>Qty flag</th>' +
       '<th>No msmt</th><th>Thickness</th>' +
@@ -9689,6 +9743,14 @@ function renderOrder(){
       h += '<td class="' + (r.astragal > 0 ? "amb-cell" : "muted") + '">' +
            (r.astragal > 0 ? "+" + Number(r.astragal).toFixed(3) + '"' : "") + "</td>";
       h += cell(r.hSize || "—") + cell(r.hRadius || "—") + cell(r.hBackset || "—");
+      {
+        const hcls = c.dummyHandle ? "amb-cell" : "";
+        const qv = r.lockQty == null || String(r.lockQty).trim() === "" ? "—" : esc(String(r.lockQty).trim());
+        h += cell(qv, c.dummyHandle ? hcls : (qv === "—" ? "muted" : "")) +
+             '<td class="' + (c.dummyHandle ? hcls : (handleText(r) ? "" : "muted")) + '"' +
+             (c.dummyHandle ? ' title="' + esc(hdlOff(r)) + '"' : "") + ">" +
+             (handleText(r) ? esc(handleText(r)) : "—") + "</td>";
+      }
       h += '<td class="' + (dblStile ? "red-cell" : "muted") + '">' + (dblStile ? "Required" : "") + "</td>";
       h += '<td class="' + (upsW ? "amb-cell" : "muted") + '">' + (upsW ? "Rec." : "") + "</td>";
       h += '<td class="' + (upsH ? "red-cell" : "muted") + '">' + (upsH ? "Rec." : "") + "</td>";
@@ -9831,6 +9893,8 @@ function detailRow(r, c, cols, alt){
   if(r.hSize) items.push(pair("Hinges", esc(r.hQty + " × " + r.hSize + '"' +
     (r.hRadius ? " R" + r.hRadius : "") + (r.hBackset ? ", backset " + r.hBackset + '"' : "") +
     (r.hSide ? ", " + r.hSide : ""))));
+  if(handleText(r)) items.push(pair("Handle", esc((r.lockQty != null && String(r.lockQty).trim() !== ""
+    ? String(r.lockQty).trim() + " × " : "") + handleText(r))));
   if(r.astragal > 0) items.push(pair("T astragal", f4(r.astragal)));
 
   const list = c.flags.length
@@ -11022,6 +11086,23 @@ async function awFillLocks(o){
     want.forEach(r => {
       const m = read.find(x => String(x.xmlOpen) === String(r.xmlOpen || r.opening));
       if(m){ r.lockType = m.lockType || ""; r.lockReread = true; }
+    });
+  }catch(err){ }
+}
+/* 2.57: the handle quantity and passive handle were not kept before 2.57, so
+   they are read again from the kept Proliner .xml by door number, for showing */
+async function fillHandles(o){
+  try{
+    const rows = (o.form && o.form.rows) || [];
+    const want = rows.filter(r => r.fromXml && (r.lockQty === undefined || r.lockType === undefined || r.lockType === null));
+    const f = keptFile(o, "proliner");
+    if(!want.length || !f || !f.path) return;
+    const read = parseProliner(await (await fetchKept(f.path)).text()).rows;
+    want.forEach(r => {
+      const m = read.find(x => String(x.xmlOpen) === String(r.xmlOpen || r.opening));
+      if(!m) return;
+      if(r.lockType === undefined || r.lockType === null){ r.lockType = m.lockType || ""; r.lockReread = true; }
+      if(r.lockQty === undefined){ r.lockQty = m.lockQty || ""; r.lockPassive = m.lockPassive || ""; }
     });
   }catch(err){ }
 }
@@ -12531,6 +12612,11 @@ async function saveOrder(status){
         ? "A revised Proliner .xml was uploaded, so the revised .prld file is needed too. "
         : "This order has a Proliner .xml, so its .prld file is needed too. ") +
         "Add it with the PRLD file button before submitting.");
+    /* 2.57, Andrew 24 Dec: an alert, not a stop */
+    const dumH = (o.form.rows || []).filter(r => hdlOff(r));
+    if(dumH.length && !confirm("Double Swing Dummy with a handle in the Proliner (opening" +
+        (dumH.length === 1 ? " " : "s ") + dumH.map(r => r.opening || "?").join(", ") +
+        "). A dummy pair should have handle quantity 0 and handle None. Submit anyway?")) return;
     const bad = (o.form.rows || []).filter(r => checks(r).bad).length;
     if(bad && !confirm(bad + " line" + (bad===1?"":"s") + " still ha" + (bad===1?"s":"ve") +
         " something to look at. Submit anyway?")) return;
@@ -13112,6 +13198,7 @@ const MEASURED_FIELDS = ["stdW","stdH","minW","minH","maxW","maxH","xmlThick","x
   "topReveal","floorReq",
   "hQty","hSize","hRadius","hBackset","hSide","astragal","handing","swing",
   "lockType",                                // 2.33: Bore Handle Hole in Access
+  "lockQty","lockPassive",                   // 2.57: shown with the handle
   /* 2.23: each leaf's outline, for the Opening columns */
   "leafMaxW","leafMaxH"];
 
