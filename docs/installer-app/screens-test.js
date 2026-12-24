@@ -124,12 +124,25 @@ async function routes(page) {
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('#leave'); await page.click('#leave'); await page.waitForSelector('#arrived'); await shot('09-job-on-the-way');
   await page.click('#arrived'); await page.waitForTimeout(300);
-  await page.click('[data-go="#done/1"]'); await page.waitForSelector('[data-dc]');
-  for (const k of ['operate', 'gaps', 'touchup']) await page.click(`[data-dc="${k}"]`);
-  // three of eight photos: through the file picker with a small JPEG
   const jpg = path.join(OUT, 'door.jpg');
   await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#e9e3d6'; g.fillRect(0, 0, 300, 400); g.fillStyle = '#fff'; g.fillRect(90, 40, 120, 320); window.__jpg = c.toDataURL('image/jpeg', .8); });
   fs.writeFileSync(jpg, Buffer.from((await page.evaluate(() => window.__jpg)).split(',')[1], 'base64'));
+  // ARRIVAL CHECKLIST (Andrew 24 Dec): introduction, work review, tour, existing damage photos, before any work
+  const noDoneYet = !(await page.$('[data-go="#done/1"]'));
+  await page.click('[data-go="#arrive/1"]'); await page.waitForSelector('[data-ac]');
+  const arDis0 = await page.$eval('#arriveDone', b => b.disabled);
+  for (const k of ['intro', 'review', 'tour', 'damage']) await page.click(`[data-ac="${k}"]`);
+  const arDis1 = await page.$eval('#arriveDone', b => b.disabled);
+  await page.fill('#dmgNote', 'Scuff on hall wall beside door 2');
+  { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#dmgShot')]); await fc.setFiles(jpg); await page.waitForTimeout(600); }
+  await shot('60-arrival-checklist');
+  const dmg = state.photos.filter(p => p.side === 'damage' && p.door_no === 'D1').length;
+  const arDis2 = await page.$eval('#arriveDone', b => b.disabled);
+  await page.click('#arriveDone'); await page.waitForSelector('[data-go="#done/1"]');
+  console.log('arrival checklist:', noDoneYet && arDis0 && arDis1 && dmg === 1 && !arDis2 && state.events.some(e => e.kind === 'arrival_check') ? 'PASS' : 'FAIL', noDoneYet, arDis0, arDis1, dmg, arDis2);
+  await page.click('[data-go="#done/1"]'); await page.waitForSelector('[data-dc]');
+  for (const k of ['operate', 'gaps', 'touchup']) await page.click(`[data-dc="${k}"]`);
+  // three of eight photos: through the file picker with a small JPEG
   for (const k of ['1|1|outside', '1|1|inside', '1|4|outside']) {
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-shot="${k}"]`)]); await fc.setFiles(jpg); await page.waitForTimeout(500);
   }
@@ -180,7 +193,7 @@ async function routes(page) {
     myday: { day: D, truck: 'GMC 2', confirmed_at: iso(7, 12), odometer: 84512, checklist: { truck: 'GMC 2', onTruck: { jobs: true, ppe: true, lift: true, materials: true }, vehicle: { tires: 'ok', oil: 'ok', lights: 'ok' },
       toolbox: { topics: ['Lifting Doors Safely'], crew: [{ name: 'Mike Sample', at: iso(7, 5) }, { name: 'Dan Sample', at: iso(7, 6) }] } } },
     loads: [{ id: 1, appt_id: 1, item: 'door|15001', qty: 1, at: iso(7, 20), who: 'Dan Sample' }, { id: 2, appt_id: 1, item: 'door|15004', qty: 1, at: iso(7, 21), who: 'Mike Sample' }],
-    events: [{ id: 7, appt_id: 1, kind: 'on_way', at: iso(7, 58), who: 'Mike Sample' }, { id: 8, appt_id: 1, kind: 'arrived', at: iso(8, 27), who: 'Mike Sample' }],
+    events: [{ id: 7, appt_id: 1, kind: 'on_way', at: iso(7, 58), who: 'Mike Sample' }, { id: 8, appt_id: 1, kind: 'arrived', at: iso(8, 27), who: 'Mike Sample' }, { id: 9, appt_id: 1, kind: 'arrival_check', at: iso(8, 35), who: 'Mike Sample', detail: { no_damage: true } }],
     photos: [{ appt_id: 1, door_no: '1', side: 'inside', at: iso(9, 40), who: 'Dan Sample' }], signoffs: [] };
   const danDay = { ...mikeDay, me: 'Dan Sample', jobs: [J[0]], myday: { day: D, truck: 'GMC 1', switched_from: 'GMC 2', switched_at: iso(7, 30), confirmed_at: null, checklist: {} }, events: [], loads: [], photos: [] };
   const tv = { day: D, truck: 'GMC 2', trucks: [{ truck: 'GMC 1' }, { truck: 'GMC 2' }, { truck: 'Ford', unit: 'Isuzu' }, { truck: 'Muffin' }],

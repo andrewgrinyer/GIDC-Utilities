@@ -250,7 +250,7 @@ create table if not exists public.install_events (
 );
 alter table public.install_events drop constraint if exists install_events_kind_ok;
 alter table public.install_events add constraint install_events_kind_ok check (kind in
-  ('on_way','arrived','started','done','late','checklist_problem','leaving_short','note','truck_change','no_jobs'));
+  ('on_way','arrived','arrival_check','started','done','late','checklist_problem','leaving_short','note','truck_change','no_jobs'));
 create index if not exists install_events_day on public.install_events (day, truck);
 
 create table if not exists public.install_photos (
@@ -263,6 +263,9 @@ create table if not exists public.install_photos (
   at          timestamptz not null default now(),
   primary key (appt_id, door_no, side)
 );
+-- Andrew 24 Dec: arrival checklist photos of existing damage (side 'damage', door_no D1, D2...)
+alter table public.install_photos drop constraint if exists install_photos_side_check;
+alter table public.install_photos add constraint install_photos_side_check check (side in ('outside','inside','damage'));
 
 create table if not exists public.install_signoffs (
   appt_id          integer primary key,
@@ -639,7 +642,7 @@ declare j install_jobs; nm text; r install_events;
 begin
   if not can_use_installer() then raise exception 'not allowed'; end if;
   if install_in_mode() then raise exception 'view only: nothing was saved'; end if;
-  if p_kind not in ('arrived','started','note','leaving_short') then raise exception 'not from here'; end if;
+  if p_kind not in ('arrived','arrival_check','started','note','leaving_short') then raise exception 'not from here'; end if;
   select * into j from install_jobs where appt_id = p_appt;
   if not found then raise exception 'no such job'; end if;
   select name into nm from profiles where id = auth.uid();

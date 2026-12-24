@@ -516,9 +516,11 @@ Deno.serve(async (req) => {
       const token = Deno.env.get("COMPANYCAM_TOKEN") ?? "";
       if (!token) return json({ error: "CompanyCam is not set up (COMPANYCAM_TOKEN)" }, 400);
       const door = clean(body.door, 12), side = String(body.side ?? "");
-      if (!/^\d+[A-Za-z]?$/.test(door)) return json({ error: "Which door?" }, 400);
-      if (side !== "outside" && side !== "inside") return json({ error: "Outside or inside?" }, 400);
-      const where = clean(body.location, 60);
+      // Andrew 24 Dec: arrival checklist photos of existing damage, side "damage", door D1, D2...
+      const damage = side === "damage";
+      if (damage ? !/^D\d{1,3}$/.test(door) : !/^\d+[A-Za-z]?$/.test(door)) return json({ error: "Which door?" }, 400);
+      if (side !== "outside" && side !== "inside" && !damage) return json({ error: "Outside or inside?" }, 400);
+      const where = clean(body.location, side === "damage" ? 120 : 60);
       const img = String(body.image ?? "").replace(/^data:image\/\w+;base64,/, "").replace(/\s+/g, "");
       if (!img || !/^[A-Za-z0-9+/]+=*$/.test(img)) return json({ error: "The photo did not come through" }, 400);
       if (img.length * 0.75 > MAX_PHOTO_BYTES) return json({ error: "The photo is too large" }, 413);
@@ -560,12 +562,13 @@ Deno.serve(async (req) => {
       const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
       if (!signed) return json({ error: "The photo link could not be made", retry: true }, 500);
       const uri = `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}`;
-      const label = `Door ${door}${where ? " " + where : ""}, ${side === "outside" ? "Outside" : "Inside"}, Install Complete`;
+      const label = damage ? `Existing Damage Before Work, Photo ${door.slice(1)}${where ? ": " + where : ""}`
+        : `Door ${door}${where ? " " + where : ""}, ${side === "outside" ? "Outside" : "Inside"}, Install Complete`;
       const lat = Number(body.lat), lon = Number(body.lon);
       const coordinates = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon) ? { lat, lon } : undefined;
       const post = (who?: string, d = label) => call("add the photo", `${CC}/projects/${encodeURIComponent(link!.project_id)}/photos`, {
         method: "POST", headers: ccHead(who), body: JSON.stringify({ photo: { uri, captured_at: Math.floor(Date.now() / 1000),
-          description: d, tags: ["Install", `Door ${door}`, side === "outside" ? "Outside" : "Inside"], ...(coordinates ? { coordinates } : {}) } }) });
+          description: d, tags: damage ? ["Install", "Existing Damage"] : ["Install", `Door ${door}`, side === "outside" ? "Outside" : "Inside"], ...(coordinates ? { coordinates } : {}) } }) });
       let p = await post(EMAIL.test(myEmail) ? myEmail : undefined);
       if (!p.ok && p.status >= 400 && p.status < 500 && p.status !== 401 && p.status !== 404) p = await post(undefined, `${label} (taken by ${myName})`);
       if (!p.ok) return json({ error: `CompanyCam would not take the photo (${p.status})`, retry: p.status >= 500 || p.status === 429 }, 502);
