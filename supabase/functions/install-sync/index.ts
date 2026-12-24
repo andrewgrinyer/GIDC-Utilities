@@ -13,7 +13,8 @@
 // ACCEPTS  POST with x-gidc-key, and either { "heartbeat": true }
 //          or { "from": "2026-12-22", "to": "2027-01-05", "jobs": [ ... ] }
 //          which replaces every appointment from "from" to "to".
-//          { "action": "files" }  the closet PDFs up here already (path, sha)
+//          { "action": "files" }  the closet PDFs up here already (path, sha),
+//                                 plus closet_orders: open retail orders with closets
 //          { "action": "file", "order_id": 5210, "name": "Closet Design.pdf",
 //            "sha": "...", "data": "<base64>" }  one closet PDF from the
 //            customer's order folder (Andrew 23 Dec: "Customer order folder")
@@ -89,7 +90,12 @@ Deno.serve(async (req) => {
     if (b.action === "files") {
       const r = await call("files", `${url}/rest/v1/install_closet_files?select=path,sha`, { headers: asAdmin });
       if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
-      return json({ files: await r.json() });
+      // Order Details thread 24 Dec: every open retail order with closets
+      // (order_list), so its closet drawings go up too, not only installer jobs.
+      // Who may open them is unchanged: install_order_ok / can_see_order_detail.
+      const o = await call("closet orders", `${url}/rest/v1/order_list?select=order_id,client,sold,status&dealer=is.false&kinds=cs.%7Bclosets%7D`, { headers: asAdmin });
+      const orders = o.ok ? ((await o.json()) as { status?: string }[]).filter((x) => !/complet|cancel|invoic/i.test(String(x.status ?? ""))) : [];
+      return json({ files: await r.json(), closet_orders: orders });
     }
     if (b.action === "file") {
       const id = num(b.order_id), name = String(b.name ?? "").trim(), sha = String(b.sha ?? "").toLowerCase();
