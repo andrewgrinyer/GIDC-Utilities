@@ -144,6 +144,22 @@ function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPa
   Stop-Fdp
   return $out
 }
+# Andrew 24 Dec 2026: the drafts of an order (the drawings made from the
+# Final Measure PRLD) move to the order folder's Archive folder when the
+# final drawings are made, and when newer drafts replace them. Moved, never
+# deleted. Only the robot's own "<name> GIDCRB DRAFT" folders are touched.
+function Move-DraftsToArchive([string] $folder, [string] $why) {
+  $drafts = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '* GIDCRB DRAFT' })
+  if (-not $drafts.Count) { return }
+  $arch = Join-Path $folder 'Archive'
+  New-Item -ItemType Directory -Force -Path $arch | Out-Null
+  foreach ($d in $drafts) {
+    $to = Join-Path $arch ('{0} {1}' -f $d.Name, $d.LastWriteTime.ToString('yyyy-MM-dd HHmm'))
+    $n = 2; $base = $to; while (Test-Path -LiteralPath $to) { $to = "$base ($n)"; $n++ }
+    Move-Item -LiteralPath $d.FullName -Destination $to
+    Log "Drafts moved to the archive ($why): $to"
+  }
+}
 function Add-Picture($res) {
   $shot = $script:LastShot
   if (-not $shot) { $shot = Save-Shot 'failed' }
@@ -187,20 +203,38 @@ function Do-Job($job) {
     $outName = Get-OutName $prld.Project $acc
     $xmlPath = Join-Path $fold.Path ($outName + '.xml')
     if ($Preview) {
-      Log ("PREVIEW: would save {0}.prld, import it in Factory Door Pro, save {1}{2}" -f $safe, $xmlPath,
-        $(if ([int]$job.stage -eq 2) { " and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe)" } else { ' and attach it to the order' }))
+      Log ("PREVIEW: would save {0}.prld, import it in Factory Door Pro, {1}" -f $outName,
+        $(if ([int]$job.stage -eq 2) { "save $xmlPath and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $outName)" } else { "make $($prld.Openings.Count) DRAFT drawings in $(Join-Path $fold.Path ($outName + ' DRAFT'))" }))
       return
     }
     $prldPath = Save-PrldInFolder $fold.Path $outName $bytes
     Log "Saved $prldPath"
-    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath ([int]$job.stage -eq 2) $outName
-    $res.pdfs = $done.Pdfs; $n = $done.Openings
     if ([int]$job.stage -eq 1) {
-      $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
-      $res.xml_name = $outName + '.xml'
+      # Andrew 24 Dec: the Final Measure PRLD makes DRAFT drawings only, no
+      # XML in the order folder. Factory Door Pro works in the robot's own
+      # work folder; only the stamped drafts reach the order folder.
+      $work = Join-Path $script:RobotDir ('work\' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType Directory -Force -Path $work | Out-Null
+      $res.work = $work
+      $done = Invoke-Fdp $prldPath $prld $work (Join-Path $work ($outName + '.xml')) $true $outName
+      $pdfDir = Join-Path $work (($outName -replace '[\\/:*?"<>|]', ' ').Trim())
+      $res.drafts = @(Get-ChildItem -LiteralPath $pdfDir -Filter *.pdf -File | Sort-Object { [int]($_.BaseName -replace '\D', '') } | ForEach-Object {
+        @{ door = $_.BaseName; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) } })
+      $res.pdfs = $res.drafts.Count
+      $res.draftDir = Join-Path $fold.Path ($outName + ' DRAFT')
+      $res.ok = $true
+      $res.message = "$($res.pdfs) draft drawings made (no XML)"
+    } else {
+      $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true $outName
+      $res.pdfs = $done.Pdfs
+      if ($job.grinyer) {     # the final XML of a Grinyer order goes on the portal order
+        $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
+        $res.xml_name = $outName + '.xml'
+      }
+      $res.ok = $true
+      $res.message = "$($res.pdfs) door PDFs and the final XML saved"
+      Move-DraftsToArchive $fold.Path 'final drawings made'
     }
-    $res.ok = $true
-    $res.message = if ([int]$job.stage -eq 1) { "XML made and attached ($n openings)" } else { "$($res.pdfs) door PDFs and the final XML saved" }
   } catch {
     $res.message = $_.Exception.Message
     Add-Picture $res
@@ -208,8 +242,27 @@ function Do-Job($job) {
     try { Stop-Fdp } catch { }
   }
   if (-not $Preview) {
-    try { $a = Invoke-RobotApi $cfg $res; Log ("Reported {0}{1}" -f $(if ($res.ok) { 'done' } else { 'failure' }), $(if ($a.emailed) { ', Andrew emailed' } else { '' })) }
-    catch { Log "Could not report to the portal: $($_.Exception.Message)" }
+    $draftDir = $res.draftDir; $work = $res.work
+    $res.Remove('draftDir'); $res.Remove('work')
+    try {
+      $a = Invoke-RobotApi $cfg $res
+      Log ("Reported {0}{1}" -f $(if ($res.ok) { 'done' } else { 'failure' }), $(if ($a.emailed) { ', Andrew emailed' } else { '' }))
+      if ($res.ok -and $draftDir) {
+        # the stamped drafts come back: they replace the order's earlier drafts (those go to the archive)
+        $folder = Split-Path -Parent $draftDir
+        Move-DraftsToArchive $folder 'newer drafts'
+        New-Item -ItemType Directory -Force -Path $draftDir | Out-Null
+        foreach ($d in @($a.drafts)) { if ($d) { [IO.File]::WriteAllBytes((Join-Path $draftDir $d.name), [Convert]::FromBase64String($d.data)) } }
+        Log ("{0} DRAFT drawings saved in {1}" -f @($a.drafts).Count, $draftDir)
+      }
+    } catch {
+      Log "Could not report to the portal: $($_.Exception.Message)"
+      if ($res.ok -and $draftDir) {   # count it as a failed try, so it is not redone every minute without end
+        try { $res.ok = $false; $res.Remove('drafts'); $res.message = "The drafts could not be marked DRAFT and kept: $($_.Exception.Message)"
+              [void](Invoke-RobotApi $cfg $res) } catch { }
+      }
+    }
+    if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
 
@@ -254,6 +307,7 @@ function Do-Request($q) {
     $res.pdfs = $done.Pdfs
     $res.ok = $true
     $res.message = "$($done.Pdfs) door PDFs and the final XML saved"
+    Move-DraftsToArchive $fold.Path 'final drawings made'
   } catch {
     $res.message = $_.Exception.Message
     Add-Picture $res

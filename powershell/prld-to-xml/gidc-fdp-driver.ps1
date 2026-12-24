@@ -788,7 +788,8 @@ function Invoke-FdpExportPdfs([string] $project, [string] $folder, [int] $doors)
     if ($n -ge $doors -and $doors -gt 0) {
       # 20 Dec: the Export PDF box stays open while it works; give it time to
       # finish and close, and close it ourselves once every PDF is there.
-      $until = (Get-Date).AddSeconds(60)
+      # 24 Dec: it never closes by itself, so 5 seconds (was 60), for the drafts to come back sooner
+      $until = (Get-Date).AddSeconds(5)
       while ((Get-Date) -lt $until -and [GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) { Start-Sleep -Milliseconds 500 }
       if ([GidcFdp]::IsWindow($qh) -and [GidcFdp]::IsWindowVisible($qh)) {
         Log "All $n PDFs are there and the Export PDF box is still open; closing it"

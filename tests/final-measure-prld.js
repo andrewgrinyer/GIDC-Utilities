@@ -16,7 +16,7 @@ const srv = http.createServer((q, r) => {
 const form = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'sold-order-form.json'), 'utf8'));
 const ORDER = {id:'m1', dealer_id:'G1', order_ref:'Mary Smith', customer_name:'GRINYER', status:'draft', customer_addr:'12 Elm St',
   customer_city:'Barrie', door_count:2, created_at:'2026-12-09T20:00:00Z', created_by_name:'Measurement app', form};
-let fails = 0; const uploads = [];
+let fails = 0; const uploads = [], links = [];
 let STATUS = {prld: null, stage1: null, stage2: null};
 const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  got: ' + JSON.stringify(got).slice(0, 700))); if(!ok) fails++; };
 const PRLD = Buffer.from([0x5f, 0x3b, 0xa6, 0xd2, 0xbc, 0xa6, 0x7f, 0x33, 0, 1, 0, 1, 0, 1, 0x78, 0x9c, 0xff, 0x00, 0x80]);
@@ -33,7 +33,10 @@ const PRLD = Buffer.from([0x5f, 0x3b, 0xa6, 0xd2, 0xbc, 0xa6, 0x7f, 0x33, 0, 1, 
     if(u.pathname === '/rest/v1/rpc/gidc_fm_order') return j(JSON.parse(JSON.stringify(ORDER)));
     if(u.pathname === '/rest/v1/rpc/gidc_prld_robot_status') return j(STATUS);
     if(u.pathname === '/functions/v1/prld-robot'){
-      const body = JSON.parse(req.postData()); uploads.push(body);
+      const body = JSON.parse(req.postData());
+      if(body.action === 'draft_links'){ links.push(body);
+        return j({ok: true, links: [{door: '1', name: '1 DRAFT.pdf', url: 'https://example.invalid/1.pdf'}, {door: '2', name: '2 DRAFT.pdf', url: 'https://example.invalid/2.pdf'}]}); }
+      uploads.push(body);
       STATUS = {prld: {name: body.name, path: 'G1/u/' + body.name, kind: 'prld', at: '2026-12-16T05:00:00Z'}, stage1: null, stage2: null};
       return j({ok: true, file: STATUS.prld}); }
     return j([]);
@@ -47,20 +50,24 @@ const PRLD = Buffer.from([0x5f, 0x3b, 0xa6, 0xd2, 0xbc, 0xa6, 0x7f, 0x33, 0, 1, 
   const shot = async n => { if(process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, n), fullPage:true}); };
   let txt = await page.innerText('#app');
   check('Send PRLD File to the Office is on the Proliner card', /Send PRLD File to the Office/.test(txt), txt.slice(0, 400));
-  check('nothing sent yet, no waiting line', !/Waiting for the server/.test(txt), null);
+  check('nothing sent yet, no waiting line', !/making the draft drawings/.test(txt), null);
   await page.setInputFiles('#prld-in', {name: 'SMITH 12.prld', mimeType: 'application/octet-stream', buffer: PRLD});
   await page.waitForFunction(() => /Sent SMITH 12\.prld/.test(document.getElementById('app').innerText));
   check('one upload, to this order, as upload_prld', uploads.length === 1 && uploads[0].action === 'upload_prld' && uploads[0].order_id === 'm1', uploads);
   check('the bytes arrive unchanged', uploads[0] && Buffer.from(uploads[0].data, 'base64').equals(PRLD), uploads[0] && uploads[0].data);
   txt = await page.innerText('#app');
-  check('card says it is waiting for the server', /Waiting for the server to make the XML/.test(txt), txt);
+  check('card says the draft drawings are being made', /The server is making the draft drawings/.test(txt), txt);
   await shot('fm-prld-1-sent.png');
-  // the robot made the XML
-  STATUS = Object.assign({}, STATUS, {stage1: {ok: true, prld_path: STATUS.prld.path, project: 'SMITH 12'}});
+  // the robot made the drafts (Andrew 24 Dec: DRAFT drawings, no XML)
+  STATUS = Object.assign({}, STATUS, {stage1: {ok: true, prld_path: STATUS.prld.path, project: 'SMITH 12',
+    drafts: [{door: '1', name: '1 DRAFT.pdf', path: 'G1/drafts/m1/1/1 DRAFT.pdf'}, {door: '2', name: '2 DRAFT.pdf', path: 'G1/drafts/m1/1/2 DRAFT.pdf'}]}});
   await page.click('[data-go="list"]'); await page.click('[data-open="m1"]');
   await page.evaluate(() => { for(const k in prldState) delete prldState[k]; render(); });
-  await page.waitForFunction(() => /XML made by Factory Door Pro/.test(document.getElementById('app').innerText));
-  check('card shows the XML is on the order', true, null);
+  await page.waitForFunction(() => /Draft drawings ready \(2/.test(document.getElementById('app').innerText));
+  await page.waitForSelector('a[href="https://example.invalid/2.pdf"]');
+  check('card shows the draft drawings, one link per door', links.length === 1 && links[0].order_id === 'm1' &&
+    (await page.$$('a[href^="https://example.invalid/"]')).length === 2, links);
+  check('no XML wording left', !/XML made/.test(await page.innerText('#app')), null);
   await shot('fm-prld-2-done.png');
   // a .xml picked by mistake is refused, nothing sent
   await page.setInputFiles('#prld-in', {name: 'SMITH 12.xml', mimeType: 'text/xml', buffer: Buffer.from('<x/>')});

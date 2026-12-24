@@ -1,3 +1,5 @@
+import { PDFDocument, StandardFonts, degrees, rgb } from "npm:pdf-lib@1.17.1";
+
 // Supabase Edge Function: prld-robot
 //
 // Andrew, 16 Dec 2026. The go between for the PRLD robot on the server
@@ -24,8 +26,17 @@
 //       {action:"queue", from:"2026-12-16"}  what needs doing
 //       {action:"report", order_id, stage, prld_path, ok, message, folder,
 //        project, pdfs, xml_name, xml:<base64>}
-//     Stage 1 with ok and an XML: the XML goes on the order as its
-//     Proliner file (kind "proliner"), replacing the one before it.
+//     Andrew 24 Dec 2026: stage 1 (the PRLD the tech sends from Final
+//     Measure) makes DRAFT drawings only, no XML. The report carries
+//     drafts:[{door, data:<base64 PDF>}]; each gets DRAFT across it here,
+//     is kept in the bucket and listed on the run, and the stamped PDFs go
+//     back to the robot for the order folder ("<name> GIDCRB DRAFT\N
+//     DRAFT.pdf", a name the Cutting sync never reads). Final Measure
+//     shows them ({action:"draft_links", order_id}, signed in).
+//     Stage 2 is the final drawings and XML, made from the portal order:
+//     dealer orders once they are in Access, Grinyer orders once the office
+//     has accepted the order into the live Access (or Doors Ordered). On a
+//     Grinyer order the final XML goes on the order as its Proliner file.
 //     Every report is a row in prld_robot_runs.
 //       {action:"request_done", request_id, ok, message, folder, pdfs}
 //     A catch up asked for from the Cutting screen (prld_robot_requests,
@@ -62,12 +73,38 @@ function sameSecret(a: string, b: string): boolean {
 }
 const safeName = (n: string) => String(n || "").replace(/[^\w.\- ]+/g, "_").slice(0, 120);
 const b64ToBytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+function bytesToB64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+/* Andrew 24 Dec 2026: a shadow DRAFT across every page of a draft drawing,
+   and a line at the foot saying what it is. */
+async function stampDraft(bytes: Uint8Array, label: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  for (const page of doc.getPages()) {
+    const { width, height } = page.getSize();
+    const ang = Math.atan2(height, width);
+    const size = Math.min(width, height) / 3.2;
+    const tw = bold.widthOfTextAtSize("DRAFT", size);
+    const cx = width / 2, cy = height / 2, up = size * 0.35;
+    page.drawText("DRAFT", {
+      x: cx - (tw / 2) * Math.cos(ang) + up * Math.sin(ang),
+      y: cy - (tw / 2) * Math.sin(ang) - up * Math.cos(ang),
+      size, font: bold, color: rgb(0.55, 0.55, 0.55), opacity: 0.28, rotate: degrees((ang * 180) / Math.PI),
+    });
+    page.drawText(label, { x: 16, y: 12, size: Math.max(7, Math.min(10, width / 70)), font: bold, color: rgb(0.75, 0.1, 0.1) });
+  }
+  return await doc.save();
+}
 
 type FileEntry = { name: string; path: string; size?: number; kind?: string; at?: string; by?: string };
 type Order = {
   id: string; dealer_id: string; status: string; order_ref?: string; customer_name?: string;
   customer_addr?: string; customer_city?: string; access_order_id?: number | null;
   access_order_no?: string | null; files?: FileEntry[] | null; form?: { fromJob?: unknown } | null;
+  fromJob?: unknown;
 };
 
 Deno.serve(async (req) => {
@@ -121,9 +158,9 @@ Deno.serve(async (req) => {
     const from = Deno.env.get("ORDER_EMAIL_FROM") ?? "";
     const to = Deno.env.get("PRLD_ROBOT_ALERT_TO") ?? "andrew@grinyer.ca";
     if (!key || !from) return false;
-    const stage = row.stage === 1 ? "make the XML from the Final Measure PRLD"
+    const stage = row.stage === 1 ? "make the DRAFT drawings from the Final Measure PRLD"
       : row.stage === 3 ? "make the door PDFs and final XML asked for from the Cutting screen"
-      : "make the door PDFs and final XML (Doors Ordered)";
+      : "make the final door PDFs and XML from the order";
     const text = [
       `The PRLD robot on the server could not ${stage} for ${ref || "an order"}, after ${MAX_TRIES} tries, and has stopped trying this file.`,
       "", `Why: ${row.message ?? "no reason given"}`,
@@ -172,6 +209,27 @@ Deno.serve(async (req) => {
       return json({ ok: true, file: entry });
     }
 
+    // ---------------- Final Measure: the draft drawings ----------------
+    if (action === "draft_links") {
+      const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const orderId = String(body.order_id ?? "");
+      if (!token || !orderId) return json({ error: "Sign in again" }, 401);
+      const can = await fetch(`${url}/rest/v1/rpc/can_see_prld_robot`, {
+        method: "POST", headers: { apikey: anon || service, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_order: orderId }) });
+      if (!can.ok || (await can.json()) !== true) return json({ error: "Not allowed on this order" }, 403);
+      const r = await rest(`prld_robot_runs?order_id=eq.${encodeURIComponent(orderId)}&stage=eq.1&ok=is.true&drafts=not.is.null` +
+        `&select=drafts,prld_path,at&order=at.desc&limit=1`);
+      const run = r.ok ? (await r.json())[0] : null;
+      const links = [];
+      for (const d of (run?.drafts ?? [])) {
+        const s = await fetch(`${url}/storage/v1/object/sign/${BUCKET}/${encodeURI(String(d.path))}`,
+          { method: "POST", headers: svc({ "Content-Type": "application/json" }), body: JSON.stringify({ expiresIn: 3600 }) });
+        if (s.ok) links.push({ door: d.door, name: d.name, url: `${url}/storage/v1${(await s.json()).signedURL}` });
+      }
+      return json({ ok: true, at: run?.at ?? null, prld_path: run?.prld_path ?? null, links });
+    }
+
     // ---------------- the server ----------------
     const given = req.headers.get("x-gidc-key") ?? "";
     if (!secret || !given || !sameSecret(given, secret)) return json({ error: "Not allowed" }, 401);
@@ -199,6 +257,14 @@ Deno.serve(async (req) => {
         const dr = await rest(`prld_robot_requests?ok=is.true&access_order_id=in.(${accIds.join(",")})&select=access_order_id,done_at`);
         if (dr.ok) doneReqs = await dr.json();
       }
+      // Grinyer orders: finals once the office accepted the order into the
+      // live Access (a TEST write never counts)
+      const gIds = orders.filter((o) => o.fromJob).map((o) => o.id);
+      let accepted: { order_id: string; done_at: string; result?: { target?: string } | null }[] = [];
+      if (gIds.length) {
+        const aw = await rest(`access_write_jobs?status=eq.written&order_id=in.(${gIds.join(",")})&select=order_id,done_at,result`);
+        if (aw.ok) accepted = (await aw.json()).filter((a: { result?: { target?: string } | null }) => (a.result?.target ?? "live") !== "test");
+      }
       const jobs = [];
       for (const o of orders) {
         const prld = (o.files ?? []).filter((f) => f.kind === "prld")
@@ -206,7 +272,9 @@ Deno.serve(async (req) => {
         if (!prld || String(prld.at ?? "") < from) continue;
         const stages: number[] = [];
         if (o.fromJob) stages.push(1);
-        const inAccess = Number(o.access_order_id) > 0 && IN_ACCESS_STATUSES.includes(o.status);
+        const inAccess = o.fromJob
+          ? accepted.some((a) => a.order_id === o.id && String(a.done_at ?? "") >= String(prld.at ?? ""))
+          : Number(o.access_order_id) > 0 && IN_ACCESS_STATUSES.includes(o.status);
         const byButton = doneReqs.some((d) => Number(d.access_order_id) === Number(o.access_order_id) &&
           String(d.done_at ?? "") >= String(prld.at ?? ""));
         if ((STAGE2_STATUSES.includes(o.status) || inAccess) && !byButton) stages.push(2);
@@ -277,26 +345,57 @@ Deno.serve(async (req) => {
       if (!orderId || ![1, 2].includes(stage)) return json({ error: "order_id and stage 1 or 2" }, 400);
       const ok = body.ok === true;
       let xmlPath: string | null = null;
-      if (ok && stage === 1 && body.xml) {
+      let drafts: { door: string; name: string; path: string }[] | null = null;
+      const back: { door: string; name: string; data: string }[] = [];
+      // the final XML of a Grinyer order goes on the order (Andrew 24 Dec:
+      // the final XML comes from the portal order, never from the first PRLD)
+      if (ok && stage === 2 && body.xml) {
         const o = await getOrder(orderId);
         if (!o) return json({ error: "That order is no longer in the portal" }, 404);
-        const bytes = b64ToBytes(String(body.xml));
-        const entry = await attach(o, safeName(String(body.xml_name ?? "measurements.xml")), bytes, "text/xml",
-          "proliner", "PRLD robot (Factory Door Pro)");
-        xmlPath = entry.path;
+        if (o.form?.fromJob) {
+          const entry = await attach(o, safeName(String(body.xml_name ?? "measurements.xml")), b64ToBytes(String(body.xml)),
+            "text/xml", "proliner", "PRLD robot (Factory Door Pro, final)");
+          xmlPath = entry.path;
+        }
+      }
+      if (ok && stage === 1) {
+        const o = await getOrder(orderId);
+        if (!o) return json({ error: "That order is no longer in the portal" }, 404);
+        const list = Array.isArray(body.drafts) ? body.drafts as { door?: string; data?: string }[] : [];
+        if (!list.length) return json({ error: "No draft drawings sent" }, 400);
+        const when = new Date();
+        const label = `DRAFT from the final measure ${when.toISOString().slice(0, 10)}. Not for manufacturing. ` +
+          "The final drawings are made from the order.";
+        const dir = `${o.dealer_id}/drafts/${o.id}/${when.getTime()}`;
+        drafts = [];
+        for (const d of list) {
+          const door = String(d.door ?? "").replace(/[^\w ]+/g, "").slice(0, 12) || String(drafts.length + 1);
+          const stamped = await stampDraft(b64ToBytes(String(d.data ?? "")), label);
+          const name = `${door} DRAFT.pdf`;
+          const path = `${dir}/${name}`;
+          const up = await store(path, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: stamped });
+          if (!up.ok) return json({ error: `Could not keep draft ${name}: ${up.status} ${await up.text()}` }, 500);
+          drafts.push({ door, name, path });
+          back.push({ door, name, data: bytesToB64(stamped) });
+        }
+        // the drafts of earlier runs leave the bucket (the newest only is shown)
+        const old = await rest(`prld_robot_runs?order_id=eq.${o.id}&stage=eq.1&drafts=not.is.null&select=drafts`);
+        if (old.ok) for (const r of await old.json()) for (const d of (r.drafts ?? [])) {
+          try { await store(String(d.path), { method: "DELETE" }); } catch { /* gone */ }
+        }
       }
       const row = {
         order_id: orderId, stage, prld_path: String(body.prld_path ?? "") || null, ok,
         message: String(body.message ?? "").slice(0, 2000) || null,
         folder: String(body.folder ?? "") || null, project: String(body.project ?? "") || null,
-        xml_path: xmlPath, pdfs: body.pdfs == null ? null : Number(body.pdfs),
+        xml_path: xmlPath, pdfs: body.pdfs == null ? null : Number(body.pdfs), drafts,
       };
       const ins = await rest("prld_robot_runs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
       if (!ins.ok) return json({ error: `Could not note the run: ${ins.status} ${await ins.text()}` }, 500);
       // the last try on this PRLD failed: the robot stops trying it, so tell Andrew
       let emailed = false;
       if (!ok && Number(body.tries ?? 0) + 1 >= MAX_TRIES) emailed = await alert(row, String(body.order_ref ?? ""), String(body.picture ?? ""));
-      return json({ ok: true, xml_path: xmlPath, emailed });
+      return json({ ok: true, xml_path: xmlPath, emailed, drafts: back });
     }
 
     return json({ error: "Unknown action" }, 400);
