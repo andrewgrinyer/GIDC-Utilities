@@ -126,22 +126,24 @@ const check = (n, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ?
   const opts = await hp.$$eval('#pick0 option', o => o.map(x => x.textContent));
   check('the drop box: the five colours with code and brand, no Keep for STD White', opts.length === 6 && opts[1] === 'Extra White, SW 7006 (Sherwin Williams)' &&
     opts[5] === 'Chantilly Lace, OC-65 (Benjamin Moore)', opts);
-  check('a colour already chosen (Decorators White) may be kept', (await hp.$$eval('#pick1 option', o => o.map(x => x.textContent))).includes('Keep Decorators White (On My Order)'), null);
+  check('ONE drop box for all doors (Andrew 24 Dec), every door listed', !(await hp.$('#pick1')) && /One Colour for All of Your Doors/.test(ht) && /Doors 1, 3 \(Foyer, Bed 1\)/.test(ht) && /Door 5 \(Den\)/.test(ht), ht);
+  check('no Keep when the doors have different colours now', !opts.some(o => /^Keep/.test(o)), opts);
   const hshot = shotOf(hp);
   await hshot('page-1-open.png');
   await hp.click('#go');
-  check('nothing goes until every door has a colour', /Choose a colour for every group of doors/.test(await hp.innerText('#err')) && !signed, await hp.innerText('#err'));
-  await hp.selectOption('#pick0', 'Alabaster'); await hp.selectOption('#pick1', 'Decorators White');
+  check('nothing goes until every door has a colour', /Choose a colour for your doors/.test(await hp.innerText('#err')) && !signed, await hp.innerText('#err'));
+  await hp.selectOption('#pick0', 'Alabaster');
   await hp.click('#go');
   check('then it asks for the signature', /Sign in the box/.test(await hp.innerText('#err')) && !signed, await hp.innerText('#err'));
   await hp.$eval('#sig', c => c.scrollIntoView({block:'center'})); await hp.waitForTimeout(200);
   const pc = await hp.$('#sig'); const pb = await pc.boundingBox();
   await hp.mouse.move(pb.x + 40, pb.y + 120); await hp.mouse.down(); await hp.mouse.move(pb.x + 120, pb.y + 60, {steps: 5}); await hp.mouse.move(pb.x + 220, pb.y + 130, {steps: 5}); await hp.mouse.up();
+  await hp.$eval('#err', e => { e.textContent = ''; });   // a clean sample picture
   await hshot('page-2-filled.png');
   await hp.click('#go'); await hp.waitForSelector('.ok');
-  check('signed: picks, name and a PNG signature sent with the link secret', signed && signed.token.length === 43 && signed.picks.join() === 'Alabaster,Decorators White' &&
+  check('signed: picks, name and a PNG signature sent with the link secret', signed && signed.token.length === 43 && signed.picks.join() === 'Alabaster,Alabaster' &&
     signed.name === 'Mary Smith' && /^data:image\/png;base64,/.test(signed.sig), signed && Object.assign({}, signed, {sig: (signed.sig || '').slice(0, 30)}));
-  check('the thank you screen shows the colours, Semi Gloss', /Your Paint Colour Is Confirmed/.test(await hp.innerText('#main')) && /Alabaster, Semi Gloss/.test(await hp.innerText('#main')), await hp.innerText('#main'));
+  check('the thank you screen shows the colours, Semi Gloss', /Your Paint Colour Is Confirmed/.test(await hp.innerText('#main')) && /All Doors \(1, 3, 5\)\s+Alabaster, Semi Gloss/.test(await hp.innerText('#main')), await hp.innerText('#main'));
   await hshot('page-3-done.png');
   check('no page errors on the homeowner page', !herrs.length, herrs);
   await b.close(); fmSrv.close(); quSrv.close(); process.exit(fails ? 1 : 0);
