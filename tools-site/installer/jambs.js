@@ -109,7 +109,7 @@
     return {side: side, top: p.dbl ? 3 : 1};
   }
   function draw(p){
-    var W = 380, top = 64, maxH = 360, real = p.openW > 0 && p.openH > 0;
+    var W = 380, top = roughCheck(p).length ? 82 : 64, maxH = 360, real = p.openW > 0 && p.openH > 0;
     // no rough opening size on the sheet: a plain 36 x 82 shape, marked Not To Scale (nothing is worked out from it)
     var ow = real ? p.openW : (p.dbl ? 64 : 36), oh = real ? p.openH : 82;
     var k = Math.min((W - 180) / ow, maxH / oh), w = ow * k, h = oh * k, x0 = (W - w) / 2;
@@ -124,6 +124,7 @@
     var ext = function(x1, y1, x2, y2){ return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="je"/>'; };
     var txt = function(x, y, t, cls, anc){ return '<text x="' + x + '" y="' + y + '" text-anchor="' + (anc || 'middle') + '" class="' + cls + '">' + esc(t) + '</text>'; };
     o += txt(W / 2, 16, 'FRONT VIEW \u00b7 LOOKING INTO THE ROOM', 'jt');
+    if(roughCheck(p).length) o += txt(W / 2, 34, 'DOOR TOO BIG FOR THE ROUGH OPENING', 'jx');
     // rough framing (Andrew 24 Dec): studs each side and the framed header, around the rough opening
     o += '<rect x="' + (x0 - fr) + '" y="' + (top - fr) + '" width="' + fr + '" height="' + (h + fr) + '" class="jf"/>';
     o += '<rect x="' + (x0 + w) + '" y="' + (top - fr) + '" width="' + fr + '" height="' + (h + fr) + '" class="jf"/>';
@@ -220,8 +221,19 @@
     return '<svg viewBox="0 0 ' + W + ' ' + (by + 84) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
   /* the notes under the drawing (Andrew 24 Dec), plain text so they wrap on a phone */
+  /* Andrew 24 Dec: the door on the contract must be at least 1 1/2" narrower and 1 1/2" shorter than the
+     measured rough opening (measurement app). Returns the problems, empty when it fits or can't be judged. */
+  function roughCheck(p){
+    var out = [];
+    if(!(p.openW > 0 && p.openH > 0 && p.cW > 0 && p.cH > 0)) return out;
+    var dw = p.cW * (p.dbl ? 2 : 1);
+    if(p.openW - dw < 1.5 - 0.001) out.push('the door' + (p.dbl ? 's are ' : ' is ') + frac(dw) + '" wide, only ' + frac(Math.round((p.openW - dw) * 16) / 16) + '" under the ' + frac(p.openW) + '" rough opening (1 1/2" needed)');
+    if(p.openH - p.cH < 1.5 - 0.001) out.push('the door is ' + frac(p.cH) + '" high, only ' + frac(Math.round((p.openH - p.cH) * 16) / 16) + '" under the ' + frac(p.openH) + '" rough opening (1 1/2" needed)');
+    return out;
+  }
   function notes(p){
-    var n = [], fi = insideW(p), fh = insideH(p);
+    var n = [], fi = insideW(p), fh = insideH(p), rc = roughCheck(p);
+    if(rc.length) n.push({red: true, t: 'Door Too Big For The Rough Opening: ' + rc.join('; ') + '. Do Not Build. Contact The Project Manager, Nick Matsias.'});
     if(p.contractMissing) n.push({red: true, t: 'The sales contract has no door size for this opening. Inside sizes are not shown. Check with the office.'});
     if(p.diff) n.push({red: true, t: 'The sales contract says ' + p.diff + '. The contract size is used here. Check with the office.'});
     if(fi){
@@ -266,6 +278,8 @@
   /* first draft steps, marked for Andrew */
   function steps(p){
     var s = [];
+    var rc = roughCheck(p);
+    if(rc.length) s.push('STOP: ' + rc.join('; ') + '. Contact the project manager, Nick Matsias, before building.');
     if(p.missing.length) s.push('Missing from the jamb sheet: ' + p.missing.join(', ') + '. Check with the office before cutting or installing.');
     if(p.match) s.push(HINGE_NOTE + '.');
     if(p.jambW) s.push('Confirm the wall thickness first: jamb depth is the wall plus 1/8" (this ' + frac(p.jambW) + '" jamb suits a ' + frac(p.jambW - 0.125) + '" wall).');
@@ -284,5 +298,5 @@
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
   }
-  root.GidcJambs = {notes: notes, insideH: insideH, hingeYs: hingeYs, shaker: shaker, insideW: insideW, shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
+  root.GidcJambs = {roughCheck: roughCheck, notes: notes, insideH: insideH, hingeYs: hingeYs, shaker: shaker, insideW: insideW, shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
 })(window);
