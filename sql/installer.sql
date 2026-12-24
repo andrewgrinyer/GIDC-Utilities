@@ -157,12 +157,15 @@ create table if not exists public.install_jobs (
   pulled_at       timestamptz not null default now()
 );
 create index if not exists install_jobs_day on public.install_jobs (day, truck, starts_at);
--- Andrew 24 Dec, Phase 1 jamb installs: the booking tool (thread "Schedule
--- jamb installs as Phase 1") starts the Access appointment note with
--- "[Phase 1 Jambs]"; any case, spaces inside the brackets allowed, so a hand
--- typed one works too. phase = 'jambs' makes the app a jambs only job.
-alter table public.install_jobs add column if not exists phase text
-  generated always as (case when notes ~* '^\s*\[\s*phase\s*1\s*jambs\s*\]' then 'jambs' end) stored;
+-- Andrew 24 Dec, Phase 1 jamb installs: the office books them by hand in
+-- Access (usually as a Revisit) with the note starting "[Phase 1 Jambs]".
+-- Forgiving of typing: any case, brackets or not, "1" or "One", "Jamb" or
+-- "Jambs" ("Phase 1 Jamb", "(phase one jambs)", "Phase1-Jambs" all count).
+-- phase = 'jambs' makes the app a jambs only job. It is worked out from the
+-- note, so it is dropped and made again here (nothing is lost).
+alter table public.install_jobs drop column if exists phase;
+alter table public.install_jobs add column phase text
+  generated always as (case when notes ~* '^\s*[\[(]?\s*phase\s*(1|one)\s*[-:]?\s*jambs?' then 'jambs' end) stored;
 
 create table if not exists public.install_trucks (
   truck        text primary key,

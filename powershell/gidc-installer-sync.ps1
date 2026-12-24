@@ -129,7 +129,7 @@ function Read-Jobs {
     $auto = Int0 $a["AutoApptID"]
     # Phase 1 jambs (Andrew 24 Dec): a note starting "[Phase 1 Jambs]" is always kept,
     # whatever the appointment type and whatever the order's booked dates say
-    $phase1 = (Str $a["ApptSubjectLineNote"]) -match '^\s*\[\s*phase\s*1\s*jambs\s*\]'
+    $phase1 = (Str $a["ApptSubjectLineNote"]) -match '^\s*[\[(]?\s*phase\s*(1|one)\s*[-:]?\s*jambs?'
     # moved installs: only the one on the day the order is booked for (as the board)
     if (-not $phase1 -and $auto -eq 4 -and $o -and -not (Blank $o["InstallBookedDate"]) -and ([datetime]$o["InstallBookedDate"]).Date -ne $at.Date) { continue }
     if (-not $phase1 -and $auto -eq 5 -and $o -and -not (Blank $o["RevisitBookedDate"]) -and ([datetime]$o["RevisitBookedDate"]).Date -ne $at.Date) { continue }
