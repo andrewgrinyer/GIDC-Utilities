@@ -184,6 +184,10 @@ function Find-Closets($folder) {
   foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -Filter *.pdf -Recurse -Depth 2 -ErrorAction SilentlyContinue)) {
     $rel = $f.FullName.Substring($folder.Length)
     if ($rel -notmatch '(?i)closet') { continue }
+    # Andrew 24 Dec: closet DRAWINGS only, never pricing, forms or signed contracts (same rule as install-sync)
+    $n = $f.Name
+    if ($n -notmatch '(?i)closet' -or $n -notmatch '(?i)(design|drawing|layout|elevation|render)' -or
+        $n -match '(?i)((?<![a-z])(sign|form|order|terms)|contract|agreement|quot|pric|invoice|estimate|receipt|deposit|payment)') { continue }
     $k = $f.Name.ToLowerInvariant()
     if (-not $out.ContainsKey($k) -or $f.LastWriteTime -gt $out[$k].LastWriteTime) { $out[$k] = $f }   # newest wins
   }

@@ -959,7 +959,7 @@ function screenJob(id){
   var ncl = (o && o.job && o.job.closets) || 0;
   var closet = cfiles.length
     ? '<div class="card" style="padding:4px 10px">' + closetCheckedLine(cfiles[0].checked_at) + cfiles.map(function(c){ return '<div class="ck" data-closet="' + esc(c.path) + '" data-cname="' + esc(c.name) + '" data-checked="' + esc(c.checked_at || '') + '">\ud83d\udcc4 <span style="flex:1">' + esc(c.name.replace(/\.pdf$/i, '')) + ' <span class="tag" style="background:#C80000;color:#fff">DRAFT</span></span><b style="color:#C80000">Open \u203a</b></div>'; }).join('') + '</div>'
-    : ncl ? '<div class="card" style="font-size:14px">' + ncl + ' closet' + (ncl === 1 ? '' : 's') + ' on this job, but no closet PDF was found in the customer\u2019s order folder. The server looks for PDFs with \u201cCloset\u201d in the name.</div>'
+    : ncl ? '<div class="card" style="font-size:14px">' + ncl + ' closet' + (ncl === 1 ? '' : 's') + ' on this job. No closet drawing is in the app: Check With The Office For The Closet Drawings.</div>'
     : '';
   var btn;
   if(done) btn = '<button class="btn ok" disabled>Signed Off ' + hm(new Date(((S.data.signoffs || []).filter(function(s){ return s.appt_id === j.appt_id; })[0] || {}).signed_at)) + '</button>';
