@@ -168,6 +168,13 @@ const handleTypeOf = r => { const f = r.final || {}; return String((f.handle ===
 const gidcActiveDefault = r => isDouble(r) && /^\s*dummy\s*$/i.test(handleTypeOf(r)) ? GIDC.passive : GIDC.lock;
 const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
   const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : gidcActiveDefault(r); };
+/* Final Measure 1.31.1, Andrew 22 Dec: a double swing gets a handle height
+   field. The Proliner measures a single's handle on the door, but not a
+   double's, so the height typed in Final Measure goes into the opening's
+   LockPos field (GIDC Options 5.0), where the measured files carry 36 or 37.
+   Singles are left as they were. */
+const LOCK_HEIGHTS = ['34', '35', '36', '37', '38'], LOCK_HEIGHT = '36';
+const lockHeight = r => { const v = String((r.final || {}).lockH || ''); return LOCK_HEIGHTS.indexOf(v) >= 0 ? v : LOCK_HEIGHT; };
 const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
 function gidcMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
@@ -204,7 +211,7 @@ function gidcMeasurement(r){
            T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
-    T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
+    T(4) + '<HingePos/>\n' + T(4) + (dbl ? '<LockPos>' + lockHeight(r) + '</LockPos>\n' : '<LockPos/>\n') +
     T(3) + '</Measurement>\n';
 }
 function gidcPreset(o, when){

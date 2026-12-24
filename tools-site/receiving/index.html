@@ -6,10 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Receiving · GIDC</title>
 <!--
-  GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026)
+  GIDC Receiving (Tools 3.38, Andrew 20 Dec 2026; 3.51 reads on the phone)
 
   For a phone in the shop. Take a photo of the supplier's packing slip
-  (Elmira Door + Trim). The slip is read (receiving edge function, Gemini),
+  (Elmira Door + Trim; Concept SGA for GDL sets, Andrew 20 Dec). The slip is read ON THE PHONE (Tesseract.js, files
+  in this folder, page mode 6; Andrew 20 Dec: no AI, the 10 second Gemini
+  read was too slow; the receiving edge function's read is no longer used),
   the P.O. No. finds the Access order (dealer code + last name + house
   number; no code = a Grinyer order), and every slip line is matched to the
   doors on the order (match.js). Staff check it and press Receive.
@@ -28,6 +30,7 @@
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="./match.js"></script>
+<script src="./tesseract.min.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
@@ -51,7 +54,8 @@ h2{font-size:17px;margin:0 0 8px}
 .g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}.s{background:#64748b}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{border:0;border-radius:20px;padding:6px 11px;font-size:14px;font-weight:700;color:#fff;cursor:pointer}
-.chip.rec{background:#16a34a}.chip.back{background:#d97706}
+.chip.rec{background:#16a34a}.chip.back{background:#d97706}.chip.dmg{background:#dc2626}
+.dmgbox{border:2px solid #dc2626;border-radius:10px;padding:10px;margin:8px 0}.dmgbox input[type=text]{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:6px 0}
 select,input[type=search]{width:100%;font-size:16px;padding:8px;border-radius:8px;border:2px solid #cbd5e1;margin-top:6px;background:#fff}
 select.need{border-color:#dc2626}
 .st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex-wrap:wrap}.st span{background:#e2e8f0;border-radius:8px;padding:5px 9px}.st .n{background:#dcfce7;color:#166534}
@@ -63,7 +67,7 @@ select.need{border-color:#dc2626}
 .photo{max-width:100%;border-radius:10px;display:block;margin-top:8px}
 .lnk{background:none;border:0;color:#2563eb;font-weight:700;font-size:14px;padding:4px 0;cursor:pointer}
 .warn{background:#fef3c7;border-color:#fcd34d}
-#file,#file2{display:none}
+#file,#file2,#file3{display:none}
 </style>
 </head>
 <body>
@@ -71,11 +75,12 @@ select.need{border-color:#dc2626}
 <div class="wrap" id="app"><div class="spin"></div></div>
 <input type="file" id="file" accept="image/*" capture="environment">
 <input type="file" id="file2" accept="image/*">
+<input type="file" id="file3" accept="image/*" capture="environment">
 <script>
 (function(){
 'use strict';
 var R = window.GidcRecv;
-var S = { view: 'home', orders: [], received: {}, slips: [], back: [], rev: -1, last_seen: null,
+var S = { dmg: {}, view: 'home', orders: [], received: {}, slips: [], back: [], rev: -1, last_seen: null,
           read: null, photo: '', photoUrl: '', order: null, cands: [], m: null, extra: {}, busy: false, msg: '', done: null, search: '' };
 var app = document.getElementById('app');
 
@@ -113,16 +118,33 @@ function load(){
 function orderById(id){ for (var i = 0; i < S.orders.length; i++) if (S.orders[i].access_order_id === id) return S.orders[i]; return null; }
 function clientOf(o){ return o ? (o.client || [o.last_name, o.first_name].filter(Boolean).join(', ')) : ''; }
 
-/* ---------- photo ----------------------------------------------------------- */
-function shrink(file){
+/* ---------- photo, read on the phone ------------------------------------------- */
+/* Andrew 20 Dec: no AI. Tesseract reads the photo here; the worker is started
+   when the page opens so the first slip does not wait for it. */
+var OCR = null;
+function ocr(){
+  if (!OCR) OCR = Tesseract.createWorker('eng', 1, { workerPath: './worker.min.js', corePath: './', langPath: './', gzip: true,
+      logger: function(m){ if (m.status === 'recognizing text') { var b = document.getElementById('ocrbar'); if (b) b.style.width = Math.round(m.progress * 100) + '%'; } } })
+    .then(function(w){ return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function(){ return w; }); })
+    .catch(function(e){ OCR = null; throw e; });
+  return OCR;
+}
+function prep(file){
   return new Promise(function(ok, bad){
     var img = new Image(), url = URL.createObjectURL(file);
     img.onload = function(){
-      var max = 2200, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      var W = 1700, w = img.naturalWidth, h = img.naturalHeight, k;
+      k = Math.min(1, W / w);
       var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      var g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.85));
+      // grey and stretched, so pale print and shadows read better
+      var d = g.getImageData(0, 0, c.width, c.height), p = d.data, lo = 255, hi = 0, i, v;
+      for (i = 0; i < p.length; i += 4) { v = (p[i] * 3 + p[i + 1] * 6 + p[i + 2]) / 10; p[i] = v; if (i % 64 === 0) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+      var span = Math.max(40, hi - lo);
+      for (i = 0; i < p.length; i += 4) { v = (p[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; p[i] = p[i + 1] = p[i + 2] = v; }
+      g.putImageData(d, 0, 0);
+      ok({ canvas: c, preview: c.toDataURL('image/jpeg', 0.6) });
     };
     img.onerror = function(){ URL.revokeObjectURL(url); bad(new Error('That photo could not be opened')); };
     img.src = url;
@@ -131,14 +153,27 @@ function shrink(file){
 function gotFile(f){
   if (!f) return;
   S.view = 'reading'; S.msg = ''; render();
-  shrink(f).then(function(data){
-    S.photoUrl = data;
-    return fn({ action: 'read', image: data.split(',')[1] });
-  }).then(function(r){
-    S.read = r.read || { lines: [] }; S.photo = r.photo || '';
+  var t0 = Date.now();
+  Promise.all([prep(f), ocr()]).then(function(a){
+    S.photoUrl = a[0].preview;
+    return a[1].recognize(a[0].canvas);
+  }).then(function(res){
+    S.read = R.parseText(res.data.text, S.orders); S.read.text = res.data.text; S.read.seconds = Math.round((Date.now() - t0) / 100) / 10;
+    S.photo = '';
     var f2 = R.findOrders(S.read.po, S.orders);
     S.cands = f2.list.slice(0, 8);
     S.order = S.cands.length && S.cands[0].score >= 6 && (S.cands.length < 2 || S.cands[1].score < S.cands[0].score) ? S.cands[0].order : null;
+    S.bySize = false;
+    if (!S.order) {   // P.O. not clear: look for an order's name and number anywhere on the slip (Andrew 21 Dec)
+      var ft = R.findInText(S.read.text, S.orders);
+      if (ft.length && ft[0].auto) S.order = ft[0].order;
+      var seen0 = {}; S.cands = ft.slice(0, 4).concat(S.cands).filter(function(c){ return seen0[c.order.access_order_id] ? false : (seen0[c.order.access_order_id] = true); }).slice(0, 8);
+    }
+    if (!S.order) {   // P.O. not read (or not clear): find the order by the sizes on the slip
+      var bs = R.ordersBySizes(S.read, S.orders, S.received);
+      if (bs.length && bs[0].auto) { S.order = bs[0].order; S.bySize = true; }
+      var seen = {}; S.cands = bs.slice(0, 4).concat(S.cands).filter(function(c){ return seen[c.order.access_order_id] ? false : (seen[c.order.access_order_id] = true); }).slice(0, 8);
+    }
     S.search = '';
     rematch(); S.view = 'check'; render();
   }).catch(function(e){ S.view = 'home'; S.msg = 'The slip could not be read: ' + e.message + '. Try again with the whole page flat in good light.'; render(); });
@@ -146,13 +181,21 @@ function gotFile(f){
 function noPhoto(){ S.read = { supplier: '', po: '', lines: [] }; S.photo = ''; S.photoUrl = ''; S.cands = []; S.order = null; S.search = ''; rematch(); S.view = 'check'; render(); }
 
 function rematch(){
-  S.extra = {};
+  S.extra = {}; S.dmg = {};
   S.m = S.order ? R.matchSlip(S.read, S.order, S.received) : null;
 }
 function doorBy(pid){ var d = S.m && S.m.doors; for (var i = 0; d && i < d.length; i++) if (d[i].panel === pid) return d[i]; return null; }
 function usedSet(){ var u = {}; if (S.m) S.m.lines.forEach(function(x){ x.picks.forEach(function(p){ u[p.panel] = true; }); }); Object.keys(S.extra).forEach(function(k){ u[k] = true; }); return u; }
 function decisions(){
   var d = S.m ? R.decisions(S.m) : { panels: [], back: [] };
+  // Andrew 20 Dec: a damaged door is neither received nor back ordered; its line goes to QC Failed
+  d.damaged = [];
+  if (S.m) S.m.lines.forEach(function(x){ x.picks.forEach(function(pk){
+    if (!pk.damaged) return;
+    d.back = d.back.filter(function(b){ return b.panel !== pk.panel; });
+    var dd = doorBy(pk.panel), m = S.dmg[pk.panel] || {};
+    d.damaged.push({ panel: pk.panel, door: dd ? R.doorName(dd) : '', description: x.description, note: m.note || '' });
+  }); });
   Object.keys(S.extra).forEach(function(k){ if (S.extra[k]) d.panels.push(+k); });
   return d;
 }
@@ -163,7 +206,7 @@ function render(){
   top.hidden = S.view === 'home' || S.view === 'reading';
   top.textContent = S.view === 'check' ? 'Start Again' : 'Back';
   title.textContent = S.view === 'check' ? 'Check the Slip' : 'Receiving';
-  app.innerHTML = S.view === 'home' ? home() : S.view === 'reading' ? '<div class="card" style="text-align:center"><div class="spin"></div><b>Reading the slip…</b><div class="muted">About 10 seconds.</div></div>'
+  app.innerHTML = S.view === 'home' ? home() : S.view === 'reading' ? '<div class="card" style="text-align:center"><div class="spin"></div><b>Reading the slip…</b><div style="height:8px;background:#e5e7eb;border-radius:4px;margin:10px 0;overflow:hidden"><div id="ocrbar" style="height:100%;width:0;background:#2563eb"></div></div><div class="muted">Read on this phone, nothing is sent anywhere.</div></div>'
                 : S.view === 'check' ? check() : doneView();
 }
 function serverNote(){
@@ -206,7 +249,7 @@ function orderPicker(){
   var h = '<div class="k">Pick the order</div>';
   if (S.cands.length) {
     h += '<select data-pick="order" class="need"><option value="">Pick the order this slip is for…</option>' +
-      S.cands.map(function(c){ return '<option value="' + c.order.access_order_id + '">' + esc(clientOf(c.order)) + ' · Job ' + esc(c.order.order_no) + '</option>'; }).join('') + '</select>';
+      S.cands.map(function(c){ return '<option value="' + c.order.access_order_id + '">' + esc(clientOf(c.order)) + ' · Job ' + esc(c.order.order_no) + (c.bySize ? ' · sizes fit ' + c.n + ' line' + (c.n > 1 ? 's' : '') : '') + '</option>'; }).join('') + '</select>';
   }
   h += '<input type="search" data-search placeholder="Search any open order by name or job" value="' + esc(S.search) + '">';
   if (S.search.length >= 2) {
@@ -219,39 +262,44 @@ function orderPicker(){
 function check(){
   var r = S.read || {}, h = '<div class="card">';
   if (r.po || r.slip_no) {
-    h += '<div class="k">P.O. No. on the slip</div><div class="v">' + esc(r.po || 'not read') + '</div>';
+    h += '<div class="k">P.O. No. on the slip</div><div class="v">' + (r.po ? esc(r.po) : 'Not read clearly: pick or search the order below') + '</div>';
     if (r.supplier || r.slip_no) h += '<div class="k">' + esc([r.supplier, r.slip_no ? 'Packing Slip ' + r.slip_no : '', r.slip_date].filter(Boolean).join(' · ')) + '</div>';
   }
   if (S.order) {
-    h += '<div class="k">Matched Access order</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
+    h += '<div class="k">Matched Access order' + (S.bySize ? ' (found by the opening sizes: the P.O. was not read)' : '') + '</div><div class="v">' + esc(clientOf(S.order)) + ' · Job ' + esc(S.order.order_no) + '</div>' +
          '<button class="lnk" data-do="change">Not this order? Change it</button>';
   } else h += orderPicker();
-  if (S.photoUrl) h += '<details><summary class="lnk">See the photo</summary><img class="photo" src="' + S.photoUrl + '"></details>';
+  if (S.photoUrl) h += '<details><summary class="lnk">See the photo' + (r.seconds ? ' (read in ' + r.seconds + ' s)' : '') + '</summary><img class="photo" src="' + S.photoUrl + '"></details>';
   h += '</div>';
   if (!S.order) return h;
 
   var used = usedSet(), free = S.m.doors.filter(function(d){ return !d.done && !used[d.panel]; });
-  var opts = function(){ return '<option value="">Pick the door this is for…</option>' + free.map(function(d){ return '<option value="' + d.panel + '">' + esc(R.doorName(d) + ' · ' + d.type + ' · ' + R.sizeText(d)) + '</option>'; }).join(''); };
+  var opts = function(x){
+    var seen = {}, list = free.filter(function(d){ if (!!d.gdl !== !!x.gdl) return false; if (!d.gdl) return true; if (seen[d.line]) return false; return (seen[d.line] = true); });
+    return '<option value="">Pick the ' + (x.gdl ? 'GDL set' : 'door') + ' this is for…</option>' + list.map(function(d){ return '<option value="' + d.panel + '">' +
+      esc(d.gdl ? 'Door ' + d.opening + ' · GDL ' + d.type + ' · opening ' + R.sizeText(d) : R.doorName(d) + ' · ' + d.type + ' · ' + R.sizeText(d)) + '</option>'; }).join(''); };
   if (S.m.lines.length) {
     h += '<div class="card"><h2>Lines on the Slip</h2>';
     S.m.lines.forEach(function(x, i){
       var p = x.parsed, size = p.w ? (p.w + ' x ' + p.h) : '';
       var first = i ? '' : ' first';
       if (!x.door) { h += '<div class="row' + first + '"><div class="tick t0">·</div><div class="d"><b>' + esc(x.description) + '</b><div class="q">Not a door</div></div></div>'; return; }
-      var rec = x.picks.filter(function(pk){ return pk.received; }).length, back = x.picks.length - rec;
-      var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || x.short > 0 ? 't2' : 't1');
+      var rec = x.picks.filter(function(pk){ return pk.received; }).length, nd = x.picks.filter(function(pk){ return pk.damaged; }).length, back = x.picks.length - rec - nd;
+      var cls = x.short > 0 && !x.picks.length ? 't3' : (back > 0 || nd > 0 || x.short > 0 ? 't2' : 't1');
       var sym = cls === 't3' ? '?' : cls === 't2' ? '!' : '✓';
       h += '<div class="row' + first + '"><div class="tick ' + cls + '">' + sym + '</div><div class="d"><b>' + esc(x.description) + '</b>' +
-           '<div class="q">' + (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced + '</div><div class="chips">' +
-           x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>';
+           '<div class="q">' + (x.gdl ? 'GDL set · opening ' + size + ' · ' + x.ordered + ' set' + (x.ordered > 1 ? 's' : '') + (x.picks.length ? ' (' + x.picks.length + ' doors)' : '') :
+             (size ? size + ' · ' : '') + 'Ordered ' + x.ordered + ', Shipped ' + x.invoiced) + (x.unsure ? ' <b style="color:#b45309">(numbers not read clearly: check)</b>' : '') + '</div><div class="chips">' +
+           x.picks.map(function(pk, k){ var d = doorBy(pk.panel); return '<button class="chip ' + (pk.damaged ? 'dmg' : pk.received ? 'rec' : 'back') + '" data-chip="' + i + ':' + k + '">' + esc(R.doorName(d)) + (pk.damaged ? ' Damaged' : pk.received ? ' ✓' : ' Back Ordered') + '</button>'; }).join('') + '</div>' +
+           x.picks.filter(function(pk){ return pk.damaged; }).map(function(pk){ return dmgBox(pk.panel); }).join('');
       if (back) h += '<span class="tag o">' + back + ' Back Ordered: stays Ordered</span> ';
       if (x.short > 0) {
-        h += '<span class="tag r">' + x.short + ' Not Matched</span>';
-        if (free.length) h += '<select class="need" data-add="' + i + '">' + opts() + '</select>';
+        h += '<span class="tag r">' + x.short + (x.gdl ? ' Set' + (x.short > 1 ? 's' : '') : '') + ' Not Matched</span>';
+        if (free.length) h += '<select class="need" data-add="' + i + '">' + opts(x) + '</select>';
       }
       h += '</div></div>';
     });
-    h += '<div class="muted">Tap a door to switch it between Received and Back Ordered.</div></div>';
+    h += '<div class="muted">Tap a door to switch it between Received, Back Ordered and Damaged.</div></div>';
   }
   // any other door on the order, ticked by hand
   var others = S.m.doors.filter(function(d){ return !d.done && !(used[d.panel] && !(d.panel in S.extra)); });
@@ -268,8 +316,10 @@ function check(){
   if (done) h += '<div class="muted" style="margin:0 4px 10px">' + done + ' door' + (done > 1 ? 's' : '') + ' on this order already received.</div>';
   h += '<div class="card"><h2>Order Status</h2><div class="st"><span>' + esc(S.order.order_status || 'Order Sent') + '</span> → <span class="n">In Production</span></div>' +
        '<div class="q">Only an order at Order Sent or To Be Ordered is moved.</div></div>';
-  var dec = decisions(), n = dec.panels.length;
-  h += '<button class="big go" data-do="receive"' + (n || dec.back.length ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's')) + '</button>';
+  var dec = decisions(), n = dec.panels.length, nd = dec.damaged.length;
+  var sending = dec.damaged.some(function(d){ return (S.dmg[d.panel] || {}).busy; });
+  h += '<button class="big go" data-do="receive"' + (n || dec.back.length || nd ? '' : ' disabled') + '>' + (S.busy ? 'Saving…' : 'Receive ' + n + ' Door' + (n === 1 ? '' : 's') + (nd ? ', ' + nd + ' Damaged' : '')) + '</button>';
+  if (sending) h += '<div class="muted" style="text-align:center">Photos are still going to CompanyCam; they carry on after Receive.</div>';
   return h;
 }
 function doneView(){
@@ -277,9 +327,41 @@ function doneView(){
   return '<div class="card" style="text-align:center"><div class="ok">✅</div><h2>' + esc(d.client) + ' Received</h2>' +
     '<div class="q">' + d.received + ' door' + (d.received === 1 ? '' : 's') + ' set to Received, order set to In Production.' +
     (d.backordered ? '<br>' + d.backordered + ' back ordered: they stay Ordered.' : '') +
+    (d.damaged ? '<br><b style="color:#dc2626">' + d.damaged + ' damaged: QC Failed in Access. Email to Ashley and Andrew ' + (d.mail === 'sent' ? 'sent.' : d.mail === 'sending' ? 'sending…' : esc(d.mail || '')) + '</b>' : '') +
     (d.already ? '<br>' + d.already + ' were already received before.' : '') +
     '<br>Access is updated by the server within a minute.</div></div>' +
     '<button class="big" data-do="camera">Next Packing Slip</button><button class="big gray" data-do="home">Done</button>';
+}
+
+/* ---------- damaged doors (Andrew 20 Dec): note, photos to CompanyCam, email ---------- */
+function dmgBox(pid){
+  var d = doorBy(pid), m = S.dmg[pid] || (S.dmg[pid] = { note: '', sent: 0, failed: 0, busy: 0 });
+  var st = (m.sent ? m.sent + ' photo' + (m.sent > 1 ? 's' : '') + ' in CompanyCam ✓' : '') + (m.busy ? (m.sent ? ', ' : '') + m.busy + ' sending…' : '') +
+           (m.failed ? ' <b style="color:#dc2626">' + m.failed + ' not sent: ' + esc(m.err || '') + '</b>' : '');
+  return '<div class="dmgbox"><b style="color:#dc2626">' + esc(d ? R.doorName(d) : 'Door') + ' Damaged</b>' +
+    '<div class="q">The door line goes to QC Failed in Access and Ashley and Andrew get an email.</div>' +
+    '<input type="text" data-dnote="' + pid + '" placeholder="What is wrong (optional)" value="' + esc(m.note) + '">' +
+    '<button class="chip dmg" data-dphoto="' + pid + '">📷 Take a Photo for CompanyCam</button>' +
+    (st ? '<div class="q" style="margin-top:6px">' + st + '</div>' : '') + '</div>';
+}
+function shrink(file){
+  return new Promise(function(ok, bad){
+    var img = new Image(), u = URL.createObjectURL(file);
+    img.onload = function(){ var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.82)); };
+    img.onerror = function(){ URL.revokeObjectURL(u); bad(new Error('That photo could not be opened')); };
+    img.src = u;
+  });
+}
+function sendDamagePhoto(pid, file){
+  var m = S.dmg[pid] || (S.dmg[pid] = { note: '', sent: 0, failed: 0, busy: 0 }), d = doorBy(pid), r = S.read || {}, order = S.order;
+  m.busy++; render();
+  shrink(file).then(function(img){
+    return fn({ action: 'damage_photo', order: order.access_order_id, panel: pid, door: d ? R.doorName(d) : '', note: m.note,
+                supplier: r.supplier || '', slip_no: r.slip_no || '', image: img });
+  }).then(function(){ m.sent++; }).catch(function(e){ m.failed++; m.err = e.message; })
+    .then(function(){ m.busy--; if (S.view === 'check') render(); });
 }
 
 /* ---------- actions ----------------------------------------------------------- */
@@ -290,26 +372,40 @@ function receive(){
     received: x.picks.filter(function(p){ return p.received; }).map(function(p){ return p.panel; }),
     back: x.picks.filter(function(p){ return !p.received; }).map(function(p){ return p.panel; }), not_matched: x.short }; });
   S.busy = true; render();
-  rpc('recv_receive', { p_order: S.order.access_order_id, p_panels: dec.panels, p_back: dec.back,
+  rpc('recv_receive', { p_order: S.order.access_order_id, p_panels: dec.panels, p_back: dec.back, p_damaged: dec.damaged,
     p_slip: { supplier: r.supplier || '', slip_no: r.slip_no || '', slip_date: r.slip_date || '', po: r.po || '', photo: S.photo,
               read: S.read, lines: { slip: lines, by_hand: Object.keys(S.extra).filter(function(k){ return S.extra[k]; }).map(Number) } } })
   .then(function(res){
-    S.busy = false; S.done = { client: clientOf(S.order), received: res.received, backordered: res.backordered, already: res.already };
+    S.busy = false; S.done = { client: clientOf(S.order), received: res.received, backordered: res.backordered, already: res.already, damaged: res.damaged || 0 };
+    if (res.damaged) {   // the email waits a little for photos still going to CompanyCam, so it can count them
+      S.done.mail = 'sending';
+      var wait = function(n){ var busy = dec.damaged.some(function(x){ return (S.dmg[x.panel] || {}).busy; }); return busy && n > 0 ? new Promise(function(r){ setTimeout(r, 1000); }).then(function(){ return wait(n - 1); }) : null; };
+      Promise.resolve(wait(45)).then(function(){ return fn({ action: 'damage_email', slip: res.slip }); })
+        .then(function(){ S.done.mail = 'sent'; }).catch(function(e){ S.done.mail = 'failed: ' + e.message; })
+        .then(function(){ if (S.view === 'done') render(); });
+    }
     S.view = 'done'; render(); return load();
   }).catch(function(e){ S.busy = false; alertBox(e.message); });
 }
 function alertBox(m){ S.msg = m; var c = document.createElement('div'); c.className = 'card err'; c.textContent = m; app.insertBefore(c, app.firstChild); window.scrollTo(0, 0); }
 
 app.addEventListener('click', function(e){
-  var t = e.target.closest('[data-do],[data-chip],[data-extra],[data-order],[data-undo]'); if (!t) return;
+  var t = e.target.closest('[data-do],[data-chip],[data-extra],[data-order],[data-undo],[data-dphoto]'); if (!t) return;
   if (t.dataset.do === 'camera') return document.getElementById('file').click();
   if (t.dataset.do === 'pick') return document.getElementById('file2').click();
   if (t.dataset.do === 'nophoto') return noPhoto();
   if (t.dataset.do === 'home') { S.view = 'home'; S.msg = ''; return render(); }
-  if (t.dataset.do === 'change') { S.order = null; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
+  if (t.dataset.do === 'change') { S.order = null; S.bySize = false; S.cands = R.findOrders((S.read || {}).po, S.orders).list.slice(0, 8); rematch(); return render(); }
   if (t.dataset.do === 'receive') return receive();
   if (t.dataset.order) { S.order = orderById(+t.dataset.order); rematch(); return render(); }
-  if (t.dataset.chip) { var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]]; pk.received = !pk.received; return render(); }
+  if (t.dataset.chip) {   // Received -> Back Ordered -> Damaged -> Received
+    var a = t.dataset.chip.split(':'), pk = S.m.lines[+a[0]].picks[+a[1]];
+    if (pk.damaged) { pk.damaged = false; pk.received = true; }
+    else if (pk.received) pk.received = false;
+    else { pk.damaged = true; pk.received = false; }
+    return render();
+  }
+  if (t.dataset.dphoto) { S.photoFor = +t.dataset.dphoto; return document.getElementById('file3').click(); }
   if (t.dataset.extra) { var id = +t.dataset.extra; if (S.extra[id]) delete S.extra[id]; else S.extra[id] = true; return render(); }
   if (t.dataset.undo) {
     if (!confirm('Take this slip back? Nothing has been written into Access yet.')) return;
@@ -321,22 +417,30 @@ app.addEventListener('change', function(e){
   if (t.dataset.pick === 'order' && t.value) { S.order = orderById(+t.value); rematch(); return render(); }
   if (t.dataset.add && t.value) {
     var x = S.m.lines[+t.dataset.add];
+    if (x.gdl) {   // a GDL set: every door of that line
+      var d0 = doorBy(+t.value), set = x.sets++, used = usedSet();
+      S.m.doors.forEach(function(d){ if (d.line === d0.line && !d.done && !used[d.panel]) x.picks.push({ panel: d.panel, received: set < x.invoiced, set: set }); });
+      x.short = Math.max(0, x.short - 1); return render();
+    }
     x.picks.push({ panel: +t.value, received: x.picks.filter(function(p){ return p.received; }).length < x.invoiced });
     x.short = Math.max(0, x.short - 1); return render();
   }
 });
 app.addEventListener('input', function(e){
+  if (e.target.dataset.dnote) { var dm = S.dmg[+e.target.dataset.dnote] || (S.dmg[+e.target.dataset.dnote] = { note: '', sent: 0, failed: 0, busy: 0 }); dm.note = e.target.value; return; }
   if (e.target.hasAttribute('data-search')) {
     S.search = e.target.value; var pos = e.target.selectionStart; render();
     var s = app.querySelector('[data-search]'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (er) {} }
   }
 });
 document.getElementById('topbtn').addEventListener('click', function(){ S.view = 'home'; S.msg = ''; render(); });
+(function(){ var el = document.getElementById('file3'); el.addEventListener('change', function(){ var f = el.files && el.files[0]; el.value = ''; if (f && S.photoFor) sendDamagePhoto(S.photoFor, f); }); })();
 ['file', 'file2'].forEach(function(id){ var el = document.getElementById(id); el.addEventListener('change', function(){ var f = el.files && el.files[0]; el.value = ''; gotFile(f); }); });
 
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
+  setTimeout(function(){ ocr().catch(function(){}); }, 300);   // warm the reader so the first slip is quick
   load().then(render).catch(function(e){ S.msg = 'Could not load the open orders: ' + e.message; render(); });
   setInterval(function(){ if (S.view === 'home') load().then(render).catch(function(){}); }, 20000);
 }

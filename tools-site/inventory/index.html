@@ -24,7 +24,8 @@
      (wholesale_style_alias), and the core is one of the price list's own
      core columns for that style. This table holds only what is on the
      shelf. -->
-<script>window.GIDC_TOOL = {who: 'team'};</script>
+<!-- Tools 3.50: the painting role too, seeing and changing (can_change_inventory()). -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'sales', 'manufacturing', 'installer', 'painting']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/countsheet.js"></script>
@@ -298,7 +299,7 @@ var editId = null, confirmDel = null, busy = false;
 
 /* Adding and changing is Grinyer staff, the same list as
    can_change_inventory() in the database. An installer reads only. */
-function canChange(){ return !!ME && GIDCAuth.isStaff(ME); }
+function canChange(){ return !!ME && (GIDCAuth.isStaff(ME) || (GIDCAuth.isPainting && GIDCAuth.isPainting(ME))); }
 
 function message(kind, text){
   var m = $('msg');

@@ -697,6 +697,9 @@ body.signing{overflow:hidden}
 .sp-line span{position:absolute;left:-4%;bottom:2px;font-weight:700;font-size:20px}
 .sp-hint{position:absolute;left:8%;bottom:9%;font-size:12px;color:#6B6B6B}
 .sp-date{font-size:13px;margin:8px 0 0;color:var(--muted)}
+.sp-photo{display:flex!important;gap:10px;align-items:flex-start;font-size:14px!important;color:var(--ink,#17171A)!important;
+  background:#F6F6F7;border:1px solid #DDD;border-radius:10px;padding:10px 12px;margin:10px 0 10px!important;cursor:pointer}
+.sp-photo input{width:22px;height:22px;margin:1px 0 0!important;flex:none}
 .sp-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 /* 2.27: the page being signed, above the pad */
 .sp-card.sp-withdoc{width:min(1000px,100%)}
@@ -946,6 +949,8 @@ table.rv-two tr.rv-l3 .note-in{min-height:30px;font-size:12px;padding:4px 6px}
 .acc-q{width:100%;min-height:46px;font-size:16px;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:#fff}
 .acc-empty{padding:12px;color:var(--muted);font-size:14px}
 .empty{text-align:center;padding:48px 20px;color:var(--muted)}
+/* Andrew 23 Dec: copyright line, at the end of the page, above the bottom bar, never over it */
+.crline{text-align:center;font-size:11px;color:var(--muted);opacity:.8;margin:22px 0 6px}
 .empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
 .toast{
   position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:60;
@@ -1525,6 +1530,10 @@ const docFoot = () => '<div class="print-foot">For more information, contact <b>
  * customer opens from an emailed link can run the same three.
  */
 const SIGN_VERSION = 1;
+// 2.99.28: the photo permission, word for word as the customer sees it (Andrew 23 Dec)
+const PHOTO_OK = 'Grinyer May Use Photos Of My Home And Doors On Its Website, Social Media And Ads. ' +
+  'My Name And Address Will Not Be Shown. I Can Change My Mind Later.';
+const photoLine = s => !s || typeof s.photos !== 'boolean' ? '' : s.photos ? ' Photos: Yes, may be used.' : ' Photos: No.';
 const signDay = iso => { const d = new Date(iso);
   return isNaN(d) ? '' : d.toLocaleDateString('en-CA', {year:'numeric', month:'long', day:'numeric'}); };
 function signFp(job){
@@ -1971,6 +1980,10 @@ function openSignPad(job, done){
   const fields = signFields(job);
   const marks = {};
   let at = -1, pv = null, big = false;
+  /* 2.99.28, Andrew 23 Dec: may Grinyer use photos of the home and doors?
+     Optional, starts unticked every time, never stops the signing. Asked
+     just above the order signature, the same in person and by email link. */
+  let photos = false;
   const box = document.createElement('div');
   box.className = 'signpad';
   document.body.appendChild(box);
@@ -2041,6 +2054,8 @@ function openSignPad(job, done){
       (pv ? '<div class="sp-docwrap"><div class="sp-doc"><div class="sp-wait">Getting the page ready…</div></div>' +
         '<button class="btn btn-sm sp-zoom" data-sp="zoom">' + (big ? 'Smaller' : 'Larger') + '</button></div>' : '') +
       (f.html ? '<div class="sp-text' + (f.kind === 'read' ? ' sp-read' : '') + '">' + f.html + '</div>' : f.note ? '<p>' + esc(f.note) + '</p>' : '') +
+      (f.id === 'contract' ? '<label class="sp-photo"><input type="checkbox" id="sp-photos"' + (photos ? ' checked' : '') + '>' +
+        '<span>' + esc(PHOTO_OK) + '</span></label>' : '') +
       (f.kind === 'read' ? '' :
       '<div class="sp-pad"><canvas width="' + W + '" height="' + H + '"></canvas>' +
       '<div class="sp-line"><span>X</span></div><div class="sp-hint">' + (ini ? 'Initials here' : 'Sign here') + '</div></div>' +
@@ -2048,6 +2063,7 @@ function openSignPad(job, done){
       '<div class="sp-btns"><button class="btn" data-sp="back">' + (at ? 'Back' : 'Cancel') + '</button>' +
       (f.kind === 'read' ? '' : '<button class="btn" data-sp="clear">Clear</button>') +
       '<button class="btn btn-primary" data-sp="next">' + (at === fields.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
+    const pc = box.querySelector('#sp-photos'); if(pc) pc.addEventListener('change', () => { photos = pc.checked; });
     if(f.kind === 'read'){ cvs = null; showDoc(); return; }       // 2.72: a term to read, nothing to sign
     cvs = box.querySelector('canvas'); ctx = cvs.getContext('2d');
     // sharp on a high density screen: draw in device pixels, keep points in field units
@@ -2094,7 +2110,7 @@ function openSignPad(job, done){
       const out = {};
       Object.keys(marks).forEach(k => { const m = Object.assign({}, marks[k]); delete m.strokes; out[k] = m; });
       return done({v:SIGN_VERSION, at:new Date().toISOString(), name:box.dataset.name,
-                   by:(state.me && state.me.name) || '', where:'in person', fp:signFp(job), marks:out});
+                   by:(state.me && state.me.name) || '', where:'in person', fp:signFp(job), marks:out, photos});
     }
   });
   intro();
@@ -2463,7 +2479,8 @@ async function contractPdf(job, opts){
     text(pg, fitText(tc(parts[0] || ''), FB, 11, 584 - x - 10), x, y - 35, {size:11, font:FB});
     parts.slice(1).forEach((w, i) => text(pg, fitText(tc(w), F, 9, 584 - x - 10), x, y - 49 - i * 12, {size:9, color:CHAR}));
     y -= bh + 14;
-    para(pg, "Artist's Rendering For Illustration Only. Your Doors Are Made To Your Exact Measurements In Our Factory. Final Colour, Sheen, Hardware And Proportions May Look Slightly Different From These Pictures.",
+    // 2.99.29, Andrew 23 Dec: the picture is labelled as AI made, and the signed contract, not the picture, says what is bought
+    para(pg, "AI Generated Picture For Illustration Only. This Picture Was Made By A Computer From A Photo Of Your Room. Your Doors Are Made To Your Exact Measurements In Our Factory, And The Finished Doors, Colour, Sheen, Hardware And Proportions May Differ. Your Signed Contract, Not This Picture, Describes What You Are Buying.",
       28, y, 556, {size:7.5, color:GREY});
     foot(pg, PW);
   };
@@ -2510,8 +2527,10 @@ async function contractPdf(job, opts){
     kicker(pg, 'Terms', 28, y); y -= 4;
     const terms = ['Payment: a ' + Q.depPct + ' deposit (' + money(Q.dep) + ') confirms the order; the balance of ' +
         money(Q.bal) + ' is due at installation.',
-      'This estimate is valid until ' + Q.validText + '. Prices are the totals for each category above; HST is included in the total.',
-      'Doors are measured digitally before ordering. Special order items are made for the order and cannot be returned or refunded.'];
+      // 2.99.29, Andrew 23 Dec: estimate wording from the legal draft; prices and the workbook are untouched
+      'This Estimate Is Valid Until ' + Q.validText + '. After That Date, Prices May Change. Prices are the totals for each category above; HST is included in the total.',
+      'Prices Are Based On The Measurements Taken At Your Visit. Before We Order, A Grinyer Measure Technician Confirms Every Opening. If The Final Measure Finds An Opening Needs A Different Size Or Product, We Will Show You A Written Change Order With The New Price Before Anything Is Ordered. Nothing Changes Without Your Signature.',
+      'Your Order Starts Only When You Sign And Pay The Deposit.'];   // the estimate itself can be signed, so it never says it is not a contract
     terms.forEach(t => { const words = safe(t).split(' '); let line = '';
       words.forEach(w => { const tryL = line ? line + ' ' + w : w;
         if(F.widthOfTextAtSize(tryL, 8.5) > PW - 64){ text(pg, line, 34, y - 11, {size:8.5}); y -= 12; line = w; } else line = tryL; });
@@ -4565,6 +4584,9 @@ const accLinked = j => !!(j && j.accEst);
 const accSold = a => !!(a && a.accEst && (a.accNo || (a.accSort != null && +a.accSort >= 1000)));
 const toPortalBtn = (job, a) => SB && isAdmin() && accSold(a)
   ? '<button class="btn btn-ghost btn-sm" data-toportal="' + job.id + '">Send to Dealer Portal</button>' : '';
+// 2.99.23, Andrew 20 Dec: the signed contract into QuickBooks as an invoice (the TEST company until the real books are connected)
+const toQboBtn = (job, a) => SB && isAdmin() && accSold(a) && job.signed && job.signed.at
+  ? '<button class="btn btn-ghost btn-sm" data-toqbo="' + job.id + '">QuickBooks Invoice</button>' : '';
 const needsLink = j => SB && j && !j.accEst && j.accLink !== 'none';
 const accLabel = j => j.accEst ? (j.accStatus || 'In Access') : j.accLink === 'none' ? 'Not in Access' : 'Not linked';
 const accKey = j => j.accEst ? 's:' + (j.accStatus || '') : j.accLink === 'none' ? '_none' : '_unlinked';
@@ -4732,6 +4754,7 @@ function keepPortalLines(job){
 async function saveJob(job){
   job.updated = Date.now();
   keepPortalLines(job);                              // 2.99: what the dealer portal order is made from
+  await keepQboInvoice(job);                         // 2.99.25: what the QuickBooks invoice is made from
   job.closetCount = (job.closets || []).length;      // 2.64.2: for the job list
   if(SB){
     const row = {id:job.id, owner_name:job.owner, customer:job.customer,
@@ -5238,6 +5261,58 @@ const scNote = job => !scOn(job) ? '' : 'Status Card: Ontario 8% part of the HST
    Save, Credit Card Fee, Final Price. Rows that are not on the sheet have
    names: ot, oT, d, sv; st, nt and fp stand for rows 51, 52 and 54. */
 const scLab = t => scOn(taxJob()) ? t + ' 5% (Status Card)' : t;
+/* 2.99.23, Andrew 20 Dec: the QuickBooks invoice of the signed contract, read
+   off the Pricing Sheet the same way the Contract to QuickBooks tool reads the
+   workbook (door lines by style, services, paint, handles, materials, closets).
+   Names are the sheet's own; the QuickBooks connection matches them to items.
+   Needs the calculator loaded and the job put in it (calcJob). */
+function qboInvoice(job){
+  const num = v => typeof v === 'number' && isFinite(v) ? v : 0, txt = v => typeof v === 'string' ? v.trim() : '';
+  const lines = [], doors = {}, handleStyle = {};
+  for(let r = 1; r <= 140; r++){
+    const a = cv('A' + r), st = txt(cv('F' + r)), q = cv('C' + r), pr = cv('S' + r);
+    if(typeof a === 'number' && st && typeof q === 'number' && q > 0 && typeof pr === 'number'){
+      const d = doors[st] = doors[st] || {qty:0, amt:0, product:txt(cv('D' + r)), type:txt(cv('E' + r))};
+      d.qty += q; d.amt += q * pr;
+      const ht = txt(cv('N' + r)), hs = txt(cv('O' + r));
+      if(ht && hs && !handleStyle[ht]) handleStyle[ht] = hs;
+    }
+  }
+  Object.keys(doors).forEach(st => { const d = doors[st];
+    lines.push({kind:'door', name:st, product:d.product, doorType:d.type, desc:st, qty:d.qty, rate:d.amt / d.qty}); });
+  for(let r = 46; r <= 48; r++){
+    const label = txt(cv('A' + r)), tot = num(cv('E' + r)), q = cv('C' + r), rate = cv('D' + r);
+    if(label && tot){ const clean = typeof q === 'number' && q > 0 && Math.abs(q - Math.round(q)) < 1e-9 && typeof rate === 'number';
+      lines.push(clean ? {kind:'svc', name:label, desc:label, qty:q, rate:r2(rate)} : {kind:'svc', name:label, desc:label, qty:1, rate:r2(tot)}); }
+  }
+  if(num(cv('E51'))) lines.push({kind:'svc', name:'Paint', desc:'Standard Paint', qty:num(cv('C51')), rate:r2(num(cv('D51')))});
+  if(num(cv('E52'))) lines.push({kind:'svc', name:'Paint-Glass', desc:'Paint-Glass/Mirror', qty:num(cv('C52')), rate:r2(num(cv('D52')))});
+  /* the whole Hardware box, rows 46 to 57 (Andrew 20 Dec: barn track, barn
+     handles, pocket and pivot/premium bifold hardware were missed before) */
+  for(let r = 46; r <= 57; r++){
+    const label = txt(cv('M' + r)), tot = num(cv('P' + r)), qn = num(cv('O' + r));
+    if(!tot) continue;
+    const q = qn || 1, type = label.replace(/\s*@.*$/, '').trim();
+    if(/^(passage|privacy|dummy|keyed)$/i.test(type)){
+      const style = handleStyle[type] || handleStyle.Passage || handleStyle.Privacy || handleStyle.Dummy || '';
+      lines.push({kind:'lever', name:style, desc:(style ? style + ' ' : '') + '(' + type + ')', qty:q, rate:tot / q});
+    } else lines.push({kind:'hw', name:type, desc:type, qty:q, rate:tot / q});
+  }
+  for(let r = 46; r <= 57; r++){
+    const nm = txt(cv('F' + r)), tot = num(cv('L' + r));
+    if(!tot) continue;
+    if(tot < 0) lines.push({kind:'discount', name:'Discount', desc:nm || 'Discount', qty:1, rate:r2(tot)});
+    else { const q = num(cv('K' + r)) || 1; lines.push({kind:'mr', name:nm, desc:nm, qty:q, rate:r2(num(cv('J' + r)) || tot / q)}); }
+  }
+  if(num(cv('U46'))) lines.push({kind:'svc', name:'Closet', desc:'Closet, As Per Design.', qty:1, rate:r2(num(cv('U46')))});
+  // every line keeps its exact amount; the rate may run past the cent (11 doors at 133.2636)
+  lines.forEach(l => { l.amount = r2(l.qty * l.rate); l.rate = Math.round(l.rate * 1e5) / 1e5; });
+  const stt = isSaveTax(job.docType);
+  return {at:Date.now(), opt:(job.signed && job.signed.opt) || 'A', rev:(job.signed && job.signed.rev) || 0,
+    docType:job.docType || '', taxRate:taxRate(job), statusCard:scOn(job), saveTax:stt,
+    lines, beforePromo:stt ? sttSub() : null, sub:r2(num(cv('U51'))), tax:r2(num(cv('U52'))), fee:r2(num(cv('U53'))),
+    grand:r2(num(cv('U54'))), deposit:r2(num(cv('U56')))};
+}
 const STT_ROWS = {st:['Sub Total', () => sttSub()], ot:['Sales Tax', () => sttTax0()], oT:['Original Total', () => r2(sttSub() + sttTax0())],
   d:['Save the Tax discount', () => -sttDisc()], nt:['New Sales Tax', () => cv('U52')], sv:['You Save', () => sttSave()], fp:['Final Price', () => cv('U54')],
   sc:['Sales Tax', () => cv('U52')]};
@@ -5906,6 +5981,12 @@ function sizeCheckRaw(op, o, msrp){
     if(bk){ need = res.bifold.w; list = BIFOLD_COLS; }      // 2.99.17: a Yes on the sheet, at its own width
     if(!list){ so(L.name + ' bifolds are 6\'8", 7\'0" and 8\'0" only'); return res; }
   }
+  /* 2.99.26, Andrew 21 Dec: 22" x 6'8" mirror doors are special order, so
+     the line prices S/O like any special order door (the dealer portal does
+     the same from 2.52) */
+  if(h === 80 && MIRROR_22_SO.indexOf(style) >= 0 && Math.abs(need - 22) < 0.5){
+    so('22" x 6\'8" mirror doors are special order'); return res;
+  }
   if(BYPASS_TYPES.indexOf(type) >= 0){
     if(w > BYPASS_OPEN_MAX + 0.01){ so('Bypass openings go up to ' + BYPASS_OPEN_MAX + '"'); return res; }
     if(need > BYPASS_PANEL_MAX + 0.01){
@@ -5939,6 +6020,7 @@ function sizeCheckRaw(op, o, msrp){
   }
   return res;
 }
+const MIRROR_22_SO = ['1 Lite Mirror', '1 Lite Mirror Double Sided', 'DSM Mirror Shaker Cut'];
 const SIZE_WORD = {ok:'Stock', check:'Check', so:'Special order', none:'Not checked'};
 // 2.99.17: a bifold width the style does not come in is Not available (red, like special order, price N/A)
 const sizeWord = z => z.na ? 'Not available' : SIZE_WORD[z.status];
@@ -6425,6 +6507,7 @@ function renderReview(){
   if(job.signed && job.signed.at)
     h += signedOk(job)
       ? '<p class="rv-signed">Signed' + rv + ' by ' + esc(job.signed.name) + ' on ' + esc(signDay(job.signed.at)) +
+        (photoLine(job.signed) ? '.' + esc(photoLine(job.signed)).replace(/\.$/, '') : '') +
         (job.signed.emailed ? '. Emailed ' + esc(signDay(job.signed.emailed.at)) + ' to ' + esc((job.signed.emailed.to || []).join(', ')) + '.' :
          job.signed.emailError ? '. Not emailed: ' + esc(job.signed.emailError) : '.') +
         ' <button class="btn btn-sm" data-signpdf="1">Download signed PDF</button>' +
@@ -7844,12 +7927,13 @@ function render(){
   return renderJob();
 }
 
+const CRLINE = '<p class="crline">© 2026 Andrew Grinyer. All Rights Reserved.</p>';
 function authShell(title, note, body, action){
   $('#bar').innerHTML = '<h1>' + esc(title) + '</h1>';
   $('#app').innerHTML =
     '<div class="card"><div class="card-body" style="border-top:0;padding-top:16px">' +
     (note ? '<p style="margin:0 0 12px;font-size:14px;color:var(--muted)">' + note + '</p>' : '') +
-    body + '</div></div>';
+    body + '</div></div>' + CRLINE;
   $('#dock').innerHTML = '<div class="count">' + BUILD + '</div>' + action;
 }
 
@@ -8150,6 +8234,85 @@ async function sendToPortal(id){
       ? 'The dealer portal link is not set up yet. Run sold-jobs-to-portal.sql in Supabase.' : (e.message || 'Not sent'));
   }
 }
+/* 2.99.25, Andrew 21 Dec: the QuickBooks invoice is worked out when the
+   contract is signed and kept on the job, so the invoice can go in by itself
+   when Access shows the job sold. Worked out again only if the signed contract
+   changes. Never stops a save. */
+async function invoiceOf(job){
+  await getCalc();
+  const keep = state.job; state.job = job;
+  try{ calcJob(job); return Object.assign(qboInvoice(job), {fp:job.signed.fp}); }
+  finally{ state.job = keep; if(keep && keep !== job) try{ calcJob(keep); }catch(e){} }
+}
+async function keepQboInvoice(job){
+  try{
+    if(!SB || !signedOk(job) || (job.qboInvoice && job.qboInvoice.fp === job.signed.fp)) return;
+    job.qboInvoice = await invoiceOf(job);
+  }catch(e){ /* never stops a save */ }
+}
+/* 2.99.23: the invoice is read off the signed contract here, on the job, and
+   kept on the job (job.qboInvoice); the QuickBooks connection makes it. While
+   only the TEST company is connected it makes a sample there, numbered T and
+   the Access job number, to check before the real books. */
+async function sendToQbo(id){
+  if(!isAdmin()) return toast('Only an administrator can make a QuickBooks invoice');
+  const job = state.job && state.job.id === id ? state.job : null;
+  if(!job) return toast('Open the job first');
+  if(!job.signed || !job.signed.at) return toast('This job has no signed contract');
+  if(!signedOk(job)) return toast('Open Option ' + (job.signed.opt || 'A') + ', the signed one, first.');
+  if(!await sure({title:'Make the QuickBooks invoice?', what:'The signed contract for ' + (job.customer || 'this job') + ' goes into QuickBooks as an invoice, once.',
+    why:'A job that already has its invoice is not made again.',
+    final:'', go:'Make It', goClass:'btn-primary'})) return;
+  try{
+    job.qboInvoice = await invoiceOf(job);
+    await saveJob(job);
+    const out = await qboSend(job.id, job.qboInvoice);
+    toast(out.already ? 'Already in QuickBooks as invoice ' + (out.doc || '') : 'Invoice ' + (out.doc || '') + ' made in QuickBooks' + (out.note ? '. ' + out.note : ''));
+  }catch(e){ toast(e.message || 'Not made'); }
+}
+async function qboSend(jobId, invoice){
+  const r = await sb('/functions/v1/qbocallback', {method:'POST', headers:sbHeaders(true),
+    body:JSON.stringify({action:'retail_send', job_id:jobId, invoice})});
+  const out = await r.json().catch(() => ({}));
+  if(!r.ok || out.error) throw new Error(out.error || 'QuickBooks said no');
+  if(out.ok === false || out.problem) throw new Error(out.problem || 'QuickBooks said no');
+  return out;
+}
+/* 2.99.25, Andrew 20 Dec: a catch up for jobs Access shows sold that have no
+   QuickBooks invoice yet. Each job's signed contract is worked out here, one
+   at a time, and sent; anything that cannot go is listed with the reason. */
+async function qboCatchUp(){
+  if(!isAdmin()) return toast('Only an administrator can do this');
+  let done = new Set();
+  try{
+    const r = await sb('/rest/v1/qbo_retail_invoices?select=job_id&qbo_id=not.is.null', {headers:sbHeaders()});
+    if(!r.ok) throw new Error('The QuickBooks invoice list is not set up yet');
+    done = new Set((await r.json()).map(x => x.job_id));
+  }catch(e){ return toast(e.message); }
+  // only the jobs the list shows now: set the From date (or a search) first, so
+  // jobs already invoiced the old way (CSV) are not invoiced twice
+  const due = state.jobs.filter(jobFilters).filter(j => accSold(accRow(j)) && !done.has(j.id));
+  if(!due.length) return toast('Every sold job is already in QuickBooks');
+  if(!await sure({title:'Invoice ' + due.length + ' sold job' + (due.length === 1 ? '' : 's') + '?',
+    what:due.slice(0, 12).map(j => j.customer || j.id).join(', ') + (due.length > 12 ? ' and ' + (due.length - 12) + ' more' : '') + '.',
+    why:'These are the sold jobs the list shows now with no QuickBooks invoice from this tool. Jobs already invoiced the old way are not known here, so set the From date first. Each signed contract goes in once; a job with no signed contract, or changed since signing, is listed and left.',
+    final:'', go:'Invoice Them', goClass:'btn-primary'})) return;
+  const made = [], left = [];
+  for(let i = 0; i < due.length; i++){
+    const j = due[i], name = j.customer || j.id;
+    toast('QuickBooks ' + (i + 1) + ' of ' + due.length + ': ' + name);
+    try{
+      const job = await loadJob(j.id);
+      if(!job || !job.signed || !job.signed.at){ left.push(name + ': no signed contract'); continue; }
+      if((job.signed.opt || 'A') !== activeOpt(job)) switchOpt(job, job.signed.opt || 'A');
+      if(!signedOk(job)){ left.push(name + ': changed since it was signed, open it and check'); continue; }
+      const out = await qboSend(job.id, await invoiceOf(job));
+      made.push(name + (out.already ? ' (already there)' : ' ' + (out.doc || '')));
+    }catch(e){ left.push(name + ': ' + (e.message || 'not made')); }
+  }
+  await sure({title:'QuickBooks catch up done', what:made.length + ' invoiced' + (made.length ? ': ' + made.join(', ') : '') + '.',
+    why:left.length ? 'Left for you: ' + left.join('; ') + '.' : 'Nothing was left.', final:'', go:'OK', goClass:'btn-primary'});
+}
 async function accClick(d){
   if(!canLinkAccess()) return toast('Only office staff or an administrator can link jobs to Access');
   if(d.accshow !== undefined){ state.jf.status = '_unlinked'; state.jfOpen = true; return render(); }
@@ -8215,6 +8378,7 @@ async function accClick(d){
 function renderJobs(){
   $('#bar').innerHTML = '<h1>Door orders</h1>' +
     '<span class="crumb">' + esc(state.me.name) + (isAdmin() ? ' (admin)' : '') + '</span>' +
+    (SB && isAdmin() ? '<button class="btn btn-ghost btn-sm" data-qbocatch="1">QuickBooks Catch Up</button>' : '') +
     '<button class="btn btn-ghost btn-sm" data-signout="1">Sign out</button>';
   // every signed-in user can see and open every job
   const visible = sortJobs(state.jobs.filter(jobFilters));
@@ -8261,10 +8425,10 @@ function renderJobs(){
          '<button class="btn btn-sm" data-accshow="1">Show them</button></div>';
   h += '<div id="joblist">' + jobRowsHtml(visible) + '</div>';
 
-  $('#app').innerHTML = state.jobs.length
+  $('#app').innerHTML = (state.jobs.length
     ? h
     : '<div class="empty"><b>No jobs yet</b>Start one and it saves as you go. ' +
-      'Everyone signed in can see it.</div>';
+      'Everyone signed in can see it.</div>') + CRLINE;
   $('#dock').innerHTML =
     '<div class="count">Saved to ' + Store.name + ' · ' + BUILD + '</div>' +
     (isAdmin() ? '<a class="btn btn-sm" href="https://tools.gidc.ca/?v=2" ' +
@@ -8351,6 +8515,7 @@ function renderJob(){
          '<span>' + esc([docAddress(job), job.condo ? 'Condo' : '', job.phone, job.email, SB ? accText(accRow(job)) : '']
            .filter(Boolean).join('  \u00b7  ')) + '</span></div>' +
          toPortalBtn(job, accRow(job)) +                    // 2.99.1: on the folded line too
+         toQboBtn(job, accRow(job)) +
          '<button class="btn btn-ghost btn-sm" data-custopen="1">Edit customer</button></div>';
   } else {
   h += '<div class="card jobcard"><div class="card-body" style="border-top:0;padding-top:8px">';
@@ -8367,7 +8532,7 @@ function renderJob(){
          (canLinkAccess() && needsLink(a) && a.accFlag ? '<small>' + esc(a.accFlag) + '</small>' : '') +
          /* 2.99: a sold job goes to the dealer portal by itself within the hour;
             an administrator can send one now, or one sold before 2.99 */
-         toPortalBtn(job, a) +
+         toPortalBtn(job, a) + toQboBtn(job, a) +
          '</div></div>';
   }
   JOBFIELDS.forEach(f => {
@@ -8668,7 +8833,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['toportal','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','toqbo','qbocatch','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8728,6 +8893,8 @@ document.addEventListener('click', async e => {
   if(d.acclink || d.accshow !== undefined || d.accback !== undefined || d.accpick || d.accnone !== undefined ||
      d.accun !== undefined || d.accsearch !== undefined || d.accest !== undefined){ e.stopImmediatePropagation(); return accClick(d); }
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
+  if(d.toqbo){ e.stopImmediatePropagation(); return sendToQbo(d.toqbo); }            // 2.99.23
+  if(d.qbocatch){ e.stopImmediatePropagation(); return qboCatchUp(); }               // 2.99.25
   if(d.review !== undefined){
     // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
     const op = job && qtyMissing(job);
@@ -10572,6 +10739,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.22 · 20 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.29 · 23 Dec 2026</div>
 </body>
 </html>

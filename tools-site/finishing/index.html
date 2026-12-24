@@ -33,7 +33,10 @@
   Andrew 18 Dec: only orders marked as cut show (a door scanned on the
   Cutting screen, or Access at Cut or later), until every door has passed QC.
 -->
-<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
+<!-- Tools 3.48, Andrew 20 Dec: the Sanding role opens this screen with the
+     Initial Sand and Final Sand tabs only. The database holds it too:
+     can_finish_step() in sql/finishing.sql. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing', 'sanding', 'painting']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/cutting/drawings.js"></script>
@@ -44,11 +47,35 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .top{flex:0 0 auto;min-height:64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px}.logo img{height:32px;background:#fff;border-radius:4px;padding:2px 6px}
 .tabs{display:flex;gap:6px}
-.tabs button{display:flex;align-items:center;gap:7px;height:46px;padding:0 12px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:17px;cursor:pointer;font-family:inherit}
+.tabs button{display:flex;align-items:center;gap:6px;height:46px;padding:0 9px;border:0;border-radius:10px;background:#2b323d;color:#cbd5e1;font-weight:700;font-size:16px;cursor:pointer;font-family:inherit}
 .tabs button b{background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
+body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab="paint"],body.sandonly .tabs button[data-tab="qc"],body.sandonly .tabs button[data-tab="passed"]{display:none}
+.tabs button[data-tab="passed"].on{background:#dcfce7}
+/* Tools 3.96 Passed tab: a search typed on the page's own keys (a paired scanner hides the iPad keyboard) */
+.find{display:flex;align-items:center;gap:8px}
+.find .q{flex:1;min-width:0;height:46px;border:2px solid #2563eb;border-radius:10px;background:#fff;font-size:19px;font-weight:700;padding:0 12px;font-family:inherit;outline:none;-webkit-appearance:none}
+.find .q::placeholder{color:#94a3b8;font-weight:400}
+.find button,.keys button{border:0;border-radius:9px;background:#e2e8f0;font-weight:800;font-size:17px;height:46px;padding:0 14px;cursor:pointer;font-family:inherit;color:#111}
+.keys{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.keys div{display:flex;gap:5px;justify-content:center}
+.keys button{flex:0 0 72px;height:44px;font-size:18px;padding:0}
+.keys button.w{flex:0 0 150px}
+.pr{display:flex;align-items:center;gap:12px;border-top:1px solid #edf0f4;padding:9px 2px;font-size:15px}
+.sec h2+.pr{border-top:0}
+.pr .dn{width:64px;font-size:24px;font-weight:800;text-align:center}
+.pr .who{flex:1;min-width:0}.pr .who b{font-size:16.5px}.pr .who div{color:#555;font-size:13.5px;margin-top:2px}
+.pr .when{width:210px;font-size:13.5px;color:#333}
+.pr button{border:0;border-radius:10px;font-weight:800;font-size:16px;padding:12px 14px;color:#fff;background:#b45309;min-width:140px;cursor:pointer;font-family:inherit}
+.pr.just{background:#fef9c3}
+.d .back{font-size:12.5px;font-weight:800;color:#b45309}
+.card .opt.pick{border-color:#2563eb;background:#eff6ff}
+.card .lbl{font-weight:800;font-size:13px;color:#555;margin:6px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.card .two{display:flex;gap:8px}.card .two .opt{flex:1;text-align:center}
+.card .packwarn{background:#fee2e2;border:1px solid #dc2626;color:#991b1b;border-radius:8px;padding:8px 10px;font-weight:700;font-size:14px;margin:8px 0}
 .scan{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
-#scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none}
+#scanbox{flex:0 1 180px;min-width:110px;height:44px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;outline:none;line-height:26px;white-space:nowrap;overflow:hidden;box-sizing:border-box;-webkit-user-select:none;user-select:none}
+#scanbox:empty::before{content:attr(data-ready);opacity:.7}
 #scanbox.lost{border-color:#f59e0b;color:#fde68a;background:#2a1f05}
 #toast{flex:1;min-width:0;border-radius:10px;padding:9px 12px;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
 #toast.ok{background:#16a34a;color:#fff;visibility:visible}#toast.bad{background:#dc2626;color:#fff;visibility:visible}#toast.info{background:#334155;color:#fff;visibility:visible}
@@ -56,7 +83,6 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .main{flex:1;display:flex;min-height:0}
 .sched{width:270px;flex:0 0 270px;background:#fff;border-right:1px solid #cfd6df;padding:10px;overflow:auto;-webkit-overflow-scrolling:touch}
 .sched h3{margin:2px 0 8px;font-size:16px}
-#find{width:100%;font-size:16px;padding:8px 10px;border:1px solid #9aa5b4;border-radius:8px;margin-bottom:8px}
 .o{border:1px solid #d5dbe3;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px;cursor:pointer}
 .o .n{font-weight:700;font-size:15.5px}.o .m{color:#555;margin-top:2px}
 .o.on{border:3px solid #2563eb;background:#eff6ff}
@@ -114,11 +140,13 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
     <button data-tab="final">Final Sand <b id="n-final">0</b></button>
     <button data-tab="paint">Paint <b id="n-paint">0</b></button>
     <button data-tab="qc">QC <b id="n-qc">0</b></button>
+    <button data-tab="passed">Passed <b id="n-passed">0</b></button>
   </div>
-  <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
+  <div class="scan"><div id="scanbox" tabindex="-1" data-ready="Ready to scan"></div><div id="toast"></div></div>
 </div>
 <div id="stale"></div>
 <div class="main" id="main"></div>
+
 <script>
 (function(){
 'use strict';
@@ -126,7 +154,7 @@ var D = window.GidcDrawings || null;
 function F(v){ return D ? D.frac(v) : String(Math.round((v || 0) * 1000) / 1000); }
 
 var SWING = [1, 2, 7, 8], DOUBLE = [2, 7, 8], BIFOLD = [3, 11], PIVOT = [9, 10];
-var state = { tab: 'sand', orders: [], scans: [], marks: [], sched: {}, open: { sand: null, final: null, qc: null }, q: '',
+var state = { tab: 'sand', orders: [], scans: [], marks: [], sched: {}, open: { sand: null, final: null, qc: null }, q: '', pq: '',
               rev: null, lastSeen: null, just: null, busy: false };
 try { var saved = JSON.parse(localStorage.getItem('gidc:finishing') || '{}'); if (saved.tab) state.tab = saved.tab; if (saved.open) for (var k in saved.open) state.open[k] = saved.open[k]; } catch (e) {}
 function remember(){ try { localStorage.setItem('gidc:finishing', JSON.stringify({ tab: state.tab, open: state.open })); } catch (e) {} }
@@ -151,7 +179,7 @@ function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
    back for repaint), 4 final sanded, 5 painted, 6 QC passed, 7 Quality Hold. */
 var ACCESS = { 'cut': 1, 'initial sanded': 2, 'primed': 3, 'repaint (doors rejected)': 3, 'final sanded': 4,
                'painted': 5, 'final qc completed': 6, 'hardware installed': 6, 'ready for install': 6, 'quality hold': 7 };
-var MARK = { sand: 2, prime: 3, final_sand: 4, paint: 5, qc_pass: 6, qc_repaint: 3, qc_hold: 7 };
+var MARK = { sand: 2, prime: 3, final_sand: 4, paint: 5, qc_pass: 6, qc_repaint: 3, qc_hold: 7, qc_back: 5 };
 var WORD = ['Not Cut', 'Cut', 'Initial Sanded', 'Primed', 'Final Sanded', 'Painted', 'QC Passed', 'Quality Hold'];
 /* the two sanding tabs: which stage a door must be at, and the step a scan or tap marks */
 var SANDS = { sand:  { from: 1, to: 2, step: 'sand', did: 'sanded', head: 'Doors To Sand', none: 'Nothing waiting to be sanded.', notYet: 'Not marked cut yet' },
@@ -175,7 +203,7 @@ function stageOf(line, panel){
   var acc = ACCESS[String(line.status || '').trim().toLowerCase()] || 0;
   var m = idx.last[panel.id];
   if (!m) return Math.max(acc, idx.cut[panel.id] ? 1 : 0);
-  if (m.step === 'qc_repaint' || m.step === 'qc_hold') return MARK[m.step];
+  if (m.step === 'qc_repaint' || m.step === 'qc_hold' || m.step === 'qc_back') return MARK[m.step];   // sent back: whatever Access says
   return Math.max(acc, MARK[m.step] || 0);
 }
 
@@ -296,30 +324,29 @@ function render(){
   document.getElementById('n-paint').textContent = L.paint.reduce(function(t, o){ return t + o._c[4]; }, 0);
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
+  document.getElementById('n-passed').textContent = passedToday();
   [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
-  var keepFind = document.activeElement && document.activeElement.id === 'find', pos = keepFind ? document.activeElement.selectionStart : 0;
   var keepScroll = {}; [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ keepScroll[e.className] = e.scrollTop; });
   var M = document.getElementById('main');
   if (state.tab === 'sand') M.innerHTML = doorTab('sand', L.sand);
   else if (state.tab === 'final') M.innerHTML = doorTab('final', L.fin);
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
+  else if (state.tab === 'passed') passedRender(M);
   else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
-  var f = document.getElementById('find');
-  if (f) { f.value = state.q; if (keepFind) { f.focus(); try { f.setSelectionRange(pos, pos); } catch (e) {} } }
 }
-function searchBox(){ return '<input id="find" type="search" autocomplete="off" placeholder="Search job no or name">'; }
 function doorTab(tab, list){
   var open = orderById(state.open[tab]);
+  if (open && list.indexOf(open) < 0 && state.q) open = null;   // a search opens what it found
   if (open && list.indexOf(open) < 0 && !state.q) {
     // keep an order open while it is being worked, even once it is done; else the first
     var keep = open && doorsOf(open).length && (Date.now() - (state.openedAt || 0) < 30 * 60000);
     if (!keep) open = null;
   }
-  if (open && list.indexOf(open) < 0 && open._c) list = [open].concat(list);   // just finished: stays in view a while
+  if (open && list.indexOf(open) < 0 && open._c && !state.q) list = [open].concat(list);   // just finished: stays in view a while
   if (!open && list.length) { open = list[0]; state.open[tab] = open.access_order_id; }
   var S = SANDS[tab], head = S ? S.head : 'Doors To QC';
-  var h = '<div class="sched">' + searchBox() + '<h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
+  var h = '<div class="sched"><h3>' + (state.q ? 'Search \u00b7 ' + list.length + ' found' : head) + '</h3>';
   if (!list.length) h += '<div class="empty">' + (state.q ? 'No order matches.' : S ? S.none : 'Nothing waiting for QC.') + '</div>';
   list.forEach(function(o){
     var c = o._c, n = o._n, done, of, sub;
@@ -344,7 +371,11 @@ function doorTab(tab, list){
   h += '<div class="ph"><div><div class="t">' + esc(name(open)) + '</div><div class="s">' + esc(sub2.join(' \u00b7 ')) + '</div></div><div class="p">' + top + '</div></div>';
   h += '<div class="hint">' + (S ? 'Scan a door sticker, or tap a door to mark it ' + S.did + '. Tap a green door again to take it back.'
                                              : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
-  h += '<div class="grid">' + ds.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  /* Andrew 20 Dec: only doors marked cut. On Initial Sand a door not cut yet is
+     left off (a line says how many); it shows once Cutting scans it. */
+  var shown = tab === 'sand' ? ds.filter(function(d){ return d.stage >= 1; }) : ds, hidden = ds.length - shown.length;
+  h += '<div class="grid">' + shown.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
+  if (hidden) h += '<div class="foot"><b>' + plural(hidden, 'door') + ' on this order ' + (hidden === 1 ? 'is' : 'are') + ' not marked cut yet</b>, so ' + (hidden === 1 ? 'it is' : 'they are') + ' not shown. ' + (hidden === 1 ? 'It shows' : 'They show') + ' once the Cutting screen scans ' + (hidden === 1 ? 'it' : 'them') + '.</div>';
   h += '<div class="foot">Saved here as you go. Access moves a few seconds later, once every door on a line has reached the step.</div>';
   return h + '</div>';
 }
@@ -363,7 +394,7 @@ function qcTile(d){
   if (d.stage === 7) return tileHead(d, ' hold', '!') + '<div class="why">QUALITY HOLD' + (d.last && d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' +
     '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Repaint</button></div></div>';
   if (repaint(d)) return tileHead(d, ' fail', '&#10007;') + '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div><div class="tag">Back to Final Sand</div></div>';
-  if (d.stage === 5) return tileHead(d, '', '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
+  if (d.stage === 5) return tileHead(d, '', '') + (d.last && d.last.step === 'qc_back' ? '<div class="back">SENT BACK' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' : '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
   return tileHead(d, ' off', '') + '<div class="tag">' + WORD[d.stage] + ', not painted yet</div></div>';
 }
 /* Andrew 18 Dec: Prime and Paint are two tabs, so the tabs run in shop order:
@@ -382,7 +413,7 @@ function paintTab(L, only){
       '<div class="day">' + (day ? (step === 'prime' ? 'Prime ' : 'Paint ') + nice(day) : '') + '</div>' +
       '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
   }
-  var h = '<div class="wrap"><div>' + searchBox() + '</div>';
+  var h = '<div class="wrap">';
   if (only === 'prime') h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No initial sanded doors waiting.</div>') + '</div>';
   else h += '<div class="sec"><h2>Ready To Paint</h2>' + (L.paint.length ? L.paint.map(function(o){ return row(o, 'paint'); }).join('') : '<div class="empty">No final sanded doors waiting.</div>') + '</div>';
   // today's order moves, newest first, with Undo
@@ -404,6 +435,119 @@ function paintTab(L, only){
   return h;
 }
 
+/* ---------- Passed tab (Tools 3.96) ---------------------------------------------------
+   Andrew 22 Dec 2026: "a we passed tab ... that's searchable incase staff passes a
+   doors that's failed or damaged a door and needs to move it back". Every door that
+   has passed QC on the orders the screen holds, newest pass first. Search by
+   customer, job, door number or sticker: with the keys on the page (a paired
+   scanner hides the iPad keyboard), a computer keyboard, or by scanning the
+   sticker. Move Back sends it back to QC, to Repaint or to Quality Hold, with why;
+   the pass stays in the history. If the door is on an open pallet it comes off. */
+function passedDoors(){
+  var out = [];
+  state.orders.forEach(function(o){
+    if (/cancel/i.test(o.order_status || '')) return;
+    doorsOf(o).forEach(function(d){ if (d.stage === 6) out.push(d); });
+  });
+  out.forEach(function(d){ d._at = d.last && d.last.step === 'qc_pass' ? d.last.made_at : ''; });
+  out.sort(function(a, b){ return String(b._at).localeCompare(String(a._at)) || String(b.order.order_no).localeCompare(String(a.order.order_no)) || a.seq - b.seq; });
+  return out;
+}
+function passedToday(){
+  var today = iso(new Date());
+  return passedDoors().filter(function(d){ return d._at && iso(new Date(d._at)) === today; }).length;
+}
+function passedMatch(d, words){
+  var o = d.order, text = [o.client, colourOf(o), d.style, d.type].join(' ').toLowerCase();
+  var nums = [String(o.order_no || ''), String(o.access_order_id), String(d.label).toLowerCase(), String(d.line.opening || '').toLowerCase(), String(d.panel.id)];
+  return words.every(function(w){
+    if (/^\d+[a-z]?$/.test(w)) return nums.indexOf(w) >= 0;   // a number: the job, door or sticker exactly
+    return text.indexOf(w) >= 0;
+  });
+}
+function passedTab(){
+  var all = passedDoors(), words = state.pq.toLowerCase().split(/\s+/).filter(Boolean);
+  var list = words.length ? all.filter(function(d){ return passedMatch(d, words); }) : all, shown = list.slice(0, 80);
+  var h = '<div class="sec"><h2>' + (words.length ? plural(list.length, 'Passed Door') + ' Found' : 'Passed QC, Newest First') + '</h2>';
+  if (!shown.length) h += '<div class="empty">' + (words.length ? 'No passed door matches. Try the customer name, the job number, or scan the sticker.' : 'No doors have passed QC yet.') + '</div>';
+  shown.forEach(function(d){
+    var when = d._at ? 'Passed ' + nice(d._at) + ' ' + clock(d._at) + (d.last.by_name ? ' by ' + String(d.last.by_name).split(' ')[0] : '') : 'Passed (in Access)';
+    h += '<div class="pr' + (state.just === d.panel.id ? ' just' : '') + '"><div class="dn">' + esc(d.label) + '</div>' +
+         '<div class="who"><b>' + esc(name(d.order)) + '</b><div>' + esc(d.size + ' \u00b7 ' + d.type + (d.style ? ' \u00b7 ' + d.style : '') + ' \u00b7 ' + colourOf(d.order)) + '</div></div>' +
+         '<div class="when">' + esc(when) + '<br>Sticker ' + d.panel.id + '</div>' +
+         '<button data-back="' + d.panel.id + '">Move Back</button></div>';
+  });
+  if (list.length > shown.length) h += '<div class="foot">Showing ' + shown.length + ' of ' + list.length + '. Search to find the door.</div>';
+  h += '</div><div class="foot">Move Back keeps the QC pass in the door history and adds the send back, with who and why. A door on a pallet comes off it. Access moves a few seconds later.</div>';
+  return h;
+}
+/* Tools 3.107 (Andrew 22 Dec): the search uses the iPad's own keyboard, not keys
+   drawn on the page. The box is built once; typing only redraws the list under it,
+   so the keyboard stays up. */
+function passedRender(M){
+  var f = document.getElementById('pfind');
+  if (!f || !M.contains(f)) {
+    M.innerHTML = '<div class="wrap"><div class="sec"><div class="find">' +
+      '<input class="q" id="pfind" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search: customer, job, door or sticker">' +
+      '<button data-key="clear">Clear</button></div></div><div id="plist"></div></div>';
+    f = document.getElementById('pfind');
+    f.value = state.pq;
+    f.addEventListener('input', function(){ state.pq = f.value; document.getElementById('plist').innerHTML = passedTab(); });
+    f.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); f.blur(); } });
+  } else if (f.value !== state.pq && document.activeElement !== f) f.value = state.pq;
+  document.getElementById('plist').innerHTML = passedTab();
+}
+function passedKey(k){
+  if (k === 'clear') { state.pq = ''; var f = document.getElementById('pfind'); if (f) f.value = ''; }
+  render();
+}
+function backCard(id){
+  var d = doorById(id); if (!d) return;
+  modal = true;
+  var to = 'qc_back', why = '';
+  var tip = document.createElement('div'); tip.className = 'tip';
+  tip.innerHTML = '<div class="card"><h3>Move Door ' + esc(d.label) + ' Back</h3><p>' + esc(name(d.order)) + ' \u00b7 ' + esc(d.size) + ' ' + esc(d.type) + '</p>' +
+    '<div class="lbl">Where To</div>' +
+    '<button class="opt pick" data-to="qc_back">Back To QC<small>Waits on the QC tab again as painted (Access: Painted)</small></button>' +
+    '<button class="opt" data-to="qc_repaint">Repaint<small>Back to Final Sand, then Paint (Access: Repaint, Doors Rejected)</small></button>' +
+    '<button class="opt" data-to="qc_hold">Quality Hold<small>Held for a closer look (Access: Quality Hold)</small></button>' +
+    '<div class="lbl">Why</div><div class="two"><button class="opt" data-why="Passed By Mistake">Passed By Mistake</button><button class="opt" data-why="Damaged">Damaged</button></div>' +
+    '<div id="packw"></div>' +
+    '<input id="why" autocomplete="off" placeholder="Note (optional): chip on edge, run...">' +
+    '<div class="row2"><button data-x style="background:#e5e7eb">Cancel</button><button data-go disabled style="background:#b45309;color:#fff;opacity:.5">Pick Why First</button></div></div>';
+  document.body.appendChild(tip);
+  var go = tip.querySelector('[data-go]');
+  rpc('finish_door_packing', { p_panel: id }).then(function(ps){
+    if (!ps || !ps.length) return;
+    tip.querySelector('#packw').innerHTML = '<div class="packwarn">' + ps.map(function(p){
+      return 'This door is ' + (p.checked ? 'on pallet ' + esc(p.name) + ' and checked' : 'on pallet ' + esc(p.name)) + (p.packed ? ' (packed)' : '') + '.';
+    }).join(' ') + ' Moving it back takes it off the pallet, and the pallet is no longer packed until the door goes back on.</div>';
+  }).catch(function(){});
+  function close(){ modal = false; tip.remove(); box.focus({ preventScroll: true }); }
+  tip.addEventListener('click', function(e){
+    var t = e.target.closest('[data-to]');
+    if (t) { to = t.dataset.to; [].forEach.call(tip.querySelectorAll('[data-to]'), function(b){ b.classList.toggle('pick', b === t); }); return; }
+    var w = e.target.closest('[data-why]');
+    if (w) { why = w.dataset.why; [].forEach.call(tip.querySelectorAll('[data-why]'), function(b){ b.classList.toggle('pick', b === w); });
+             go.disabled = false; go.style.opacity = 1; go.textContent = 'Move Door ' + d.label + ' Back'; return; }
+    if (e.target.closest('[data-x]') || e.target === tip) return close();
+    if (e.target.closest('[data-go]') && why) {
+      var note = tip.querySelector('#why').value; close();
+      rpc('finish_send_back', { p_panel: id, p_to: to, p_reason: why, p_note: note }).then(function(r){
+        beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message); return load();
+      }).catch(oops);
+    }
+  });
+}
+/* a scan on the Passed tab finds the door (and opens Move Back); anything else is a search */
+function passedScan(code){
+  var n = Number(String(code).replace(/\D/g, '')), d = /^\D{0,3}\d{1,9}\D{0,3}$/.test(code) ? doorById(n) : null;
+  if (!d) { state.pq = String(code).toUpperCase(); return render(); }
+  state.pq = String(n); state.just = n; render();
+  if (d.stage === 6) return backCard(n);
+  beep(false); toast('info', 'Door ' + d.label + ' on job ' + d.order.order_no + ' is ' + WORD[d.stage] + ', not passed.');
+}
+
 /* ---------- actions --------------------------------------------------------------- */
 var box = document.getElementById('scanbox'), toastT = null, modal = false;
 function toast(kind, msg){ var t = document.getElementById('toast'); t.className = kind; t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(function(){ t.className = ''; }, 12000); }
@@ -417,10 +561,12 @@ function after(r){
   beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
   if (r.order_id && (r.ok || r.already) && (SANDS[state.tab] || state.tab === 'qc')) { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
   if (r.panel) state.just = r.panel;
-  return load();
+  focusBox();
+  return load().then(focusBox);
 }
 function oops(e){ beep(false); toast('bad', e.message); }
 function scan(code){
+  if (state.tab === 'passed') return passedScan(code);
   if (state.tab === 'prime' || state.tab === 'paint') { beep(false); toast('bad', (state.tab === 'prime' ? 'Prime' : 'Paint') + ' moves whole orders with the buttons. Scan doors on Initial Sand, Final Sand or QC.'); return; }
   rpc('finish_mark', { p_step: SANDS[state.tab] ? SANDS[state.tab].step : 'qc_pass', p_code: code }).then(after).catch(oops);
 }
@@ -458,7 +604,7 @@ function failCard(id){
     '<input id="why" autocomplete="off" placeholder="What is wrong (optional): run, chip, dust..." value="' + esc(hold && d.last ? d.last.note || '' : '') + '">' +
     '<div class="row2"><button data-x style="background:#e5e7eb">Cancel</button><button data-go style="background:#dc2626;color:#fff">' + (hold ? 'Send To Repaint' : 'Fail Door ' + esc(d.label)) + '</button></div></div>';
   document.body.appendChild(tip);
-  function close(){ modal = false; tip.remove(); box.focus(); }
+  function close(){ modal = false; tip.remove(); box.focus({ preventScroll: true }); }
   tip.addEventListener('click', function(e){
     var p = e.target.closest('[data-pick]');
     if (p) { pick = p.dataset.pick; [].forEach.call(tip.querySelectorAll('[data-pick]'), function(b){ b.classList.toggle('on', b === p); });
@@ -471,40 +617,74 @@ function failCard(id){
   });
 }
 
-box.addEventListener('keydown', function(e){
-  if (e.key === 'Enter') { e.preventDefault(); var v = box.value.trim(); box.value = ''; if (v) scan(v); }
-});
-// keystrokes anywhere go to the scan box (a scanner is a keyboard)
+/* Andrew 20 Dec: the scanner typed into the search box and the iPad gave the
+   search no keyboard (a paired scanner IS a keyboard, so iOS hides its own).
+   Andrew: this screen does not need a search, so it has none (Tools 3.49), and
+   every key the scanner sends goes to the scan box. */
+/* Andrew 20 Dec: this scanner ends each scan with Tab, not Enter. Tab counts
+   as the end of a scan everywhere on this page (nothing here needs Tab). */
+/* Andrew 20 Dec, 3.49.2: on the iPad the box did not clear after a scan and
+   the numbers ran together, so the end of a scan was not always seen. Now the
+   page does not depend on the scanner's last key at all: it collects the
+   scanner's keys itself, whatever has the cursor, and a scan is complete on
+   Enter, on Tab, or when the keys stop: 4 or more digits and then a quiet
+   spell (200 ms after a fast burst, 500 ms otherwise). Then the box clears. */
+function isEnd(k){ return k === 'Enter' || k === 'Tab'; }
+var buf = '', lastKey = 0, fast = 0, quiet = null;
+function finish(){
+  clearTimeout(quiet); quiet = null;
+  var v = buf.trim(); buf = ''; box.textContent = ''; fast = 0;
+  if (v) scan(v);
+}
+function inFind(){ var a = document.activeElement; return !!(a && a.id === 'pfind'); }
 document.addEventListener('keydown', function(e){
-  var t = e.target;
-  if (modal || t === box || (t && t.id === 'find') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[0-9A-Za-z*]$/.test(e.key) || e.key === 'Enter') { box.focus(); if (e.key !== 'Enter') { box.value += e.key; e.preventDefault(); } }
-});
-// the search box keeps the keys while somebody types in it; 20 s after the last key the scan box takes over again
-var findAt = 0;
-document.addEventListener('input', function(e){ if (e.target.id === 'find') { state.q = e.target.value; findAt = Date.now(); render(); } });
-document.addEventListener('keydown', function(e){
-  if (!e.target || e.target.id !== 'find') return;
-  findAt = Date.now();
-  if (e.key === 'Escape') { state.q = ''; render(); box.focus(); }
-  if (e.key === 'Enter') { e.preventDefault(); box.focus(); }
+  if (modal || inFind() || e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key, now = Date.now();
+  if (isEnd(k)) { e.preventDefault(); e.stopPropagation(); finish(); box.focus(); return; }
+  if (!/^[0-9A-Za-z*]$/.test(k)) return;
+  e.preventDefault(); e.stopPropagation();          // the page types it, so nothing is lost or put in the wrong place
+  fast = now - lastKey < 60 ? fast + 1 : 0; lastKey = now;
+  buf += k; box.textContent = buf;
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  clearTimeout(quiet);
+  // 3.49.3: an iPad can pass a scanner's keys on slower than a computer, so
+  // any 4 or more digits followed by a short quiet spell is a scan
+  quiet = setTimeout(function(){ if (/^\D{0,3}\d{4,9}\D{0,3}$/.test(buf)) finish(); }, fast >= 2 ? 200 : 500);
 }, true);
-document.addEventListener('focusin', function(e){ if (e.target.id === 'find') findAt = Date.now(); });
+// a key typed slowly by hand stays in the box until Enter or Tab
 function keepFocus(){
   var a = document.activeElement;
-  if (a && a.id === 'find' && Date.now() - findAt < 20000) return;
-  if (!modal && a !== box) box.focus({ preventScroll: true });
+  if (!modal && a !== box && !inFind()) box.focus({ preventScroll: true });
   box.classList.toggle('lost', !document.hasFocus());
 }
 setInterval(keepFocus, 700);
+/* Tools 3.63 (Andrew 21 Dec): the iPad keyboard kept popping up, because every touch put the
+   cursor in a text box. Ready to scan is now a plain box, not a text box, so there is nothing
+   for a keyboard to open on. The scanner's keys are collected by the page (keydown above).
+   Keep it that way: never make #scanbox an input. Only the fail card's note is typed in. */
+/* Tools 3.49.4 (Andrew 20 Dec): the cursor sits in Ready to scan by itself. An iPad only lets
+   a page move the cursor during a touch, so every touch or click anywhere puts it back in the
+   box (except the fail card's note box). */
+function focusBox(touch){ if (!modal && document.activeElement !== box && (touch === true || !inFind())) box.focus({ preventScroll: true }); }
+['pointerup', 'touchend', 'click'].forEach(function(ev){
+  document.addEventListener(ev, function(e){
+    if (modal || (e.target && e.target.closest && e.target.closest('.tip,#pfind'))) return;
+    focusBox(true);
+  }, true);
+});
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) focusBox(); });
+window.addEventListener('pageshow', focusBox);
 window.addEventListener('blur', function(){ box.classList.add('lost'); });
 window.addEventListener('focus', function(){ box.classList.remove('lost'); box.focus(); });
 
 document.addEventListener('click', function(e){
   if (modal) return;
-  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo]');
+  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo],[data-key],[data-back]');
   if (!t) return;
-  if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); return render(); }
+  if (t.dataset.tab && sandOnly && !SANDS[t.dataset.tab]) return;
+  if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); render(); return focusBox(); }
+  if (t.dataset.key) return passedKey(t.dataset.key);
+  if (t.dataset.back) return backCard(Number(t.dataset.back));
   if (t.dataset.open) { var oid = Number(t.dataset.open); if (state.open[state.tab] !== oid) state.openedAt = Date.now(); state.open[state.tab] = oid; state.just = null; remember(); return render(); }
   if (state.busy) return;
   function go(p){ state.busy = true; var done = function(){ state.busy = false; }; p.then(done, done); }
@@ -522,11 +702,20 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- start --------------------------------------------------------------------- */
+/* Tools 3.48: the Sanding role sees the two sanding tabs and nothing else. */
+var sandOnly = false;
 function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
+  GIDCAuth.whoami().then(function(me){
+    if (!GIDCAuth.isSanding || !GIDCAuth.isSanding(me)) return;
+    sandOnly = true;
+    document.body.classList.add('sandonly');
+    if (!SANDS[state.tab]) { state.tab = 'sand'; remember(); }
+    render();
+  });
   render();
-  load().then(function(){ poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
+  load().then(function(){ focusBox(); poll(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the orders: ' + e.message); });
   box.focus();
 }
 start();

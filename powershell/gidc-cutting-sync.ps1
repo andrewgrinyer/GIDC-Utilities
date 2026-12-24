@@ -177,6 +177,22 @@ function Find-Drawings($folder) {
 
 # ---- one read of Access --------------------------------------------------------
 $script:folderCache = @{}
+# The rest of a door line the build sheet shows (Andrew 21 Dec: only what
+# applies to the order). Any column the line does not have is left out.
+function Sheet($l, $look) {
+  function Has($k) { return $l.ContainsKey($k) -and -not (Blank $l[$k]) }
+  function Id($k, $list) { if (Has $k) { try { return $look[$list][[int]$l[$k]] } catch { } }; return "" }
+  $o = [ordered]@{}
+  foreach ($k in @("DoorFloorGuideNumber", "DoorFingerPullNumber", "DoorRollerSetNumber", "DoorHingeQuantity", "DoorHingeSize", "DoorHingeRadius", "DoorTrackLength", "DoorTrackNumber")) {
+    if (Has $k) { $o[$k] = Str $l[$k] } }
+  foreach ($k in @("DoorAddPine", "DoorBarnTrack")) { if (Has $k) { $o[$k] = Bool $l[$k] } }
+  $o.product = Id "DoorProductTypeID" "prod"
+  $o.frame = Id "DoorFrameColourID" "col"; $o.insert_type = Id "DoorInsertTypeID" "col"; $o.insert = Id "DoorInsertColourID" "col"
+  $o.handle = Id "DoorHandleID" "hdl"; $o.handle_finish = Id "DoorHandleFinishID" "hfin"; $o.handle_style = Id "DoorHandleStyleID" "hsty"
+  $o.trim_style = Id "DoorTrimStyleID" "trim"
+  return $o
+}
+
 function Read-Snapshot {
   $w = Window
   $cn = Open-Db $Database
@@ -198,16 +214,34 @@ function Read-Snapshot {
       $nm = Str $r["DoorStyleMktgName"]; if (-not $nm) { $nm = Str $r["DoorStyleMfgName"] }; if (-not $nm) { $nm = Str $r["DoorMfgDoorName"] }
       $styles[[int]$r["DoorStyleID"]] = $nm }
     $handles = @{}; foreach ($r in (Rows $cn "select DoorHandleTypeID, DoorHandleType from def_DoorHandleTypes")) { $handles[[int]$r["DoorHandleTypeID"]] = Str $r["DoorHandleType"] }
+    # Build sheet names (Andrew 21 Dec). A list that will not read is left
+    # empty: the build sheet then just leaves that field off.
+    $look = @{}
+    foreach ($q in @(@("hfin", "select DoorHandleFinishID as I, DoorHandleFinish as N from def_DoorHandleFinishes"),
+                     @("hsty", "select DoorHandleStyleID as I, DoorHandleStyle as N from def_DoorHandleStyles"),
+                     @("hdl",  "select DoorHandleID as I, DoorHandle as N from def_DoorHandles"),
+                     @("trim", "select DoorTrimStyleID as I, DoorTrimStyle as N from def_DoorTrimStyles"),
+                     @("col",  "select DoorColourID as I, DoorColourName as N from def_DoorColours"),
+                     @("prod", "select DoorProductTypeID as I, DoorProductType as N from def_DoorProductTypes"))) {
+      $m = @{}; try { foreach ($r in (Rows $cn $q[1])) { if (-not (Blank $r["I"])) { $m[[int]$r["I"]] = Str $r["N"] } } } catch { Log "build sheet list $($q[0]) did not read: $($_.Exception.Message)" }
+      $look[$q[0]] = $m
+    }
     $dstat = @{};  foreach ($r in (Rows $cn "select DoorProductionStatusID, DoorProductionStatusName from def_DoorProductionStatus")) { $dstat[[int]$r["DoorProductionStatusID"]] = Str $r["DoorProductionStatusName"] }
     $ostat = @{};  foreach ($r in (Rows $cn "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $ostat[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"] }
 
-    $orders = @{}; $lines = @{}; $panels = @{}
+    $orders = @{}; $lines = @{}; $panels = @{}; $contact = @{}
     InChunks ($cut.Keys | Sort-Object) {
       param($chunk)
       foreach ($r in (Rows $cn "select o.OrderID, o.OrderNo, o.SalesDate, o.OrderStatusID, e.LastName, e.FirstName
                                 from Orders as o left join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
         $orders[[int]$r["OrderID"]] = $r
       }
+      # phone and address for the build sheet header; never stops the read
+      try {
+        foreach ($r in (Rows $cn "select o.OrderID, e.PhoneNumbers, e.Address1, e.City, e.Province from Orders as o inner join Estimates as e on e.EstimateID = o.EstimateID where o.OrderID in ($chunk)")) {
+          $contact[[int]$r["OrderID"]] = $r
+        }
+      } catch { Log "build sheet contact did not read: $($_.Exception.Message)" }
       # Andrew 20 Dec: GDL doors (product type 3) are not cut here, but their bump stops are
       foreach ($r in (Rows $cn "select * from DoorOrders where (DoorProductTypeID = 1 or (DoorProductTypeID = 3 and (DoorBumpStops or DoorBumpStopLength_L > 0 or DoorBumpStopLength_R > 0))) and OrderID in ($chunk)")) {
         $oid = [int]$r["OrderID"]; if (-not $lines.ContainsKey($oid)) { $lines[$oid] = New-Object System.Collections.Generic.List[object] }
@@ -223,6 +257,7 @@ function Read-Snapshot {
 
   $out = New-Object System.Collections.ArrayList
   $files = @{}
+  $soonFrom = (Get-Date).Date.AddDays(-7).ToString("yyyy-MM-dd"); $soonTo = (Get-Date).Date.AddDays(14).ToString("yyyy-MM-dd")
   foreach ($oid in ($cut.Keys | Sort-Object)) {
     $o = $orders[$oid]; if (-not $o) { continue }
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
@@ -230,10 +265,21 @@ function Read-Snapshot {
     # Looking through the job folders is the slow part of a read (about a
     # minute and a half for 78 orders on the first dry run, 18 Dec), so each
     # order's folder and drawings are looked up again only every
-    # $FolderMinutes minutes. A new drawing shows up within that time.
+    # $FolderMinutes minutes.
     $ck = "$oid|$last|$first|$($o['SalesDate'])"
     $c = $script:folderCache[$ck]
-    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) { $folder = $c.folder; $pdfs = $c.pdfs }
+    if ($c -and ((Get-Date) - $c.at).TotalMinutes -lt $FolderMinutes) {
+      $folder = $c.folder; $pdfs = $c.pdfs
+      # Andrew 21 Dec: the screen must have the newest PDFs. Finding the job
+      # folder is the slow part; once it is known, the PDFs in it are listed
+      # again on every read for orders cut from a week ago to two weeks ahead,
+      # so a replaced drawing goes up on the next read, not in ten minutes.
+      if ($folder -and $cut[$oid] -ge $soonFrom -and $cut[$oid] -le $soonTo) {
+        $tf = Get-Date
+        $pdfs = Find-Drawings $folder; $c.pdfs = $pdfs
+        $script:folderSeconds += ((Get-Date) - $tf).TotalSeconds
+      }
+    }
     else {
       $tf = Get-Date
       try { $folder = Find-Folder $last $first $o["SalesDate"] } catch { }
@@ -275,12 +321,15 @@ function Read-Snapshot {
         router = Bool $l["DoorCutOnRouter"]; router_stop = Bool $l["DoorRouterStop"]
         jamb = Bool $l["DoorJamb"]; jamb_thick = Str $l["DoorJambThickness"]
         note = Str $l["DoorNote"]; status_id = $sid; status = $dstat[$sid]
+        sheet = (Sheet $l $look)
         panels = @($ps)
       })
     }
     [void]$out.Add([ordered]@{
       order_id = $oid; order_no = Str $o["OrderNo"]
       client = if ($last -and $first) { "$last, $first" } elseif ($last) { $last } else { $first }
+      info = [ordered]@{ sold = $(Day $o["SalesDate"]); street = $(if ($contact[$oid]) { Str $contact[$oid]["Address1"] } else { "" }); phone = $(if ($contact[$oid]) { Str $contact[$oid]["PhoneNumbers"] } else { "" })
+      address = $(if ($contact[$oid]) { (@((Str $contact[$oid]["Address1"]), (Str $contact[$oid]["City"]), (Str $contact[$oid]["Province"])) | Where-Object { $_ }) -join ", " } else { "" }) }
       cut_date = $cut[$oid]; order_status = $(if (Blank $o["OrderStatusID"]) { "" } else { $ostat[[int]$o["OrderStatusID"]] })
       folder_found = [bool]$folder
       drawings = @($pdfs | ForEach-Object { $_.Name })

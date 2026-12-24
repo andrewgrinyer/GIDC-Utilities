@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Supplier Door Orders mockup 3</title>
+<style>
+:root{--paper:#F6F6F7;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB;--n:#5B2A86;--n-soft:#F2EAFB}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1560px;margin:0 auto;padding:20px 18px 30px}
+.back{color:var(--red);font-weight:600;text-decoration:none}
+h1{font-size:26px;margin:6px 0 2px}.sub{color:var(--muted);margin:0 0 10px}
+.mock{background:#FFF3E0;border:1px solid #F0C88A;color:#7A4300;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13.5px}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.g td:first-child{box-shadow:inset 6px 0 var(--g)}tr.y td:first-child{box-shadow:inset 6px 0 #E0B000}tr.r td:first-child{box-shadow:inset 6px 0 var(--r)}tr.b td:first-child{box-shadow:inset 6px 0 var(--b)}tr.n td:first-child{box-shadow:inset 6px 0 var(--n)}
+tr.r{background:#FFF6F7}tr.y{background:#FFFCF0}
+tr.flag td{background:repeating-linear-gradient(135deg,#fff 0 10px,#FDECEE 10px 20px)}
+tr.flag td:first-child{box-shadow:inset 6px 0 #000}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}.tag.n{background:var(--n-soft);color:var(--n)}
+.nd{display:inline-block;background:#B00020;color:#fff;border-radius:5px;padding:2px 8px;font-weight:800;font-size:11.5px;letter-spacing:.03em}
+.src{font-size:11px;color:var(--muted)}.src.a{color:var(--b);font-weight:700}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+.btn{display:inline-block;border-radius:8px;padding:5px 12px;font-weight:700;font-size:13px;border:1px solid var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn.o{background:#fff;color:var(--ink)}.btn.rd{background:#fff;color:var(--r);border-color:var(--r)}
+.okay{border:2px solid #B00020;border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+.okay .hd{background:#B00020;color:#fff;padding:9px 14px;font-weight:800;font-size:16px;display:flex;gap:10px;align-items:center}
+.okay .hd .cnt{background:#fff;color:#B00020;border-radius:999px;padding:0 9px}
+.okay .hd .who{margin-left:auto;font-weight:500;font-size:13px;opacity:.9}
+.top{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-bottom:12px}
+.drop{border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:16px;text-align:center}.drop b{font-size:17px;display:block}
+.sum{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.k{border-radius:12px;padding:10px 12px;border:1px solid var(--rule);background:#fff}.k .n{font-size:26px;font-weight:700}.k .l{font-size:12.5px;color:var(--muted)}
+.k.g .n{color:var(--g)}.k.y .n{color:var(--y)}.k.r .n{color:var(--r)}.k.b .n{color:var(--b)}.k.n2 .n{color:var(--n)}
+.k.nd2{background:#B00020;border-color:#B00020}.k.nd2 .n,.k.nd2 .l{color:#fff}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.side>div{padding:12px 14px}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.shot{width:100%;border:1px solid var(--rule);border-radius:6px}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--rule);background:#FFF8F8}
+.field input,.field select{font:inherit;padding:5px 8px;border:1.5px solid var(--r);border-radius:7px}
+.tile{width:240px;border:1px solid var(--rule);border-radius:12px;background:#fff;padding:12px 14px;position:relative}
+.tile .badge{position:absolute;top:-8px;right:-8px;background:#B00020;color:#fff;border-radius:999px;font-weight:800;padding:2px 9px;font-size:13px}
+.sec{margin:26px 0 8px;font-size:13px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+</style></head><body><div class="wrap">
+
+<!-- ================= STAFF VIEW ================= -->
+<div id="staff">
+<a class="back" href="#">&lsaquo; Ordered Items</a>
+<h1>Supplier Door Orders · Elmira</h1>
+<p class="sub">Doors only (GDL gets its own window). Loaded from your Order Updates sheet, plus every door order Access has as ordered that was not on it.</p>
+<div class="mock"><b>MOCKUP 3.</b> Real rows: your sheet (64 rows) and Access, read only, 22 Dec. The two waiting dates in the red box are made up to show how it works. Placeholders still: Need By = Cut Date less 3 days; the supplier's date is read as the date the doors leave Elmira.</div>
+
+<div class="okay"><div class="hd">NEW DATES · NEEDS UPDATING <span class="cnt">2</span><span class="who">Only Grinyer admins can Approve or Turn Down. Nothing goes into Access until you Approve.</span></div>
+<table><tr><th>Entered</th><th>Our P.O.</th><th>Sales Order #</th><th class="dt">Initial Delivery</th><th class="dt">Current Revised</th><th class="dt">New Supplier Date</th><th>Moves</th><th class="dt">Initial Cut</th><th class="dt">New Revised Cut Date</th><th>Still On The Schedule (not moved)</th><th>Supplier Note</th><th></th></tr>
+<tr><td>Today 9:14 AM<br>Elmira</td><td class="po">CDC BIGUS 1850</td><td>35796</td><td>1/14/2027</td><td class="mu">none</td><td class="no">1/27/2027</td><td class="no">+13 Days</td><td>1/18/2027</td><td><input value="1/29/2027" size="9" style="font:inherit;font-weight:700;border:1.5px solid var(--r);border-radius:6px;padding:2px 6px"><br><span class="mu" style="font-size:11.5px">suggested: same 2 working days after arrival</span></td><td><span class="no">Packaging 1/20/2027 is before the new cut</span><br><span class="mu">Install: not booked</span></td><td class="mu">Glass back ordered</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
+<tr><td>Today 8:52 AM<br>Elmira</td><td class="po">CDC LEBOYER 1492</td><td>35042</td><td>1/4/2027</td><td class="mu">none</td><td class="wa">12/30/2026</td><td class="mu">5 Days Early</td><td>1/4/2027</td><td><b>1/4/2027</b><br><span class="mu" style="font-size:11.5px">no change needed, arrives before the cut</span></td><td class="mu">Packaging, Install: no clash</td><td class="mu">Delayed from 12/23</td><td><span class="btn k">Approve</span><br><span class="btn rd" style="margin-top:4px">Turn Down</span></td></tr>
+</table>
+<p style="margin:0;padding:8px 14px;font-size:13px;border-top:1px solid var(--rule)">Approve saves the new date as its own entry (never overwrites) and opens the move screen below, where you tick which of Cut, Prime, Paint and Packaging move with it. The Initial dates never change.</p></div>
+
+<div class="top">
+ <div class="drop"><b>Drop Order Confirmation Here</b><span class="mu">PDF. Read on this device, no AI. Finds the P.O. and Sales Order #, then opens it side by side with what we ordered.</span></div>
+ <div class="sum" id="sum"></div>
+</div>
+<div class="card"><table id="t"></table></div>
+<div class="card" id="ns"></div>
+<div class="card"><div class="grp">Check Before Loading <span class="mu">on your sheet but not found in Access</span></div>
+<table><tr><td class="po">SFD Erdman 8764</td><td>Sales Order 35162</td><td class="mu">no open Access order with this P.O.</td></tr>
+<tr><td class="po">SHP00001</td><td>Sales Order 35411</td><td class="mu">not a P.O. Access can match (stock order?)</td></tr></table></div>
+</div>
+
+<!-- ================= OPENED ORDER + SIDE BY SIDE ================= -->
+<div id="compare">
+<div class="sec">Confirmation dropped: opens side by side</div>
+<div class="card">
+<div class="grp">CDC JACOBS 9405 · Access Order 5295 · Elmira Sales Order 36033 <span class="mu">(your real sample, matched by P.O.)</span><span style="margin-left:auto" class="tag n">Added From Access, Not On Sheet</span></div>
+<div class="side">
+ <div><h4>What We Ordered (Access)</h4>
+  <table><tr><th>Opening</th><th>Door</th><th>Size</th><th>Qty</th><th>Check</th></tr>
+  <tr><td>1, 3</td><td>Rosario, Single Swing, Hollow Core, 1 3/8</td><td>28 x 80</td><td class="c">2</td><td class="ok">Match</td></tr>
+  <tr><td>2, 4, 5, 6</td><td>Rosario, Single Swing, Hollow Core, 1 3/8</td><td>30 x 80</td><td class="c">4</td><td class="ok">Match</td></tr>
+  <tr><td>7</td><td>3 Lite Privacy (3 Lite DWL), ByPass, Solid Core, 1 3/8</td><td>26 x 80</td><td class="c">4</td><td class="wa">Size + Qty Match<br>Style Name Differs<br>Core Not Stated (Access: Solid)</td></tr>
+  </table>
+  <p style="margin:10px 0 0"><b>10 of 10 doors found, sizes and quantities match.</b> Sizes read both ways: 28" x 80" and 2/2 x 6/8 (= 26 x 80).</p>
+  <p class="mu" style="margin:6px 0 0">Line 7: Access calls it "3 Lite Privacy / 3 Lite DWL", Elmira calls it "3-Panel Equal Primed Shaker #8433 Diffused White Laminate Glass". Tick once to remember they are the same door. The confirmation does not say Solid or Hollow for this line, so it stays flagged until someone checks it. Prices are not checked.</p>
+ </div>
+ <div><h4>Order Confirmation (Elmira 36033)</h4><img class="shot" src="conf-36033.png"></div>
+</div>
+<div class="field"><b class="no">This confirmation has no ship date.</b> Supplier Confirmed Date (required) <input type="text" value="mm/dd/yyyy" size="11"> <span class="btn k">Save Confirmation</span> <span class="mu">Typed by an admin, it is approved as it is saved. Typed by Elmira or by staff who are not admins, it waits in the red box for an admin.</span></div>
+</div>
+
+<div class="sec">Click any order: what was ordered + its confirmations</div>
+<div class="card">
+<div class="grp">CDC BIGUS 1850 · Access Order 5288 · Elmira 35796</div>
+<div class="side"><div>
+ <h4>Ordered (18 doors)</h4><p class="mu" style="margin:0">Every Access door line with style, type, size, core, thickness and quantity, as in the box above.</p>
+ <h4 style="margin-top:12px">Dates</h4>
+ <table><tr><th></th><th class="dt">Initial (kept forever)</th><th class="dt">Revised (latest approved)</th></tr>
+ <tr><td>Want Date</td><td>1/14/2027</td><td class="mu">n/a</td></tr>
+ <tr><td>Delivery Date</td><td>1/14/2027</td><td class="mu">none yet</td></tr>
+ <tr><td>Cut Date</td><td>1/18/2027</td><td class="mu">none yet</td></tr>
+ <tr><td>Date Ordered</td><td>12/14/2026</td><td class="mu">sheet said 12/14/206, fixed on load</td></tr></table></div>
+ <div><h4>Confirmations</h4><p style="margin:0">SalesOrd 35796.pdf · dropped 12/15/2026 · <span class="ok">All Lines Match</span> · <u>Open Side By Side</u></p>
+ <h4 style="margin-top:12px">Every Supplier Date (each one its own entry)</h4>
+ <table><tr><th>#</th><th>Entered</th><th>By</th><th>Date</th><th>Result</th></tr>
+ <tr><td>1</td><td>12/15/2026</td><td>From your sheet</td><td>1/20/2027</td><td class="ok">Approved on load</td></tr>
+ <tr><td>2</td><td>Today 9:14 AM</td><td>Elmira</td><td class="no">1/27/2027</td><td><span class="nd">NEEDS UPDATING</span></td></tr></table></div></div>
+</div>
+</div>
+<div id="movewrap">
+<div class="sec">Approve opens this: move the schedule with the new arrival date</div>
+<div class="card" id="move" style="max-width:1100px">
+<div class="grp">Approve New Date · CDC BIGUS 1850 · Access Order 5288 · Elmira 35796 <span class="mu">real Access dates</span></div>
+<div style="padding:10px 14px"><table>
+<tr><th>Move</th><th>Date</th><th class="dt">Initial</th><th class="dt">Now In Access</th><th class="dt">New (suggested, change if needed)</th><th>Why</th></tr>
+<tr><td class="c"><b>Always</b></td><td><b>Arrival Date</b></td><td>1/14/2027</td><td>1/14/2027</td><td><input value="1/27/2027" size="9" style="font:inherit;font-weight:700;border:1.5px solid var(--r);border-radius:6px;padding:2px 6px"></td><td class="mu">Elmira's new date, +13 days</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Schedule Cut Date</b></td><td>1/18/2027</td><td>1/18/2027</td><td><input value="1/29/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">2 working days after arrival, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Scheduled Prime Date</b></td><td>1/19/2027</td><td>1/19/2027</td><td><input value="2/1/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">1 working day after cut, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Scheduled Paint Date</b></td><td>1/19/2027</td><td>1/19/2027</td><td><input value="2/1/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">same day as prime, as planned</td></tr>
+<tr><td class="c"><input type="checkbox" checked></td><td><b>Packaging Date</b></td><td>1/20/2027</td><td>1/20/2027</td><td><input value="2/2/2027" size="9" style="font:inherit;font-weight:700;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td class="mu">1 working day after paint, as planned</td></tr>
+<tr><td class="c mu">never</td><td>Install Booked</td><td colspan="3" class="mu">not booked</td><td class="mu">Not moved here. A warning shows if Packaging lands on or after it.</td></tr>
+</table>
+<p style="margin:10px 0 6px">Untick any date to leave it where it is. Weekends are skipped. The Initial column never changes.</p>
+<span class="btn k">Approve And Write To Access</span> <span class="btn o">Cancel</span>
+<p class="mu" style="margin:8px 0 0">Arrival and every ticked date go to the server together as one change and are written into Access locally with a backup and read back: all of them or none. Saved with who approved and when.</p>
+</div></div>
+</div>
+
+<!-- ================= SUPPLIER VIEW ================= -->
+<div id="supplier">
+<div class="sec">What Elmira sees when they sign in</div>
+<div class="card">
+<div class="grp">Elmira Door + Trim · Grinyer Door Orders <span class="mu">Only your own orders. No Grinyer customer details, prices or schedule.</span></div>
+<div style="padding:10px 14px"><div class="drop" style="padding:10px"><b>Drop Your Order Confirmation Here</b><span class="mu">Matched by P.O. Enter the ship date if it is not on the confirmation.</span></div></div>
+<table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>
+<tr><td>35796</td><td class="po">CDC BIGUS 1850</td><td>12/14/2026</td><td class="c">18</td><td>1/14/2027</td><td>1/20/2027</td><td><input value="1/27/2027" size="9" style="font:inherit;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td>Delayed ▾</td><td>On File</td><td><span class="tag y">Waiting For Grinyer Okay</span></td></tr>
+<tr><td>35042</td><td class="po">CDC LEBOYER 1492</td><td>11/16/2026</td><td class="c">7</td><td>12/17/2026</td><td>12/23/2026</td><td><input value="12/30/2026" size="9" style="font:inherit;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td>Delayed ▾</td><td>On File</td><td><span class="tag y">Waiting For Grinyer Okay</span></td></tr>
+<tr><td>35731</td><td class="po">CDC PULVIRENTI 550</td><td>12/10/2026</td><td class="c">3</td><td>1/18/2027</td><td>1/7/2027</td><td><input placeholder="" size="9" style="font:inherit;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td>On Track ▾</td><td>On File</td><td><span class="tag g">Accepted</span></td></tr>
+<tr><td>36033</td><td class="po">CDC JACOBS 9405</td><td>12/21/2026</td><td class="c">10</td><td>1/11/2027</td><td class="no">Needed</td><td><input size="9" style="font:inherit;border:1px solid var(--rule);border-radius:6px;padding:2px 6px"></td><td>▾</td><td>On File</td><td><span class="tag r">Please Enter Ship Date</span></td></tr>
+<tr><td class="mu">none yet</td><td class="po">TENNANT 13</td><td class="mu">sent 12/11/2026</td><td class="c">5</td><td>1/8/2027</td><td class="no">Needed</td><td></td><td>▾</td><td class="no">Please Upload</td><td><span class="tag r">No Confirmation Yet</span></td></tr>
+</table>
+<p class="mu" style="padding:8px 14px;margin:0">Turned down dates show here as "Not Accepted" with Grinyer's reason. The Not Sent Yet group and our Cut Dates are never shown to suppliers; the database enforces it, not only this page.</p>
+</div>
+<div class="sec">Tools landing page tile</div>
+<div class="tile"><span class="badge">2</span><b>Supplier Door Orders</b><br><span class="mu">2 New Dates Need Your Okay</span></div>
+</div>
+</div>
+<script src="rows.js"></script>
+<script>
+const TODAY='2026-12-22';
+const add=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+const isD=s=>/^\d{4}-\d\d-\d\d$/.test(s);
+const fmt=s=>isD(s)?(+s.slice(5,7))+'/'+(+s.slice(8,10))+'/'+s.slice(0,4):(s||'');
+const PEND={'CDC BIGUS 1850':'2027-01-27','CDC LEBOYER 1492':'2026-12-30'};
+let cnt={g:0,y:0,r:0,b:0,f:0,a:0};const out=[];
+for(const x of ROWS){ if(x.src==='notsent')continue;
+ if(x.tag==='SFD Erdman 8764'||x.tag==='SHP00001')continue;
+ let conf=x.conf,rev=x.rev,ship=x.ship,cut=x.cut,need=cut?add(cut,-3):'',want=x.want;
+ if(x.ord==='12/14/206')x.ord='2026-12-14';
+ if(want==='2026-01-04')want='2027-01-04';
+ if(x.src==='access'){want=need}
+ const prom=isD(rev)?rev:conf;let c,why;
+ if(x.rec){c='b';why='Received'}
+ else if(x.src==='access'&&!x.so){const dl=cut?Math.round((new Date(cut)-new Date(TODAY))/864e5):99;if(dl<=21){c='r';why='No Confirmation, Cut In '+dl+' Days'}else{c='y';why='No Confirmation Yet'}}
+ else if(ship==='Ready To Ship'||prom==='In Stock'){why=ship||'In Stock';if(cut&&cut<=TODAY){c='r';why+=', Not Received, Cut '+(cut===TODAY?'Today':'Passed')}else if(need&&need<TODAY){c='y';why+=', Not Received'}else c='g'}
+ else if(!isD(prom)){c=(need&&need<=TODAY)?'r':'y';why='Date TBD'}
+ else if(!cut){c='y';why='No Cut Date'}
+ else if(prom<=need){c='g';why='On Track'}
+ else if(prom<cut){c='y';why='Behind, '+Math.round((new Date(prom)-new Date(need))/864e5)+' Days Late'}
+ else{c='r';why='Misses Cut Date'}
+ if(!x.rec&&c!=='r'&&need&&need<TODAY&&!ship&&prom!=='In Stock'&&!(isD(prom)&&prom<=TODAY)){c='r';why='Past Due'}
+ const pend=PEND[x.tag];cnt[c]++;if(pend)cnt.f++;if(x.src==='access')cnt.a++;
+ out.push({c:pend?'f':c,cls:(pend?'flag ':'')+c,html:`<td>${x.so||'<span class="mu">none yet</span>'}</td><td>${fmt(x.ord)||'<span class="mu">sent '+fmt(x.sales)+'</span>'}</td><td class="po">${x.tag}</td><td>${x.no}</td><td class="c">${x.doors||''}</td>
+ <td>${fmt(want)}${x.src==='access'?' <span class="src">auto</span>':''}</td><td><b>${cut?fmt(cut):'<span class="no">Missing</span>'}</b></td><td>${fmt(conf)}</td><td>${pend?'<span class="mu" style="text-decoration:line-through">'+fmt(rev)+'</span> <b class="no">'+fmt(pend)+'</b>':fmt(rev)}</td><td>${ship}</td>
+ <td>${pend?'<span class="nd">NEW DATE · NEEDS UPDATING</span> ':''}<span class="tag ${c}">${why}</span></td><td class="src ${x.src==='access'?'a':''}">${x.src==='access'?'Added From Access':'From Sheet'}</td>`});}
+const ORD={f:0,r:1,y:2,g:3,b:4};out.sort((a,b)=>ORD[a.c]-ORD[b.c]);
+document.getElementById('t').innerHTML='<tr><th>Supplier Sales Order #</th><th>Date Ordered</th><th>Our P.O.</th><th>Access Order</th><th>Doors</th><th class="dt">Initial Want Date</th><th class="dt">Cut Date</th><th class="dt">Supplier Confirmed Date</th><th class="dt">Supplier Revised Date</th><th>Shipping</th><th>Status</th><th>Source</th></tr>'+out.map(o=>`<tr class="${o.cls}">${o.html}</tr>`).join('');
+document.getElementById('sum').innerHTML=`<div class="k nd2"><div class="n">${cnt.f}</div><div class="l">New Dates Need Okay</div></div><div class="k r"><div class="n">${cnt.r}</div><div class="l">Will Miss Cut Date</div></div><div class="k y"><div class="n">${cnt.y}</div><div class="l">Behind Or No Date</div></div><div class="k g"><div class="n">${cnt.g}</div><div class="l">On Track</div></div><div class="k b"><div class="n">${cnt.b}</div><div class="l">Received</div></div>`;
+const ns=ROWS.filter(x=>x.src==='notsent');
+document.getElementById('ns').innerHTML='<div class="grp" style="color:var(--n)">Not Sent Yet <span class="mu">in Access, doors not ordered from Elmira yet. Staff only, Elmira never sees this group.</span></div><table><tr><th>Our P.O.</th><th>Access Order</th><th>Sold</th><th>Doors</th><th>Access Status</th></tr>'+ns.map(x=>`<tr class="n"><td class="po">${x.tag}</td><td>${x.no}</td><td>${fmt(x.sales)}</td><td class="c">${x.doors}</td><td>${x.st}, Doors Ordered tick off</td></tr>`).join('')+'</table>';
+</script></body></html>

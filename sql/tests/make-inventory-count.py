@@ -15,7 +15,7 @@ for k, v in PL['styles'].items():
     NAME[pn(v['name'])] = v['name']
     if cores: CORES[pn(v['name'])] = cores
 # sheet name -> price list name, only where the reading is clear
-MAP = {'1 Side Mirror': '1-sided Mirror', 'Demen': 'Deman', 'Rasio?': 'Rasario'}
+MAP = {'1 Side Mirror': '1-sided Mirror', 'Demen': 'Deman', 'Rasio?': 'Rosario'}
 wb = openpyxl.load_workbook(src, data_only=True); ws = wb.active
 rows = []
 for r in ws.iter_rows(min_row=5, max_row=ws.max_row):

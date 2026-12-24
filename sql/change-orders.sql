@@ -87,7 +87,10 @@ begin
     cols := cols || ', p.email_verified_at, (p.email_verified_at is not null) as email_verified';
   end if;
   if 'measure_tech' = any(has) then cols := cols || ', p.measure_tech'; end if;
-  cols := cols || ', p.change_order, d.name as dealer_name';
+  cols := cols || ', p.change_order';
+  -- supplier-logins.sql (Tools 3.82) adds this; kept if it is there
+  if 'supplier_name' = any(has) then cols := cols || ', p.supplier_name'; end if;
+  cols := cols || ', d.name as dealer_name';
   execute 'drop view if exists public.portal_users';
   execute format('create view public.portal_users %s as select %s from public.profiles p '
               || 'left join public.dealers d on d.id = p.dealer_id',

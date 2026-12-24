@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Grinyer · Supplier Orders</title>
+<meta name="theme-color" content="#C80000">
+<meta name="color-scheme" content="light">
+<!-- THE SUPPLIER PAGE (Andrew 22 Dec 2026, thread "Build supplier door order tracker")
+     Elmira signs in here (dealers.gidc.ca/supplier.html; the tools site sits
+     behind Cloudflare Access, which a supplier cannot get through). A supplier
+     login is a profile with supplier_name set by a Grinyer admin (Tools 3.82,
+     sql/supplier-logins.sql) and no team or dealer access.
+     What the page shows comes only from sup_supplier_list() in
+     sql/supplier-orders.sql: their own sales orders and the P.O.s sent to them,
+     the door lines, the want date and their own dates. No customer, price,
+     Grinyer schedule, cut date, or orders not sent yet; the database enforces
+     it, not this page.
+     - Drop the order confirmation: read here (pdf.js + match.js, no AI), the
+       P.O. found, the lines checked against what Grinyer ordered side by side.
+     - Their date is the day the doors ARRIVE at Grinyer's shop. Every date is
+       its own entry and waits for a Grinyer admin; a turned down date shows
+       Grinyer's reason.
+     - Tabs: Doors, Supplies (SHP shop stock from Order Supplies), Hardware
+       (HDW P.O.s from Order Supplies: bypass tracks, roller sets). Mag
+       catches and handles have no Elmira order record yet; JRD never shows.
+     - Handles tab (22 Dec 2026, thread "Build handle hardware supplier tool"):
+       handle orders a Grinyer admin set to this supplier (Cedar Shoppe or
+       Elmira), from sup_supplier_list('handles'). Tabs come from the kinds the
+       supplier is set up for (sup_supplier_list().kinds); every call for a
+       handle order passes p_kind 'handles'. supplier-handles.js is the same
+       file as tools-site/supplier/sup-handles.js.
+     supplier-core.js is the same file as tools-site/supplier/sup-core.js and
+     supplier-match.js the same as tools-site/receiving/match.js
+     (tests/supplier-core.test.js checks). -->
+<script src="supplier-pdf.min.js"></script>
+<script src="supplier-match.js"></script>
+<script src="supplier-core.js"></script>
+<script src="supplier-done.js"></script>
+<script src="supplier-filter.js"></script>
+<script src="supplier-doors.js"></script>
+<script src="supplier-handles.js"></script>
+<style>
+:root{--paper:#F4F3F1;--card:#fff;--ink:#17171A;--muted:#6E6E76;--rule:#E2E2E6;--red:#C80000;--red-soft:#FCECEC;
+--g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:none;margin:0 auto;padding:20px 16px 60px}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+h1{font-size:24px;margin:0}.sub{color:var(--muted);margin:4px 0 12px;max-width:100ch}
+.out{margin-left:auto;color:var(--muted);font-size:13px}
+.out a{color:var(--red);font-weight:600;text-decoration:none;margin-left:8px;cursor:pointer}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.login{max-width:420px;margin:40px auto;padding:26px 22px}
+.login label{display:block;font-size:13px;font-weight:600;margin:14px 0 5px}
+.login input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--rule);border-radius:9px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:7px 9px;border-top:1px solid #EFEFF2;text-align:left;white-space:nowrap;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);background:#FAFAFB;white-space:normal;vertical-align:bottom}
+th.dt{background:#F1F1F4;color:var(--ink)}
+td.c{text-align:center}td.po{font-weight:700}
+tr.row{cursor:pointer}tr.row:hover td{background:#F4F4F7}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px}
+.tag.g{background:var(--g-soft);color:var(--g)}.tag.y{background:var(--y-soft);color:var(--y)}.tag.r{background:var(--r-soft);color:var(--r)}.tag.b{background:var(--b-soft);color:var(--b)}
+.mu{color:var(--muted)}.ok{color:var(--g);font-weight:700}.no{color:var(--r);font-weight:700}.wa{color:var(--y);font-weight:700}
+button{font:inherit}
+.btn{display:inline-block;border-radius:8px;padding:7px 14px;font-weight:700;font-size:13.5px;border:1px solid var(--ink);cursor:pointer;background:#fff;color:var(--ink)}
+.btn.k{background:var(--ink);color:#fff}.btn[disabled]{opacity:.45;cursor:default}
+.drop{display:block;border:2.5px dashed #B8B8C0;border-radius:14px;background:#fff;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px}
+.drop b{font-size:17px;display:block}.drop.over{border-color:var(--red);background:var(--red-soft)}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.tab{border:1px solid var(--rule);background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grp{padding:9px 14px;font-weight:800;font-size:15px;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .mu{font-weight:500;font-size:13px}
+.side{display:grid;grid-template-columns:1fr 1fr}
+@media(max-width:1000px){.side{grid-template-columns:1fr}}
+.side>div{padding:12px 14px;min-width:0}.side>div+div{border-left:1px solid var(--rule)}
+.side h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.field{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);background:#FFF8F8}
+input[type=date],input[type=text],select{font:inherit;padding:6px 8px;border:1px solid #C9C9D0;border-radius:7px;background:#fff}
+input.req{border:1.5px solid var(--r)}
+.ov{position:fixed;inset:0;background:rgba(20,20,26,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.ov .card{width:100%;max-width:1300px;margin:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.x{margin-left:auto}
+.pages canvas{width:100%;border:1px solid var(--rule);border-radius:6px;margin-bottom:8px;display:block}
+.err{background:var(--r-soft);color:var(--r);padding:8px 12px;border-radius:8px;margin:8px 0;font-weight:600}
+.note{font-size:12.5px;color:var(--muted)}.msg{padding:12px 14px;color:var(--muted)}
+
+/* Andrew 22 Dec: the top bar stays put while scrolling. The tabs (and search) stick to the top of the
+   page; each list table scrolls inside its own box under them with the headings frozen, so the
+   headings always line up with the columns, also when the table scrolls sideways. */
+.tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
+/* Andrew 22 Dec (later): no small scrolling box. The list uses the whole screen, the whole page
+   scrolls, and the column headings stick under the frozen tabs. */
+#list .card{overflow:visible}#list .tw{overflow:visible}
+#list .tw th{position:sticky;top:var(--tabsH, 56px);z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
+#list .in{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--rule);border-radius:7px;background:#fff;max-width:150px}
+#list .send{padding:4px 12px;margin:4px 0 0 0;display:block}#list .send:disabled{opacity:.35}
+#list .tag{white-space:normal;line-height:1.3}#list td{vertical-align:top}#list .in[data-f=d]{max-width:140px}
+@media (max-width:640px){
+  #list .tw{max-height:none!important;overflow:visible}
+  #list table,#list tbody,#list tr,#list td{display:block;width:100%}
+  #list tr:first-child{display:none}
+  #list tr.row{border-bottom:2px solid var(--rule);padding:8px 10px}
+  #list td{border:0;padding:3px 0;text-align:left!important;white-space:normal}
+  #list td::before{content:attr(data-l);display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+  #list .rts{margin:4px 4px 0 0}
+  #list td:empty{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="mu">One moment.</p></div>
+<div id="ov"></div>
+<script>
+(function(){
+'use strict';
+var CONFIG = {
+  supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
+  supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
+};
+var SESSION = 'gidc:session';            // the same key the account page hands over
+var S = window.GidcSup, P = window.GidcRecv;
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'supplier-pdf-worker.min.js';
+var $ = function(id){ return document.getElementById(id); };
+
+/* keeps the list box exactly under the frozen tabs, whatever their height (they wrap on a phone) */
+/* on a phone each order is a card: every cell carries its heading */
+function labelCells(){
+  document.querySelectorAll('#list table').forEach(function(t){
+    var hs = [].map.call(t.querySelectorAll('tr:first-child th'), function(h){ return h.textContent; });
+    t.querySelectorAll('tr').forEach(function(tr){ [].forEach.call(tr.children, function(td, i){ if(td.tagName === 'TD' && !td.hasAttribute('data-l')) td.setAttribute('data-l', hs[i] || ''); }); });
+  });
+}
+function tabsH(){
+  labelCells();
+  var t = document.querySelector('.tabs'); if(!t) return;
+  document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
+}
+window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
+new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});
+var session = null, D = null, DH = null, TAB = '', H = window.GidcHandles;
+/* the kind of order the open tab is about: handles, else doors (Supplies and Hardware ride on doors) */
+function KIND(){ return TAB === 'handles' ? 'handles' : 'doors'; }
+function kinds(){ return (D && D.kinds) || ['doors']; }
+function hasDoors(){ return kinds().indexOf('doors') >= 0; }
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function fmt(s){ if(!s) return ''; s = String(s); if(!S.isISO(s.slice(0,10))) return esc(s); s = s.slice(0,10); return (+s.slice(5,7)) + '/' + (+s.slice(8,10)) + '/' + s.slice(0,4); }
+function when(ts){ if(!ts) return ''; var d = new Date(ts); return fmt(new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Toronto'}).format(d)) + ' ' + d.toLocaleTimeString('en-CA', {hour: 'numeric', minute: '2-digit', timeZone: 'America/Toronto'}); }
+function dval(d){ return d ? (d.value || d.text || '') : ''; }
+function core(c){ c = String(c || '').toUpperCase(); return c === 'HC' ? 'Hollow Core' : c === 'SC' ? 'Solid Core' : c; }
+function thick(t){ var n = +t; if(isNaN(n)) return String(t || '').replace(/\s*"\s*$/, ''); return n === 1.375 ? '1 3/8' : n === 1.75 ? '1 3/4' : n ? String(n) : ''; }
+
+/* ---------- sign in (same accounts as the dealer portal) ---------- */
+function load(){ try{ var v = localStorage.getItem(SESSION); session = v ? JSON.parse(v) : null; }catch(e){ session = null; } }
+function save(s){ session = s; try{ s ? localStorage.setItem(SESSION, JSON.stringify(s)) : localStorage.removeItem(SESSION); }catch(e){} }
+function headers(extra){ var h = {apikey: CONFIG.supabaseAnonKey}; if(session) h.Authorization = 'Bearer ' + session.access_token; for(var k in extra || {}) h[k] = extra[k]; return h; }
+function refresh(){
+  if(!session || !session.refresh_token) return Promise.resolve(false);
+  return fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=refresh_token', {method: 'POST', headers: {apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json'},
+    body: JSON.stringify({refresh_token: session.refresh_token})}).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ if(!j) return false; save({access_token: j.access_token, refresh_token: j.refresh_token, user: j.user}); return true; }).catch(function(){ return false; });
+}
+function api(path, opts, retry){
+  opts = opts || {}; var extra = opts.extra || {};
+  return fetch(CONFIG.supabaseUrl + path, {method: opts.method || 'GET', headers: headers(extra), body: opts.body}).then(function(r){
+    if(r.status === 401 && !retry) return refresh().then(function(ok){ if(!ok){ save(null); signIn(); throw new Error('Please sign in again'); } return api(path, opts, true); });
+    return r;
+  });
+}
+function rpc(name, body){
+  if(/^sup_(enter_date|ready_to_ship|ship|add_confirmation)$/.test(name)){ body = Object.assign({}, body || {}); if(!body.p_kind) body.p_kind = KIND(); }
+  return api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {}), extra: {'Content-Type': 'application/json'}}).then(function(r){
+    return r.text().then(function(t){ var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || ('Error ' + r.status)); return j; });
+  });
+}
+function signIn(msg){
+  $('app').innerHTML = '<div class="card login"><h1>Grinyer Supplier Orders</h1><p class="sub">Sign in with the login Grinyer set up for you.</p>' +
+    '<form id="sf"><label>Email</label><input id="se" type="email" autocomplete="username" required><label>Password</label><input id="sp" type="password" autocomplete="current-password" required>' +
+    '<button class="btn k" style="margin-top:16px">Sign In</button></form><div id="sm">' + (msg ? '<div class="err">' + esc(msg) + '</div>' : '') + '</div>' +
+    '<p class="note" style="margin-top:14px"><a href="/account">Forgot your password?</a></p></div>';
+  $('sf').onsubmit = function(e){
+    e.preventDefault();
+    fetch(CONFIG.supabaseUrl + '/auth/v1/token?grant_type=password', {method: 'POST', headers: {apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json'},
+      body: JSON.stringify({email: $('se').value.trim(), password: $('sp').value})})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error('That email and password did not work.'); return j; }); })
+      .then(function(j){ save({access_token: j.access_token, refresh_token: j.refresh_token, user: j.user}); start(); })
+      .catch(function(err){ $('sm').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+  };
+}
+
+/* ---------- the rows ---------- */
+function recCount(r){ return (r.lines || []).reduce(function(n, l){ return n + (l.rec ? (+l.qty || 0) : 0); }, 0); }
+function statusOf(r){
+  var s = statusOf1(r), rc = recCount(r);
+  if(!r.received && rc > 0 && rc < (+r.doors || 0)) s = {c: s.c, why: 'Partly Received By Grinyer ' + rc + ' Of ' + r.doors + ', ' + s.why};
+  return s;
+}
+function statusOf1(r){
+  var last = r.dates[r.dates.length - 1];
+  if(r.received) return {c: 'b', why: 'Received By Grinyer'};
+  if(last && last.status === 'pending') return {c: 'y', why: 'Waiting For Grinyer Okay'};
+  if(last && last.status === 'turned_down') return {c: 'r', why: 'Not Accepted' + (last.decision_note ? ': ' + last.decision_note : '')};
+  if(!r.dates.some(function(d){ return d.status === 'approved'; })) return {c: 'r', why: r.confirmations ? 'Date Missing, Please Enter Arrival Date' : 'Please Enter Arrival Date'};
+  return {c: 'g', why: 'Accepted'};
+}
+function confirmedOf(r){ var a = r.dates.filter(function(d){ return d.status === 'approved'; }), ov = a.length ? S.doorDates(a, groupsOf(r)).date : null;
+  return {c: a[0], r: a.length > 1 && ov && dval(ov) !== dval(a[0]) ? ov : null}; }
+
+/* ---------- dates for some doors (Andrew 22 Dec) ----------
+   "We need to be able to add delivery dates to individual doors if needed. An order might be on file
+   except one door might be late. The longest lead time drives the overall order lead time. When updating
+   orders with split dates a pop up should confirm if all doors are being updated and if not which ones.
+   Orders without split dates should not add this extra step." Doors only (not handles or supplies). */
+function groupsOf(t){ return KIND() === 'doors' && t && t.lines && t.lines.length ? S.doorsOf(t.lines) : []; }
+function liveDates(t){ return ((t && t.dates) || []).filter(function(d){ return d.status !== 'turned_down'; }); }
+function splitNow(t){ var g = groupsOf(t); return g.length > 1 && S.doorDates(liveDates(t), g).split; }
+function doorChecks(t, cls){
+  var g = groupsOf(t), per = S.doorDates(liveDates(t), g).per;
+  return '<table class="dd"><tr><th></th><th>Door</th><th>Style</th><th>Size</th><th>Its Date Now</th></tr>' + g.map(function(x){
+    return '<tr><td><input type="checkbox" class="' + cls + '" value="' + esc(x.key) + '"></td><td><b>' + esc(x.label) + '</b></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td>' + (per[x.key] ? fmt(dval(per[x.key])) : '<span class="mu">none yet</span>') + '</td></tr>'; }).join('') + '</table>';
+}
+function checkedKeys(cls){ var all = [].slice.call(document.querySelectorAll('.' + cls)), on = all.filter(function(c){ return c.checked; }).map(function(c){ return c.value; });
+  return {keys: on.length === all.length ? null : on, none: !on.length}; }
+/* only when the order already has doors on different dates: all doors, or which ones? */
+function askDoors(t, what, go){
+  if(!splitNow(t)) return go(null);
+  overlay('<div class="grp">' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div><div style="padding:14px 18px">' +
+    '<p>This order has doors on different dates. Is this <b>' + esc(what) + '</b> for all the doors?</p>' +
+    '<p><button class="btn k" id="ad_all">Yes, All Doors</button> <button class="btn" id="ad_some">No, Only Some Doors</button></p>' +
+    '<div id="ad_list" style="display:none">' + doorChecks(t, 'adk') + '<p><button class="btn k" id="ad_go">Save For These Doors</button></p></div><div id="ad_err"></div></div>');
+  $('ad_all').onclick = function(){ close(); go(null); };
+  $('ad_some').onclick = function(){ $('ad_list').style.display = ''; this.classList.add('k'); $('ad_all').classList.remove('k'); };
+  $('ad_go').onclick = function(){ var c = checkedKeys('adk'); if(c.none){ $('ad_err').innerHTML = '<div class="err">Tick the doors this is for.</div>'; return; } close(); go(c.keys); };
+}
+/* every door its own date box (Andrew 22 Dec: "the delivery date needs a field for each door"), one list,
+   one Save; only the doors that changed go, as one entry. The cut date stays one date for the order. */
+/* a new date typed on the list for an order already on different dates: all doors, or each door its own date */
+function askDateDoors(t, dv){
+  overlay('<div class="grp">' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div><div style="padding:14px 18px">' +
+    '<p>This order has doors on different dates. Is <b>' + fmt(dv) + '</b> the new date for all the doors?</p>' +
+    '<p><button class="btn k" id="ad_all">Yes, All Doors</button> <button class="btn" id="ad_some">No, Only Some Doors</button></p>' +
+    '<div id="ad_list" style="display:none"><p>Change the date of each door that is different, then Save once.</p>' + eachDoorBox(t, dv) + '<p><input type="text" id="ad_note" placeholder="Note for Grinyer" size="30"> <button class="btn k" id="ad_go">Save</button></p></div><div id="ad_err"></div></div>');
+  var box = document.querySelector('#ad_list .gdd'); GidcDoorDates.wire(box);
+  function send(args, said, btn){
+    btn.disabled = true;
+    rpc('sup_enter_date', Object.assign({p_po: t.po, p_sales_order: t.sales_order || null, p_date: null, p_text: null, p_note: ($('ad_note') || {}).value || null, p_shipping: null, p_kind: KIND()}, args))
+      .then(reload).then(close).then(function(){ done('New Date Sent To Grinyer', refOf(t), said, 'It waits for a Grinyer okay; you will see Accepted or the reason here.'); })
+      .catch(function(err){ btn.disabled = false; $('ad_err').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+  }
+  $('ad_all').onclick = function(){ send({p_date: dv}, 'Arrival at Grinyer: ' + fmt(dv) + ', every door.', this); };
+  $('ad_some').onclick = function(){ $('ad_list').style.display = ''; this.classList.add('k'); $('ad_all').classList.remove('k'); };
+  $('ad_go').onclick = function(){ var a = eachDoorArgs(t, box); if(a.err){ $('ad_err').innerHTML = '<div class="err">' + a.err + '</div>'; return; }
+    var said = a.said; delete a.said; send(a, said, this); };
+}
+function eachDoorBox(t, start){
+  var g = groupsOf(t);
+  return GidcDoorDates.html({doors: g, per: S.doorDates(liveDates(t), g).per, cell: doorCell, fmt: fmt, start: start || ''}) +
+    '<p class="note">The latest door date is the order\u2019s date. The cut date stays one date for the whole order.</p>';
+}
+/* turns the editor's answer into the date call's fields */
+function eachDoorArgs(t, box){
+  var rd = GidcDoorDates.read(box, groupsOf(t).length); if(rd.err) return rd;
+  if(rd.all) return {p_date: GidcDoorDates.isDate(rd.all) ? rd.all : null, p_text: GidcDoorDates.isDate(rd.all) ? null : rd.all, said: (GidcDoorDates.isDate(rd.all) ? 'Arrival at Grinyer: ' + fmt(rd.all) : rd.all) + ', every door.'};
+  return {p_door_dates: rd.door_dates, said: 'New dates for ' + rd.n + ' door' + (rd.n === 1 ? '' : 's') + '.'};
+}
+/* an entry that gives doors their own dates, listed under its date: Door 5 1/12/2027 */
+function perDoorList(t, d){
+  if(!d.door_dates && !(d.doors && d.doors.length)) return '';
+  var g = groupsOf(t), lab = {}; g.forEach(function(x){ lab[x.key] = x.label; });
+  var ks = d.door_dates ? Object.keys(d.door_dates) : d.doors;
+  return '<div class="mu" style="font-size:12px;white-space:normal">' + ks.map(function(k){ return esc(lab[k] || k) + (d.door_dates ? ' ' + fmt(d.door_dates[k]) : ''); }).join('<br>') + '</div>';
+}
+function doorsSaid(keys){ return keys ? keys.length + ' door' + (keys.length === 1 ? '' : 's') : ''; }
+
+/* Andrew 22 Dec: the new date is entered right on the list (and in the opened order).
+   Nothing is saved until Send is pressed; then it waits for a Grinyer okay. */
+/* shipping is set from the dates (On Track, Delayed); the only thing they press is Ready To Ship, with an Undo */
+/* Ready To Ship, Shipped and Partial Shipped (Andrew 22 Dec). Received By Grinyer comes from our system only. */
+function shipCell(cur, k, r){
+  var ships = (r && r.shipments) || [], last = ships[ships.length - 1], sent = ships.reduce(function(n, x){ return n + (+x.doors || 0); }, 0);
+  var b = function(t, a, v){ return '<button class="btn rts" data-k="' + k + '" data-a="' + a + '"' + (v != null ? ' data-v="' + v + '"' : '') + ' style="padding:2px 9px;font-size:12px;margin:2px 2px 0 0">' + t + '</button>'; };
+  var head = cur ? '<span class="' + (cur === 'Delayed' ? 'no' : /ready|shipped/i.test(cur) ? 'ok' : '') + '">' + esc(cur) + (cur === 'Partial Shipped' && r && r.doors ? ' ' + Math.min(sent, r.doors) + ' Of ' + r.doors : '') + '</span><br>' : '';
+  if(last) return head + (cur === 'Shipped' ? '' : b('Shipped', 'ship') + b('Partial', 'part')) + b('Undo', 'unship', last.id);
+  if(cur === 'Ready To Ship') return head + b('Shipped', 'ship') + b('Partial', 'part') + b('Undo', 'unready');
+  return head + b('Ready To Ship', 'ready') + b('Shipped', 'ship') + b('Partial', 'part');
+}
+function dateCell(last, cr, k){
+  if(last && last.status === 'pending') return '<b>' + fmt(dval(last)) + '</b><br><span class="mu" style="font-size:12px">sent, waiting</span>';
+  return (cr.r ? '<span class="mu" style="font-size:12px">' + fmt(dval(cr.r)) + '</span><br>' : '') +
+    '<input type="date" class="in" data-k="' + k + '" data-f="d" title="New arrival date at Grinyer\u2019s shop">';
+}
+function sendCell(k, pending){ return pending ? '' : '<button class="btn k send" data-k="' + k + '" disabled>Send</button>'; }
+function wireInline(list, target){
+  list.querySelectorAll('.in, .send, .rts').forEach(function(el){ el.addEventListener('click', function(e){ e.stopPropagation(); }); });
+  list.querySelectorAll('.in').forEach(function(el){
+    el.addEventListener('input', on); el.addEventListener('change', on);
+    function on(){ var k = el.getAttribute('data-k'), any = [].some.call(list.querySelectorAll('.in[data-k="' + k + '"]'), function(x){ return x.value; });
+      var b = list.querySelector('.send[data-k="' + k + '"]'); if(b) b.disabled = !any; }
+  });
+  list.querySelectorAll('.rts').forEach(function(b){ b.onclick = function(e){
+    e.stopPropagation(); var t = target(+b.getAttribute('data-k')), act = b.getAttribute('data-a');
+    if(act === 'part') return partial(t);
+    if((act === 'ready' || act === 'ship') && !b.hasAttribute('data-asked') && splitNow(t))
+      return askDoors(t, act === 'ready' ? 'Ready To Ship' : 'Shipped', function(keys){
+        if(act === 'ship' && keys) return partial(t);
+        b.setAttribute('data-asked', '1'); b.setAttribute('data-doors', keys ? JSON.stringify(keys) : ''); b.click(); });
+    var dk = b.getAttribute('data-doors') ? JSON.parse(b.getAttribute('data-doors')) : null; b.removeAttribute('data-asked'); b.removeAttribute('data-doors');
+    var call = act === 'ready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: true, p_kind: KIND(), p_doors: dk})
+             : act === 'unready' ? rpc('sup_ready_to_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_ready: false})
+             : act === 'ship' ? rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: null, p_back_date: null})
+             : rpc('sup_ship_undo', {p_id: +b.getAttribute('data-v')});
+    b.disabled = true;
+    var said = {ready: ['Marked Ready To Ship', 'Grinyer can see it straight away.'], unready: ['Ready To Ship Taken Back', 'The order is back to its date status.'],
+                ship: ['Marked Shipped', 'Grinyer can see it straight away. It shows Received once Grinyer receives the doors.'], unship: ['Shipment Taken Back', 'The shipment is removed.']}[act];
+    call.then(reload).then(function(){ done(said[0], refOf(t), dk ? 'For ' + doorsSaid(dk) + '. ' + said[1] : said[1]); }).catch(function(err){ b.disabled = false; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+  }; });
+  list.querySelectorAll('.send').forEach(function(b){ b.onclick = function(e){
+    e.stopPropagation();
+    var k = b.getAttribute('data-k'), t = target(+k), dv = (list.querySelector('.in[data-k="' + k + '"][data-f="d"]') || {}).value || '', sh = (list.querySelector('.in[data-k="' + k + '"][data-f="s"]') || {}).value || '';
+    if(!dv && !sh) return;
+    if(dv && splitNow(t)) return askDateDoors(t, dv);
+    b.disabled = true; b.textContent = 'Sending';
+    rpc('sup_enter_date', {p_po: t.po, p_sales_order: t.sales_order || null, p_date: dv || null, p_text: null, p_note: null, p_shipping: sh || null, p_kind: KIND()})
+      .then(reload).then(function(){ done('New Date Sent To Grinyer', refOf(t), 'Arrival at Grinyer: ' + fmt(dv) + '.', 'It waits for a Grinyer okay; you will see Accepted or the reason here.'); })
+      .catch(function(err){ b.disabled = false; b.textContent = 'Send'; $('msg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+  }; });
+}
+
+function draw(){
+  var rows = D.rows || [], sup = (D.supplies || []).filter(function(x){ return !/^HDW/i.test(x.po); }), hdw = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po); });
+  $('app').innerHTML = '<div class="bar"><h1>' + esc(D.vendor) + ' &middot; Grinyer Orders</h1><span class="out">' + esc(session.user && session.user.email || '') + '<a id="so">Sign Out</a></span></div>' +
+    '<p class="sub">Only your own orders with Grinyer. Your date is the day the ' + (KIND() === 'handles' ? 'handles' : 'doors') + ' <b>arrive at Grinyer\u2019s shop</b>. Every new date waits for a Grinyer okay; if it is not accepted you will see why.</p>' +
+    '<label class="drop" id="drop"><b>Drop Your Order Confirmation Here</b><span class="mu">PDF, or tap to pick one. It is matched by our P.O. and checked against what we ordered. Enter the arrival date if it is not on the confirmation.</span><input type="file" id="file" accept="application/pdf,.pdf" hidden></label>' +
+    '<div class="tabs">' + [['doors', 'Doors', rows.length, hasDoors()], ['handles', 'Handles', DH ? DH.rows.length : 0, kinds().indexOf('handles') >= 0],
+                            ['supplies', 'Supplies', sup.length, hasDoors() || sup.length], ['hardware', 'Hardware', hdw.length, hasDoors() || hdw.length]]
+      .filter(function(t){ return t[3]; }).map(function(t){ return '<button class="tab' + (TAB === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + t[2] + ')</button>'; }).join('') + ((TAB === 'doors' && rows.length) || (TAB === 'handles' && DH && DH.rows.length) ? '<div id="fbar" style="flex-basis:100%"></div>' : '') + '</div><div id="list"></div><div id="msg"></div>';
+  $('so').onclick = function(){ save(null); signIn(); };
+  document.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ TAB = b.getAttribute('data-t'); draw(); }; });
+  var dz = $('drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){ onFile(e.dataTransfer.files[0]); });
+  $('file').onchange = function(){ onFile(this.files[0]); this.value = ''; };
+  if(TAB === 'supplies' || TAB === 'hardware') return drawSupplies(TAB);
+  if(TAB === 'handles') return drawHandles();
+  if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open orders.</div></div>'; return; }
+  rows.sort(function(a, b){ return String(a.want || '9').localeCompare(String(b.want || '9')); });
+  drawFilter(rows);
+  drawDoors(rows);
+}
+/* search bar and filters (Andrew 22 Dec), shared with Grinyer's own supplier pages (supplier-filter.js).
+   Only things this page already shows; no cut dates. */
+var F = GidcFilter.state();
+var STATUSES = [['need', 'Needs A Date'], ['waiting', 'Waiting For Grinyer Okay'], ['notok', 'Not Accepted'], ['accepted', 'Accepted'],
+                ['ready', 'Ready To Ship'], ['shipped', 'Shipped'], ['partial', 'Partial Shipped'], ['received', 'Received By Grinyer']];
+function keysOf(r){
+  var k = [], last = r.dates[r.dates.length - 1], sh = r.shipping || '';
+  if(r.received) k.push('received');
+  else if(last && last.status === 'pending') k.push('waiting');
+  else if(last && last.status === 'turned_down') k.push('notok');
+  else if(!r.dates.some(function(d){ return d.status === 'approved'; })) k.push('need');
+  else k.push('accepted');
+  if(sh === 'Ready To Ship') k.push('ready'); else if(sh === 'Shipped') k.push('shipped'); else if(sh === 'Partial Shipped') k.push('partial');
+  return k;
+}
+function drawFilter(rows, redraw, hk){
+  var el = $('fbar'); if(!el) return;
+  var counts = {}; rows.forEach(function(r){ keysOf(r).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; }); });
+  var opts = {placeholder: hk ? 'Search our P.O., customer, handle or your sales order' : 'Search our P.O., customer or your sales order', statuses: STATUSES, counts: counts};
+  el.innerHTML = GidcFilter.html(F, opts);
+  GidcFilter.wire(el, F, opts, function(){ (redraw || drawDoors)(rows); });
+}
+function drawDoors(all){
+  var rows = all.filter(function(r){ return GidcFilter.match(F, {text: [r.po, r.sales_order, statusOf(r).why, r.shipping], keys: keysOf(r)}); });
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
+  if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No orders match. Press Clear to see them all.</div></div>'; return; }
+  $('list').innerHTML = '<div class="card"><div class="tw"><table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Doors</th><th class="dt">Want Date (At Our Shop)</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>' +
+    rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
+      return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td><td class="c">' + (r.doors || '') + '</td>' +
+        '<td><b>' + fmt(r.want) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
+        '<td>' + dateCell(last, cr, i) + (splitNow(r) ? '<div class="mu" style="font-size:12px">Doors On Different Dates</div>' : '') + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
+        '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
+    '</table></div></div><p class="note">Enter a new arrival date on the row and press Send; it waits for a Grinyer okay and the shipping update follows by itself. Press Ready To Ship when the order is ready. Tap an order to see what we ordered and every date you have entered.</p>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'doors'); }; });
+  wireInline($('list'), function(k){ return rows[k]; });
+}
+function drawSupplies(kind){
+  var sup = (D.supplies || []).filter(function(x){ return /^HDW/i.test(x.po) === (kind === 'hardware'); }).sort(function(a, b){ return String(a.needed_by || '9').localeCompare(String(b.needed_by || '9')); });
+  if(!sup.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open ' + (kind === 'hardware' ? 'hardware' : 'supply') + ' orders.</div></div>'; return; }
+  $('list').innerHTML = '<div class="card"><div class="grp">' + (kind === 'hardware' ? 'Hardware <span class="mu">Tracks, roller sets and other hardware for Grinyer, by the date we need it.</span>' : 'Supplies <span class="mu">Shop stock for Grinyer, by the date we need it.</span>') + '</div><div class="tw"><table><tr><th>Our P.O.</th><th>Your Sales Order #</th><th>Ordered</th><th class="dt">Needed By</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Status</th><th>Items</th></tr>' +
+    sup.map(function(s, i){ var so = s.sales_orders[0] || {dates: [], confirmations: 0}, r = {dates: so.dates, confirmations: so.confirmations, received: s.status === 'received'};
+      var st = statusOf(r), cr = confirmedOf(r), last = so.dates[so.dates.length - 1];
+      return '<tr class="row" data-i="' + i + '"><td class="po">' + esc(s.po) + '</td><td>' + esc(s.sales_orders.map(function(x){ return x.sales_order; }).filter(Boolean).join(', ')) + '</td><td>' + fmt(String(s.requested_at || '').slice(0, 10)) + '</td>' +
+        '<td><b>' + fmt(s.needed_by) + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td><td>' + dateCell(last, cr, i) + sendCell(i, last && last.status === 'pending') + '</td>' +
+        '<td>' + shipCell(so.shipping, i, null) + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td>' +
+        '<td style="white-space:normal">' + S.groupItems(s.lines).map(function(l){ return esc(l.qty + ' ' + l.unit + ' ' + l.item); }).join('<br>') + '</td></tr>'; }).join('') + '</table></div></div>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ var s = sup[+tr.getAttribute('data-i')], so = s.sales_orders[0] || {};
+    tr.onclick = function(){ openRow({po: s.po, sales_order: so.sales_order, shipping: so.shipping, dates: so.dates || [], confirmations: so.confirmations || 0, lines: [], items: s.lines, want: s.needed_by}, 'supplies'); }; });
+  wireInline($('list'), function(k){ var x = sup[k]; return {po: x.po, sales_order: (x.sales_orders[0] || {}).sales_order}; });
+}
+
+/* Handles tab: handle orders a Grinyer admin set to this supplier. Same row as doors. */
+function hItems(lines){ return H.summary(lines).map(esc).join('<br>'); }
+function drawHandles(){
+  var all = (DH && DH.rows) || [];
+  if(!all.length){ $('list').innerHTML = '<div class="card"><div class="msg">No open handle orders.</div></div>'; return; }
+  all.sort(function(a, b){ return String(a.want || '9').localeCompare(String(b.want || '9')); });
+  drawFilter(all, drawHandleRows, true);
+  drawHandleRows(all);
+}
+function drawHandleRows(all){
+  var rows = all.filter(function(r){ return GidcFilter.match(F, {text: [r.po, r.sales_order, statusOf(r).why, r.shipping, H.summary(r.lines).join(' ')], keys: keysOf(r)}); });
+  GidcFilter.count($('fbar'), rows.length, all.length, 'orders');
+  if(!rows.length){ $('list').innerHTML = '<div class="card"><div class="msg">No orders match. Press Clear to see them all.</div></div>'; return; }
+  $('list').innerHTML = '<div class="card"><div class="tw"><table><tr><th>Sales Order #</th><th>Our P.O.</th><th>Date Ordered</th><th>Handles</th><th>Total</th><th class="dt">Want Date (At Our Shop)</th><th class="dt">Your Confirmed Date</th><th class="dt">Your Revised Date</th><th>Shipping Update</th><th>Confirmation</th><th>Grinyer Status</th></tr>' +
+    rows.map(function(r, i){ var st = statusOf(r), cr = confirmedOf(r), last = r.dates[r.dates.length - 1];
+      return '<tr class="row" data-i="' + i + '"><td>' + (r.sales_order ? esc(r.sales_order) : '<span class="mu">none yet</span>') + '</td><td class="po">' + esc(r.po) + '</td><td>' + fmt(r.date_ordered) + '</td>' +
+        '<td style="white-space:normal;min-width:230px">' + hItems(r.lines) + '</td><td class="c"><b>' + (r.doors || '') + '</b></td>' +
+        '<td><b>' + (r.want ? fmt(r.want) : '<span class="mu">not set yet</span>') + '</b></td><td>' + (cr.c ? fmt(dval(cr.c)) : '<span class="no">Needed</span>') + '</td>' +
+        '<td>' + dateCell(last, cr, i) + (splitNow(r) ? '<div class="mu" style="font-size:12px">Doors On Different Dates</div>' : '') + sendCell(i, last && last.status === 'pending') + '</td><td>' + shipCell(r.shipping, i, r) + '</td>' +
+        '<td>' + (r.confirmations ? 'On File' : r.dates.some(function(d){ return d.status === 'approved'; }) ? '' : '<span class="no">Please Upload</span>') + '</td><td><span class="tag ' + st.c + '">' + esc(st.why) + '</span></td></tr>'; }).join('') +
+    '</table></div></div><p class="note">Enter the day the handles arrive at Grinyer and press Send; it waits for a Grinyer okay. Press Ready To Ship, Shipped or Partial as the order goes. Tap an order to see every handle we ordered and every date you have entered.</p>';
+  $('list').querySelectorAll('tr.row').forEach(function(tr){ tr.onclick = function(){ openRow(rows[+tr.getAttribute('data-i')], 'handles'); }; });
+  wireInline($('list'), function(k){ return rows[k]; });
+}
+
+/* ---------- overlays ---------- */
+/* Partial Shipped: how many of each door went; the rest is back ordered and needs its arrival date */
+/* doors: every door on its own (Andrew 22 Dec): tick the doors that shipped; the rest are back ordered
+   and get their own arrival date, the same as a date for some doors */
+function partialDoors(t){
+  var ds = S.doorsOf(t.lines || []), before = {};
+  (t.shipments || []).forEach(function(x){ (x.lines || []).forEach(function(l){ if(l.key) before[l.key] = 1; }); });
+  var open = ds.filter(function(x){ return !before[x.key] && !x.rec; });
+  var opt = '<option value="">or</option><option>In Stock</option><option>TBD</option>';
+  overlay('<div class="grp">Partial Shipment &middot; ' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:14px 18px"><p>Tick each door that shipped now. Each door left unticked is back ordered: give it the day it arrives at Grinyer.</p>' +
+    '<p><button class="btn" id="pd_all">Tick All</button> <button class="btn" id="pd_none">Untick All</button> <span class="mu" id="pd_cnt"></span></p>' +
+    '<p id="pd_same" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>Same date for every back ordered door:</b> <input type="date" id="pb_date"> <button class="btn" id="pd_fill">Put On Every Back Ordered Door</button></p>' +
+    '<table><tr><th>Shipped Now</th><th>Door</th><th>Style</th><th>Size</th><th>Back Ordered: Arrival At Grinyer</th></tr>' + ds.map(function(x){
+      var gone = before[x.key] || x.rec;
+      return '<tr data-key="' + esc(x.key) + '"><td class="c">' + (gone ? '<span class="mu">' + (x.rec ? 'Received' : 'Shipped Before') + '</span>' : '<input type="checkbox" class="pdk" value="' + esc(x.key) + '">') + '</td><td><b>' + esc(x.label) + '</b></td><td style="white-space:normal">' + doorCell(x) + '</td><td>' + (x.w && x.h ? x.w + ' x ' + x.h : '') + '</td>' +
+        '<td style="white-space:nowrap">' + (gone ? '' : '<input type="date" class="pbd"> <select class="pbt">' + opt + '</select>') + '</td></tr>'; }).join('') + '</table>' +
+    '<p class="mu">The back ordered dates wait for a Grinyer okay.</p><button class="btn k" id="pb_save">Save Partial Shipment</button><div id="pb_err"></div></div>');
+  function rowOf(c){ return c.closest('tr'); }
+  function cnt(){
+    var on = document.querySelectorAll('.pdk:checked').length;
+    $('pd_cnt').textContent = on + ' shipped now, ' + (open.length - on) + ' back ordered';
+    document.querySelectorAll('.pdk').forEach(function(c){ var tr = rowOf(c); tr.querySelector('.pbd').style.visibility = tr.querySelector('.pbt').style.visibility = c.checked ? 'hidden' : ''; });
+  }
+  document.querySelectorAll('.pdk').forEach(function(c){ c.onchange = cnt; });
+  document.querySelectorAll('.pbd').forEach(function(d){ d.onchange = function(){ if(d.value) rowOf(d).querySelector('.pbt').value = ''; }; });
+  document.querySelectorAll('.pbt').forEach(function(x){ x.onchange = function(){ if(x.value) rowOf(x).querySelector('.pbd').value = ''; }; });
+  cnt();
+  $('pd_all').onclick = function(){ document.querySelectorAll('.pdk').forEach(function(c){ c.checked = true; }); cnt(); };
+  $('pd_none').onclick = function(){ document.querySelectorAll('.pdk').forEach(function(c){ c.checked = false; }); cnt(); };
+  $('pd_fill').onclick = function(){ var v = $('pb_date').value; if(!v) return $('pb_date').focus();
+    document.querySelectorAll('.pdk').forEach(function(c){ if(!c.checked){ var tr = rowOf(c); tr.querySelector('.pbd').value = v; tr.querySelector('.pbt').value = ''; } }); };
+  $('pb_save').onclick = function(){
+    var on = [].map.call(document.querySelectorAll('.pdk:checked'), function(c){ return c.value; });
+    if(!on.length){ $('pb_err').innerHTML = '<div class="err">Tick the doors that shipped.</div>'; return; }
+    var lines = on.map(function(k){ var x = ds.filter(function(d){ return d.key === k; })[0]; return {key: k, label: x.label + (x.style ? ' ' + x.style : '') + (x.w ? ' ' + x.w + ' x ' + x.h : ''), qty: 1}; });
+    var back = {}, miss = 0, nb = 0, latest = '';
+    document.querySelectorAll('.pdk').forEach(function(c){ if(c.checked) return; var tr = rowOf(c), v = tr.querySelector('.pbd').value || tr.querySelector('.pbt').value;
+      nb++; if(!v) miss++; else { back[c.value] = v; if(v > latest) latest = v; } });
+    if(miss){ $('pb_err').innerHTML = '<div class="err">' + miss + ' back ordered door' + (miss === 1 ? ' has' : 's have') + ' no arrival date yet.</div>'; return; }
+    this.disabled = true; var b = this;
+    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: null, p_kind: KIND(), p_back_doors: null, p_back_door_dates: nb ? back : null})
+      .then(reload).then(close).then(function(){
+        var vals = Object.keys(back).map(function(k){ return back[k]; }).filter(function(v, i, a){ return a.indexOf(v) === i; });
+        done('Partial Shipment Saved', refOf(t), on.length + ' door' + (on.length === 1 ? '' : 's') + ' shipped' + (nb ? ', ' + nb + ' back ordered' : '') + '.',
+          nb ? (vals.length === 1 ? 'Back ordered doors arriving ' + fmt(vals[0]) : 'Each back ordered door has its own date, the latest ' + fmt(latest)) + ': that waits for a Grinyer okay.' : ''); })
+      .catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+function partial(t){
+  var hk = KIND() === 'handles', unit = hk ? 'handle' : 'door';
+  if(!hk && t.lines && t.lines.length) return partialDoors(t);
+  var g = t.lines && t.lines.length ? (hk ? H.group(t.lines) : S.groupLines(t.lines)) : [];
+  overlay('<div class="grp">Partial Shipment &middot; ' + esc(t.po) + (t.sales_order ? ' &middot; Sales Order ' + esc(t.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div style="padding:14px 18px">' + (g.length ? '<table><tr><th>' + (hk ? 'Handle' : 'Door') + '</th><th>' + (hk ? 'Finish' : 'Size') + '</th><th>Ordered</th><th>Shipped Now</th><th>Back Ordered</th></tr>' + g.map(function(x, i){
+      return '<tr><td style="white-space:normal">' + (hk ? esc([x.type, x.handle].filter(Boolean).join(' ')) : doorCell(x)) + '</td><td>' + (hk ? esc(x.finish) : x.w && x.h ? x.w + ' x ' + x.h : '') + '</td><td class="c">' + x.qty + '</td>' +
+        '<td><input type="number" class="pq" data-i="' + i + '" min="0" max="' + x.qty + '" value="0" style="width:70px"></td><td class="c bo" data-i="' + i + '">' + x.qty + '</td></tr>'; }).join('') + '</table>'
+      : '<p class="mu">Enter the number of ' + unit + 's shipped.</p><input type="number" class="pq" data-i="0" min="0" value="0" style="width:80px">') +
+    '<p style="margin-top:12px"><b>Arrival Date At Grinyer For The Back Ordered ' + (hk ? 'Handles' : 'Doors') + '</b> <input type="date" id="pb_date"> <span class="mu">it waits for a Grinyer okay</span></p>' +
+    '<button class="btn k" id="pb_save">Save Partial Shipment</button><div id="pb_err"></div></div>');
+  document.querySelectorAll('.pq').forEach(function(q){ q.oninput = function(){ var x = g[+q.getAttribute('data-i')]; if(!x) return;
+    var v = Math.max(0, Math.min(x.qty, +q.value || 0)); var c = document.querySelector('.bo[data-i="' + q.getAttribute('data-i') + '"]'); if(c) c.textContent = x.qty - v; }; });
+  $('pb_save').onclick = function(){
+    var lines = [].map.call(document.querySelectorAll('.pq'), function(q){ var x = g[+q.getAttribute('data-i')] || {key: 'doors', w: 0, h: 0, qty: 9999};
+      return {key: x.key, label: hk ? [x.type, x.handle, x.finish].filter(Boolean).join(' ') : x.w ? (x.style ? x.style + ' ' : '') + x.w + ' x ' + x.h : 'Doors', qty: Math.max(0, Math.min(x.qty, +q.value || 0))}; }).filter(function(l){ return l.qty > 0; });
+    if(!lines.length){ $('pb_err').innerHTML = '<div class="err">Enter how many ' + unit + 's shipped.</div>'; return; }
+    var back = g.reduce(function(n, x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return n + x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)); }, 0);
+    if(back > 0 && !$('pb_date').value){ $('pb_err').innerHTML = '<div class="err">' + back + ' ' + unit + (back === 1 ? ' is' : 's are') + ' back ordered: enter the day they arrive at Grinyer.</div>'; return; }
+    this.disabled = true; var b = this;
+    var bd = $('pb_date').value;
+    var backKeys = hk ? null : g.filter(function(x, i){ var q = document.querySelector('.pq[data-i="' + i + '"]'); return x.qty - Math.max(0, Math.min(x.qty, +(q && q.value) || 0)) > 0; }).map(function(x){ return x.key; });
+    if(backKeys && backKeys.length === g.length) backKeys = null;   // every line has doors to come: the date is for the whole order
+    rpc('sup_ship', {p_po: t.po, p_sales_order: t.sales_order || null, p_lines: lines, p_back_date: bd || null, p_kind: KIND(), p_back_doors: backKeys})
+      .then(reload).then(close).then(function(){ var sent = lines.reduce(function(n, l){ return n + l.qty; }, 0);
+        done('Partial Shipment Saved', refOf(t), sent + ' ' + unit + (sent === 1 ? '' : 's') + ' shipped' + (back ? ', ' + back + ' back ordered' : '') + '.', back ? 'Back ordered ' + unit + 's arriving ' + fmt(bd) + ': that date waits for a Grinyer okay.' : ''); })
+      .catch(function(e){ b.disabled = false; $('pb_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+/* the confirming pop up, shown only after the save came back (Andrew 22 Dec) */
+function done(head, ref, sub, note){ GidcDone.show({head: head, ref: ref, sub: sub, note: note, logo: 'supplier-logo.png'}); }
+function refOf(t){ return [t.po, t.sales_order ? 'Sales Order ' + t.sales_order : ''].filter(Boolean).join(' \u00b7 '); }
+function overlay(html){ $('ov').innerHTML = '<div class="ov" id="ovbg"><div class="card">' + html + '</div></div>';
+  $('ovbg').onclick = function(e){ if(e.target === this) close(); }; $('ov').querySelectorAll('[data-close]').forEach(function(b){ b.onclick = close; }); }
+function close(){ $('ov').innerHTML = ''; }
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+/* Andrew 22 Dec: the same doors are one line (size, core, style, thickness) */
+function doorCell(g){ return esc([g.style, g.type, core(g.core)].filter(Boolean).join(', ')); }
+function linesTable(lines, cmp){
+  if(KIND() === 'handles'){
+    var hg = H.group(lines);
+    if(!hg.length) return '<p class="mu">No handle lines.</p>';
+    return '<table><tr><th>Type</th><th>Handle</th><th>Finish</th><th>Qty</th></tr>' + hg.map(function(x){
+      return '<tr><td>' + esc(x.type) + '</td><td><b>' + esc(x.handle) + '</b></td><td>' + esc(x.finish) + '</td><td class="c">' + x.qty + '</td></tr>'; }).join('') + '</table>' +
+      (cmp === false ? '<p class="note">Check the handles, finishes and quantities against your confirmation.</p>' : '');
+  }
+  if(cmp) return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th><th>On Your Confirmation</th><th>Check</th></tr>' +
+    cmp.rows.map(function(x){ var g = x.group; return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + g.w + ' x ' + g.h + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td>' +
+      '<td style="white-space:normal;max-width:300px">' + x.conf.map(function(c){ return esc(c.qty + ' x ' + c.desc); }).join('<br>') + '</td><td class="' + (x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'no' : 'wa') + '">' + (x.level === 'ok' ? 'Match' : esc(x.notes.join(', '))) + '</td></tr>'; }).join('') +
+    cmp.extra.map(function(e){ return '<tr><td colspan="4" class="no">Not on our order</td><td style="white-space:normal">' + esc(e.extra + ' x ' + e.line.desc) + '</td><td class="no">Extra</td></tr>'; }).join('') + '</table>' +
+    '<p><b class="' + (cmp.level === 'ok' ? 'ok' : cmp.level === 'bad' ? 'no' : 'wa') + '">' + cmp.found + ' of ' + cmp.ordered + ' doors found.</b> <span class="mu">Sizes like 2/2 x 6/8 are feet and inches (26 x 80).</span></p>';
+  if(!lines || !lines.length) return '<p class="mu">No door lines.</p>';
+  return '<table><tr><th>Door</th><th>Size</th><th>Thick</th><th>Qty</th></tr>' + S.groupLines(lines).map(function(g){
+    return '<tr><td style="white-space:normal">' + doorCell(g) + '</td><td>' + (g.w && g.h ? g.w + ' x ' + g.h : '<span class="mu">no size</span>') + '</td><td>' + thick(g.thick) + '</td><td class="c">' + g.qty + '</td></tr>'; }).join('') + '</table>';
+}
+function openRow(r, kind){
+  var multi = kind === 'doors' && groupsOf(r).length > 1, split = multi && splitNow(r);
+  overlay('<div class="grp">' + esc(r.po) + (r.sales_order ? ' &middot; Sales Order ' + esc(r.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div class="side"><div><h4>What We Ordered</h4>' + (kind === 'supplies' ? '<table><tr><th>Item</th><th>Qty</th></tr>' + S.groupItems(r.items).map(function(l){ return '<tr><td>' + esc(l.item) + '</td><td>' + esc(l.qty + ' ' + l.unit) + '</td></tr>'; }).join('') + '</table>' : linesTable(r.lines)) +
+      '<p>' + (kind === 'supplies' ? 'Needed by' : 'Wanted at our shop by') + ' <b>' + fmt(r.want) + '</b></p>' + '</div>' +
+    '<div><h4>Your Dates (each one its own entry)</h4>' + (r.dates.length ? '<table><tr><th>#</th><th>Entered</th><th>Date</th><th>Note</th><th>Grinyer</th></tr>' + r.dates.map(function(d, k){
+        return '<tr><td>' + (k + 1) + '</td><td>' + when(d.at) + '</td><td><b>' + fmt(dval(d)) + '</b>' + perDoorList(r, d) + '</td><td style="white-space:normal">' + esc(d.note || '') + '</td><td style="white-space:normal">' +
+          (d.status === 'pending' ? '<span class="tag y">Waiting</span>' : d.status === 'approved' ? '<span class="tag g">Accepted</span>' : '<span class="tag r">Not Accepted</span> ' + esc(d.decision_note || '')) + '</td></tr>'; }).join('') + '</table>'
+        : '<p class="mu">No dates yet.</p>') +
+      (multi ? '</div></div><div style="padding:4px 18px 16px;border-top:1px solid #e6e4df">' : '') +
+      '<h4 style="margin-top:14px">' + (split ? 'Each Door\u2019s Date' : 'Enter A New Arrival Date') + '</h4>' +
+      '<div id="nd_one"' + (split ? ' style="display:none"' : '') + '><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="nd_date"> <select id="nd_text"><option value="">or</option><option>In Stock</option><option>TBD</option></select></div>' +
+        (multi ? '<p><a href="#" id="nd_somelink" class="mu">Only some doors are late? Give each door its own date</a></p>' : '') + '</div>' +
+      (multi ? '<div id="nd_each"' + (split ? '' : ' style="display:none"') + '>' + eachDoorBox(r) + '</div>' : '') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><input type="text" id="nd_note" placeholder="Note for Grinyer" size="24"> <button class="btn k" id="nd_save">Save</button></div><p class="note">The day the ' + (kind === 'handles' ? 'handles' : 'doors') + ' arrive at Grinyer\u2019s shop. It waits for a Grinyer okay.</p><div id="nd_err"></div></div>' + (multi ? '' : '</div>'));
+  var each = multi ? document.querySelector('#nd_each .gdd') : null; if(each) GidcDoorDates.wire(each);
+  if($('nd_somelink')) $('nd_somelink').onclick = function(e){ e.preventDefault(); $('nd_each').style.display = ''; $('nd_one').style.display = 'none'; };
+  $('nd_save').onclick = function(){
+    var b = this, args, said;
+    if(each && $('nd_each').style.display !== 'none'){
+      args = eachDoorArgs(r, each); if(args.err){ $('nd_err').innerHTML = '<div class="err">' + args.err + '</div>'; return; }
+      said = args.said; delete args.said;
+    } else {
+      var dv = $('nd_date').value, tv = $('nd_text').value;
+      if(!dv && !tv){ $('nd_err').innerHTML = '<div class="err">Enter a date, In Stock or TBD.</div>'; return; }
+      args = {p_date: dv || null, p_text: dv ? null : tv || null}; said = (dv ? 'Arrival at Grinyer: ' + fmt(dv) : tv) + '.';
+    }
+    b.disabled = true;
+    rpc('sup_enter_date', Object.assign({p_po: r.po, p_sales_order: r.sales_order || null, p_date: null, p_text: null, p_note: $('nd_note').value || null, p_shipping: null, p_kind: KIND()}, args))
+      .then(reload).then(close).then(function(){ done('New Date Sent To Grinyer', refOf(r), said, 'It waits for a Grinyer okay.'); })
+      .catch(function(e){ b.disabled = false; $('nd_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+
+/* ---------- dropping a confirmation ---------- */
+function onFile(f){
+  if(!f) return;
+  if(!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)){ $('msg').innerHTML = '<div class="err">That is not a PDF.</div>'; return; }
+  f.arrayBuffer().then(function(buf){
+    var blob = new Blob([buf.slice(0)], {type: 'application/pdf'});
+    return pdfjsLib.getDocument({data: new Uint8Array(buf)}).promise.then(function(doc){
+      var lines = [], p = Promise.resolve();
+      for(var n = 1; n <= doc.numPages; n++) (function(n){ p = p.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){ lines = lines.concat(S.textLines(tc.items)); }); })(n);
+      return p.then(function(){ var read = S.parseConfirmation(lines, P); read.file_name = f.name; compare({read: read, doc: doc, blob: blob, name: f.name, po: findPo(read)}); });
+    });
+  }).catch(function(e){ $('msg').innerHTML = '<div class="err">Could not read that PDF: ' + esc(e.message) + '</div>'; });
+}
+function curRows(){ return KIND() === 'handles' ? (DH && DH.rows) || [] : D.rows || []; }
+function allPos(){ return curRows().map(function(r){ return r.po; }).concat(KIND() === 'handles' ? [] : (D.supplies || []).map(function(s){ return s.po; })); }
+function findPo(read){
+  var po = String(read.po || '').toUpperCase().replace(/\s+/g, ' ').trim(), all = allPos();
+  var bySo = curRows().filter(function(r){ return read.sales_order && r.sales_order === read.sales_order; })[0];
+  if(bySo) return bySo.po;
+  if(all.indexOf(po) >= 0) return po;
+  var num = (/(\d+)\s*$/.exec(po) || [])[1], words = po.replace(/\d+/g, ' ').split(/\s+/).filter(function(w){ return w.length > 2; });
+  var best = all.filter(function(k){ return num && new RegExp('\\b' + num + '$').test(k) && words.some(function(w){ return k.indexOf(w) >= 0; }); });
+  return best.length === 1 ? best[0] : '';
+}
+function rowFor(po){ return curRows().filter(function(r){ return r.po === po; })[0] || null; }
+function compare(x){
+  var r = rowFor(x.po), cmp = r ? (KIND() === 'handles' ? false : S.compare(r.lines, x.read.lines)) : null;
+  var has = r && r.dates.some(function(d){ return d.status !== 'turned_down'; });
+  overlay('<div class="grp">' + (x.po ? esc(x.po) : '<span class="no">P.O. not found</span>') + (x.read.sales_order ? ' &middot; Sales Order ' + esc(x.read.sales_order) : '') + '<button class="btn x" data-close>Close</button></div>' +
+    '<div class="field"><b>Our P.O.</b> <input type="text" id="cf_po" list="cf_pos" size="22" value="' + esc(x.po || x.read.po || '') + '"><datalist id="cf_pos">' + allPos().map(function(p){ return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      ' <b>Your Sales Order #</b> <input type="text" id="cf_so" size="8" value="' + esc(x.read.sales_order || '') + '">' +
+      ' <b>Arrival Date At Grinyer</b> <input type="date" id="cf_date"> <span class="mu">' + (has ? '' : 'if you do not know it yet, send without it and enter it when you do') + '</span>' +
+      ' <button class="btn k" id="cf_save">Send To Grinyer</button><div id="cf_err" style="width:100%"></div></div>' +
+    '<div class="side"><div><h4>What We Ordered Against Your Confirmation</h4>' + (r ? linesTable(r.lines, cmp) : '<p class="no">' + (x.read.po ? 'We have no open order with the P.O. \u201c' + esc(x.read.po) + '\u201d.' : 'The P.O. could not be read.') + ' Pick it above.</p>') +
+      '</div><div><h4>Your Confirmation</h4><div class="pages" id="pages"></div></div></div>');
+  var pages = $('pages'), p = Promise.resolve();
+  for(var n = 1; n <= Math.min(x.doc.numPages, 4); n++) (function(n){ p = p.then(function(){ return x.doc.getPage(n); }).then(function(pg){
+    var v = pg.getViewport({scale: 1.6}), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; pages.appendChild(c);
+    return pg.render({canvasContext: c.getContext('2d'), viewport: v}).promise; }); })(n);
+  $('cf_po').onchange = function(){ x.po = this.value.toUpperCase().trim(); compare(x); };
+  $('cf_save').onclick = function(){
+    var po = $('cf_po').value.toUpperCase().trim(), so = $('cf_so').value.trim(), dv = $('cf_date').value, b = this, rr = rowFor(po);
+    var need = !(rr && rr.dates.some(function(d){ return d.status !== 'turned_down'; }));
+    if(!po){ $('cf_err').innerHTML = '<div class="err">Enter our P.O.</div>'; return; }
+    b.disabled = true;
+    var res = rr && KIND() !== 'handles' ? S.compare(rr.lines, x.read.lines) : {level: rr ? 'warn' : 'bad', rows: []};
+    var path = String(D.vendor).toLowerCase() + '/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.pdf';
+    api('/storage/v1/object/supplier-confirmations/' + path, {method: 'POST', body: x.blob, extra: {'Content-Type': 'application/pdf'}})
+      .then(function(rp){ if(!rp.ok) return rp.text().then(function(t){ throw new Error('Could not send the PDF: ' + t); }); })
+      .then(function(){ return rpc('sup_add_confirmation', {p_po: po, p_sales_order: so || null, p_path: path, p_file_name: x.name, p_read: x.read,
+        p_result: {level: res.level, found: res.found, ordered: res.ordered, notes: (res.rows || []).filter(function(q){ return q.notes.length; }).map(function(q){ return q.group.w + 'x' + q.group.h + ': ' + q.notes.join(', '); })}}); })
+      .then(function(){ return dv ? rpc('sup_enter_date', {p_po: po, p_sales_order: so || null, p_date: dv, p_note: 'From confirmation ' + (so || x.name)}) : null; })
+      .then(reload).then(close).then(function(){ done('Confirmation Sent To Grinyer', refOf({po: po, sales_order: so}), dv ? 'Arrival at Grinyer: ' + fmt(dv) + '. It waits for a Grinyer okay.' : 'No arrival date yet: it shows Date Missing until you enter one.'); })
+      .catch(function(e){ b.disabled = false; $('cf_err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  };
+}
+
+function reload(){
+  return rpc('sup_supplier_list').then(function(j){
+    D = j;
+    if(!TAB) TAB = (j.kinds || ['doors'])[0] || 'doors';
+    return (j.kinds || []).indexOf('handles') >= 0 ? rpc('sup_supplier_list', {p_kind: 'handles'}).then(function(h){ DH = h; }) : null;
+  }).then(function(){ draw(); });
+}
+function start(){
+  $('app').innerHTML = '<p class="mu">One moment.</p>';
+  reload().catch(function(e){
+    if(/not allowed/i.test(e.message)) signIn('This login is not set up as a supplier. Ask Grinyer.');
+    else $('app').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  });
+}
+load();
+if(session) start(); else signIn();
+})();
+</script>
+</body>
+</html>

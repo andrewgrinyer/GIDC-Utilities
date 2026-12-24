@@ -134,7 +134,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','sales','manufacturing','installer'));
+                        and p.role in ('admin','user','sales','manufacturing','installer','painting'));
     $b$ $f$, act);
 
   execute format($f$
@@ -142,7 +142,7 @@ begin
     returns boolean language sql stable security definer set search_path = public as $b$
       select exists (select 1 from public.profiles p
                       where p.id = auth.uid() %s
-                        and p.role in ('admin','user','sales','manufacturing'));
+                        and p.role in ('admin','user','sales','manufacturing','painting'));
     $b$ $f$, act);
 end $$;
 

@@ -29,6 +29,16 @@
 //   {action:"verify", id}          send a link that proves the address
 //   {action:"verify", all:true}    the same, to everybody not yet proven
 //   {action:"delete", id}
+//   {action:"create", no_email:true, sign_in, password, name, role, ...}
+//   {action:"set_password", id, password}   shop logins only
+//
+// Shop logins with no email (Andrew, 20 Dec 2026): some shop employees have
+// no email address, so they can never follow an invitation or prove an
+// address. For them, and only them, the administrator types a sign in name
+// and a password. The login is stored as <sign in name>@shop.gidc.ca, an
+// address nothing is ever sent to, and the sign in page adds that ending
+// when somebody types a name with no @ in it. The address counts as
+// confirmed from the start, because there is no mailbox to confirm.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -43,7 +53,12 @@ const json = (body: unknown, status = 200) =>
     headers: { ...CORS, "Content-Type": "application/json" },
   });
 
-const TEAM = ["admin", "user", "sales", "manufacturing", "installer"];
+const SHOP = "@shop.gidc.ca";
+const isShop = (email: unknown) => String(email ?? "").toLowerCase().endsWith(SHOP);
+const SIGN_IN = /^[a-z0-9][a-z0-9._-]{1,29}$/;
+const SHOP_PW_MIN = 6;
+
+const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "sanding", "painting"];
 const DEALER = ["dealer", "dealer_admin"];
 
 const esc = (v: unknown) =>
@@ -154,8 +169,10 @@ Deno.serve(async (req) => {
     await sendLink(kind, email, name, href);
   }
   // Every action below sends an email, so there is no point starting one
-  // that cannot finish.
-  if (!resendKey && action !== "delete")
+  // that cannot finish. A shop login with no email sends nothing.
+  const noEmail = String(body.no_email ?? "") === "true";
+  if (!resendKey && action !== "delete" && action !== "set_password" &&
+      !(action === "create" && noEmail) && action !== "update")
     return json({ error: "No sending account is set up yet. Add RESEND_API_KEY in Supabase." }, 400);
 
   // ------------------------------------------------------------------- reset
@@ -166,6 +183,8 @@ Deno.serve(async (req) => {
     if (!id) return json({ error: "Which login?" }, 400);
     const { data: got, error } = await admin.auth.admin.getUserById(id);
     if (error || !got?.user?.email) return json({ error: "That login is not there" }, 404);
+    if (isShop(got.user.email))
+      return json({ error: "That login has no email address. Use Set password on their row." }, 400);
     const { data: prof } = await admin.from("profiles").select("name").eq("id", id).single();
     try {
       await mailLink(got.user.last_sign_in_at ? "reset" : "welcome",
@@ -191,12 +210,33 @@ Deno.serve(async (req) => {
     if (error) return json({ error: /email_verified_at/.test(error.message)
       ? "Run email-verification.sql first" : error.message }, 400);
     const sent: string[] = [], failed: string[] = [];
-    for (const r of (rows ?? []).filter((r) => r.email && (r.role || r.dealer_role || r.measure_tech))) {
+    for (const r of (rows ?? []).filter((r) => r.email && !isShop(r.email) &&
+                                              (r.role || r.dealer_role || r.measure_tech || r.supplier_name))) {
       try { await mailLink("verify", r.email, r.name ?? ""); sent.push(r.email); }
       catch (e) { console.log(`verify ${r.id}: ${(e as Error).message}`); failed.push(r.email); }
       await new Promise((ok) => setTimeout(ok, 600));
     }
     return json({ ok: failed.length === 0, action, sent: sent.length, failed });
+  }
+
+  // ------------------------------------------------------------ set_password
+  // Only for a shop login with no email: there is nowhere to send a link, so
+  // the administrator types the new password. Anybody with an address still
+  // chooses their own, as decided on 21 October.
+  if (action === "set_password") {
+    const id = String(body.id ?? "").trim();
+    const password = String(body.password ?? "");
+    if (!id) return json({ error: "Which login?" }, 400);
+    if (password.length < SHOP_PW_MIN)
+      return json({ error: `The password has to be at least ${SHOP_PW_MIN} characters` }, 400);
+    const { data: got, error } = await admin.auth.admin.getUserById(id);
+    if (error || !got?.user) return json({ error: "That login is not there" }, 404);
+    if (!isShop(got.user.email))
+      return json({ error: "That login has an email address, so they choose their own " +
+                           "password. Use Password link instead." }, 400);
+    const { error: pwErr } = await admin.auth.admin.updateUserById(id, { password });
+    if (pwErr) return json({ error: "Could not set that password: " + pwErr.message }, 400);
+    return json({ ok: true, id, action });
   }
 
   // ------------------------------------------------------------------ delete
@@ -243,11 +283,19 @@ Deno.serve(async (req) => {
   if (action === "update") {
     const id = String(body.id ?? "").trim();
     const name = String(body.name ?? "").trim();
-    const email = String(body.email ?? "").trim().toLowerCase();
+    let email = String(body.email ?? "").trim().toLowerCase();
     if (!id) return json({ error: "Which login?" }, 400);
     if (name.length < 2) return json({ error: "Give the person a name" }, 400);
+    // A shop login is edited by its sign in name, with no @ in it.
+    if (!email.includes("@")) {
+      if (!SIGN_IN.test(email))
+        return json({ error: "A sign in name is 2 to 30 letters or numbers, no spaces" }, 400);
+      email = email + SHOP;
+    }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
       return json({ error: "That is not an email address" }, 400);
+    if (!resendKey && !isShop(email))
+      return json({ error: "No sending account is set up yet. Add RESEND_API_KEY in Supabase." }, 400);
 
     const { data: before } = await admin
       .from("profiles").select("name, email").eq("id", id).single();
@@ -269,8 +317,9 @@ Deno.serve(async (req) => {
 
     // A new address has not been proven by anybody, so the old proof does
     // not carry over to it.
+    // A shop address has no mailbox to prove, so it counts as confirmed.
     const change: Record<string, unknown> = { name, email };
-    if (email !== was) change.email_verified_at = null;
+    if (email !== was) change.email_verified_at = isShop(email) ? new Date().toISOString() : null;
     let { error: profErr } = await admin.from("profiles").update(change).eq("id", id);
     if (profErr && /email_verified_at/.test(profErr.message ?? "")) {
       // before email-verification.sql has run there is nothing to clear
@@ -284,7 +333,7 @@ Deno.serve(async (req) => {
     }
 
     let verify_sent = false;
-    if (email !== was) {
+    if (email !== was && !isShop(email)) {
       try { await mailLink("verify", email, name); verify_sent = true; }
       catch (e) { console.log("verify after change: " + (e as Error).message); }
     }
@@ -304,12 +353,57 @@ Deno.serve(async (req) => {
   // (some people sell AND final measure), or on its own for a login that
   // only opens the Final Measure app (finalmeasure.gidc.ca).
   const measure_tech = body.measure_tech === true || String(body.measure_tech ?? "") === "true";
+  // Andrew, 22 Dec 2026 (Tools 3.82): a supplier login carries the supplier
+  // company's name and nothing else. It opens no tool, dealer data or order;
+  // what suppliers may see is decided later, by its own helper.
+  const supplier_name = String(body.supplier_name ?? "").trim().slice(0, 80) || null;
+
+  if (noEmail) {
+    const signIn = String(body.sign_in ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    if (name.length < 2) return json({ error: "Give the person a name" }, 400);
+    if (!SIGN_IN.test(signIn))
+      return json({ error: "A sign in name is 2 to 30 letters or numbers, no spaces" }, 400);
+    if (password.length < SHOP_PW_MIN)
+      return json({ error: `The password has to be at least ${SHOP_PW_MIN} characters` }, 400);
+    if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
+    if (dealer_role) return json({ error: "A login with no email cannot have dealer access" }, 400);
+    if (supplier_name) return json({ error: "A supplier login needs an email address" }, 400);
+    if (!role && !measure_tech) return json({ error: "Give them team access" }, 400);
+    const shopEmail = signIn + SHOP;
+
+    const { data: got, error: makeErr } = await admin.auth.admin.createUser({
+      email: shopEmail, password, email_confirm: true,
+      user_metadata: { name, no_email: true },
+    });
+    const shopId = got?.user?.id;
+    if (makeErr || !shopId) {
+      const m = makeErr?.message ?? "Could not create that login";
+      return json({ error: /already|registered/i.test(m)
+        ? "That sign in name is already taken" : m }, 400);
+    }
+    const access: Record<string, unknown> = { name, email: shopEmail, role,
+      dealer_role: null, dealer_id: null, ...(measure_tech ? { measure_tech: true } : {}) };
+    let { error: shopErr } = await admin.from("profiles")
+      .update({ ...access, email_verified_at: new Date().toISOString() }).eq("id", shopId);
+    if (shopErr && /email_verified_at/.test(shopErr.message ?? ""))
+      ({ error: shopErr } = await admin.from("profiles").update(access).eq("id", shopId));
+    if (shopErr) {
+      await admin.auth.admin.deleteUser(shopId);
+      return json({ error: "Could not give that login its access, so it was removed: " +
+                           shopErr.message }, 400);
+    }
+    return json({ ok: true, id: shopId, email: shopEmail, sign_in: signIn, name, role, no_email: true });
+  }
 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "That is not an email address" }, 400);
   if (name.length < 2) return json({ error: "Give the person a name" }, 400);
   if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
   if (dealer_role && !DEALER.includes(dealer_role)) return json({ error: "Unknown dealer access" }, 400);
-  if (!role && !dealer_role && !measure_tech) return json({ error: "Give them team access, dealer access, or both" }, 400);
+  if (supplier_name && (role || dealer_role || measure_tech))
+    return json({ error: "A supplier login has no team or dealer access. Set Team access and Dealer access to None" }, 400);
+  if (!role && !dealer_role && !measure_tech && !supplier_name)
+    return json({ error: "Give them team access, dealer access, or both" }, 400);
   if (dealer_role && !dealer_id) return json({ error: "Choose which dealer this login is for" }, 400);
 
   // The invitation makes the login, with no password, and the trigger makes
@@ -328,7 +422,8 @@ Deno.serve(async (req) => {
   const { error: linkErr } = await admin
     .from("profiles")
     .update({ name, email, role, dealer_role, dealer_id: dealer_role ? dealer_id : null,
-              ...(measure_tech ? { measure_tech: true } : {}) })
+              ...(measure_tech ? { measure_tech: true } : {}),
+              ...(supplier_name ? { supplier_name } : {}) })
     .eq("id", newId);
 
   if (linkErr) {
