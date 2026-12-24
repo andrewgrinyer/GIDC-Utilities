@@ -137,6 +137,7 @@ h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:
 .job i{font-style:normal;color:#8a8a92;font-size:.86em}
 .job.hotjob{background:#FDECEC;box-shadow:inset .25em 0 0 #C80000;padding-left:.35em;border-radius:.2em}
 .job .rv{color:#fff;background:#8A5A00;border-radius:.4em;padding:0 .3em;font-size:.75em;margin-right:.3em;font-weight:700}
+.job .rv.jb{background:#1F5FA8}
 #msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border:1px solid #E2E2E6;
   border-radius:calc(1*var(--vh));padding:calc(2*var(--vh)) calc(2*var(--vw));font-size:calc(2*var(--vh));color:#4b4b52;display:none;max-width:calc(60*var(--vw));text-align:center;box-shadow:0 6px 30px #0002}
 .gidc-build{position:fixed;right:calc(.6*var(--vw));bottom:calc(.4*var(--vh));font-size:calc(1*var(--vh));color:#a6a6ae}
@@ -237,7 +238,7 @@ html.editing .r.lock .grip{color:transparent;cursor:not-allowed}
 <div id="toast"></div>
 <div id="iwarn"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.7 &middot; Tools 3.140 &middot; 24 Dec 2026</div>
+<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.8 &middot; Tools 3.142 &middot; 24 Dec 2026</div>
 
 <script>
 (function(){
@@ -260,6 +261,11 @@ var OS = {'waiting for deposit':['Deposit','wait'],'to be templated':['To Templa
 function hot(installDate, doors, ready){
   return !!installDate && Number(doors) > 0 && Number(ready || 0) < Number(doors);
 }
+/* Phase 1 jamb installs (Andrew 24 Dec): the office books the jambs in Access as a
+   Revisit with the note starting [Phase 1 Jambs]. Shown as PHASE 1 JAMBS, never as
+   a revisit, and never red: the doors are not needed for it. */
+var JAMBS = /^\s*\[\s*phase\s*1\s*jambs\s*\]\s*/i;
+function isJambs(a){ return JAMBS.test(a.what || ''); }
 function shortTag(a){
   var s = short[a.access_order_id || a.order_id]; if(!s || !s.length) return '';
   return ' <span class="os k-hot" title="Mis-cut on the Cutting screen, remake: door ' + esc(s.join(', ')) + '">SHORT ' + s.length + ' DOOR' + (s.length > 1 ? 'S' : '') + ': REMAKE ' + esc(s.join(', ')) + '</span>';
@@ -852,12 +858,13 @@ function drawInstalls(mon, today){
       var jobs = installs.filter(function(a){ return a.truck === t && a.starts_at.slice(0, 10) === k; });
       h += '<div class="ic' + cls + '">' + (jobs.length ? jobs.map(function(a){
         var at = new Date(a.starts_at);
-        var sub = [a.town, a.doors != null ? n1(a.doors) + ' doors' : '', a.what].filter(Boolean).join(' · ');
+        var jb = isJambs(a);
+        var sub = [a.town, a.doors != null && !jb ? n1(a.doors) + ' doors' : '', (a.what || '').replace(JAMBS, '')].filter(Boolean).join(' · ');
         /* The table's column is access_order_id: 1.7 and 1.8 read a.order_id, which
            real rows never have, so an install never turned red (Andrew 15 Dec). */
         var od = a.order_doors != null ? a.order_doors : a.doors;
-        var isHot = !!(a.access_order_id || a.order_id) && hot(a.starts_at, od, a.doors_ready);
-        return '<div class="job' + (isHot ? ' hotjob' : '') + '"><span class="tm">' + clock(at).replace(/ (AM|PM)$/, function(m, ap){ return '<small>' + ap.toLowerCase() + '</small>'; }) + '</span><b>' + (a.kind === 'Revisit' ? '<span class="rv">REVISIT</span>' : '') +
+        var isHot = !jb && !!(a.access_order_id || a.order_id) && hot(a.starts_at, od, a.doors_ready);
+        return '<div class="job' + (isHot ? ' hotjob' : '') + '"><span class="tm">' + clock(at).replace(/ (AM|PM)$/, function(m, ap){ return '<small>' + ap.toLowerCase() + '</small>'; }) + '</span><b>' + (jb ? '<span class="rv jb">PHASE 1 JAMBS</span>' : a.kind === 'Revisit' ? '<span class="rv">REVISIT</span>' : '') +
           esc(a.client) + (a.order_status || isHot ? osTag(a.order_status, isHot, n1(a.doors_ready || 0) + '/' + n1(od) + ' on the order ready') : '') + shortTag(a) + '</b><i>' + esc(sub) + '</i></div>';
       }).join('') : '<span class="none">No installs</span>') + '</div>';
     });
