@@ -65,6 +65,11 @@ function sameSecret(a: string, b: string): boolean {
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 const TRUCKS = new Set(["GMC 1", "GMC 2", "Ford", "Muffin"]);
 const txt = (v: unknown, n: number) => v == null ? null : String(v).trim().slice(0, n);
+// A closet DRAWING by its file name (Andrew 24 Dec: drawings only, never pricing or
+// forms). It must say closet and design, drawing, layout or elevation, and must not
+// look like a form, signed contract, quote, price list, order or invoice.
+const closetDrawing = (name: string) => /closet/i.test(name) && /(design|drawing|layout|elevation|render)/i.test(name)
+  && !/((?<![a-z])(sign|form|order|terms)|contract|agreement|quot|pric|invoice|estimate|receipt|deposit|payment)/i.test(name);
 const num = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : NaN; };
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
@@ -89,6 +94,21 @@ Deno.serve(async (req) => {
       { method: "POST", headers: asAdmin, body: JSON.stringify(args) });
 
     if (b.action === "files") {
+      // Andrew 24 Dec: "The installers and orders shouldn't have all the other pricing and
+      // forms. Just the closet drawings." Copies whose name is not a closet drawing come out
+      // of the bucket and the table here, on every walk (the originals on the server stay).
+      const all = await call("files", `${url}/rest/v1/install_closet_files?select=path,name,sha`, { headers: asAdmin });
+      if (!all.ok) return json({ error: "Could not list files", detail: await all.text() }, 500);
+      const bad = ((await all.json()) as { path: string; name: string }[]).filter((f) => !closetDrawing(f.name)).map((f) => f.path);
+      if (bad.length) {
+        const del = await call("unstore", `${url}/storage/v1/object/install-closets`, {
+          method: "DELETE", headers: asAdmin, body: JSON.stringify({ prefixes: bad.map((p) => decodeURIComponent(p)) }) });
+        if (del.ok) {
+          const q = bad.map((p) => `"${p.replace(/"/g, '\\"')}"`).join(",");
+          await call("unrecord", `${url}/rest/v1/install_closet_files?path=in.(${encodeURIComponent(q)})`, { method: "DELETE", headers: asAdmin });
+          console.log(`removed ${bad.length} closet copies that are not drawings`);
+        }
+      }
       const r = await call("files", `${url}/rest/v1/install_closet_files?select=path,sha`, { headers: asAdmin });
       if (!r.ok) return json({ error: "Could not list files", detail: await r.text() }, 500);
       // Order Details thread 24 Dec: every open retail order with closets
@@ -102,6 +122,7 @@ Deno.serve(async (req) => {
       const id = num(b.order_id), name = String(b.name ?? "").trim(), sha = String(b.sha ?? "").toLowerCase();
       if (!Number.isInteger(id) || id <= 0) return json({ error: "order_id" }, 400);
       if (!/^[^\/\\:*?"<>|]{1,120}\.pdf$/i.test(name)) return json({ error: "name must be a PDF file name" }, 400);
+      if (!closetDrawing(name)) return json({ skipped: "not a closet drawing", name });
       if (!/^[0-9a-f]{64}$/.test(sha)) return json({ error: "sha" }, 400);
       let bytes: Uint8Array;
       try { bytes = Uint8Array.from(atob(String(b.data ?? "")), (c) => c.charCodeAt(0)); } catch { return json({ error: "data must be base64" }, 400); }
