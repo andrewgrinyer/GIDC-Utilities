@@ -48,8 +48,8 @@ try {
   Step "copy open"
   try {
     # any five orders the program looks at (sold in the last 18 months), put at In Production in the COPY
-    $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) and OrderStatusID is not null and OrderStatusID not in (10, 13) order by OrderID desc")
-    if ($pick.Count -lt 5) { $pick = @(Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) order by OrderID desc") }
+    $pick = Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) and OrderStatusID is not null and OrderStatusID not in (10, 13) order by OrderID desc"
+    if ($pick.Count -lt 5) { $pick = Rows $cn "select top 5 OrderID, OrderNo from Orders where SalesDate >= DateAdd('m', -17, Date()) order by OrderID desc" }
     if ($pick.Count -lt 5) { throw "need 5 orders sold in the last 17 months in the copy, found $($pick.Count)" }
     foreach ($p in $pick) { [void]$cn.Execute("update Orders set OrderStatusID = 6 where OrderID = $([int]$p["OrderID"])") }
     $ids = @($pick | ForEach-Object { [int]$_["OrderID"] })
