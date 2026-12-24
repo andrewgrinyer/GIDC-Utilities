@@ -797,6 +797,164 @@ async function retailPreview(jobId: string, given?: any) {
   return out;
 }
 
+// ---- invoice PDFs into the customer's order folder (Andrew 24 Dec) ---------
+// Every GIDC retail (CAD) invoice, the office's hand made ones too, is matched
+// to its Access order and kept as QuickBooks prints it: in Storage (the
+// installer app) and, through the server program, in the order folder named
+// "Invoice <number> - <Access order> <Last>.pdf". Read only in QuickBooks.
+const BUCKET = "order-invoices";
+const houseNos = (...lines: unknown[]) => {
+  const out = new Set<string>();
+  for (const l of lines) {
+    const t = String(l ?? "");
+    const pm = t.match(/^\d{4}-(\d+[A-Za-z]?)\s/);           // a project "2026-228 St George"
+    if (pm) out.add(pm[1].toLowerCase());
+    const m = t.trim().match(/^(\d+[A-Za-z]?)\s+\S/);
+    if (m) out.add(m[1].toLowerCase());
+  }
+  return out;
+};
+const lastWord = (s: unknown) => norm(String(s ?? "").replace(/\s+\d.*$/, "")).split(" ").filter(Boolean).pop() ?? "";
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+async function soldOrders(from: string) {
+  const since = addDays(from, -150);
+  return await dbGet(`access_customers?sold_on=gte.${since}&order_no=not.is.null&select=estimate_id,order_id,order_no,first_name,last_name,address,email,sold_on`);
+}
+function matchInvoice(inv: any, byId: Map<string, any>, sold: any[], toolMade: Map<string, string>) {
+  const fromTool = toolMade.get(String(inv.Id));
+  if (fromTool) {
+    const a = sold.filter((x) => String(x.order_no) === fromTool);
+    if (a.length === 1) return { order: a[0], note: "made by this tool" };
+  }
+  const cust = byId.get(String(inv.CustomerRef?.value)) ?? null;
+  const parent = cust?.ParentRef?.value ? byId.get(String(cust.ParentRef.value)) ?? null : null;
+  const who = parent ?? cust;
+  const emails = new Set([inv.BillEmail?.Address, who?.PrimaryEmailAddr?.Address, cust?.PrimaryEmailAddr?.Address].map(norm).filter(Boolean));
+  const lasts = new Set([who?.FamilyName, lastWord(who?.DisplayName), lastWord(inv.CustomerRef?.name?.split(":")[0])].map(norm).filter(Boolean));
+  const nos = houseNos(inv.ShipAddr?.Line1, inv.ShipAddr?.Line2, inv.BillAddr?.Line1, inv.BillAddr?.Line2, inv.BillAddr?.Line3,
+    who?.BillAddr?.Line1, who?.ShipAddr?.Line1, cust?.Job ? cust.DisplayName : "");
+  const day = String(inv.TxnDate ?? "");
+  const near = sold.filter((a) => a.sold_on >= addDays(day, -150) && a.sold_on <= addDays(day, 30));
+  const byEmail = near.filter((a) => a.email && emails.has(norm(a.email)));
+  const byNameHouse = near.filter((a) => lasts.has(norm(a.last_name)) && [...houseNos(a.address)].some((n) => nos.has(n)));
+  const both = byEmail.filter((a) => byNameHouse.includes(a));
+  const pick = both.length === 1 ? both : byNameHouse.length === 1 ? byNameHouse : byEmail.length === 1 && !byNameHouse.length ? byEmail : [];
+  if (pick.length === 1) return { order: pick[0], note: both.length ? "same email, name and house number" : byNameHouse.length ? "same name and house number" : "same email" };
+  const seen = [...new Set([...byEmail, ...byNameHouse].map((a) => a.order_no))];
+  return { order: null, note: seen.length > 1 ? `more than one Access order fits (${seen.join(", ")})` : "no Access order fits (name, house number or email)" };
+}
+async function storagePut(path: string, b64: string) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const r = await call("storage put", `${SB_URL}/storage/v1/object/${BUCKET}/${path}`, { method: "POST",
+    headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, "Content-Type": "application/pdf", "x-upsert": "true" }, body: u }, 40000);
+  if (!r.ok) throw new Error(`Storage refused the PDF (${r.status}). Is sql/order-invoices.sql installed?`);
+}
+async function storageLink(path: string) {
+  const r = await call("storage sign", `${SB_URL}/storage/v1/object/sign/${BUCKET}/${path}`, { method: "POST", headers: svc, body: JSON.stringify({ expiresIn: 1800 }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.signedURL) return null;
+  return `${SB_URL}/storage/v1${j.signedURL}`;
+}
+async function keepInvoice(c: Conn, inv: any, m: { order: any; note: string }) {
+  const base = { qbo_id: String(inv.Id), qbo_number: inv.DocNumber ?? "", customer: inv.CustomerRef?.name ?? "", total: inv.TotalAmt,
+    balance: inv.Balance, qbo_updated: inv.MetaData?.LastUpdatedTime ?? null, match_note: m.note };
+  if (!m.order) {
+    await dbWrite("POST", "order_invoices?on_conflict=qbo_id", { ...base, access_order_id: null, order_no: null }, "resolution=merge-duplicates,return=minimal");
+    return { doc: inv.DocNumber, matched: false, note: m.note };
+  }
+  const a = m.order, last = safeName(String(a.last_name ?? "").trim()) || "Customer";
+  const fileName = safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${a.order_no} ${last}`) + ".pdf";
+  const path = `${a.order_no}/${inv.Id}.pdf`;
+  await storagePut(path, await qboPdf(c, inv.Id));
+  await dbWrite("POST", "order_invoices?on_conflict=qbo_id", { ...base, access_order_id: a.order_id ?? null, order_no: String(a.order_no),
+    first_name: a.first_name ?? null, last_name: a.last_name ?? null, sold_on: a.sold_on ?? null, file_name: fileName, storage_path: path,
+    saved_at: new Date().toISOString(), filed_at: null, file_problem: null }, "resolution=merge-duplicates,return=minimal");
+  return { doc: inv.DocNumber, matched: true, order: a.order_no, file: fileName };
+}
+async function pdfSync() {
+  const st = (await dbGet(`qbo_settings?env=eq.${ENV}&select=pdf_from`))[0];
+  const from = String(st?.pdf_from ?? "2026-11-01").slice(0, 10);
+  const state = (await dbGet(`qbo_pdf_state?env=eq.${ENV}&select=*`))[0] ?? {};
+  const c = await accessToken();
+  const cursor = state.cursor_at ? new Date(state.cursor_at).toISOString() : `${from}T00:00:00Z`;
+  const fresh = ((await q1(c, `select * from Invoice where MetaData.LastUpdatedTime >= '${cursor}' orderby MetaData.LastUpdatedTime maxresults 60`)).Invoice ?? []);
+  const have = new Map<string, string>();
+  if (fresh.length) for (const r of await dbGet(`order_invoices?qbo_id=in.(${fresh.map((x: any) => `"${x.Id}"`).join(",")})&select=qbo_id,qbo_updated`))
+    have.set(r.qbo_id, r.qbo_updated ? new Date(r.qbo_updated).toISOString() : "");
+  const todo = fresh.filter((x: any) => x.CurrencyRef?.value === "CAD" && String(x.TxnDate) >= from &&
+    have.get(String(x.Id)) !== new Date(x.MetaData?.LastUpdatedTime ?? 0).toISOString());
+  // the install morning: this day's installs get their invoice saved again, balance current
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Toronto", hour: "numeric", hour12: false }));
+  const morning: any[] = [];
+  if (hour >= 5 && hour < 10 && state.morning_done !== today) {
+    const orders = (await dbGet(`production_board_installs?kind=eq.Install&starts_at=gte.${today}T00:00:00&starts_at=lt.${addDays(today, 1)}T00:00:00&select=order_no`))
+      .map((x: any) => String(x.order_no)).filter(Boolean);
+    if (orders.length) for (const r of await dbGet(`order_invoices?order_no=in.(${orders.map((o: string) => `"${o}"`).join(",")})&select=qbo_id`))
+      if (!todo.some((x: any) => String(x.Id) === r.qbo_id)) morning.push(r.qbo_id);
+  }
+  const out: any[] = [], failed: any[] = [];
+  if (todo.length || morning.length) {
+    const byId = new Map((await allCustomers(c)).map((x: any) => [String(x.Id), x]));
+    const sold = await soldOrders(from);
+    const toolMade = new Map((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&qbo_id=not.is.null&select=qbo_id,order_no`)).map((x: any) => [String(x.qbo_id), String(x.order_no ?? "")]));
+    for (const inv of todo.slice(0, 20)) {
+      try { out.push(await keepInvoice(c, inv, matchInvoice(inv, byId, sold, toolMade))); }
+      catch (e) { failed.push({ doc: inv.DocNumber, why: String((e as Error).message ?? e).slice(0, 300) }); }
+    }
+    for (const id of morning.slice(0, 20)) {
+      try { const inv = (await qbo(c, `invoice/${id}`)).Invoice; out.push({ ...(await keepInvoice(c, inv, matchInvoice(inv, byId, sold, toolMade))), morning: true }); }
+      catch (e) { failed.push({ id, why: String((e as Error).message ?? e).slice(0, 300) }); }
+    }
+  }
+  // the cursor moves past what was done; an invoice that failed is tried again next run
+  const doneUpTo = failed.length ? null : (todo.length > 20 ? todo[19] : fresh[fresh.length - 1])?.MetaData?.LastUpdatedTime;
+  await dbWrite("POST", "qbo_pdf_state?on_conflict=env", { env: ENV, ...(doneUpTo ? { cursor_at: doneUpTo } : {}),
+    ...(morning.length || (hour >= 5 && hour < 10) ? { morning_done: today } : {}), last_run: new Date().toISOString(),
+    last_result: { saved: out.length, failed } }, "resolution=merge-duplicates,return=minimal");
+  // what the server still has to put in the order folders
+  const due = await dbGet("order_invoices?filed_at=is.null&storage_path=not.is.null&access_order_id=not.is.null&select=qbo_id,order_no,first_name,last_name,sold_on,file_name,storage_path&order=saved_at.asc&limit=25");
+  const to_file = [];
+  for (const d of due) to_file.push({ ...d, url: await storageLink(d.storage_path) });
+  return { env: ENV, saved: out, failed, to_file };
+}
+async function pdfFiled(results: any[]) {
+  let n = 0;
+  for (const r of (results ?? []).slice(0, 50)) {
+    const id = String(r.qbo_id ?? "");
+    if (!/^\d+$/.test(id)) continue;
+    await dbWrite("PATCH", `order_invoices?qbo_id=eq.${id}`, r.folder_path
+      ? { folder_path: String(r.folder_path).slice(0, 500), filed_at: new Date().toISOString(), file_problem: null }
+      : { file_problem: String(r.problem ?? "not filed").slice(0, 500), filed_at: new Date().toISOString() });
+    n++;
+  }
+  return { recorded: n };
+}
+// Admins and the install Action: what would be saved, writing nothing but one
+// sample PDF into qbo_test_runs to look at.
+async function pdfPreview(userId: string) {
+  const st = (await dbGet(`qbo_settings?env=eq.${ENV}&select=pdf_from`))[0];
+  const from = String(st?.pdf_from ?? "2026-11-01").slice(0, 10);
+  const c = await accessToken();
+  const recent = ((await q1(c, `select * from Invoice where TxnDate >= '${from}' orderby TxnDate desc maxresults 300`)).Invoice ?? [])
+    .filter((x: any) => x.CurrencyRef?.value === "CAD");
+  const byId = new Map((await allCustomers(c)).map((x: any) => [String(x.Id), x]));
+  const sold = await soldOrders(from);
+  const toolMade = new Map((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&qbo_id=not.is.null&select=qbo_id,order_no`)).map((x: any) => [String(x.qbo_id), String(x.order_no ?? "")]));
+  const rows = recent.map((inv: any) => {
+    const m = matchInvoice(inv, byId, sold, toolMade);
+    const last = m.order ? safeName(String(m.order.last_name ?? "")) : "";
+    return { id: inv.Id, doc: inv.DocNumber, date: inv.TxnDate, customer: inv.CustomerRef?.name, total: inv.TotalAmt, balance: inv.Balance,
+      order: m.order?.order_no ?? null, file: m.order ? safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${m.order.order_no} ${last}`) + ".pdf" : null, note: m.note };
+  });
+  const sample = rows.find((r: any) => r.order);
+  if (sample) await dbWrite("POST", "qbo_test_runs", { env: ENV, kind: "invoice_pdf", ran_by: userId,
+    source: { doc: sample.doc, order: sample.order, file: sample.file }, pdf_b64: await qboPdf(c, sample.id) }).catch(() => {});
+  return { env: ENV, from, count: rows.length, matched: rows.filter((r: any) => r.order).length, sample: sample?.file ?? null,
+    unmatched: rows.filter((r: any) => !r.order), matched_list: rows.filter((r: any) => r.order).map((r: any) => `${r.file} (${r.note})`) };
+}
+
 // Andrew 21 Dec: retail and dealer invoices share ONE run of numbers ("dealer
 // invoice numbers should follow in succession with the retail invoices"). The
 // floor is the highest plain number in QuickBooks plus one; the database hands
@@ -1184,6 +1342,9 @@ Deno.serve(async (req) => {
     const kpiKey = Deno.env.get("KPI_IMPORT_KEY") ?? "";
     const gidcKey = req.headers.get("x-gidc-key") ?? "";
     if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "auto") return json({ ok: true, ...(await autoRun()) });
+    // the server program that files invoice PDFs into the order folders (Andrew 24 Dec)
+    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_sync") return json({ ok: true, ...(await pdfSync()) });
+    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_filed") return json({ ok: true, ...(await pdfFiled(body.results)) });
     const userId = await adminId(req);
     if (!userId) return json({ error: "Administrators only." }, 403);
     const keys = Boolean(CLIENT_ID && CLIENT_SECRET);
@@ -1219,6 +1380,7 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
     if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice, body.force === true)) });
+    if (body.action === "pdf_preview") return json({ ok: true, ...(await pdfPreview(userId)) });
     if (body.action === "retail_preview") return json({ ok: true, ...(await retailPreview(String(body.job_id ?? ""), body.invoice)) });
     if (body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     if (body.action === "move_projects") return json({ ok: true, ...(await moveToProjects()) });
