@@ -25,9 +25,11 @@ const P = (id, pos) => ({ id, position: pos, style: '5 Panel Shaker' });
 const ORDERS = {
   5210: { header: { order_id: 5210, order_no: '25123', client: 'Thompson, J' }, job: { closets: 0 },
     doors: [
-      { id: 9001, opening: '1', location: 'Main Bath', type_id: 1, type: 'Single Swing', qty: 1, colour: 'Pure White', open_w: 32, open_h: 80, handle_type: 'Lever', panels: [P(15001, 'A')] },
+      { id: 9001, opening: '1', location: 'Main Bath', type_id: 1, type: 'Single Swing', qty: 1, colour: 'Pure White', open_w: 32, open_h: 80, order_w: 30, order_h: 80, core: 'SC', thick: '1 3/8 "', handle_type: 'Lever', swing: 'LI', note: 'Hinge side tight to the wall',
+        sheet: { product: 'Elmira Interior Door', handle: 'Collins Lever', handle_style: 'Passage', handle_finish: 'Chrome', DoorHingeQuantity: 3, DoorHingeSize: '3.5"', DoorHingeRadius: 'Square' }, jamb: true, jamb_thick: '4 9/16', panels: [P(15001, 'A')] },
       { id: 9004, opening: '4', location: 'Front Hall', type_id: 3, type: 'BiFold', qty: 2, colour: 'Pure White', open_w: 48, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15004, 'A'), P(15005, 'B'), P(15006, 'C'), P(15007, 'D')] },
-      { id: 9006, opening: '6', location: 'Primary Closet', type_id: 4, type: 'ByPass', qty: 2, colour: 'Pure White', open_w: 72, open_h: 82, cut_w: 37, cut_h: 80, handle_type_id: 6, handle_type: 'Finger Pull Round', valance: 72, bump_stops: true, bump_l: 81.25, bump_r: 81.25, floor_strip: false, panels: [P(15008, 'A'), P(15009, 'B')] },
+      { id: 9006, opening: '6', location: 'Primary Closet', type_id: 4, type: 'ByPass', qty: 2, colour: 'Pure White', open_w: 72, open_h: 82, cut_w: 37, cut_h: 80, handle_type_id: 6, handle_type: 'Finger Pull Round', valance: 72, bump_stops: true, bump_l: 81.25, bump_r: 81.25, floor_strip: false, overlap: '1"',
+        sheet: { product: 'Bypass Door', frame: 'Matte Black', insert_type: 'Mirror', insert: 'Clear', DoorTrackNumber: 1, DoorTrackLength: 72, DoorFloorGuideNumber: 1, DoorFingerPullNumber: 2, DoorRollerSetNumber: 2, DoorAddPine: true }, panels: [P(15008, 'A'), P(15009, 'B')] },
       { id: 9007, opening: '7', location: 'Office', type_id: 3, type: 'BiFold', qty: 1, colour: 'Pure White', open_w: 24, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15010, 'A'), P(15011, 'B')] },
     ],
     picks: [
@@ -43,7 +45,8 @@ const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs
 function day(t) {
   t = t || 'GMC 2';
   return { day: D, truck: t, me: 'Mike Sample', manager: true, trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
-    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
+    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }],
+    invoices: [{ order_id: 5210, qbo_id: '777', number: '1291', total: 4980.5, balance: 1240, saved_at: D + 'T06:00:00Z' }] };
 }
 async function routes(page) {
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
@@ -111,6 +114,12 @@ async function routes(page) {
   await page.evaluate(() => history.back()); await page.waitForTimeout(300);
   await page.goto('http://localhost:8781/installer/#job/1'); await page.reload(); await page.waitForSelector('.dt'); await shot('05-job');
   await page.click('[data-go="#layout/1/9006"]'); await page.waitForSelector('.draw svg'); await shot('06-layout-bypass');
+  await page.goto('http://localhost:8781/installer/#layout/1/9001'); await page.waitForSelector('.fs'); await shot('06b-door-detail-swing');
+  const dt = await page.textContent('.wrap');
+  console.log('door detail has build sheet fields:', /Collins Lever/.test(dt) && /Door Style/.test(dt) && /Pure White/.test(dt) && !/Elmira|Product/.test(dt) && /Chrome/.test(dt) && /Hinge Qty/.test(dt) && /Solid Core/.test(dt) && /Hinge side tight/.test(dt) ? 'PASS' : 'FAIL');
+  await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('[data-inv]');
+  const jt = await page.textContent('.wrap');
+  console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /5 Panel Shaker/.test(jt) && !/Elmira/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('#leave'); await page.click('#leave'); await page.waitForSelector('#arrived'); await shot('09-job-on-the-way');
@@ -127,7 +136,10 @@ async function routes(page) {
   await shot('10-completion-photos');
   state.photos.push(...['4|inside', '6|outside', '6|inside', '7|outside', '7|inside'].map((x) => ({ appt_id: 1, door_no: x.split('|')[0], side: x.split('|')[1] })));
   await page.click('[data-dc="clean"]'); await page.goto('http://localhost:8781/installer/#sign/1'); await page.reload(); await page.waitForSelector('#sigc');
-  await page.click('[data-st="complete"]'); await page.click('[data-st="care"]'); await page.click('[data-st="photos"]'); await page.click('[data-pm="visa"]'); await page.fill('#amt', '1240.00'); await page.click('[data-st="paid"]');
+  await page.click('[data-st="complete"]'); await page.click('[data-st="care"]'); await page.click('[data-st="photos"]'); await page.click('[data-pm="etransfer"]'); await page.waitForSelector('#proofBtn');
+  await page.screenshot({ path: `${OUT}/11a-etransfer-needs-proof.png`, fullPage: true });
+  console.log('e transfer needs proof:', await page.locator('#proofBtn').count() === 1 ? 'PASS' : 'FAIL');
+  await page.click('[data-pm="visa"]'); await page.fill('#amt', '1240.00'); await page.click('[data-st="paid"]');
   await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(300);
   const box = await page.locator('#sigc').boundingBox();
   await page.mouse.move(box.x + 30, box.y + 50); await page.mouse.down();
@@ -220,6 +232,33 @@ async function routes(page) {
   await ep2.screenshot({ path: `${OUT}/30-hospital-call-ahead.png` });
   console.log('call ahead second choice:', /Call Ahead, May Close Overnight/.test(await ep2.textContent('.sheet')) ? 'PASS' : 'FAIL');
   await er2.close();
+  // PHASE 1 JAMBS (Andrew 24 Dec): a jambs only job, its drawing, takeoff on the loading list, short sign off
+  const jc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
+  await jc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); });
+  const jp = await jc.newPage(); await routes(jp); jp.on('pageerror', (e) => errs.push(e.message));
+  const JJ = [{ ...J[0], notes: '[Phase 1 Jambs] Two openings', phase: 'jambs' }];
+  const sheet = [{ order_id: 5210, job_id: 'q1', openings: [
+      { n: '1', location: 'Main Bath', jamb_w: 4.625, swing: 'LI', hinge_match: false, open_w: 32.5, open_h: 82, door_type: 'Single Swing', product: '1.375 Hollow' },
+      { n: '4', location: 'Front Hall', jamb_w: 6.625, swing: null, hinge_match: true, open_w: null, open_h: null, door_type: 'Double Swing Dummy', product: '1.375 Solid' }],
+    takeoff: [{ opening: '1', location: 'Main Bath', piece: 'hinge', jamb_w: 4.625, qty: 1, length_in: 84 }, { opening: '1', location: 'Main Bath', piece: 'strike', jamb_w: 4.625, qty: 1, length_in: 84 }, { opening: '1', location: 'Main Bath', piece: 'header', jamb_w: 4.625, qty: 1 },
+      { opening: '4', location: 'Front Hall', piece: 'hinge', jamb_w: 6.625, qty: 2 }, { opening: '4', location: 'Front Hall', piece: 'header', jamb_w: 6.625, qty: 1 }] }];
+  const jloads = [];
+  await jp.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), jobs: JJ, jamb_sheets: sheet, loads: jloads, photos: [], signoffs: [], myday: { day: D, truck: 'GMC 2', confirmed_at: new Date().toISOString(), checklist: {} } }) }));
+  await jp.route('**/rpc/install_load_scan', r => { const a = JSON.parse(r.request().postData()); const row = { id: jloads.length + 900, appt_id: a.p_appt, item: a.p_item, qty: a.p_qty, at: new Date().toISOString() }; jloads.push(row); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) }); });
+  const jshot = async (n) => { await jp.waitForTimeout(450); await jp.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+  await jp.goto('http://localhost:8781/installer/#today'); await jp.waitForSelector('.tag.b'); await jshot('50-phase1-today');
+  await jp.goto('http://localhost:8781/installer/#job/1'); await jp.waitForSelector('[data-go="#jamb/1/0"]'); await jshot('51-phase1-job');
+  const pj = await jp.textContent('.wrap');
+  await jp.click('[data-go="#jamb/1/0"]'); await jp.waitForSelector('.draw svg'); await jshot('52-phase1-jamb-drawing-single');
+  await jp.goto('http://localhost:8781/installer/#jamb/1/1'); await jp.waitForSelector('.draw svg'); await jshot('53-phase1-jamb-drawing-double-missing');
+  const pj2 = await jp.textContent('.wrap');
+  await jp.goto('http://localhost:8781/installer/#load'); await jp.waitForSelector('[data-tapload]'); await jshot('54-phase1-loading-takeoff');
+  const jb4 = await jp.locator('[data-tapload]').count(); await jp.click('[data-tapload]'); await jp.waitForTimeout(600);
+  const jaf = await jp.locator('[data-tapload]').count();
+  await jp.goto('http://localhost:8781/installer/#sign/1'); await jp.waitForSelector('#sigc'); await jshot('55-phase1-sign-off');
+  const ps = await jp.textContent('.wrap');
+  console.log('phase 1 jambs:', /Phase 1/.test(pj) && !/Invoice/.test(pj) && /Missing/.test(pj) && /Not on the jamb sheet/.test(pj2) && /CONFIRM EXISTING HINGE/.test(pj2) && jb4 === 5 && jaf === 4 && !/Payment|Invoice/.test(ps) ? "PASS" : "FAIL", jb4, jaf);
+  await jc.close();
   // ODOMETER FROM TITAN: a fresh phone on GMC 2 gets 263325 filled in
   const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
   await oc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); localStorage.setItem('gidc:installer:' + (function(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), JSON.stringify({ truck: 'GMC 2' })); });

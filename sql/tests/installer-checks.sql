@@ -180,3 +180,43 @@ select jsonb_array_length(r->'jobs') as jobs, r->>'me' as me from install_person
 select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
 select install_installers(current_date);
 reset role;
+
+\echo -- invoices (Andrew 24 Dec): none before order_invoices exists, then the newest per order, path only for people on the job
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select r->'invoices' as no_table_yet from installer_day(current_date) r;
+reset role;
+create table if not exists public.order_invoices (qbo_id text primary key, access_order_id integer, order_no text, qbo_number text,
+  total numeric, balance numeric, file_name text, storage_path text, saved_at timestamptz);
+insert into order_invoices values ('q1', 5210, '25123', '1290', 1500, 500, 'Invoice 1290 - 5210 Thompson.pdf', '5210/q1.pdf', now() - interval '1 day'),
+  ('q2', 5210, '25123', '1291', 1500, 300, 'Invoice 1291 - 5210 Thompson.pdf', '5210/q2.pdf', now()),
+  ('q3', 9999, '1', '1', 1, 1, 'x.pdf', '9999/q3.pdf', now()) on conflict do nothing;
+update install_jobs set team = 'Mike Sample, Dan' where appt_id = 1;   -- full name: other Mikes exist by now
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select x->>'number' as newest_number, x->>'balance' as balance from installer_day(current_date) r, jsonb_array_elements(r->'invoices') x;
+select install_invoice_path('q2') as on_my_job, install_invoice_path('q3') as not_my_job_null;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select install_invoice_path('q2') as sam_not_on_job_null;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select install_invoice_path('q3') as manager_sees_any;
+reset role;
+drop table public.order_invoices;
+
+\echo -- Phase 1 jambs (Andrew 24 Dec): marker in the note, jamb sheet from the Quotation Utility, takeoff 3 pieces (double: 2 hinge + header)
+create table if not exists public.jobs (id text primary key, access_order_no text, data jsonb, updated timestamptz default now());
+insert into jobs values ('q-1', '25123', '{"openings":[
+  {"number":"1","location":"Main Bath","cond":"Rough Opening","jambW":4.625,"swingDir":"LI","openW":32.5,"openH":82,"height":80,"options":[{"include":true,"v":{"doorType":"Single Swing","productType":"1.375 Hollow"}}]},
+  {"number":"2","location":"Office","cond":"Rough Opening","jambW":6.625,"swingDir":"RO","hingeMatch":true,"height":84,"openW":90,"options":[{"include":true,"v":{"doorType":"Double Swing Dummy"}}]},
+  {"number":"4","location":"Den","cond":"Rough Opening","jambW":5.5,"height":96,"options":[{"include":true,"v":{"doorType":"Single Swing"}}]},
+  {"number":"3","location":"Closet","cond":"Jamb","options":[]}]}', now()) on conflict do nothing;
+update install_jobs set notes = '[ phase 1 JAMBS ] two openings' where appt_id = 1;
+select appt_id, phase from install_jobs order by 1;
+select opening, piece, qty, jamb_w, length_in, stock_item is not null as has_stock, flag from jamb_takeoff('25123');
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select jsonb_array_length(x->'openings') as sheet_openings, jsonb_array_length(x->'takeoff') as pieces from installer_day(current_date) r, jsonb_array_elements(r->'jamb_sheets') x;
+select jamb_takeoff('25123');
+reset role;
+update install_jobs set notes = 'Side door' where appt_id = 1;
+drop table public.jobs;
