@@ -995,7 +995,8 @@ function screenJamb(appt, idx){
       ['Jamb Width', p.jambW ? GidcJambs.frac(p.jambW) + '"' : ''], ['Rough Opening', p.openW && p.openH ? GidcJambs.frac(p.openW) + '" x ' + GidcJambs.frac(p.openH) + '"' : ''],
       ['Door Size', p.doorW && p.doorH ? GidcJambs.frac(p.doorW) + '" x ' + GidcJambs.frac(p.doorH) + '"' + (p.per > 1 ? ' each' : '') : ''],
       ['Hinge Size', p.each ? p.size : ''], ['Hinge Qty', p.each ? p.qty + (p.per > 1 ? ' (' + p.each + ' each door)' : '') : ''], ['Backset', '1/4"'],
-      ['Pieces', p.dbl ? '2 Hinge Sides + Header' : 'Hinge Side + Strike Side + Header']]) + '</div></div>' +
+      ['Pieces', p.dbl ? '2 Hinge Sides + Header' : 'Hinge Side + Strike Side + Header'],
+      ['Shims', (function(sp){ return (sp.side ? sp.side + ' Each Side, ' : '') + sp.top + ' Across The Top'; })(GidcJambs.shimPlan(p))]]) + '</div></div>' +
     '<div class="sec">Top View \u00b7 Swing, Looking Into The Room</div><div class="draw">' + GidcJambs.topView(p) + '</div>' +
     '<div class="sec">Jamb Layout</div><div class="draw">' + GidcJambs.draw(p) + '</div>' +
     '<div class="sec">Hinge Placement</div><div class="card">' + GidcJambs.detail() + '</div>' +

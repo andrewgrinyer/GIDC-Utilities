@@ -60,47 +60,78 @@
     });
   }
   /* front view, looking into the room, to true proportions of the rough opening */
+  /* shims (Andrew 24 Dec): 4 a side for door heights 80 to 90, 5 a side for
+     96; across the top 1 on a single, 3 on a double. Where each sits is not
+     given: drawn evenly from the top hinge to the bottom hinge on each side,
+     and centred (single) or at the quarters and middle (double) on the top. */
+  function shimPlan(p){
+    var side = !p.doorH ? 0 : p.doorH > 90 ? 5 : 4;
+    return {side: side, top: p.dbl ? 3 : 1};
+  }
   function draw(p){
-    var W = 360, top = 40, maxH = 380, real = p.openW > 0 && p.openH > 0;
+    var W = 360, top = 52, maxH = 360, real = p.openW > 0 && p.openH > 0;
     // no rough opening size on the sheet: a plain 36 x 82 shape, marked Not To Scale (nothing is worked out from it)
     var ow = real ? p.openW : (p.dbl ? 64 : 36), oh = real ? p.openH : 82;
-    var k = Math.min((W - 120) / ow, maxH / oh), w = ow * k, h = oh * k, x0 = (W - w) / 2, j = Math.max(6, 0.75 * k);
+    var k = Math.min((W - 150) / ow, maxH / oh), w = ow * k, h = oh * k, x0 = (W - w) / 2;
+    var j = Math.max(6, 0.75 * k), g = Math.max(6, 0.5 * k), fr = Math.max(9, 1.5 * k);   // jamb, shim gap, framing (drawn sizes)
     var o = '<style>.jl{fill:#E4D3B0;stroke:#17171A;stroke-width:1.4}.jr{fill:none;stroke:#9a9aa2;stroke-width:1.2;stroke-dasharray:5 4}' +
+      '.jf{fill:#D9D9DE;stroke:#6E6E76;stroke-width:1.1}.jw{fill:#1E3A8A}' +
       '.jd{stroke:#C80000;stroke-width:1.2;fill:none}.jt{font:700 12px Segoe UI,Arial,sans-serif;fill:#17171A}.jx{font:700 12px Segoe UI,Arial,sans-serif;fill:#C80000}' +
-      '.js{font:11px Segoe UI,Arial,sans-serif;fill:#6E6E76}.jh{fill:#C80000}</style>';
+      '.js{font:11px Segoe UI,Arial,sans-serif;fill:#6E6E76}.jb{font:700 11px Segoe UI,Arial,sans-serif;fill:#1E3A8A}.jh{fill:#C80000}</style>';
     o += '<text x="' + (W / 2) + '" y="16" text-anchor="middle" class="jt">FRONT VIEW \u00b7 LOOKING INTO THE ROOM</text>';
+    // rough framing (Andrew 24 Dec): studs each side and the framed header, around the rough opening
+    o += '<rect x="' + (x0 - fr) + '" y="' + (top - fr) + '" width="' + fr + '" height="' + (h + fr) + '" class="jf"/>';
+    o += '<rect x="' + (x0 + w) + '" y="' + (top - fr) + '" width="' + fr + '" height="' + (h + fr) + '" class="jf"/>';
+    o += '<rect x="' + x0 + '" y="' + (top - fr) + '" width="' + w + '" height="' + fr + '" class="jf"/>';
+    o += '<text x="' + (W / 2) + '" y="' + (top - fr - 6) + '" text-anchor="middle" class="js">Rough Framing</text>';
     o += '<rect x="' + x0 + '" y="' + top + '" width="' + w + '" height="' + h + '" class="jr"/>';
-    // jamb legs and header, inside the rough opening
-    // Andrew 24 Dec: the header sits ON TOP of the legs (full width), the legs stand under it
-    o += '<rect x="' + x0 + '" y="' + (top + j) + '" width="' + j + '" height="' + (h - j) + '" class="jl"/>';
-    o += '<rect x="' + (x0 + w - j) + '" y="' + (top + j) + '" width="' + j + '" height="' + (h - j) + '" class="jl"/>';
-    o += '<rect x="' + x0 + '" y="' + top + '" width="' + w + '" height="' + j + '" class="jl"/>';
-    o += '<text x="' + (W / 2) + '" y="' + (top + j + 14) + '" text-anchor="middle" class="js">Header</text>';
+    // the jamb, a shim gap inside the framing. The header sits ON TOP of the legs (Andrew 24 Dec).
+    var jx = x0 + g, jw = w - 2 * g, jt = top + g, jh = h - g;
+    o += '<rect x="' + jx + '" y="' + (jt + j) + '" width="' + j + '" height="' + (jh - j) + '" class="jl"/>';
+    o += '<rect x="' + (jx + jw - j) + '" y="' + (jt + j) + '" width="' + j + '" height="' + (jh - j) + '" class="jl"/>';
+    o += '<rect x="' + jx + '" y="' + jt + '" width="' + jw + '" height="' + j + '" class="jl"/>';
+    o += '<text x="' + (W / 2) + '" y="' + (jt + j + 14) + '" text-anchor="middle" class="js">Header</text>';
     var left = p.swing ? p.swing[0] === 'L' : null, sides = p.dbl ? ['L', 'R'] : (left === null ? [] : [left ? 'L' : 'R']);
-    // hinge marks: 7" from the top, 11" up from the bottom, the rest evenly (on the leg, true scale)
-    if(p.each){
-      var ys = [7], last = oh - 11;
-      for(var i = 1; i < p.each - 1; i++) ys.push(7 + (last - 7) * i / (p.each - 1));
-      ys.push(last);
-      sides.forEach(function(sd){
-        var hx = sd === 'L' ? x0 + j - 3 : x0 + w - j - 3;
-        ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + (top + y * k) + '" width="6" height="' + Math.max(8, 3.5 * k) + '" class="jh"/>'; });
-      });
+    // hinge tops: 7" from the top of the jamb, 11" up from the bottom, the rest evenly between (the sheet's rule)
+    var legH = oh - 0.5, ys = [];
+    if(p.each){ ys = [7]; var last = legH - 11; for(var i = 1; i < p.each - 1; i++) ys.push(7 + (last - 7) * i / (p.each - 1)); ys.push(last); }
+    var hz = Math.max(8, 3.5 * k);
+    // the hinge count is the take off sheet's (by door height and core): none known = said so, nothing drawn
+    if(!p.each) o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 - 18) + '" text-anchor="middle" class="jx">Hinge Count Needs The Door Height</text>';
+    else o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 - 18) + '" text-anchor="middle" class="jt">' + p.each + ' Hinges' + (p.dbl ? ' Each Side' : '') + ', ' + esc(p.size) + '</text>';
+    sides.forEach(function(sd){
+      var hx = sd === 'L' ? jx + j - 3 : jx + jw - j - 3;
+      ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + (jt + y * k) + '" width="6" height="' + hz + '" class="jh"/>'; });
+    });
+    // shims, in the gap between jamb and framing
+    var sp = shimPlan(p), wedgeV = function(x, y, flip){ var a = flip ? -1 : 1; return '<polygon points="' + x + ',' + (y - 7) + ' ' + (x + a * g) + ',' + (y - 4) + ' ' + (x + a * g) + ',' + (y + 4) + ' ' + x + ',' + (y + 7) + '" class="jw"/>'; };
+    if(sp.side){
+      var s0 = 7 + 1.75, s1 = (ys.length ? ys[ys.length - 1] : legH - 11) + 1.75;
+      for(var n = 0; n < sp.side; n++){
+        var yy = jt + (s0 + (s1 - s0) * n / (sp.side - 1)) * k;
+        o += wedgeV(x0, yy, false) + wedgeV(x0 + w, yy, true);
+      }
     }
-    var lab = function(sd, txt){ var x = sd === 'L' ? x0 - 8 : x0 + w + 8; return '<text x="' + x + '" y="' + (top + h / 2) + '" text-anchor="' + (sd === 'L' ? 'end' : 'start') + '" class="jt">' + txt + '</text>'; };
+    for(var m = 0; m < sp.top; m++){
+      var xx = sp.top === 1 ? x0 + w / 2 : x0 + w * (m + 1) / 4;
+      o += '<polygon points="' + (xx - 7) + ',' + top + ' ' + (xx - 4) + ',' + (top + g) + ' ' + (xx + 4) + ',' + (top + g) + ' ' + (xx + 7) + ',' + top + '" class="jw"/>';
+    }
+    var lab = function(sd, txt){ var x = sd === 'L' ? x0 - fr - 6 : x0 + w + fr + 6; return '<text x="' + x + '" y="' + (top + h / 2) + '" text-anchor="' + (sd === 'L' ? 'end' : 'start') + '" class="jt">' + txt + '</text>'; };
     if(p.dbl){ o += lab('L', 'Hinge') + lab('R', 'Hinge'); }
     else if(left !== null){ o += lab(left ? 'L' : 'R', 'Hinge') + lab(left ? 'R' : 'L', 'Strike'); }
     else o += '<text x="' + (W / 2) + '" y="' + (top + h / 2) + '" text-anchor="middle" class="jx">Hinge Side Not On The Sheet</text>';
     if(p.swing) o += '<text x="' + (W / 2) + '" y="' + (top + h / 2 + 18) + '" text-anchor="middle" class="js">' + esc(SWING[p.swing] || p.swing) + '</text>';
-    // dimensions: rough opening
+    // dimensions and the key
     var by = top + h + 22;
-    if(p.openW && p.openH){
+    if(real){
       o += '<line x1="' + x0 + '" y1="' + by + '" x2="' + (x0 + w) + '" y2="' + by + '" class="jd"/>' +
         '<text x="' + (W / 2) + '" y="' + (by + 16) + '" text-anchor="middle" class="jx">Rough Opening ' + esc(frac(p.openW)) + '" x ' + esc(frac(p.openH)) + '"</text>';
     } else o += '<text x="' + (W / 2) + '" y="' + (by + 6) + '" text-anchor="middle" class="jx">Rough Opening Size Not On The Sheet \u00b7 Not To Scale</text>';
-    o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="jt">' + (p.jambW ? 'Jamb ' + esc(frac(p.jambW)) + '" Wide' : '') + '</text>';
-    if(!p.jambW) o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="jx">Jamb Width Not On The Sheet</text>';
-    return '<svg viewBox="0 0 ' + W + ' ' + (by + 46) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
+    o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="' + (p.jambW ? 'jt' : 'jx') + '">' + (p.jambW ? 'Jamb ' + esc(frac(p.jambW)) + '" Wide' : 'Jamb Width Not On The Sheet') + '</text>';
+    o += '<polygon points="96,' + (by + 46) + ' 104,' + (by + 49) + ' 104,' + (by + 55) + ' 96,' + (by + 58) + '" class="jw"/>' +
+      '<text x="110" y="' + (by + 56) + '" class="jb">' + (sp.side ? 'Shims: ' + sp.side + ' each side, ' : 'Side shims need the door height, ') + sp.top + ' across the top</text>';
+    o += '<rect x="96" y="' + (by + 64) + '" width="6" height="10" class="jh"/><text x="110" y="' + (by + 73) + '" class="js">Hinges</text>';
+    return '<svg viewBox="0 0 ' + W + ' ' + (by + 82) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
   /* Andrew 24 Dec: the top view with the door partly open, showing the swing,
      exactly as the jamb take off sheet draws it (measurement app swingPaths,
@@ -123,11 +154,11 @@
   function detail(){
     return '<svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">' +
       '<rect x="14" y="10" width="22" height="130" fill="#E4D3B0" stroke="#17171A" stroke-width="1.2"/>' +
-      [22, 72, 108].map(function(y){ return '<rect x="30" y="' + y + '" width="8" height="14" fill="#C80000"/>'; }).join('') +
+      [22, 65, 108].map(function(y){ return '<rect x="30" y="' + y + '" width="8" height="14" fill="#C80000"/>'; }).join('') +   // middle evenly between (Andrew 24 Dec)
       '<line x1="52" y1="10" x2="52" y2="22" stroke="#17171A"/><text x="60" y="20" font-size="11" fill="#17171A">7" top of jamb to top of the top hinge</text>' +
       '<line x1="52" y1="108" x2="52" y2="140" stroke="#17171A"/><text x="60" y="128" font-size="11" fill="#17171A">11" bottom of jamb to top of the bottom hinge</text>' +
-      '<text x="60" y="80" font-size="11" fill="#17171A">Any others evenly spaced between</text>' +
-      '<text x="60" y="96" font-size="11" fill="#6E6E76">Backset 1/4" on all GIDC machined jambs</text></svg>';
+      '<text x="60" y="74" font-size="11" fill="#17171A">Any others evenly spaced between</text>' +
+      '<text x="60" y="90" font-size="11" fill="#6E6E76">Backset 1/4" on all GIDC machined jambs</text></svg>';
   }
   /* first draft steps, marked for Andrew */
   function steps(p){
@@ -135,10 +166,12 @@
     if(p.missing.length) s.push('Missing from the jamb sheet: ' + p.missing.join(', ') + '. Check with the office before cutting or installing.');
     if(p.match) s.push(HINGE_NOTE + '.');
     s.push('Check the rough opening for plumb, level and square, and the floor for level.');
-    s.push(p.dbl ? 'Set both hinge side jambs, then the header.' : 'Set the hinge side jamb first, plumb both ways and shimmed behind every hinge, then the header, then the strike side.');
+    var sp = shimPlan(p);
+    s.push(p.dbl ? 'Set both hinge side jambs, then the header.' : 'Set the hinge side jamb first, plumb both ways, then the header, then the strike side.');
+    s.push(sp.side ? 'Shim between the jamb and the framing: ' + sp.side + ' shims on each side and ' + sp.top + ' across the top.' : 'Shims: ' + sp.top + ' across the top; the side count needs the door height (4 a side for 80 to 90, 5 for 96).');
     s.push('Keep the jamb faces flush with the wall on both sides.');
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
   }
-  root.GidcJambs = {plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
+  root.GidcJambs = {shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
 })(window);
