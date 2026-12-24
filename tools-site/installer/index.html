@@ -1000,6 +1000,7 @@ function screenJamb(appt, idx){
       ['Door Size', p.doorW && p.doorH ? GidcJambs.frac(p.doorW) + '" x ' + GidcJambs.frac(p.doorH) + '"' + (p.per > 1 ? ' each' : '') : ''],
       ['Hinge Size', p.each ? p.size : ''], ['Hinge Qty', p.each ? p.qty + (p.per > 1 ? ' (' + p.each + ' each door)' : '') : ''], ['Backset', '1/4"'],
       ['Pieces', p.dbl ? '2 Hinge Sides + Header' : 'Hinge Side + Strike Side + Header'],
+      ['Inside Width', (function(f){ return f ? GidcJambs.frac(f.max) + '" (Min ' + GidcJambs.frac(f.min) + '")' : 'Needs The Door Size'; })(GidcJambs.insideW(p))],
       ['Shims', (function(sp){ return (sp.side ? sp.side + ' Each Side, ' : '') + sp.top + ' Across The Top'; })(GidcJambs.shimPlan(p))]]) + '</div></div>' +
     '<div class="sec">Top View \u00b7 Swing, Looking Into The Room</div><div class="draw">' + GidcJambs.topView(p) + '</div>' +
     '<div class="sec">Jamb Layout</div><div class="draw">' + GidcJambs.draw(p) + '</div>' +

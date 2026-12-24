@@ -68,13 +68,18 @@
     var side = !p.doorH ? 0 : p.doorH > 90 ? 5 : 4;
     return {side: side, top: p.dbl ? 3 : 1};
   }
+  function insideW(p){
+    if(!(p.doorW > 0)) return null;
+    var slab = p.doorW * (p.dbl ? 2 : 1);
+    return {max: slab + 0.25, min: slab - (p.dbl ? 2 : 1)};
+  }
   function draw(p){
     var W = 360, top = 52, maxH = 360, real = p.openW > 0 && p.openH > 0;
     // no rough opening size on the sheet: a plain 36 x 82 shape, marked Not To Scale (nothing is worked out from it)
     var ow = real ? p.openW : (p.dbl ? 64 : 36), oh = real ? p.openH : 82;
     var k = Math.min((W - 150) / ow, maxH / oh), w = ow * k, h = oh * k, x0 = (W - w) / 2;
     var j = Math.max(6, 0.75 * k), g = Math.max(6, 0.5 * k), fr = Math.max(9, 1.5 * k);   // jamb, shim gap, framing (drawn sizes)
-    var o = '<style>.jl{fill:#E4D3B0;stroke:#17171A;stroke-width:1.4}.jr{fill:none;stroke:#9a9aa2;stroke-width:1.2;stroke-dasharray:5 4}' +
+    var o = '<defs><marker id="ja" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M10 0 L0 5 L10 10 Z" fill="#C80000"/></marker></defs><style>.jl{fill:#E4D3B0;stroke:#17171A;stroke-width:1.4}.jr{fill:none;stroke:#9a9aa2;stroke-width:1.2;stroke-dasharray:5 4}' +
       '.jf{fill:#D9D9DE;stroke:#6E6E76;stroke-width:1.1}.jw{fill:#1E3A8A}' +
       '.jd{stroke:#C80000;stroke-width:1.2;fill:none}.jt{font:700 12px Segoe UI,Arial,sans-serif;fill:#17171A}.jx{font:700 12px Segoe UI,Arial,sans-serif;fill:#C80000}' +
       '.js{font:11px Segoe UI,Arial,sans-serif;fill:#6E6E76}.jb{font:700 11px Segoe UI,Arial,sans-serif;fill:#1E3A8A}.jh{fill:#C80000}</style>';
@@ -105,6 +110,13 @@
       var hx = sd === 'L' ? jx + j - 3 : jx + jw - j - 3;
       ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + (jt + y * k) + '" width="6" height="' + hz + '" class="jh"/>'; });
     });
+    // finished inside jamb width (Andrew 24 Dec): slab width + 1/4" is the most; down to 1" under a single, 2" under a double
+    var fi = insideW(p), iy = top + h * 0.72;
+    if(fi){
+      o += '<line x1="' + (jx + j) + '" y1="' + iy + '" x2="' + (jx + jw - j) + '" y2="' + iy + '" class="jd" marker-start="url(#ja)" marker-end="url(#ja)"/>' +
+        '<text x="' + (W / 2) + '" y="' + (iy - 6) + '" text-anchor="middle" class="jx">' + esc(frac(fi.max)) + '" Inside</text>' +
+        '<text x="' + (W / 2) + '" y="' + (iy + 14) + '" text-anchor="middle" class="js">Min ' + esc(frac(fi.min)) + '"</text>';
+    } else o += '<text x="' + (W / 2) + '" y="' + iy + '" text-anchor="middle" class="jx">Inside Width Needs The Door Size</text>';
     // the strike (Andrew 24 Dec): 36" up from the floor, on the strike side of a single
     if(!p.dbl && left !== null){
       var sx = left ? jx + jw - j - 3 : jx + j - 3, sy = top + h - 36 * k, shh = Math.max(9, 2.25 * k);
@@ -139,9 +151,10 @@
     o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="' + (p.jambW ? 'jt' : 'jx') + '">' + (p.jambW ? 'Jamb ' + esc(frac(p.jambW)) + '" Wide' : 'Jamb Width Not On The Sheet') + '</text>';
     o += '<polygon points="96,' + (by + 46) + ' 104,' + (by + 49) + ' 104,' + (by + 55) + ' 96,' + (by + 58) + '" class="jw"/>' +
       '<text x="110" y="' + (by + 56) + '" class="jb">' + (sp.side ? 'Shims: ' + sp.side + ' each side, ' : 'Side shims need the door height, ') + sp.top + ' across the top</text>';
+    if(fi) o += '<text x="' + (W / 2) + '" y="' + (by + 92) + '" text-anchor="middle" class="js">Finished inside width ' + esc(frac(fi.max)) + '" most, ' + esc(frac(fi.min)) + '" least</text>';
     o += '<rect x="96" y="' + (by + 64) + '" width="6" height="10" class="jh"/><text x="110" y="' + (by + 73) + '" class="js">Hinges</text>' +
       (p.dbl ? '' : '<rect x="170" y="' + (by + 64) + '" width="6" height="10" fill="#17171A"/><text x="184" y="' + (by + 73) + '" class="js">Strike, 36" up from the floor</text>');
-    return '<svg viewBox="0 0 ' + W + ' ' + (by + 82) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
+    return '<svg viewBox="0 0 ' + W + ' ' + (by + 100) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
   /* Andrew 24 Dec: the top view with the door partly open, showing the swing,
      exactly as the jamb take off sheet draws it (measurement app swingPaths,
@@ -179,10 +192,12 @@
     var sp = shimPlan(p);
     s.push(p.dbl ? 'Set both hinge side jambs, then the header.' : 'Set the hinge side jamb first, plumb both ways, then the header, then the strike side.');
     s.push(sp.side ? 'Shim between the jamb and the framing: ' + sp.side + ' shims on each side and ' + sp.top + ' across the top.' : 'Shims: ' + sp.top + ' across the top; the side count needs the door height (4 a side for 80 to 90, 5 for 96).');
+    var fw = insideW(p);
+    if(fw) s.push('Finished inside width ' + frac(fw.max) + '" (slab plus 1/4"). It can go down to ' + frac(fw.min) + '", never wider.');
     if(!p.dbl) s.push('Strike 36" up from the floor, on the strike side.');
     s.push('Keep the jamb faces flush with the wall on both sides.');
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
   }
-  root.GidcJambs = {shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
+  root.GidcJambs = {insideW: insideW, shimPlan: shimPlan, plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
 })(window);
