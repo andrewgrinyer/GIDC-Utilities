@@ -6,7 +6,7 @@
 #  install-files.ps1 keeps the older copies in C:\GIDC\install-backups\<time>\.
 #  The installer sync job is "always" in GIDC live: stopping the running
 #  copy makes it start again on the new file. Safe to run twice.
-#  Server Action: folder powershell/pack-3152, script powershell/pack-3152/install-3142.ps1
+#  Server Action: folder powershell/pack-3152, script powershell/pack-3152/install-3152.ps1
 # =====================================================================
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
