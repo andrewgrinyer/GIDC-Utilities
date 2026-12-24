@@ -81,6 +81,9 @@ function Open-Db([string] $path, [switch] $Write) {
   foreach ($ver in @("16.0", "12.0")) { try { $c.Open("Provider=Microsoft.ACE.OLEDB.$ver;Data Source=$path$mode"); return $c } catch { $last = $_ } }
   throw "Could not open $path ($($last.Exception.Message))"
 }
+# ACE crashed powershell.exe on exit (0xC0000005) when the COM objects were
+# left for the end: close, release and collect them as soon as they are done.
+function Close-Db($c) { try { $c.Close() } catch { }; try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($c) } catch { }; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
 function Rows($cn, $sql) {
   $out = New-Object System.Collections.Generic.List[object]
   $rs = $cn.Execute($sql)
@@ -88,7 +91,7 @@ function Rows($cn, $sql) {
     $h = @{}; for ($i = 0; $i -lt $rs.Fields.Count; $i++) { $h[$rs.Fields.Item($i).Name] = $rs.Fields.Item($i).Value }
     $out.Add($h); $rs.MoveNext()
   }
-  $rs.Close(); return , $out
+  $rs.Close(); try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($rs) } catch { }; return , $out
 }
 
 # ---- what was seen before: OrderID -> last status that was not 12 ----------------
@@ -144,7 +147,7 @@ function Plan-Pass($seen) {
       if ($plan.Count -ge $MaxPerPass) { Log "more than $MaxPerPass to put back: the rest wait for the next pass"; break }
     }
     return , $plan
-  } finally { $cn.Close() }
+  } finally { Close-Db $cn }
 }
 
 function Backup-Hour {
@@ -169,7 +172,7 @@ function Write-Plan($plan) {
       }
       $cn.CommitTrans() | Out-Null
     } catch { try { $cn.RollbackTrans() | Out-Null } catch { }; throw }
-  } finally { $cn.Close() }
+  } finally { Close-Db $cn }
   $ro = Open-Db $WriteDatabase
   $csv = Join-Path $WorkDir "access-writes.csv"
   if (-not (Test-Path -LiteralPath $csv)) { Add-Content -LiteralPath $csv -Value "time,order_id,order_no,appt_id,old_status,new_status,result" }
@@ -183,7 +186,7 @@ function Write-Plan($plan) {
       Log "order $($p.order_no): Revisit/Repair Booked -> $($p.to_name) ($($p.why)), $res"
       Say ("order {0}: Revisit/Repair Booked -> {1} ({2}), {3}" -f $p.order_no, $p.to_name, $p.why, $res) "Green"
     }
-  } finally { $ro.Close() }
+  } finally { Close-Db $ro }
   return $done
 }
 
