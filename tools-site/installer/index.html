@@ -24,7 +24,7 @@
 <script src="../hwscan/zxing-library-0.21.3.min.js"></script>
 <script src="hospitals.js?v=3.126"></script>
 <script src="layouts.js?v=3.123.1"></script>
-<script src="jambs.js?v=3.142"></script>
+<script src="jambs.js?v=3.147"></script>
 <script src="schedule1.js?v=3.115"></script>
 <style>
 :root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--okbg:#e8f6ec;--warn:#C2410C;--warnbg:#fff4e5;--blue:#1e40af;--bluebg:#eff6ff}
@@ -203,6 +203,13 @@ var JAMB_CHECKS = [
   {k: 'flush', t: 'Jambs Flush With The Walls'},
   {k: 'clean', t: 'Area Vacuumed, Offcuts Removed'}
 ];
+/* Andrew 24 Dec: an arrival checklist on every appointment, before any work */
+var ARRIVE_CHECKS = [
+  {k: 'intro', t: 'Introduce Yourself And The Crew To The Customer'},
+  {k: 'review', t: 'Review The Work With The Customer: Every Opening And What Happens Today'},
+  {k: 'tour', t: 'Tour The Work Areas With The Customer'},
+  {k: 'damage', t: 'Look For Existing Damage (Walls, Floors, Trim, Doors) And Photo It'}
+];
 var DONE_CHECKS = [
   {k: 'operate', t: 'Every Door Opens, Closes And Latches'},
   {k: 'gaps', t: 'Gaps Even, Doors Plumb'},
@@ -213,7 +220,7 @@ var DONE_CHECKS = [
 var S = {
   day: ymd(new Date()), truck: null, data: null, orders: {}, eta: {}, map: 'none', titan: '',
   chk: {}, odo: '', problem: {}, s1d: {}, plate: '', loc: '', tb: {topics: {}, present: {}, crew: {}}, showS1: false, majorSent: false, route: location.hash || '', last: null, latePrompt: null,
-  done: {}, sigDirty: false, busy: {}, camOn: false
+  done: {}, arrive: {}, sigDirty: false, busy: {}, camOn: false
 };
 try { var keep = JSON.parse(localStorage.getItem('gidc:installer:' + S.day) || '{}'); S.chk = keep.chk || {}; S.odo = keep.odo || ''; S.s1d = keep.s1d || {}; S.loc = keep.loc || ''; S.tb = keep.tb || S.tb; S.done = keep.done || {}; S.truck = keep.truck || null; if(keep.odoSrc) S.odoSrc = keep.odoSrc; } catch(e) {}
 var _prog = null;
@@ -956,6 +963,7 @@ function screenJob(id){
     : '';
   var btn;
   if(done) btn = '<button class="btn ok" disabled>Signed Off ' + hm(new Date(((S.data.signoffs || []).filter(function(s){ return s.appt_id === j.appt_id; })[0] || {}).signed_at)) + '</button>';
+  else if(arrived && !arrivalDone(j)) btn = '<button class="btn red" data-go="#arrive/' + j.appt_id + '">Arrival Checklist</button>';
   else if(arrived) btn = '<div class="row2"><button class="btn ink" data-go="#done/' + j.appt_id + '">Completion Checklist</button></div>';
   else if(onWay) btn = '<div class="row2"><a class="btn gh" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a><button class="btn red" id="arrived">I\u2019ve Arrived</button></div>';
   else btn = '<button class="btn red" id="leave"' + (confirmed() && loaded && prevDone ? '' : ' disabled') + '>' +
@@ -965,7 +973,8 @@ function screenJob(id){
     '<div class="wrap"><div class="card"><div style="font-weight:700">' + esc(addr(j)) + '</div>' +
     '<div class="sm">' + esc(isJambs(j) ? 'Phase 1 Jambs' : j.kind || 'Install') + ' · booked ' + hm(at(j.starts_at)) + (j.minutes ? ' for ' + mins(j.minutes) : '') + (j.team ? ' · ' + esc(j.team) : '') + '</div>' +
     '<div class="row2" style="margin-top:8px">' + (j.phone ? '<a class="btn gh sm" href="tel:' + esc(j.phone.replace(/[^\d+]/g, '')) + '">\ud83d\udcde Call</a>' : '') +
-    '<a class="btn gh sm" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a></div></div>' +
+    '<a class="btn gh sm" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a>' +
+    (j.access_order_id ? '<button class="btn gh sm" data-orderpop="' + j.access_order_id + '">\ud83d\udccb View Order</button>' : '') + '</div></div>' +
     (j.notes ? '<div class="sec">Install Notes From The Office</div><div class="card" style="font-size:14px">' + esc(j.notes) + '</div>' : '') +
     (isJambs(j) ? jambList(j) :
     '<div class="sec">Doors \u00b7 Tap A Door For Every Detail</div><div class="card" style="padding:4px 8px">' + doors + '</div>' +
@@ -996,14 +1005,17 @@ function screenJamb(appt, idx){
     (p.missing.length ? '<div class="note"><b>Not on the jamb sheet:</b> ' + esc(p.missing.join(', ')) + '. Check with the office. Nothing here is guessed.</div>' : '') +
     '<div class="card"><div class="fs">' + f([
       ['Door Type', p.type], ['Swing (Looking Into The Room)', p.swing ? GidcJambs.SWING[p.swing] || p.swing : ''],
-      ['Jamb Width', p.jambW ? GidcJambs.frac(p.jambW) + '"' : ''], ['Rough Opening', p.openW && p.openH ? GidcJambs.frac(p.openW) + '" x ' + GidcJambs.frac(p.openH) + '"' : ''],
-      ['Door Size', p.doorW && p.doorH ? GidcJambs.frac(p.doorW) + '" x ' + GidcJambs.frac(p.doorH) + '"' + (p.per > 1 ? ' each' : '') : ''],
+      ['Jamb Depth', p.jambW ? GidcJambs.frac(p.jambW) + '"' : ''], ['Rough Opening', p.openW && p.openH ? GidcJambs.frac(p.openW) + '" x ' + GidcJambs.frac(p.openH) + '"' : ''],
+      ['Door Size (Contract)', p.doorW && p.doorH ? GidcJambs.frac(p.doorW) + '" x ' + GidcJambs.frac(p.doorH) + '"' + (p.per > 1 ? ' each' : '') : ''],
       ['Hinge Size', p.each ? p.size : ''], ['Hinge Qty', p.each ? p.qty + (p.per > 1 ? ' (' + p.each + ' each door)' : '') : ''], ['Backset', '1/4"'],
       ['Pieces', p.dbl ? '2 Hinge Sides + Header' : 'Hinge Side + Strike Side + Header'],
-      ['Inside Width', (function(f){ return f ? GidcJambs.frac(f.max) + '" (Min ' + GidcJambs.frac(f.min) + '")' : 'Needs The Door Size'; })(GidcJambs.insideW(p))],
+      ['Door Style (Contract)', p.style || 'Not On The Contract'],
+      ['Inside Width', (function(f){ return f ? GidcJambs.frac(f.max) + '" Max, ' + GidcJambs.frac(f.min) + '" Min' : 'No Door Size On The Contract'; })(GidcJambs.insideW(p))],
+      ['Inside Height', GidcJambs.insideH(p) ? GidcJambs.frac(GidcJambs.insideH(p)) + '" Max' : 'No Door Size On The Contract'],
       ['Shims', (function(sp){ return (sp.side ? sp.side + ' Each Side, ' : '') + sp.top + ' Across The Top'; })(GidcJambs.shimPlan(p))]]) + '</div></div>' +
     '<div class="sec">Top View \u00b7 Swing, Looking Into The Room</div><div class="draw">' + GidcJambs.topView(p) + '</div>' +
     '<div class="sec">Jamb Layout</div><div class="draw">' + GidcJambs.draw(p) + '</div>' +
+    '<div class="card" style="font-size:14px;line-height:1.45">' + GidcJambs.notes(p).map(function(x){ return '<div style="margin:3px 0' + (x.red ? ';color:#C80000;font-weight:700' : '') + '">' + esc(x.t) + '</div>'; }).join('') + '</div>' +
     '<div class="sec">Hinge Placement</div><div class="card">' + GidcJambs.detail() + '</div>' +
     '<div class="card" style="font-size:14px;margin-top:8px;line-height:1.5"><b>Steps</b> <span class="sm">(first draft)</span><br>' + GidcJambs.steps(p).map(function(t, i){ return (i + 1) + '. ' + esc(t); }).join('<br>') + '</div></div>' +
     foot('<div class="row2"><button class="btn gh"' + (k > 0 ? ' data-go="#jamb/' + appt + '/' + (k - 1) + '"' : ' disabled') + '>\u2039 ' + (k > 0 ? 'Door ' + esc(ps[k - 1].n) : 'First') + '</button>' +
@@ -1030,6 +1042,57 @@ function photoDoors(j){
   ds.forEach(function(l){ out.push({no: String(l.opening || ''), where: l.location || '', type: l.type || ''}); });
   if(!out.length && j.doors) for(var i = 1; i <= Math.ceil(j.doors); i++) out.push({no: String(i), where: '', type: ''});
   return out.filter(function(d){ return /^\d+[A-Za-z]?$/.test(d.no); });
+}
+/* Andrew 24 Dec: the whole order, as the Order Details page shows it, in a pop up over the job.
+   Same site and sign in; the page's own search and back bar are hidden so it stays on this order. */
+function orderPop(orderId){
+  var old = document.getElementById('orderPop'); if(old) old.remove();
+  var d = document.createElement('div'); d.id = 'orderPop';
+  d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;flex-direction:column;padding:10px';
+  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;background:#17171A;color:#fff;padding:10px 12px;border-radius:12px 12px 0 0">' +
+    '<b style="flex:1;font-size:16px">Order Details</b><button id="orderPopX" class="btn red" style="width:auto;padding:8px 16px;font-size:15px">Close \u2715</button></div>' +
+    '<iframe src="/orders/#o=' + encodeURIComponent(orderId) + '" style="flex:1;border:0;background:#fff;border-radius:0 0 12px 12px;width:100%"></iframe>';
+  document.body.appendChild(d);
+  var f = d.querySelector('iframe');
+  f.onload = function(){ try {
+    var st = f.contentDocument.createElement('style');
+    st.textContent = '#q,#backBtn,#gidc-bar,.top a[href="/"],a.btn[href="#"]{display:none!important}';
+    f.contentDocument.head.appendChild(st);
+  } catch(e) {} };
+  document.getElementById('orderPopX').onclick = function(){ d.remove(); };
+}
+function arrivalDone(j){ return ev(j.appt_id, 'arrival_check').length > 0; }
+function damagePhotos(appt){ return ((S.data && S.data.photos) || []).filter(function(p){ return p.appt_id === appt && p.side === 'damage'; }); }
+function screenArrive(appt){
+  var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
+  var A = S.arrive[appt] = S.arrive[appt] || {ticks: {}, none: false, note: ''};
+  var ph = damagePhotos(j.appt_id), busy = Object.keys(S.busy).filter(function(k){ return k.indexOf(j.appt_id + '|D') === 0 && !S.busy[k].done; });
+  var ticks = ARRIVE_CHECKS.filter(function(c){ return A.ticks[c.k]; }).length, dmgOk = ph.length > 0 || A.none;
+  var ready = ticks === ARRIVE_CHECKS.length && dmgOk && !busy.some(function(k){ return !S.busy[k].err; });
+  var pics = ph.map(function(p){ return '<div class="pic"><span class="ok">\u2713</span><span class="lb">Damage Photo ' + esc(String(p.door_no).slice(1)) + '</span></div>'; }).join('') +
+    busy.map(function(k){ var b = S.busy[k]; return '<div class="pic" data-dmg-retry="' + esc(k) + '"' + (b.url ? ' style="background-image:url(' + b.url + ')"' : '') + '>' +
+      (b.err ? '<span class="busy" style="color:#7f1d1d">' + esc(b.err) + '<br>Tap to try again</span>' : '<span class="busy">Sending\u2026</span>') + '</div>'; }).join('');
+  return top('Arrival Checklist', 'Job ' + (jobs().indexOf(j) + 1) + '<br>' + esc(j.client || ''), '#job/' + appt) +
+    '<div class="wrap"><div class="card" style="padding:4px 10px">' + ARRIVE_CHECKS.map(function(c){
+      return '<div class="ck" data-ac="' + c.k + '"><div class="box ' + (A.ticks[c.k] ? 'on' : '') + '">' + (A.ticks[c.k] ? '\u2713' : '') + '</div>' + esc(c.t) + '</div>'; }).join('') + '</div>' +
+    '<div class="sec">Existing Damage \u00b7 Photos Go To CompanyCam</div>' +
+    '<div class="card"><input id="dmgNote" placeholder="Where is it? (optional, goes with the next photo)" value="' + esc(A.note) + '" style="width:100%;font-size:15px;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px">' +
+    '<button class="btn red" id="dmgShot">\ud83d\udcf7 Take A Damage Photo</button>' +
+    (pics ? '<div class="ph" style="margin-top:8px">' + pics + '</div>' : '') +
+    (ph.length ? '' : '<div class="ck" data-acnone="1" style="margin-top:6px"><div class="box ' + (A.none ? 'on' : '') + '">' + (A.none ? '\u2713' : '') + '</div>No Existing Damage Found</div>') + '</div>' +
+    '<div class="sm" style="padding:0 4px 8px">Photo anything already damaged before you start, so it is on record with the customer\u2019s job.</div></div>' +
+    foot('<button class="btn red" id="arriveDone"' + (ready ? '' : ' disabled') + '>' + (ready ? 'Arrival Checklist Done, Start Work' : ticks < ARRIVE_CHECKS.length ? 'Tick The Checklist' : 'Take A Damage Photo Or Tick No Damage') + '</button>');
+}
+function damagePhoto(appt, retryKey){
+  var n = damagePhotos(appt).length + Object.keys(S.busy).filter(function(k){ return k.indexOf(appt + '|D') === 0; }).length + 1;
+  var k = retryKey || (appt + '|D' + n + '|damage'), A = S.arrive[appt] || {}, where = retryKey ? (S.busy[k] && S.busy[k].where) : (A.note || '');
+  var send = function(data){
+    S.busy[k] = {url: data, where: where}; if(!retryKey) A.note = ''; draw();
+    fn({action: 'photo', appt: appt, door: k.split('|')[1], side: 'damage', location: where || '', image: data, lat: HERE && HERE.lat, lon: HERE && HERE.lon})
+      .then(function(){ S.data.photos.push({appt_id: appt, door_no: k.split('|')[1], side: 'damage'}); delete S.busy[k]; draw(); })
+      .catch(function(e){ S.busy[k] = {url: data, where: where, err: e.message}; draw(); });
+  };
+  if(retryKey && S.busy[k] && S.busy[k].url) send(S.busy[k].url); else takePhoto(send);
 }
 function hasPhoto(appt, no, side){ return ((S.data && S.data.photos) || []).some(function(p){ return p.appt_id === appt && p.door_no === no && p.side === side; }); }
 function screenDone(appt){
@@ -1148,7 +1211,8 @@ function draw(){
   else if(/^#job\/\d+$/.test(r)) html = screenJob(r.split('/')[1]);
   else if(/^#layout\/\d+\/\d+$/.test(r)) html = screenLayout(r.split('/')[1], r.split('/')[2]);
   else if(/^#jamb\/\d+\/\d+$/.test(r)) html = screenJamb(r.split('/')[1], r.split('/')[2]);
-  else if(/^#done\/\d+$/.test(r)) html = screenDone(r.split('/')[1]);
+  else if(/^#arrive\/\d+$/.test(r)) html = screenArrive(r.split('/')[1]);
+  else if(/^#done\/\d+$/.test(r)) html = arrivalDone({appt_id: +r.split('/')[1]}) ? screenDone(r.split('/')[1]) : screenArrive(r.split('/')[1]);
   else if(/^#sign\/\d+$/.test(r)) html = screenSign(r.split('/')[1]);
   else html = screenToday();
   }
@@ -1240,10 +1304,20 @@ function wire(){
   if($('camBtn')) $('camBtn').onclick = function(){ if(S.camOn){ stopCam(); } else { S.camOn = true; } draw(); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-undo]'), function(el){ el.onclick = function(e){ e.preventDefault();
     var id = +el.getAttribute('data-undo'); rpc('install_load_undo', {p_id: id}).then(function(){ S.data.loads = S.data.loads.filter(function(l){ return l.id !== id; }); S.last = {ok: false, text: 'Undone.'}; draw(); }); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-orderpop]'), function(el){ el.onclick = function(){ orderPop(el.getAttribute('data-orderpop')); }; });
   if($('short')) $('short').onclick = leavingShort;
   if($('leave')) $('leave').onclick = leaveFor;
   if($('arrived')) $('arrived').onclick = function(){ var a = +S.route.split('/')[1];
     this.disabled = true; rpc('install_event', {p_appt: a, p_kind: 'arrived'}).then(function(row){ S.data.events.push(row); draw(); }).catch(function(e){ alertMsg(e.message); }); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ac]'), function(el){ el.onclick = function(){ var a = +S.route.split('/')[1], k = el.getAttribute('data-ac');
+    var A = S.arrive[a]; A.ticks[k] = A.ticks[k] ? false : new Date().toISOString(); draw(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-acnone]'), function(el){ el.onclick = function(){ var A = S.arrive[+S.route.split('/')[1]]; A.none = !A.none; draw(); }; });
+  if($('dmgNote')) $('dmgNote').oninput = function(){ S.arrive[+S.route.split('/')[1]].note = this.value; };
+  if($('dmgShot')) $('dmgShot').onclick = function(){ damagePhoto(+S.route.split('/')[1]); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dmg-retry]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-dmg-retry'); if(S.busy[k] && S.busy[k].err) damagePhoto(+k.split('|')[0], k); }; });
+  if($('arriveDone')) $('arriveDone').onclick = function(){ var a = +S.route.split('/')[1], A = S.arrive[a]; this.disabled = true;
+    rpc('install_event', {p_appt: a, p_kind: 'arrival_check', p_detail: {ticks: A.ticks, no_damage: !!A.none && !damagePhotos(a).length, damage_photos: damagePhotos(a).length}})
+      .then(function(row){ S.data.events.push(row); location.hash = '#job/' + a; }).catch(function(e){ alertMsg(e.message); draw(); }); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-dc]'), function(el){ el.onclick = function(){ var a = +S.route.split('/')[1], k = el.getAttribute('data-dc');
     S.done[a] = S.done[a] || {}; S.done[a][k] = S.done[a][k] ? false : new Date().toISOString(); save(); draw(); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-shot]'), function(el){ el.onclick = function(){ doorPhoto(el.getAttribute('data-shot'), el.getAttribute('data-where')); }; });

@@ -193,10 +193,20 @@ $script:closetAt = [datetime]::MinValue
 function Send-Closets($jobs) {
   if (((Get-Date) - $script:closetAt).TotalMinutes -lt $ClosetMinutes) { return }
   $script:closetAt = Get-Date
-  $have = @{}
-  if (-not $dry) { foreach ($f in @((Api @{ action = "files" }).files)) { $have[[string]$f.sha] = 1 } }
+  $have = @{}; $more = @()
+  if (-not $dry) {
+    $fl = Api @{ action = "files" }
+    foreach ($f in @($fl.files)) { $have[[string]$f.sha] = 1 }
+    # every open retail order with closets (Order Details, 24 Dec), after the installer jobs.
+    # order_list client is "Last, First"; split at the first comma for the folder search.
+    foreach ($o in @($fl.closet_orders)) {
+      if (-not $o -or -not $o.order_id) { continue }
+      $c = [string]$o.client; $i = $c.IndexOf(','); if ($i -lt 1) { continue }
+      $more += [pscustomobject]@{ order_id = [int]$o.order_id; last_name = $c.Substring(0, $i).Trim(); first_name = $c.Substring($i + 1).Trim(); sold = $o.sold }
+    }
+  }
   $seen = @{}; $sent = 0; $found = 0; $folders = 0
-  foreach ($j in $jobs) {
+  foreach ($j in @($jobs) + @($more)) {
     if (-not $j.order_id -or $seen.ContainsKey($j.order_id)) { continue }
     $seen[$j.order_id] = 1
     $folder = $null; try { $folder = Find-Folder $j.last_name $j.first_name $j.sold } catch { }

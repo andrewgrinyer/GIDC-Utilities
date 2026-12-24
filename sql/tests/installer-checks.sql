@@ -209,10 +209,15 @@ insert into jobs values ('q-1', '25123', '{"openings":[
   {"number":"1","location":"Main Bath","cond":"Rough Opening","jambW":4.625,"swingDir":"LI","openW":32.5,"openH":82,"height":80,"options":[{"include":true,"v":{"doorType":"Single Swing","productType":"1.375 Hollow"}}]},
   {"number":"2","location":"Office","cond":"Rough Opening","jambW":6.625,"swingDir":"RO","hingeMatch":true,"height":84,"openW":90,"options":[{"include":true,"v":{"doorType":"Double Swing Dummy"}}]},
   {"number":"4","location":"Den","cond":"Rough Opening","jambW":5.5,"height":96,"options":[{"include":true,"v":{"doorType":"Single Swing"}}]},
-  {"number":"3","location":"Closet","cond":"Jamb","options":[]}]}', now()) on conflict do nothing;
+  {"number":"3","location":"Closet","cond":"Jamb","options":[]}],
+  "portalLines":{"opt":"A","lines":[{"opening":"1","doorStyle":"1 Panel True Shaker","doorType":"Single Swing","slabW":30,"slabH":80,"width":32.5,"height":80},
+                                   {"opening":"2","doorStyle":"Flush","doorType":"Double Swing Dummy","slabW":28,"slabH":84}]}}', now()) on conflict do nothing;
 update install_jobs set notes = '[ phase 1 JAMBS ] two openings' where appt_id = 1;
 select appt_id, phase from install_jobs order by 1;
 select opening, piece, qty, jamb_w, length_in, stock_item is not null as has_stock, flag from jamb_takeoff('25123');
+\echo -- the sales contract rides on each opening (want 1: 30 / 1 Panel True Shaker, 2: 28 / Flush, 4: none)
+select o->>'n' as n, o->'contract'->>'slab_w' as slab_w, o->'contract'->>'style' as style
+  from jsonb_array_elements((select install_jamb_sheets_for(array[1]))->0->'openings') o;
 set role authenticated;
 select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
 select jsonb_array_length(x->'openings') as sheet_openings, jsonb_array_length(x->'takeoff') as pieces from installer_day(current_date) r, jsonb_array_elements(r->'jamb_sheets') x;
