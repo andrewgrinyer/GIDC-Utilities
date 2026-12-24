@@ -4274,28 +4274,30 @@ function sizeWarnings(op){
   return out;
 }
 /* 2.99.30, Andrew 24 Dec: a swing door in a rough opening (we supply the jamb)
-   must be at least 1 1/2" narrower and 1 1/2" shorter than the rough opening;
-   the width is the whole door, both doors of a double. The door is judged as it
-   will be hung, after any cut down. A door that breaks it stops the review. If
-   the rough opening is 4" or more bigger than the door either way, the next
-   stock size up (cut to fit) is recommended. The same limits as the installer
-   jamb drawing (tools-site/installer/jambs.js roughCheck and gapCheck). */
+   must be Min 1 1/2" narrower and Min 1 1/2" shorter than the rough opening;
+   the width is the whole door, both doors of a double. The door is judged at
+   the stock size ordered, not after any cut (Andrew's choice). A door that
+   breaks it stops the review. If the rough opening is 4" or more bigger than
+   the door either way, a bigger door is recommended: the biggest stock size
+   that still leaves Min 1 1/2", or a special order door up to that size. The
+   same limits as the installer jamb drawing (tools-site/installer/jambs.js
+   roughCheck and gapCheck, which read slabW/slabH). */
 const ROUGH_MIN = 1.5, ROUGH_UPSIZE = 4;
 function roughFit(op, o){
   if(!o || op.cond !== 'Rough Opening' || !sized(op) || isGdl(o)) return null;
   const P = openPlan(op, o);
   if(!P || !P.swing || P.so || !(P.blankW > 0) || !(P.blankH > 0)) return null;
   const per = P.per, W = P.W, H = P.H;
-  const each = Math.min(P.blankW, P.finW), doorW = r4(each * per), doorH = r4(Math.min(P.blankH, P.finH));
+  const doorW = r4(P.blankW * per), doorH = r4(P.blankH);
   const gapW = r4(W - doorW), gapH = r4(H - doorH), F = {P, per, doorW, doorH, gapW, gapH};
   F.tooBig = gapW < ROUGH_MIN - 0.001 || gapH < ROUGH_MIN - 0.001;
   if(gapW >= ROUGH_UPSIZE - 0.001){
-    const n = (P.ws || []).find(w => w > P.blankW + 0.001);
-    F.upW = n ? {blank:n, cut:r4(Math.min(n, (W - ROUGH_W) / per))} : {none:true};
+    const most = r4((W - ROUGH_MIN) / per), n = (P.ws || []).filter(w => w > P.blankW + 0.001 && w <= most + 0.001).pop();
+    F.upW = n ? {blank:n} : {most};
   }
   if(gapH >= ROUGH_UPSIZE - 0.001){
-    const n = (P.hs || []).find(h => h > P.blankH + 0.001);
-    F.upH = n ? {blank:n, cut:r4(Math.min(n, H - ROUGH_H))} : {none:true};
+    const most = r4(H - ROUGH_MIN), n = (P.hs || []).filter(h => h > P.blankH + 0.001 && h <= most + 0.001).pop();
+    F.upH = n ? {blank:n} : {most};
   }
   return F;
 }
@@ -4309,15 +4311,16 @@ function roughWarnings(op){
       if(F.gapW < ROUGH_MIN - 0.001) why.push(sizeText(F.doorW) + '" wide, only ' + sizeText(F.gapW) + '" narrower');
       if(F.gapH < ROUGH_MIN - 0.001) why.push(sizeText(F.doorH) + '" high, only ' + sizeText(F.gapH) + '" shorter');
       out.push({stop:true, t:'Door Too Big For The Rough Opening: the ' + doors + ' ' + why.join(' and ') + ' than the ' + ro +
-        '. The door must be Min 1 1/2" narrower and Min 1 1/2" shorter. Change the door before the review.'});
+        '. The door must be Min 1 1/2" narrower and Min 1 1/2" shorter, so ' + (F.per > 1 ? 'each door can be' : 'the door can be') + ' up to ' +
+        sizeText(r4((F.P.W - ROUGH_MIN) / F.per)) + '" x ' + sizeText(r4(F.P.H - ROUGH_MIN)) + '". No stock door that size: special order it or check with the office. The review stays closed until then.'});
     }
-    const up = [];
-    if(F.upW) up.push(F.upW.none ? 'the rough opening is ' + sizeText(F.gapW) + '" wider than the ' + (F.per > 1 ? 'doors' : 'door') + ' and no wider stock door is made'
-      : 'the rough opening is ' + sizeText(F.gapW) + '" wider than the ' + (F.per > 1 ? 'doors' : 'door') + ': use ' + (F.per > 1 ? F.per + ' doors at ' : 'a ') +
-        ftin(F.upW.blank) + ' (' + F.upW.blank + '")' + (F.upW.cut < F.upW.blank - 0.001 ? ' cut to ' + sizeText(F.upW.cut) + '"' : '') + (F.per > 1 ? ' each' : ''));
-    if(F.upH) up.push(F.upH.none ? 'the rough opening is ' + sizeText(F.gapH) + '" taller than the door and no taller stock door is made'
-      : 'the rough opening is ' + sizeText(F.gapH) + '" taller than the door: use ' + ftin(F.upH.blank) + ' (' + F.upH.blank + '") high' +
-        (F.upH.cut < F.upH.blank - 0.001 ? ' cut to ' + sizeText(F.upH.cut) + '"' : ''));
+    const up = [], them = F.per > 1 ? 'doors' : 'door';
+    if(F.upW) up.push('the rough opening is ' + sizeText(F.gapW) + '" wider than the ' + them + ': ' + (F.upW.blank
+      ? 'use ' + (F.per > 1 ? F.per + ' doors at ' : 'a ') + ftin(F.upW.blank) + ' (' + F.upW.blank + '")' + (F.per > 1 ? ' each' : '')
+      : 'no stock door fits, special order ' + (F.per > 1 ? F.per + ' doors up to ' + sizeText(F.upW.most) + '" each' : 'a door up to ' + sizeText(F.upW.most) + '" wide')));
+    if(F.upH) up.push('the rough opening is ' + sizeText(F.gapH) + '" taller than the ' + them + ': ' + (F.upH.blank
+      ? 'use ' + ftin(F.upH.blank) + ' (' + F.upH.blank + '") high'
+      : 'no stock door fits, special order up to ' + sizeText(F.upH.most) + '" high'));
     if(up.length) out.push({t:'Recommend A Bigger Door' + (op.options.filter(x => x.include && x.v.doorType).length > 1 ? ' (' + o.v.doorType + ')' : '') +
       ': ' + up.join('; ') + '.'});
   });

@@ -1,6 +1,6 @@
 // Quotation Utility 2.99.30 (Andrew 24 Dec): a swing door in a rough opening
 // must be at least 1 1/2" narrower (whole door) and 1 1/2" shorter than the
-// rough opening, as hung after any cut; 4" or more over = bigger door
+// rough opening, at the stock size ordered; 4" or more over = bigger door
 // recommended. Same limits as the installer jamb drawing.
 //
 //   node tests/rough-door-fit.js            (SHOT=dir also saves screenshots)
@@ -47,8 +47,8 @@ const check = (name, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + name +
       fitDbl:roughFit(dbl, dbl.options[0]), fitCut:roughFit(cut, cut.options[0]), blockedBefore:!!roughTooBig(j)};
     // a door that breaks the rule (none can be picked today, so force one)
     const keep = openPlan;
-    openPlan = (op, o) => { const P = keep(op, o); if(P && op === ok1){ P.finW = 33; P.blankW = 34; P.finH = 82.25; P.blankH = 84; } return P; };
-    out.big = W(ok1); out.blocked = roughTooBig(j) && roughTooBig(j).number;
+    openPlan = (op, o) => { const P = keep(op, o); if(P && op === ok1){ P.blankW = 33; P.blankH = 82.25; } return P; };
+    out.big = W(ok1); out.blocked = roughTooBig(j) && roughTooBig(j).number; cut.openH = '83.5';
     j.signed = {at:new Date().toISOString(), name:'Jane', fp:signFp(j), opt:activeOpt(j), qrev:quoteRev(j), rev:0, marks:{}};
     out.blockedSigned = !!roughTooBig(j);
     delete j.signed;
@@ -57,13 +57,13 @@ const check = (name, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + name +
   });
   check('30 x 80 in a 33 1/2 x 83 1/2 rough opening: nothing to say', r.ok1.length === 0, r.ok1);
   check('double: whole width judged (64 in 69 1/2), 5 1/2 over', r.fitDbl.doorW === 64 && r.fitDbl.gapW === 5.5, r.fitDbl);
-  check('double: two 34s cut to 33 7/8 recommended', r.dbl.length === 1 && /Recommend A Bigger Door/.test(r.dbl[0]) && /2 doors at 2'10" \(34"\) cut to 33 7\/8" each/.test(r.dbl[0]), r.dbl);
-  check('85 high: 84 cut to 83 1/2 recommended', r.tall.length === 1 && /\(84"\) high cut to 83 1\/2"/.test(r.tall[0]), r.tall);
-  check('81 high: 80 cut to 79 1/2 is judged as cut, so fine', r.cut.length === 0 && r.fitCut.doorH === 79.5 && !r.fitCut.tooBig, {w:r.cut, f:r.fitCut});
+  check('double: two 34s recommended (68 leaves 1 1/2)', r.dbl.length === 1 && /Recommend A Bigger Door/.test(r.dbl[0]) && /2 doors at 2'10" \(34"\) each/.test(r.dbl[0]), r.dbl);
+  check('85 high: no stock door fits, special order up to 83 1/2', r.tall.length === 1 && /special order up to 83 1\/2" high/.test(r.tall[0]), r.tall);
+  check('81 high: the 80 ordered is judged as ordered, so it stops', r.cut.length === 1 && /^STOP /.test(r.cut[0]) && /only 1" shorter/.test(r.cut[0]) && /up to 32" x 79 1\/2"/.test(r.cut[0]) && r.fitCut.doorH === 80, {w:r.cut, f:r.fitCut});
   check('bifold in a rough opening: not checked', r.bif.length === 0, r.bif);
   check('existing jamb: not checked', r.jam.length === 0, r.jam);
-  check('41 wide: no wider stock door is made', r.wide.length === 1 && /no wider stock door is made/.test(r.wide[0]), r.wide);
-  check('no stop on any door the app picks', !r.blockedBefore, r.blockedBefore);
+  check('41 wide: special order up to 39 1/2', r.wide.length === 1 && /special order a door up to 39 1\/2" wide/.test(r.wide[0]), r.wide);
+  check('the 81 high opening stops the review', r.blockedBefore === true, r.blockedBefore);
   check('a door too big: red stop naming both ways', r.big.length && /^STOP Door Too Big For The Rough Opening/.test(r.big[0]) && /only 1\/2" narrower/.test(r.big[0]) && /only 1 1\/4" shorter/.test(r.big[0]), r.big);
   check('a door too big stops the review on opening 1', r.blocked === 1, r.blocked);
   check('a signed job is never stopped', !r.blockedSigned, r.blockedSigned);
