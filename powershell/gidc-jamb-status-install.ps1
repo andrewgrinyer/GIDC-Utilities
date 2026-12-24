@@ -10,7 +10,7 @@
 #   2. One dry run against live Access (-WhatIf -Once): shows what it would
 #      put back, writes nothing, and seeds its memory of each order's status.
 #   3. Adds or updates the job "jamb status" in C:\GIDC\jobs\jobs.json (copied
-#      first): GIDC live runs it every minute, -Once each time.
+#      first): GIDC live runs it all the time ("always"); it reads every minute.
 #   4. Switches the job on (gidc-job-switch.ps1 -Name "jamb status" -To new).
 #
 #  It WRITES Access, and only this: Orders.OrderStatusID from 12
@@ -29,13 +29,16 @@ if (-not $env:GIDC_REPO) { $env:GIDC_REPO = (Resolve-Path (Join-Path $PSScriptRo
 if (-not (Test-Path -LiteralPath 'C:\GIDC\gidc-jamb-status.ps1')) { throw 'gidc-jamb-status.ps1 did not arrive in C:\GIDC' }
 
 Write-Host "Dry run against live Access (nothing written):"
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\GIDC\gidc-jamb-status.ps1' -Once -WhatIf | Where-Object { $_ -notmatch '^What if' } | ForEach-Object { Write-Host "   $_" }
+$dry = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '"C:\GIDC\gidc-jamb-status.ps1"', '-Once', '-WhatIf' -PassThru -NoNewWindow -RedirectStandardOutput 'C:\GIDC\jamb-status-dry.txt'
+if (-not $dry.WaitForExit(180000)) { try { $dry.Kill() } catch { }; throw 'The dry run did not finish in 3 minutes: not installed' }
+Get-Content 'C:\GIDC\jamb-status-dry.txt' | Where-Object { $_ -notmatch '^What if' } | ForEach-Object { Write-Host "   $_" }
+if (Select-String -Path 'C:\GIDC\logs\jamb-status.log' -Pattern 'error:' -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { Get-Content 'C:\GIDC\logs\jamb-status.log' -Tail 3 | ForEach-Object { Write-Host "   log: $_" } }
 
 $p = Join-Path $jobsDir 'jobs.json'
 $o = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json
 $jobs = New-Object System.Collections.ArrayList
 foreach ($j in $o.jobs) { [void]$jobs.Add($j) }   # PS 5.1: unroll, never @(x | ConvertFrom-Json)
-$args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-jamb-status.ps1" -Once'
+$args2 = '-ExecutionPolicy Bypass -NoProfile -File "C:\GIDC\gidc-jamb-status.ps1"'
 $have = $jobs | Where-Object { $_.name -eq $name } | Select-Object -First 1
 if ($have -and $have.arguments -eq $args2) { Write-Host "jobs.json already has '$name' as wanted." }
 else {
@@ -45,13 +48,15 @@ else {
     [void]$jobs.Add([pscustomobject][ordered]@{
       name = $name; group = 'live'; execute = 'powershell.exe'; arguments = $args2
       workdir = 'C:\GIDC'; checkFile = 'C:\GIDC\gidc-jamb-status.ps1'
-      schedule = [pscustomobject]@{ everyMinutes = 1 }; timeoutMinutes = 5
+      schedule = [pscustomobject]@{ always = $true }; timeoutMinutes = 60
     })
     Write-Host "jobs.json: added '$name'"
   }
   $o.jobs = @($jobs)
   ConvertTo-Json -InputObject $o -Depth 6 | Set-Content -LiteralPath $p -Encoding UTF8
 }
+Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*gidc-jamb-status.ps1*' -and $_.CommandLine -notlike '*-WhatIf*' } |
+  ForEach-Object { Write-Host "Stopping the running copy (pid $($_.ProcessId)), GIDC live starts the new one."; Stop-Process -Id $_.ProcessId -Force }
 $switched = Join-Path $jobsDir 'switched.json'
 $on = (Test-Path -LiteralPath $switched) -and ((Get-Content -LiteralPath $switched -Raw) -match [regex]::Escape('"' + $name + '"'))
 if ($on) { Write-Host "'$name' is already switched on in GIDC live." } else { & (Join-Path $jobsDir 'gidc-job-switch.ps1') -Name $name -To new }

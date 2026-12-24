@@ -81,9 +81,9 @@ function Open-Db([string] $path, [switch] $Write) {
   foreach ($ver in @("16.0", "12.0")) { try { $c.Open("Provider=Microsoft.ACE.OLEDB.$ver;Data Source=$path$mode"); return $c } catch { $last = $_ } }
   throw "Could not open $path ($($last.Exception.Message))"
 }
-# ACE crashed powershell.exe on exit (0xC0000005) when the COM objects were
-# left for the end: close, release and collect them as soon as they are done.
-function Close-Db($c) { try { $c.Close() } catch { }; try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($c) } catch { }; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+# ACE can crash powershell.exe as it exits (0xC0000005), which is why this runs
+# all the time from GIDC live like the other Access programs, not once a minute.
+function Close-Db($c) { try { $c.Close() } catch { }; try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($c) } catch { } }
 function Rows($cn, $sql) {
   $out = New-Object System.Collections.Generic.List[object]
   $rs = $cn.Execute($sql)
