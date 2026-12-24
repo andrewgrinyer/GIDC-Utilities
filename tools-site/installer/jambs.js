@@ -71,9 +71,10 @@
     o += '<text x="' + (W / 2) + '" y="16" text-anchor="middle" class="jt">FRONT VIEW \u00b7 LOOKING INTO THE ROOM</text>';
     o += '<rect x="' + x0 + '" y="' + top + '" width="' + w + '" height="' + h + '" class="jr"/>';
     // jamb legs and header, inside the rough opening
+    // Andrew 24 Dec: the header sits ON TOP of the legs (full width), the legs stand under it
+    o += '<rect x="' + x0 + '" y="' + (top + j) + '" width="' + j + '" height="' + (h - j) + '" class="jl"/>';
+    o += '<rect x="' + (x0 + w - j) + '" y="' + (top + j) + '" width="' + j + '" height="' + (h - j) + '" class="jl"/>';
     o += '<rect x="' + x0 + '" y="' + top + '" width="' + w + '" height="' + j + '" class="jl"/>';
-    o += '<rect x="' + x0 + '" y="' + top + '" width="' + j + '" height="' + h + '" class="jl"/>';
-    o += '<rect x="' + (x0 + w - j) + '" y="' + top + '" width="' + j + '" height="' + h + '" class="jl"/>';
     o += '<text x="' + (W / 2) + '" y="' + (top + j + 14) + '" text-anchor="middle" class="js">Header</text>';
     var left = p.swing ? p.swing[0] === 'L' : null, sides = p.dbl ? ['L', 'R'] : (left === null ? [] : [left ? 'L' : 'R']);
     // hinge marks: 7" from the top, 11" up from the bottom, the rest evenly (on the leg, true scale)
