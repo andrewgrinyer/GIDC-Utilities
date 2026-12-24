@@ -78,7 +78,7 @@
                                          : '<button class="dwlink" data-dw="' + i + '">Manufacturing</button>');
       if(install(l)) b.push('<button class="dwlink" data-dwi="' + i + '">Install</button>');
       if(root.GidcJambs && jambOp(sheet, l)) b.push('<button class="dwlink" data-dwj="' + i + '">Jamb</button>');
-      return b.length ? '<div class="dwbtns">' + b.join('') + '</div>' : '<span class="note">GDL, None</span>';
+      return b.length ? '<div class="dwbtns">' + b.join('') + '</div>' : '<span class="note">' + (l.gdl ? 'GDL Door, No Drawings' : 'None Yet') + '</span>';
     },
     /* a swing door whose Prodim drawing has not been made yet. Andrew 24 Dec
        asked for the Make Drawings button here to be taken out ("it might pull
@@ -86,6 +86,25 @@
     openMissing: function(h, l){
       root.GidcOrderDrawing.show(l, 'Manufacturing', '<div class="dd-steps" style="font-size:15px"><b>The Prodim drawing for door ' + esc(l.opening) +
         ' has not been made yet.</b><br>It shows here once it is in the job folder.</div>');
+    },
+    /* a closet PDF, every page (Andrew 24 Dec) */
+    openCloset: function(f){
+      root.GidcOrderDrawing.show({opening: '', location: f.name}, 'Closet', '<div class="muted">Opening the closet drawing\u2026</div>');
+      var box = document.querySelector('#dwg .dwg-doc'), top = document.querySelector('#dwg .dwg-top b'), sub = document.querySelector('#dwg .dwg-top > span');
+      if(top) top.textContent = 'Closet Drawing';
+      if(sub) sub.textContent = f.name;
+      root.GIDCAuth.api('/storage/v1/object/authenticated/install-closets/' + String(f.path).split('/').map(encodeURIComponent).join('/'), {cache: 'no-store'})
+        .then(function(r){ if(!r.ok) throw new Error('Could not open the closet drawing.'); return r.arrayBuffer(); })
+        .then(function(buf){ return root.pdfjsLib.getDocument({data: buf}).promise; })
+        .then(function(doc){
+          box.innerHTML = '';
+          var chain = Promise.resolve();
+          for(var i = 1; i <= doc.numPages; i++) (function(n){ chain = chain.then(function(){ return doc.getPage(n).then(function(pg){
+            var vp = pg.getViewport({scale: 2}), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+            c.style.cssText = 'width:100%;max-width:900px;height:auto;display:block;margin:0 auto 12px;border:1px solid #e5e7eb';
+            box.appendChild(c); return pg.render({canvasContext: c.getContext('2d'), viewport: vp}).promise; }); }); })(i);
+          return chain;
+        }).catch(function(e){ if(box) box.innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; });
     },
     openInstall: function(l){ root.GidcOrderDrawing.show(l, 'Install', installHtml(l)); },
     openJamb: function(l, sheet){ var op = jambOp(sheet, l); if(op) root.GidcOrderDrawing.show(l, 'Jamb', jambHtml(op, l)); }

@@ -227,3 +227,23 @@ select pg_temp.ok(public.order_jamb_sheet(5207) = '[]'::jsonb, 'no jamb sheet = 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
 do $$ begin perform public.order_jamb_sheet(5210); raise exception 'FAIL sales read the jamb sheet'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'PASS sales cannot read the jamb sheet'; end $$;
 reset role;
+
+-- every door and closet (Andrew 24 Dec)
+reset role;
+create table if not exists public.install_closet_files (path text primary key, order_id integer not null, name text not null, sha text not null, bytes integer, saved_at timestamptz default now());
+select public.order_list_load('[{"order_id":5210,"order_no":"5208","client":"Test, Swing And Bifold","status":"In Production","kinds":["doors","gdl","closets"],"doors":19,"gdl_doors":2,
+  "lines":[{"id":9815,"opening":"1","type":"Single Swing","qty":1},{"id":7777,"opening":"11","type":"Single Swing","qty":2,"gdl":true,"product":"GDL Aluminum"}]},
+ {"order_id":6001,"order_no":"6001","client":"Test, Not Cut Yet","status":"To Be Ordered","kinds":["doors","closets"],"doors":3,
+  "lines":[{"id":8002,"opening":"2","type":"BiFold","qty":2},{"id":8001,"opening":"1","type":"Single Swing","qty":1}]},
+ {"order_id":6002,"dealer":true,"lines":[{"id":1}]}]'::jsonb);
+insert into public.install_closet_files values ('6001/Closet Design.pdf', 6001, 'Closet Design.pdf', 'x', 10) on conflict do nothing;
+select pg_temp.ok((select lines = '[]'::jsonb from public.order_list where order_id = 6002), 'dealer order keeps no lines');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select pg_temp.ok(jsonb_array_length(public.order_detail(5210)->'doors') = 11, 'cut order: its 10 lines plus the GDL line');
+select pg_temp.ok((select x->>'listed' from jsonb_array_elements(public.order_detail(5210)->'doors') x where x->>'id' = '7777') = 'true', 'GDL line marked from the list');
+select pg_temp.ok((public.order_detail(5210)->'doors'->-1->>'opening') = '11', 'lines in opening order');
+select pg_temp.ok((public.order_detail(5210)->'closets'->>'sold')::boolean, 'closets sold shown');
+select pg_temp.ok(jsonb_array_length(public.order_detail_lite(6001)->'doors') = 2 and (public.order_detail_lite(6001)->'doors'->0->>'opening') = '1', 'order with no cut date lists its doors, in order');
+select pg_temp.ok((public.order_detail_lite(6001)->'closets'->'files'->0->>'name') = 'Closet Design.pdf', 'closet PDF listed');
+reset role;

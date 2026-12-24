@@ -353,13 +353,45 @@ begin
 end $$;
 
 -- ---------- 5. the whole order ----------------------------------------
+-- door lines in the order of the Access door order screen (opening number)
+create or replace function public.order_lines_sorted(p_lines jsonb)
+returns jsonb language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(x order by coalesce(nullif(substring(x->>'opening' from '^[0-9]+'), ''), '0')::int, x->>'opening', (x->>'id')), '[]'::jsonb)
+    from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) x
+$$;
+
+-- the closets on an order (Andrew 24 Dec): the closet PDFs the server copies
+-- from the customer's folder (install_closet_files, sql/installer.sql) and
+-- the Quotation Utility's closet count
+create or replace function public.order_closets(p_order integer, p_count integer default 0)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare fs jsonb := '[]'::jsonb; k boolean := false;
+begin
+  begin
+    select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'path', c.path) order by c.name), '[]'::jsonb) into fs
+      from install_closet_files c where c.order_id = p_order;
+  exception when undefined_table then fs := '[]'::jsonb; end;
+  begin select 'closets' = any(l.kinds) into k from order_list l where l.order_id = p_order;
+  exception when undefined_table then k := false; end;
+  if jsonb_array_length(fs) = 0 and coalesce(p_count, 0) = 0 and not coalesce(k, false) then return null; end if;
+  return jsonb_build_object('count', coalesce(p_count, 0), 'sold', coalesce(k, false), 'files', fs);
+end $$;
+revoke all on function public.order_closets(integer, integer) from public, anon, authenticated;
+
 create or replace function public.order_detail(p_order integer)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare o record; inst date; j jsonb; f jsonb; trims jsonb; hw_ord text;
+declare o record; inst date; j jsonb; f jsonb; trims jsonb; hw_ord text; more jsonb;
 begin
   if not public.can_see_order_detail() then raise exception 'not allowed'; end if;
   select * into o from public.cut_orders where access_order_id = p_order;
   if not found then return null; end if;
+  -- the door lines Cutting does not carry (GDL doors), from the order list (Andrew 24 Dec)
+  begin
+    select coalesce(jsonb_agg(x || '{"listed": true}'::jsonb), '[]'::jsonb) into more
+      from public.order_list ol, jsonb_array_elements(ol.lines) x
+     where ol.order_id = p_order
+       and not exists (select 1 from jsonb_array_elements(o.lines) c where (c->>'id') = (x->>'id'));
+  exception when undefined_table or undefined_column then more := '[]'::jsonb; end;
 
   begin
     select max(install_date) into inst from public.ordered_lines where access_order_id = p_order;
@@ -398,7 +430,8 @@ begin
        'hardware_ordered', hw_ord, 'supply', jsonb_strip_nulls(jsonb_build_object('doors', public.order_supply_eta(o.order_no, 'doors'),
           'gdl', public.order_supply_eta(o.order_no, 'gdl'), 'handles', public.order_supply_eta(o.order_no, 'handles')))),
     'job', j, 'portal', f,
-    'doors', o.lines,
+    'doors', public.order_lines_sorted(o.lines || coalesce(more, '[]'::jsonb)),
+    'closets', public.order_closets(p_order, coalesce((j->>'closets')::int, 0)),
     'picks', public.order_pick_lines(p_order),
     'pick_notes', (select coalesce(jsonb_agg(jsonb_build_object('opening', l->>'opening', 'location', l->>'location',
                       'note', case when coalesce(l->>'handle_type', '') = 'Customer Supplied' then 'Customer Supplied Handles' else 'No Handles Sold' end)
@@ -513,6 +546,10 @@ do $$ begin
     drop policy if exists order_page_drawings_read on storage.objects;
     create policy order_page_drawings_read on storage.objects for select to authenticated
       using (bucket_id = 'cut-drawings' and public.can_see_order_detail());
+    -- closet PDFs too (Andrew 24 Dec), the installer app's own rule stays as it is
+    drop policy if exists order_page_closets_read on storage.objects;
+    create policy order_page_closets_read on storage.objects for select to authenticated
+      using (bucket_id = 'install-closets' and public.can_see_order_detail());
   end if;
 end $$;
 
@@ -543,6 +580,10 @@ create table if not exists public.order_list (
   doors      integer not null default 0,
   gdl_doors  integer not null default 0
 );
+-- Andrew 24 Dec "show all the doors and closets": the door lines of every
+-- open retail order, from the server program, so an order with no cut date
+-- (and GDL doors, which Cutting leaves out) still lists every door.
+alter table public.order_list add column if not exists lines jsonb not null default '[]'::jsonb;
 create table if not exists public.order_list_state (
   id         integer primary key default 1 check (id = 1),
   loaded_at  timestamptz,
@@ -564,7 +605,7 @@ begin
   if jsonb_typeof(p_orders) <> 'array' then raise exception 'orders must be a list'; end if;
   if jsonb_array_length(p_orders) = 0 then raise exception 'an empty list is refused, the old one is kept'; end if;
   delete from order_list where true;
-  insert into order_list (order_id, dealer, order_no, client, address, status, status_id, sold, install, completed, sale_type, kinds, doors, gdl_doors)
+  insert into order_list (order_id, dealer, order_no, client, address, status, status_id, sold, install, completed, sale_type, kinds, doors, gdl_doors, lines)
   select (o->>'order_id')::int, coalesce((o->>'dealer')::boolean, false),
          case when coalesce((o->>'dealer')::boolean, false) then null else o->>'order_no' end,
          case when coalesce((o->>'dealer')::boolean, false) then null else o->>'client' end,
@@ -573,7 +614,8 @@ begin
          nullif(o->>'sold', '')::date, nullif(o->>'install', '')::date, nullif(o->>'completed', '')::date,
          nullif(o->>'sale_type', '')::int,
          coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(o->'kinds') = 'array' then o->'kinds' else '[]'::jsonb end)), '{}'),
-         coalesce(nullif(o->>'doors', '')::int, 0), coalesce(nullif(o->>'gdl_doors', '')::int, 0)
+         coalesce(nullif(o->>'doors', '')::int, 0), coalesce(nullif(o->>'gdl_doors', '')::int, 0),
+         case when not coalesce((o->>'dealer')::boolean, false) and jsonb_typeof(o->'lines') = 'array' then o->'lines' else '[]'::jsonb end
     from jsonb_array_elements(p_orders) o
    where (o->>'order_id') is not null
   on conflict (order_id) do nothing;
@@ -665,7 +707,8 @@ begin
        'pulled_at', (select loaded_at from public.order_list_state where id = 1),
        'supply', jsonb_strip_nulls(jsonb_build_object('doors', public.order_supply_eta(l.order_no, 'doors'),
           'gdl', public.order_supply_eta(l.order_no, 'gdl'), 'handles', public.order_supply_eta(l.order_no, 'handles')))),
-    'job', j, 'portal', null, 'doors', '[]'::jsonb, 'picks', '[]'::jsonb, 'pick_notes', '[]'::jsonb, 'trims', '[]'::jsonb);
+    'job', j, 'portal', null, 'doors', public.order_lines_sorted(l.lines),
+    'closets', public.order_closets(p_order, coalesce((j->>'closets')::int, 0)), 'picks', '[]'::jsonb, 'pick_notes', '[]'::jsonb, 'trims', '[]'::jsonb);
 end $$;
 revoke all on function public.order_detail_lite(integer) from public, anon;
 grant execute on function public.order_detail_lite(integer) to authenticated;

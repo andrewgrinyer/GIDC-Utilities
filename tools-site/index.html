@@ -1589,7 +1589,8 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.148, Andrew 24 Dec: "buttons added to the orders app so we can open/review all associated drawings for each door. Jamb if applicable, manufacturing drawings, and install drawing": Order Details door rows have Manufacturing (Cutting drawing), Install (Installer App layout) and Jamb (only when the opening is a Rough Opening on the Quotation Utility jamb sheet) (orders/door-docs.js, sql/order-page.sql 7f order_jamb_sheet). -->
 <!-- Tools 3.149, Andrew 24 Dec "The manufacturing drawing should be available even if it hasn't been manufactured": a swing door with no Prodim PDF yet opens "Manufacturing · Not Made Yet" with Make Drawings For Order N (admins, the PRLD robot request Cutting uses) and the robot's state (orders/door-docs.js). -->
 <!-- Tools 3.150, Andrew 24 Dec "Take it out. I'm concerned it might pull the wrong prld xml files and make wrong doors": the Make Drawings button is gone from Order Details; a swing door with no Prodim drawing yet just says so. Cutting is unchanged. -->
-<div class="gidc-build">Tools 3.150 · 24 Dec 2026</div>
+<!-- Tools 3.151, Andrew 24 Dec "Orders screen needs to show all the doors and closets if the order has them": Order Details lists every Access door line (GDL too, and orders with no cut date yet) and a Closets card opens the closet PDFs. -->
+<div class="gidc-build">Tools 3.151 · 24 Dec 2026</div>
 <!-- Tools 3.123, Andrew 23 Dec: installer swing layouts (single, double dummy, double AST) with his steps, every drawing to true proportions, AST inactive handle on the pick list. -->
 <!-- Tools 3.122.1, Andrew 23 Dec: sign in boxes on every tool page when signed out (shop TV has no cursor), arrow keys and Enter move through sign in. -->
 <!-- Tools 3.122, Andrew 23 Dec: Shop TV Board Only login role, opens only the Production Board and lands there after sign in. -->

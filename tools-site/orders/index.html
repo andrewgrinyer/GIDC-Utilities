@@ -27,7 +27,7 @@
 <script src="/orders/drawing.js"></script>
 <script src="/installer/layouts.js?v=3.147"></script>
 <script src="/installer/jambs.js?v=3.147"></script>
-<script src="/orders/door-docs.js"></script>
+<script src="/orders/door-docs.js?v=3.151"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
@@ -114,6 +114,7 @@ tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;pad
 input.txt{font-size:15px;padding:8px 10px;border-radius:8px;border:2px solid #cbd5e1}
 /* the door drawing, over the page (Andrew 23 Dec) */
 .dwlink{background:#14181f;color:#fff;font-size:13px;padding:6px 10px;border-radius:8px;white-space:nowrap}
+.clist{display:flex;flex-wrap:wrap;gap:8px}
 .dwlink.none{background:#e5e7eb;color:#555}
 #dwg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:44px 14px 14px}
 .dwg-box{background:#fff;border-radius:12px;width:min(1100px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden}
@@ -221,6 +222,15 @@ function drawList(){
     b.onclick = function(){ S.kind = b.getAttribute('data-k'); drawList(); }; });
 }
 
+/* closets on the order (Andrew 24 Dec "show all the doors and closets"):
+   the closet PDFs the server copies from the customer's folder */
+function closetCard(c){
+  if(!c) return '';
+  var fs = c.files || [];
+  return '<div class="card"><h2>Closets <span class="n">' + (c.count ? c.count + ' On The Quotation Utility Job' : 'Sold On This Order') + '</span></h2>' +
+    (fs.length ? '<div class="clist">' + fs.map(function(f, i){ return '<button class="dwlink" data-cl="' + i + '">' + esc(String(f.name).replace(/\.pdf$/i, '')) + '</button>'; }).join('') + '</div>'
+               : '<div class="muted">No closet drawing has been copied from the customer\u2019s order folder yet. The server looks for PDFs with \u201cCloset\u201d in the name.</div>') + '</div>';
+}
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
   Promise.all([rpc('order_detail', {p_order: S.order}), rpc('can_pick_hardware', {}),
@@ -319,15 +329,15 @@ function drawOrder(){
     f('Hardware Picked', h.dealer ? 'None Needed' : T.need ? T.got + ' of ' + T.need + (T.short ? ', ' + T.short + ' Short' : '') : 'Nothing To Pick') +
     (j.sales_rep ? f('Sold By', esc(j.sales_rep)) : '') +
   '</div></div>' +
-  (h.lite ? '<div class="card"><h2>Door Order Specifications</h2><div class="muted">' +
+  (h.lite && !L.length ? '<div class="card"><h2>Door Order Specifications</h2><div class="muted">' +
      ((h.kinds || []).indexOf('doors') >= 0 || (h.kinds || []).indexOf('gdl') >= 0
        ? 'The door lines, drawings and hardware show here once Access has a Schedule Cut Date for this order.'
        : 'No doors on this order.') + '</div></div>' : '') +
-  (h.lite ? '' : '<div class="card"><h2>Door Order Specifications <span class="n">One row per opening, in the order of the Access door order screen</span></h2><div class="tw"><table>' +
+  (h.lite && !L.length ? '' : '<div class="card"><h2>Door Order Specifications <span class="n">' + (h.lite ? 'Every door line in Access. Cut sizes and production show once the order has a Schedule Cut Date' : 'One row per opening, in the order of the Access door order screen') + '</span></h2><div class="tw"><table>' +
     '<tr><th>#</th><th class="noprint">Drawings</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>' +
     L.map(function(l, i){ var s = l.sheet || {};
       return '<tr><td><b>' + esc(l.opening) + '</b></td><td class="noprint">' + (window.GidcDoorDocs ? GidcDoorDocs.buttons(h, l, i, S.info || {}, S.jambs) : '') + '</td><td><b>' + esc(l.location) + '</b><div class="note">' + panels(l) + '</div></td>' +
-        '<td>' + esc(l.type) + (l.gdl ? ' <span class="tag t-info">GDL</span>' : '') + '</td><td class="num">' + esc(l.qty) + '</td>' +
+        '<td>' + esc(l.type) + (l.gdl ? ' <span class="tag t-info">GDL</span>' : '') + (l.product && l.gdl ? '<div class="note">' + esc(l.product) + '</div>' : '') + '</td><td class="num">' + esc(l.qty) + '</td>' +
         '<td class="num">' + sz(l.open_w, l.open_h) + '</td><td class="num">' + (l.order_w ? sz(l.order_w, l.order_h) + '<div class="note">' + ft(l.order_w) + ' x ' + ft(l.order_h) + '</div>' : '') + '</td>' +
         '<td class="num">' + (+l.cut_w ? sz(l.cut_w, l.cut_h) : '') + '</td>' +
         '<td>' + esc(l.style_list || '') + (s.frame ? '<div class="note">' + esc([s.frame, s.insert_type, s.insert].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
@@ -338,6 +348,7 @@ function drawOrder(){
         '<td>' + tags(l) + (l.note ? '<div class="note"><b>Note:</b> ' + esc(l.note) + '</div>' : '') + '</td>' +
         '<td><span class="st">' + esc(l.status || '') + '</span></td></tr>'; }).join('') +
   '</table></div></div>') +
+  closetCard(d.closets) +
   '<div class="grid2">' +
     '<div class="card"><h2>Hardware For This Order <span class="n">Worked out from the door lines with our counting rules</span></h2>' +
       (h.dealer ? '<div class="muted">Dealer orders carry no hardware.</div>' : h.lite ? '<div class="muted">' + ((h.kinds || []).indexOf('doors') >= 0 ? 'Worked out from the door lines once the order is on the cut schedule.' : 'No door hardware on this order.') + '</div>' : P.length ? '<div class="tw"><table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Picked</th><th>Doors</th></tr>' + hw + '</table></div>' : '<div class="muted">No hardware on this order.</div>') + (h.dealer ? '' : pickNotes(d)) + '</div>' +
@@ -345,7 +356,7 @@ function drawOrder(){
       row('Site', esc(h.address || '')) + row('Phone', esc(h.phone || '')) + (h.email ? row('Email', esc(h.email)) : '') +
       (j.condo ? row('Building', 'Condo') : '') + (j.note ? row('Job Note', esc(j.note)) : '') +
       row('Door Notes', notes || 'None') + row('Trim Pieces', trims || 'None') + (handing ? row('Handing', handing) : '') +
-      row('Closets', j.closets ? j.closets + ' On This Job (drawings in the job folder)' : (h.kinds || []).indexOf('closets') >= 0 ? 'Closets On This Order (drawings in the job folder)' : 'None On This Job') +
+      row('Closets', ((d.closets || {}).files || []).length ? 'Drawings In The Closets Card Above' : j.closets ? j.closets + ' On This Job (drawings in the job folder)' : (h.kinds || []).indexOf('closets') >= 0 ? 'Closets On This Order (drawings in the job folder)' : 'None On This Job') +
       (j.doc_type ? row('Contract', esc(j.doc_type)) : '') +
     '</table></div>' +
   '</div>' +
@@ -357,6 +368,8 @@ function drawOrder(){
   var on = function(list, l){ return list.some(function(n){ return String(n).trim() === String(l.opening).trim(); }); };
   L.forEach(function(l){ l.build_down = on(bd, l); if(on(mv, l)) l.mini_valance = true;
     var r = portalRow(l.opening); l.swing_code = r ? String((r.final && r.final.swing) || r.swing || '').toUpperCase() : ''; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-cl]'), function(b){
+    b.onclick = function(){ var f = ((d.closets || {}).files || [])[+b.getAttribute('data-cl')]; if(f) GidcDoorDocs.openCloset(f); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwm]'), function(b){
     b.onclick = function(){ GidcDoorDocs.openMissing(h, L[+b.getAttribute('data-dwm')]); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwi]'), function(b){
