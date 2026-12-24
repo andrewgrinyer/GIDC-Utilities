@@ -147,6 +147,60 @@ html.tv .gidc-build{right:calc(3.5*var(--vw));bottom:calc(1.2*var(--vh))}
 #fs{position:fixed;left:50%;bottom:calc(1.2*var(--vh));transform:translateX(-50%);background:#17171A;color:#fff;font-size:calc(1.6*var(--vh));
   padding:calc(.5*var(--vh)) calc(1.2*var(--vw));border-radius:calc(2*var(--vh));display:none;z-index:5}
 html.tv.notfs #fs{display:block}
+/* ---- Edit mode (Tools 3.139, Andrew 24 Dec): an admin presses Edit Schedule at
+   the top and drags an order's step to another day. The page then scrolls
+   instead of shrinking to fit, both weeks show every order, and Friday is
+   always there to drop on. */
+.nav button.edit{display:none;white-space:nowrap;background:#fff;color:#C80000;box-shadow:inset 0 0 0 2px #C80000;font-size:calc(1.5*var(--vh));font-weight:700;margin-left:calc(1*var(--vw))}
+.nav button.edit.can{display:inline-block}
+.nav button.edit:hover{background:#C80000;color:#fff}
+html.editing .nav button.edit{background:#C80000;color:#fff}
+html.editing,html.editing body{height:auto;overflow:visible}
+html.editing{overflow-y:auto}
+html.editing body{min-height:100vh;user-select:none;-webkit-user-select:none}
+html.editing .wrap{flex:none;align-items:start}
+/* the installs make room for the days while editing (Package past an install is warned about) */
+html.editing .wrap{grid-template-columns:1fr}
+html.editing .ins{display:none}
+html.editing section.past{opacity:.7}
+#ebar{display:none;flex:none;align-items:flex-start;gap:14px;background:#FFF4D6;border:2px solid #E0B44C;border-radius:8px;
+  padding:8px 12px;margin-bottom:8px;font-size:14px;color:#5a4300;line-height:1.35}
+html.editing #ebar{display:flex}
+#ebar b{color:#17171A}
+#ebar .how{flex:1}
+#ebar .mvs{flex:1.2;display:flex;flex-direction:column;gap:3px}
+#ebar .mv{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#ebar .mv .w{font-weight:700;border-radius:10px;padding:0 8px;font-size:12px;white-space:nowrap}
+#ebar .mv .w.q{background:#DCE7FF;color:#1D3F8F}#ebar .mv .w.ok{background:#E3F4E6;color:#1F6E31}#ebar .mv .w.bad{background:#C80000;color:#fff}
+#ebar .mv .w.off{background:#EEE;color:#777}
+#ebar .mv .err{color:#C80000;font-size:12px}
+#ebar button{font:inherit;font-size:12px;font-weight:700;border:0;border-radius:10px;padding:1px 10px;background:#17171A;color:#fff;cursor:pointer}
+.r .grip{display:none}
+html.editing .r[data-o]{cursor:grab;grid-template-columns:1.1em 2.4em minmax(0,1fr) 5em 1.5em 3em;border-radius:.3em}
+html.editing .r[data-o]:hover{background:#F3F6FF}
+html.editing .r .grip{display:block;color:#9a9aa8;text-align:center;touch-action:none;cursor:grab;font-size:1.1em;line-height:1}
+html.editing .blk{min-height:3.4em}
+html.editing .blk.drop-ok{background:#EFF9F1;box-shadow:inset 0 0 0 .14em #2F9E44}
+html.editing .blk.drop-no{opacity:.35}
+html.editing .blk.drop-here{background:#CDEFD4;box-shadow:inset 0 0 0 .25em #1F6E31}
+.r.dragging{opacity:.3}
+.r.mving{background:#EEF3FF}
+.r .mvt{display:inline-block;margin-left:.4em;font-size:.72em;font-weight:800;border-radius:.6em;padding:0 .4em;background:#DCE7FF;color:#1D3F8F;vertical-align:.05em}
+.r .mvt.ok{background:#E3F4E6;color:#1F6E31}
+#ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;background:#fff;border-radius:6px;box-shadow:0 8px 30px #0004,0 0 0 2px #17171A;
+  padding:6px 10px;font-size:14px;font-weight:700;display:none;white-space:nowrap}
+#ghost span{display:block;font-weight:500;font-size:12px;color:#55555c}
+#ghost.no{box-shadow:0 8px 30px #0004,0 0 0 2px #C80000}
+#ghost.no span{color:#C80000;font-weight:700}
+#toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:70;background:#C80000;color:#fff;font-size:15px;font-weight:700;
+  padding:10px 18px;border-radius:8px;box-shadow:0 6px 30px #0003;display:none;max-width:80vw;text-align:center}
+#toast.ok{background:#1F6E31}
+#toast.ask{background:#17171A;border:3px solid #C80000}
+#toast .btns{margin-top:8px;display:flex;gap:10px;justify-content:center}
+#toast .btns button{font:inherit;font-size:14px;font-weight:700;border:0;border-radius:6px;padding:6px 14px;cursor:pointer;background:#C80000;color:#fff}
+#toast .btns button[data-a=no]{background:#fff;color:#17171A}
+html.editing .r.lock{cursor:not-allowed}
+html.editing .r.lock .grip{color:transparent;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -157,16 +211,23 @@ html.tv.notfs #fs{display:block}
     <div class="rng"><b id="rng"></b><span id="rngsub"></span></div>
     <button type="button" id="fwd" title="One week forward (right arrow key)">&#9654;</button>
     <button type="button" id="now" class="now" title="Back to this week (T key)">This Week</button>
+    <button type="button" id="edit" class="edit" title="Admins: drag orders to another day">Edit Schedule</button>
   </div>
   <div class="live" id="live"><span class="dot"></span><span id="livetxt">Connecting…</span><span class="clock" id="clock"></span></div>
 </div>
+<div id="ebar"><div class="how"><b>Edit Mode.</b> Drag an order to another day (on an iPad, drag it by the dots at the left).
+  Every later step of that order moves with it, keeping its spacing; earlier steps stay. Finished work cannot be moved.
+  Each move goes into Access by itself in about half a minute, then shows on the shop board and Cutting.</div>
+  <div class="mvs" id="mvs"></div></div>
 <div class="wrap">
   <div class="prod" id="prod"></div>
   <div class="ins"><div class="ititle"><span>INSTALLATION</span><em>by truck</em></div><div class="igrid" id="igrid"></div></div>
 </div>
 <div id="msg"></div>
+<div id="ghost"></div>
+<div id="toast"></div>
 <div id="fs">Press OK on the remote for full screen</div>
-<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.5 &middot; Tools 3.22.1 &middot; 16 Dec 2026</div>
+<div class="gidc-build">© 2026 Andrew Grinyer. All Rights Reserved. &middot; Schedule Viewer 1.6 &middot; Tools 3.139 &middot; 24 Dec 2026</div>
 
 <script>
 (function(){
@@ -224,6 +285,9 @@ var SWATCH = {'extra white':'#F8F7F1','pure white':'#F1F1EC','alabaster':'#EDE4D
               'pearly':'#EEE8DC','chantilly lace':'#F4EFE3'};
 
 var state = null, lines = [], installs = [], rev = null, loading = false, short = {};
+/* Edit mode (Tools 3.139): rawLines is what the board holds; lines is that
+   with every move still on its way into Access laid over it. */
+var rawLines = [], ADMIN = false, EDIT = false, moves = [], localMoves = [], drag = null;
 
 /* ---- the week arrows ----------------------------------------------------------
    wk is how many weeks the first week shown is from this week: 0 is this week
@@ -261,6 +325,281 @@ function go(n){
   if(/[?&]sample\b/.test(location.search)){ draw(); return; }
   rev = null; tick();
 }
+
+/* ---- edit mode: drag an order's step to another day (Tools 3.139) -----------
+   Andrew, 24 Dec 2026: "a button at the top that allows an admin to enter edit
+   mode. This will allow users to drag and drop project tasks from one day to
+   another. Cut prime paint package must always happen in that order."
+   Then: "If you drag a paint, the cut prime will stay. You should not be able
+   to drag move completed work." and "A drag will drag along any work that
+   comes after that step."
+   One drag moves one step of one order (all its colours) to another day of
+   the same step; every later step of the order moves the same number of shop
+   working days (Monday to Thursday, plus any day with work on it); earlier
+   steps never move; a step whose doors are all done is locked. The database checks the order again and queues the move in
+   sup_moves; the server program that already writes Supplier Door Orders
+   dates into Access writes it (sql/schedule-edit.sql). Until the board has
+   read the new date back from Access the move is laid over the board here
+   with a Moving / In Access tag. */
+var ORDER = ['cut','prime','paint','package'], STEPNAME = {cut:'Cut', prime:'Prime', paint:'Paint', package:'Package'};
+var MOVEKEY = {cut:'cut', prime:'prime', paint:'paint', pack:'package'};
+var testApi = null;
+function rpc(name, body){
+  if(testApi) return testApi(name, body);
+  return GIDCAuth.api('/rest/v1/rpc/' + name, {method: 'POST', body: JSON.stringify(body || {})}).then(function(r){
+    return r.text().then(function(t){
+      var j = null; try { j = t ? JSON.parse(t) : null; } catch(e){}
+      if(!r.ok) throw new Error(j && (j.message || j.hint) || t || ('Error ' + r.status));
+      return j;
+    });
+  });
+}
+function nice(iso){ var d = new Date(iso + 'T00:00:00'); return DAYS[d.getDay()] + ' ' + MONTHS[d.getMonth()] + ' ' + d.getDate(); }
+/* every move not yet read back from Access, laid over the board's own lines */
+function overlay(raw){
+  var all = moves.concat(localMoves);
+  if(!all.length) return raw;
+  return raw.map(function(l){
+    var out = l;
+    all.forEach(function(m){
+      if(m.status !== 'queued' && m.status !== 'written') return;
+      if(String(m.order_no) !== String(l.order_no)) return;
+      if(m.status === 'written' && m.done_at && l.pulled_at && new Date(l.pulled_at) > new Date(m.done_at)) return;   /* Access already shows it */
+      Object.keys(m.dates || {}).forEach(function(k){
+        if(MOVEKEY[k] === l.step && m.dates[k] && m.dates[k] !== l.day){
+          out = Object.assign({}, out, {day: m.dates[k], _mv: m.status});
+        }
+      });
+    });
+    return out;
+  });
+}
+function relayer(){ lines = overlay(rawLines); draw(); }
+function loadMoves(){
+  if(!EDIT && !moves.length) return Promise.resolve();
+  return rpc('sched_moves_recent').then(function(list){
+    var was = JSON.stringify(moves);
+    moves = list || [];
+    localMoves = localMoves.filter(function(x){ return !moves.some(function(m){ return m.id === x.id; }); });
+    if(JSON.stringify(moves) !== was){ relayer(); drawMoves(); }
+  }).catch(function(){});
+}
+function drawMoves(){
+  var mine = moves.filter(function(m){ return m.source === 'schedule'; }).slice(-4).reverse();
+  var byOrder = {};
+  rawLines.forEach(function(l){ byOrder[l.order_no] = l.client; });
+  $('mvs').innerHTML = mine.map(function(m){
+    var ks = Object.keys(m.dates || {}).sort(function(x, y){ return ORDER.indexOf(MOVEKEY[x]) - ORDER.indexOf(MOVEKEY[y]); });
+    var what = ks.map(function(k){ return (STEPNAME[MOVEKEY[k]] || k) + ' ' + nice(m.dates[k]); }).join(', ');
+    var w = m.status === 'queued' ? '<span class="w q">Going Into Access</span> <button data-undo="' + m.id + '">Undo</button>'
+          : m.status === 'written' ? '<span class="w ok">In Access</span>'
+          : m.status === 'failed' ? '<span class="w bad">Not Written</span> <span class="err">' + esc(m.error || '') + '</span>'
+          : '<span class="w off">Undone</span>';
+    return '<div class="mv"><span><b>' + esc(byOrder[m.order_no] || ('Order ' + m.order_no)) + '</b> ' + esc(what) + '</span>' + w + '</div>';
+  }).join('') || '<div class="mv" style="color:#8a6d1f">Moves you make show here.</div>';
+}
+var toastT = null;
+function toast(msg, ok){
+  var t = $('toast'); t.textContent = msg; t.className = ok ? 'ok' : ''; t.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(function(){ t.style.display = 'none'; }, ok ? 2500 : 6000);
+}
+function setEdit(on){
+  EDIT = !!on && ADMIN;
+  $('edit').textContent = EDIT ? 'Done Editing' : 'Edit Schedule';
+  fsState();
+  if(EDIT){ drawMoves(); loadMoves(); }
+  draw();
+  if(EDIT) window.scrollTo(0, 0);
+}
+$('edit').addEventListener('click', function(){ setEdit(!EDIT); });
+$('mvs').addEventListener('click', function(e){
+  var b = e.target.closest && e.target.closest('[data-undo]'); if(!b) return;
+  b.disabled = true;
+  rpc('sched_move_cancel', {p_id: Number(b.getAttribute('data-undo'))}).then(function(){ toast('Undone. Nothing went into Access.', true); return loadMoves(); })
+    .catch(function(err){ toast(err.message); loadMoves(); });
+});
+setInterval(function(){ if(EDIT) loadMoves(); }, 4000);
+
+/* the order's step days as they will be: the board (whole window the server
+   sends, so steps outside the two weeks shown count) with the moves laid over */
+function orderDays(o){
+  var d = {};
+  lines.forEach(function(l){ if(String(l.access_order_id) === String(o)) d[l.step] = l.day; });
+  return d;
+}
+function fetchOrderDays(o){
+  if(testApi) return Promise.resolve(null);
+  return GIDCAuth.api('/rest/v1/production_board_lines?select=step,day,order_no,pulled_at,access_order_id&access_order_id=eq.' + Number(o))
+    .then(function(r){ return r.ok ? r.json() : null; }).then(function(rows){
+      if(!rows) return null;
+      var d = {}; overlay(rows).forEach(function(l){ d[l.step] = l.day; }); return d;
+    }).catch(function(){ return null; });
+}
+/* where this step may go: on or after every earlier step, on or before every later one */
+function bounds(days, step){
+  var i = ORDER.indexOf(step), lo = null, loS = null;
+  ORDER.forEach(function(s, j){
+    var d = days[s]; if(!d || j >= i) return;
+    if(!lo || d > lo){ lo = d; loS = s; }
+  });
+  return {lo: lo, loS: loS};
+}
+function whyNot(b, step, day){
+  if(b.lo && day < b.lo) return STEPNAME[step] + ' cannot be before ' + STEPNAME[b.loS] + ' (' + nice(b.lo) + ')';
+  return '';
+}
+/* shop working days, as the database counts them (sched_workday) */
+function workday(iso, drop){
+  if(iso === drop) return true;
+  var g = new Date(iso + 'T00:00:00').getDay();
+  return (g >= 1 && g <= 4) || rawLines.some(function(l){ return l.day === iso; });
+}
+/* what a drop does: the dragged step to the day, later steps the same number of working days */
+function plan(days, step, from, to){
+  var n = 0, d = from, dir = to > from ? 1 : -1, out = {}, i = ORDER.indexOf(step);
+  while(d !== to){ d = iso(addDays(new Date(d + 'T00:00:00'), dir)); if(workday(d, to)) n += dir; }
+  ORDER.forEach(function(s, j){
+    if(j < i || !days[s]) return;
+    var nd = days[s];
+    if(j === i) nd = to;
+    else { var k = 0; while(k < Math.abs(n)){ nd = iso(addDays(new Date(nd + 'T00:00:00'), dir)); if(workday(nd, to)) k++; } }
+    if(nd !== days[s]) out[s] = nd;
+  });
+  return out;
+}
+function said(list){ return list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]; }
+/* finished for the order: every door of that step done (the database checks again) */
+function finished(o, step){
+  var d = 0, x = 0;
+  rawLines.forEach(function(l){ if(String(l.access_order_id) === String(o) && l.step === step){ d += Number(l.doors) || 0; x += Number(l.doors_done) || 0; } });
+  return d > 0 && x >= d;
+}
+function markTargets(){
+  [].forEach.call(document.querySelectorAll('.blk[data-step]'), function(el){
+    var st = el.getAttribute('data-step'), dy = el.getAttribute('data-day');
+    el.classList.remove('drop-ok', 'drop-no', 'drop-here');
+    if(!drag) return;
+    if(st !== drag.step || whyNot(drag.b, drag.step, dy)) el.classList.add('drop-no');
+    else el.classList.add('drop-ok');
+  });
+}
+function targetAt(x, y){
+  var el = document.elementFromPoint(x, y);
+  return el && el.closest ? el.closest('.blk[data-step]') : null;
+}
+function startDrag(e){
+  drag.on = true;
+  drag.b = bounds(drag.days, drag.step);
+  var g = $('ghost'), l = lines.filter(function(x){ return String(x.access_order_id) === String(drag.o) && x.step === drag.step; })[0] || {};
+  drag.name = (l.order_no ? l.order_no + ' ' : '') + (l.client || '');
+  g.innerHTML = esc(drag.name) + '<span>' + esc(STEPNAME[drag.step]) + ' on ' + esc(nice(drag.day)) + '</span>';
+  g.style.display = 'block';
+  [].forEach.call(document.querySelectorAll('.r[data-o="' + drag.o + '"][data-step="' + drag.step + '"]'), function(r){ r.classList.add('dragging'); });
+  markTargets();
+  /* the steps outside the two weeks shown count too: read the order's whole schedule */
+  fetchOrderDays(drag.o).then(function(d){
+    if(!d || !drag) return;
+    Object.keys(d).forEach(function(s){ if(!drag.days[s] || s !== drag.step) drag.days[s] = d[s]; });
+    drag.days[drag.step] = drag.day;
+    drag.b = bounds(drag.days, drag.step); markTargets();
+  });
+}
+function moveGhost(e){
+  var g = $('ghost');
+  g.style.transform = 'translate(' + (e.clientX + 14) + 'px,' + (e.clientY + 10) + 'px)';
+  var t = targetAt(e.clientX, e.clientY);
+  [].forEach.call(document.querySelectorAll('.blk.drop-here'), function(el){ if(el !== t) el.classList.remove('drop-here'); });
+  var sub = STEPNAME[drag.step] + ' on ' + nice(drag.day), bad = false;
+  if(t){
+    var st = t.getAttribute('data-step'), dy = t.getAttribute('data-day');
+    var why = st !== drag.step ? 'Only onto ' + STEPNAME[drag.step] + ' on another day' : whyNot(drag.b, drag.step, dy);
+    var pl = !why && dy !== drag.day ? plan(drag.days, drag.step, drag.day, dy) : {};
+    var done = Object.keys(pl).filter(function(s){ return finished(drag.o, s); });
+    if(!why && done.length) why = STEPNAME[done[0]] + ' is finished and cannot move';
+    if(why){ sub = why; bad = true; }
+    else {
+      t.classList.add('drop-here');
+      var along = Object.keys(pl).filter(function(s){ return s !== drag.step; });
+      sub = dy === drag.day ? 'Same day, no change' : STEPNAME[drag.step] + ' to ' + nice(dy) +
+        (along.length ? '. ' + said(along.map(function(s){ return STEPNAME[s] + ' ' + nice(pl[s]); })) : '');
+    }
+  }
+  g.className = bad ? 'no' : '';
+  g.innerHTML = esc(drag.name) + '<span>' + esc(sub) + '</span>';
+  /* scroll the page when dragging near the top or bottom */
+  if(e.clientY < 50) window.scrollBy(0, -18); else if(e.clientY > window.innerHeight - 50) window.scrollBy(0, 18);
+}
+function endDrag(e){
+  var d = drag; drag = null;
+  $('ghost').style.display = 'none';
+  [].forEach.call(document.querySelectorAll('.r.dragging'), function(r){ r.classList.remove('dragging'); });
+  markTargets();
+  if(!d || !d.on || !e) return;
+  var t = targetAt(e.clientX, e.clientY); if(!t) return;
+  var st = t.getAttribute('data-step'), dy = t.getAttribute('data-day');
+  if(st !== d.step){ toast('A ' + STEPNAME[d.step] + ' can only go onto ' + STEPNAME[d.step] + ' on another day.'); return; }
+  if(dy === d.day) return;
+  var why = whyNot(d.b, d.step, dy);
+  if(why){ toast(why + '. Cut, Prime, Paint and Package always stay in that order.'); return; }
+  var l = lines.filter(function(x){ return String(x.access_order_id) === String(d.o) && x.step === d.step; })[0];
+  if(!l) return;
+  var pl = plan(d.days, d.step, d.day, dy);
+  var done = Object.keys(pl).filter(function(s){ return finished(d.o, s); });
+  if(done.length){ toast(STEPNAME[done[0]] + ' is finished for this order. Finished work cannot be moved.'); return; }
+  send(d, l, dy, pl, false);
+}
+function send(d, l, dy, pl, lateOk){
+  /* show it on the new days straight away; the database has the last word */
+  var dates = {};
+  Object.keys(pl).forEach(function(s){ dates[s === 'package' ? 'pack' : s] = pl[s]; });
+  var lm = {id: 'local' + Date.now(), order_no: l.order_no, dates: dates, status: 'queued', source: 'schedule'};
+  localMoves.push(lm); relayer();
+  rpc('sched_move', {p_order: Number(d.o), p_step: d.step, p_from: d.day, p_to: dy, p_late_ok: !!lateOk}).then(function(res){
+    if(res && res.move) lm.id = res.move;
+    if(res && res.dates) lm.dates = res.dates;
+    var along = Object.keys(pl).filter(function(s){ return s !== d.step; }).map(function(s){ return STEPNAME[s]; });
+    toast(d.name + ': ' + STEPNAME[d.step] + ' moved to ' + nice(dy) + (along.length ? ', ' + said(along) + ' with it' : '') + '. Going into Access.', true);
+    return loadMoves();
+  }).catch(function(err){
+    localMoves = localMoves.filter(function(x){ return x !== lm; }); relayer();
+    var m = err.message || 'The move was not saved';
+    if(/^LATE:/.test(m)){ askLate(m.replace(/^LATE:\s*/, ''), function(){ send(d, l, dy, pl, true); }); return; }
+    toast(m);
+    if(/refresh/i.test(m)){ rev = null; tick(); }
+  });
+}
+/* Package after the booked install: ask on the page before saving */
+function askLate(msg, yes){
+  var t = $('toast'); clearTimeout(toastT);
+  t.className = 'ask'; t.style.display = 'block';
+  t.innerHTML = esc(msg) + '<div class="btns"><button type="button" data-a="yes">Move Anyway</button><button type="button" data-a="no">Cancel</button></div>';
+  t.onclick = function(e){
+    var a = e.target.getAttribute && e.target.getAttribute('data-a'); if(!a) return;
+    t.onclick = null; t.style.display = 'none';
+    if(a === 'yes') yes();
+  };
+}
+document.addEventListener('pointerdown', function(e){
+  if(!EDIT || drag || (e.button && e.button > 0)) return;
+  var r = e.target.closest && e.target.closest('.r[data-o]'); if(!r) return;
+  /* a finger drags by the dots, so the page still scrolls under a finger elsewhere */
+  if(e.pointerType && e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+  var o = r.getAttribute('data-o'), st = r.getAttribute('data-step');
+  if(finished(o, st)){ toast(STEPNAME[st] + ' is finished for this order. Finished work cannot be moved.'); return; }
+  drag = {o: o, step: st, day: r.getAttribute('data-day'), x: e.clientX, y: e.clientY, on: false, days: orderDays(o)};
+  if(e.pointerType && e.pointerType !== 'mouse') e.preventDefault();
+});
+document.addEventListener('pointermove', function(e){
+  if(!drag) return;
+  if(!drag.on){
+    if(Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+    startDrag(e);
+  }
+  e.preventDefault();
+  moveGhost(e);
+});
+document.addEventListener('pointerup', function(e){ if(drag) endDrag(e); });
+document.addEventListener('pointercancel', function(){ if(drag) endDrag(null); });
 
 /* ---- TV mode ---------------------------------------------------------------- */
 var TV = /[?&]tv\b/.test(location.search) || /Silk|AFT[A-Z]|FireTV|Android TV|SMART-TV|Web0S|Tizen/i.test(navigator.userAgent);
@@ -314,7 +653,7 @@ function fsState(){
   var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
   var el = document.documentElement, can = !!(el.requestFullscreen || el.webkitRequestFullscreen);
   /* the hint only where full screen exists, and only for the first two minutes */
-  el.className = (STAGE ? 'stage ' : '') + (TV ? 'tv' : '') + (TV && can && !on && Date.now() - fsBorn < 120000 ? ' notfs' : '');
+  el.className = (STAGE ? 'stage ' : '') + (TV ? 'tv' : '') + (TV && can && !on && Date.now() - fsBorn < 120000 ? ' notfs' : '') + (EDIT ? ' editing' : '');
 }
 function goFull(){
   var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -366,7 +705,7 @@ function loadAll(r){
   ]).then(function(res){
     if(asked !== wk){ rev = null; return; }   /* the arrows moved while it was reading */
     short = {}; (res[2] || []).forEach(function(x){ (short[x.access_order_id] = short[x.access_order_id] || []).push(x.opening + (x.position || '')); });
-    lines = res[0]; installs = res[1]; rev = r; show(''); draw();
+    rawLines = res[0]; lines = overlay(rawLines); installs = res[1]; rev = r; show(''); draw();
   }).catch(function(e){ liveError(e); }).then(function(){
     loading = false;
     if(asked !== wk) tick();                   /* read the week now shown straight away */
@@ -403,15 +742,16 @@ function dayCols(){
      the same in both weeks so the columns line up. */
   var extra = [false,false,false];
   lines.forEach(function(l){ var d = new Date(l.day + 'T00:00:00').getDay(); if(d === 5) extra[0] = true; if(d === 6) extra[1] = true; if(d === 0) extra[2] = true; });
+  if(EDIT) extra[0] = true;                   /* edit mode: Friday is always there to drop on */
   var n = 4 + (extra[2] ? 3 : extra[1] ? 2 : extra[0] ? 1 : 0);
   return n;
 }
-function blockHtml(step, rows, sumOnly, same){
+function blockHtml(step, rows, sumOnly, same, day){
   same = same || {};
   var P = 0, D = 0, X = 0, orders = {};
   rows.forEach(function(l){ P += l.panels; D += Number(l.doors); X += Number(l.doors_done); orders[l.access_order_id] = 1; });
   var n = Object.keys(orders).length;
-  var h = '<div class="blk" data-rows="' + (rows.length + 2) + '"><div class="bh"><span class="st">' + step[1].toUpperCase() +
+  var h = '<div class="blk" data-rows="' + (rows.length + 2) + '"' + (day ? ' data-step="' + step[0] + '" data-day="' + day + '"' : '') + '><div class="bh"><span class="st">' + step[1].toUpperCase() +
     '</span><span class="tt"><b>' + P + '</b> pnl · <b>' + n1(D) + '</b> drs · <b>' + n + '</b> ord</span></div>' +
     '<div class="bar"><i style="width:' + (D ? Math.round(100 * X / D) : 0) + '%"></i></div>';
   if(sumOnly){                                /* next week: the quantities only */
@@ -431,7 +771,9 @@ function blockHtml(step, rows, sumOnly, same){
     var d = Number(l.doors), x = Number(l.doors_done);
     var cls = d && x >= d ? 'full' : x > 0 ? 'part' : '';
     var why = same[l.day + '|' + l.access_order_id + '|' + l.step];
-    h += '<div class="r ' + cls + (why ? ' same' : '') + '"' + (why ? ' title="' + esc(why) + '"' : '') + '><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) + '</b>' +
+    h += '<div class="r ' + cls + (why ? ' same' : '') + (l._mv ? ' mving' : '') + (EDIT && finished(l.access_order_id, l.step) ? ' lock" title="Finished: cannot be moved' : '') + '" data-o="' + esc(l.access_order_id) + '" data-step="' + esc(l.step) + '" data-day="' + esc(l.day) + '"' +
+      (why ? ' title="' + esc(why) + '"' : '') + '><span class="grip" title="Drag to another day">&#8942;&#8942;</span><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) +
+      (l._mv ? '<span class="mvt' + (l._mv === 'written' ? ' ok' : '') + '">' + (l._mv === 'written' ? 'In Access' : 'Moving') + '</span>' : '') + '</b>' +
       osTag(l.order_status, hot(l.install_date, l.order_doors, l.doors_ready), l.install_date ? 'install ' + l.install_date + ', ' + n1(l.doors_ready || 0) + '/' + n1(l.order_doors) + ' ready' : '') +
       '<span class="p">' + l.panels + '</span><span class="s">' + (cls === 'full' ? '✓ ' : '') + n1(x) + '/' + n1(d) + '</span></div>';
   });
@@ -448,12 +790,12 @@ function draw(){
   [0, 7].forEach(function(off, wi){
     var wn = wk + wi, wa = addDays(mon, off);
     h += '<div class="wl">' + (wn === 0 ? 'This Week' : wn === 1 ? 'Next Week' : wn === -1 ? 'Last Week' : 'Week of ' + MONTHS[wa.getMonth()] + ' ' + wa.getDate()) +
-      (wi ? ': booked quantities' : '') + '</div>';
+      (wi && !EDIT ? ': booked quantities' : '') + '</div>';
     for(var i = 0; i < cols; i++){
       var d = addDays(mon, off + i), k = iso(d);
-      h += '<section class="' + (k === today ? 'today' : k < today ? 'past' : '') + (wi ? ' sum' : '') + '" data-week="' + wi + '">' +
+      h += '<section class="' + (k === today ? 'today' : k < today ? 'past' : '') + (wi && !EDIT ? ' sum' : '') + '" data-week="' + wi + '">' +
         '<h2>' + DAYS[d.getDay()] + ' <span>' + MONTHS[d.getMonth()] + ' ' + d.getDate() + '</span>' + (k === today ? '<em>TODAY</em>' : '') + '</h2>';
-      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || [], wi === 1, same); });
+      STEPS.forEach(function(s){ h += blockHtml(s, byDay[k + '|' + s[0]] || [], wi === 1 && !EDIT, same, k); });
       h += '</section>';
     }
   });
@@ -510,9 +852,14 @@ function fit(){
      blocks fit in the day (Fire Stick photo 14 Dec: rows were tiny). */
   /* Andrew 14 Dec: this week in full, next week only the booked quantities
      (no job names), so this week gets nearly all the height. */
-  prod.style.gridTemplateRows = 'auto minmax(0,1fr) auto auto';
+  if(EDIT){
+    /* edit mode: the page scrolls, every block its natural height, one readable size */
+    var fe = secs.length ? Math.max(11, Math.min(15, secs[0].clientWidth / 22)) : 13;
+    secs.forEach(function(s){ s.style.setProperty('--f', fe + 'px'); });
+  }
+  prod.style.gridTemplateRows = EDIT ? 'auto auto auto auto' : 'auto minmax(0,1fr) auto auto';
   var maxF = viewH() / 40;
-  ['0'].forEach(function(w){
+  (EDIT ? [] : ['0']).forEach(function(w){
     var wk = secs.filter(function(s){ return s.getAttribute('data-week') === w; });
     var blks = wk;
     /* and never so big that a client name has no room (about 25 em across a day) */
@@ -552,6 +899,7 @@ $('back').addEventListener('click', function(){ go(wk - 1); });
 $('fwd').addEventListener('click', function(){ go(wk + 1); });
 $('now').addEventListener('click', function(){ go(0); });
 document.addEventListener('keydown', function(e){
+  if(drag){ if(e.key === 'Escape') endDrag(null); return; }
   if(e.key === 'ArrowLeft' || e.keyCode === 37) go(wk - 1);
   else if(e.key === 'ArrowRight' || e.keyCode === 39) go(wk + 1);
   else if(e.key === 't' || e.key === 'T' || e.key === 'Home') go(0);
@@ -559,12 +907,18 @@ document.addEventListener('keydown', function(e){
 navDraw();
 
 /* For a test or a screenshot: ?sample draws made up data and reads nothing. */
-window.GIDCBoard = {go: go, draw: function(s, l, i){ state = s; lines = l; installs = i; rev = -1; live(); draw(); }};
+window.GIDCBoard = {go: go, draw: function(s, l, i){ state = s; rawLines = l; lines = overlay(l); installs = i; rev = -1; live(); draw(); },
+  /* tests: pretend to be an admin and answer the database calls */
+  admin: function(api){ ADMIN = true; $('edit').classList.add('can'); if(api) testApi = api; },
+  lastMove: function(){ return localMoves[localMoves.length - 1]; }};
 if(/[?&]sample\b/.test(location.search)) return;
 
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
   if(!me) return;              /* the guard is already holding the page */
+  /* Edit Schedule shows for admins only, never on a TV; the database checks again (can_edit_schedule) */
+  ADMIN = !TV && String(me.role || '') === 'admin';
+  $('edit').classList.toggle('can', ADMIN);
   tick();
   setInterval(tick, 5000);
 });
