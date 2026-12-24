@@ -14,6 +14,7 @@
 param([string] $TestDb = "D:\ServerFolders\GIDC Database\TEST\Grinyer_be TEST.accdb")
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
+Get-ChildItem "C:\GIDC\jamb-status" -Directory -Filter "proof-*" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }   # a run cut off earlier
 $work = "C:\GIDC\jamb-status\proof-" + (Get-Date -Format "yyyyMMddHHmmss")
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $copy = Join-Path $work "Grinyer_be COPY.accdb"
