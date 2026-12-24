@@ -19,6 +19,12 @@
 #  the ORDER ID of a dealer order is sent (no name), so the list can also
 #  keep it out of the Cutting rows it already has.
 #
+#  Andrew, 24 Dec 2026: "Orders screen needs to show all the doors and
+#  closets if the order has them." Each OPEN retail order also carries its
+#  door lines (every product type, GDL included), in the shape the Cutting
+#  sync sends, without the cutting detail, so Order Details lists every
+#  door before an order has a cut date.
+#
 #  READ ONLY. Opens Access with Mode=Read every $ReadSeconds and NEVER
 #  writes it. Sends only when something changed, a heartbeat otherwise.
 #
@@ -108,6 +114,44 @@ function Read-Orders {
       $o = Int0 $r["OrderID"]; if (-not $lines[$o]) { $lines[$o] = @{ door = 0; gdl = 0 } }
       $pt = Int0 $r["PT"]; $q = [int](Num0 $r["Q"])
       if ($pt -eq 1) { $lines[$o].door += $q } elseif ($pt -eq 2 -or $pt -eq 3) { $lines[$o].gdl += $q } }
+
+    # every door line of the open orders (Andrew 24 Dec); a list that will not read is left out, never stops the read
+    $doorLines = @{}
+    try {
+      $open = @{}; foreach ($o in $orders) { $sid = Int0 $o["OrderStatusID"]; if ((Blank $o["CompletedDate"]) -and ($os[$sid] -notmatch '(?i)complet|cancel|invoic')) { $open[(Int0 $o["OrderID"])] = $true } }
+      $nm = @{}
+      foreach ($q in @(@("type", "select DoorTypeID as I, DoorType as N from def_DoorTypes"),
+                       @("htype", "select DoorHandleTypeID as I, DoorHandleType as N from def_DoorHandleTypes"),
+                       @("hfin", "select DoorHandleFinishID as I, DoorHandleFinish as N from def_DoorHandleFinishes"),
+                       @("hdl", "select DoorHandleID as I, DoorHandle as N from def_DoorHandles"),
+                       @("prod", "select DoorProductTypeID as I, DoorProductType as N from def_DoorProductTypes"),
+                       @("stat", "select DoorProductionStatusID as I, DoorProductionStatusName as N from def_DoorProductionStatus"))) {
+        $m = @{}; try { foreach ($r in (Rows $cn $q[1])) { if (-not (Blank $r["I"])) { $m[[int]$r["I"]] = Str $r["N"] } } } catch { Log "door line list $($q[0]) did not read: $($_.Exception.Message)" }
+        $nm[$q[0]] = $m
+      }
+      function Nm($l, $k, $list) { if (Blank $l[$k]) { return "" }; try { return $nm[$list][[int]$l[$k]] } catch { return "" } }
+      $ids = @($open.Keys | Sort-Object)
+      for ($i = 0; $i -lt $ids.Count; $i += 200) {
+        $chunk = ($ids[$i..([Math]::Min($i + 199, $ids.Count - 1))]) -join ","
+        foreach ($l in (Rows $cn "select * from DoorOrders where OrderID in ($chunk)")) {
+          $oid = Int0 $l["OrderID"]; if (-not $doorLines[$oid]) { $doorLines[$oid] = New-Object System.Collections.ArrayList }
+          $pt = Int0 $l["DoorProductTypeID"]
+          [void]$doorLines[$oid].Add([ordered]@{
+            id = Int0 $l["DoorOrderID"]; opening = Str $l["DoorOpeningNumber"]; location = Str $l["DoorLocation"]
+            type_id = Int0 $l["DoorTypeID"]; type = (Nm $l "DoorTypeID" "type"); qty = Num0 $l["DoorQuantity"]
+            product_id = $pt; product = (Nm $l "DoorProductTypeID" "prod"); gdl = ($pt -eq 2 -or $pt -eq 3)
+            core = Str $l["DoorCore"]; thick = Str $l["DoorOrderThickness"]; style_list = Str $l["DoorStyleModelList"]
+            colour = Str $l["DoorPaintColourName"]
+            open_w = Num0 $l["DoorOpeningWidth"]; open_h = Num0 $l["DoorOpeningHeight"]
+            order_w = Num0 $l["DoorOrderWidth"]; order_h = Num0 $l["DoorOrderHeight"]
+            handle_type_id = Int0 $l["DoorHandleTypeID"]; handle_type = (Nm $l "DoorHandleTypeID" "htype")
+            jamb = (Yes $l["DoorJamb"]); note = Str $l["DoorNote"]
+            status_id = Int0 $l["DoorProductionStatusID"]; status = (Nm $l "DoorProductionStatusID" "stat")
+            sheet = [ordered]@{ handle = (Nm $l "DoorHandleID" "hdl"); handle_finish = (Nm $l "DoorHandleFinishID" "hfin") }
+          })
+        }
+      }
+    } catch { Log ("door lines did not read: " + $_.Exception.Message); $doorLines = @{} }
   } finally { $cn.Close() }
 
   $out = New-Object System.Collections.ArrayList
@@ -131,6 +175,7 @@ function Read-Orders {
       status = $(if ($sid) { $os[$sid] } else { "" }); status_id = $sid
       sold = Day $o["SalesDate"]; install = Day $o["InstallBookedDate"]; completed = Day $o["CompletedDate"]
       sale_type = $st; kinds = @($kinds); doors = $l.door; gdl_doors = $l.gdl
+      lines = @($(if ($doorLines[$oid]) { $doorLines[$oid] | Sort-Object { if ("$($_.opening)" -match '^\d+') { [int]$matches[0] } else { 0 } }, { $_.opening } } else { @() }))
     })
   }
   return , $out
@@ -141,11 +186,12 @@ while ($true) {
   try {
     $t0 = Get-Date
     $rows = Read-Orders
-    $json = $rows | ConvertTo-Json -Depth 4 -Compress
+    $json = $rows | ConvertTo-Json -Depth 6 -Compress
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$json))).Replace("-", "")
     $retail = @($rows | Where-Object { -not $_.dealer })
     $openR = @($retail | Where-Object { $_.status -notmatch '(?i)complet|cancel|invoic' })
-    $sum = "retail $($retail.Count) (open $($openR.Count)), dealer $(@($rows | Where-Object { $_.dealer }).Count); open: " +
+    $nl = 0; foreach ($x in $retail) { if ($x.lines) { $nl += @($x.lines).Count } }
+    $sum = "door lines $nl, retail $($retail.Count) (open $($openR.Count)), dealer $(@($rows | Where-Object { $_.dealer }).Count); open: " +
            ((@("doors", "gdl", "closets", "garage") | ForEach-Object { $k = $_; "$k " + @($openR | Where-Object { $_.kinds -contains $k }).Count }) -join ", ") +
            ", nothing ticked " + @($openR | Where-Object { $_.kinds.Count -eq 0 }).Count
     $read = [int]((Get-Date) - $t0).TotalSeconds

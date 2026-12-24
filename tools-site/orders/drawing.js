@@ -146,5 +146,16 @@
     }).catch(function(e){ holder.innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; });
   }
 
-  root.GidcOrderDrawing = { open: open, kindOf: kindOf, close: close };
+  /* any other drawing of door l (install layout, jamb) as a page that scrolls */
+  function show(l, what, html){
+    close();
+    var o = document.createElement('div'); o.id = 'dwg';
+    o.innerHTML = '<div class="dwg-box"><div class="dwg-top"><b>Door ' + esc(l.opening) + ' · ' + esc(what) + '</b> <span>' + esc([l.location, l.type, styleOf(l)].filter(Boolean).join(' · ')) + '</span>' +
+      '<span class="dwg-tabs"></span><button class="grey" data-close>Close</button></div><div class="dwg-sheet dwg-doc">' + html + '</div></div>';
+    document.body.appendChild(o);
+    o.addEventListener('click', function(e){ if (e.target === o || e.target.hasAttribute('data-close')) close(); });
+    document.addEventListener('keydown', onKey);
+  }
+
+  root.GidcOrderDrawing = { open: open, show: show, kindOf: kindOf, close: close };
 })(window);
