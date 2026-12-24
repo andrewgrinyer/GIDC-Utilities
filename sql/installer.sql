@@ -808,7 +808,13 @@ begin
                        'hinge_match', coalesce((op->>'hingeMatch')::boolean, false), 'existing', op->>'existingType',
                        'open_w', op->'openW', 'open_h', op->'openH', 'width', op->'width', 'height', op->'height',
                        'door_type', (select o->'v'->>'doorType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1),
-                       'product', (select o->'v'->>'productType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1))
+                       'product', (select o->'v'->>'productType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1),
+                       -- the sales contract (Andrew 24 Dec "pull the width from the sales contract"): the signed
+                       -- option's line as the Quotation Utility keeps it (job.portalLines, slab size per door + style)
+                       'contract', (select jsonb_build_object('slab_w', l->'slabW', 'slab_h', l->'slabH', 'width', l->'width', 'height', l->'height',
+                                            'style', l->>'doorStyle', 'door_type', l->>'doorType', 'opt', q.data->'portalLines'->>'opt')
+                                      from jsonb_array_elements(coalesce(q.data->'portalLines'->'lines', '[]'::jsonb)) l
+                                     where l->>'opening' = op->>'number' limit 1))
                      order by e.i), '[]'::jsonb)
                       from jsonb_array_elements(coalesce(q.data->'openings', '[]'::jsonb)) with ordinality e(op, i)
                      where op->>'cond' = 'Rough Opening') as ops
