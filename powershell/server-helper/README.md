@@ -42,3 +42,6 @@ Two live jobs, each every minute, beside the hourly ones (which stay exactly as 
 * `dealer sync changes` runs `gidc-dealer-sync.ps1 -OnlyIfChanged`. Same dealer list as the hourly run, sent only when it differs from the last send (`C:\GIDC\state\dealer-sync-sent.txt`) or an hour has passed. No Supabase change needed.
 
 To stop either: `gidc-job-switch.ps1 -Name "measurement sync changes" -To old` (or "dealer sync changes"). The hourly jobs keep running regardless. Delete the state file to force a whole send on the next run.
+
+## Access syncs that crash on close (24 Dec 2026)
+Since 6 Dec the Access engine often crashes PowerShell as a sync shuts down, after its data is sent (MSVCP140.dll / mso98win32client.dll, exit code -1073741819, task code 3221225477). `gidc-safe-exit.ps1` runs a sync in process, keeps its exit code and ends the process at once, skipping that shut down. Used by web leads sync, sales map sync, KPI import (GIDC live jobs, set by `gidc-safe-exit-install.ps1`, which edits the server's jobs.json in place) and by `gidc-materials-sync.ps1` for its paint and supplies parts. A real failure (exit 1 or an error) still shows as failed.
