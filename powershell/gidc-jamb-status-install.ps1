@@ -32,7 +32,9 @@ Write-Host "Dry run against live Access (nothing written):"
 $dry = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '"C:\GIDC\gidc-jamb-status.ps1"', '-Once', '-WhatIf' -PassThru -NoNewWindow -RedirectStandardOutput 'C:\GIDC\jamb-status-dry.txt'
 if (-not $dry.WaitForExit(180000)) { try { $dry.Kill() } catch { }; throw 'The dry run did not finish in 3 minutes: not installed' }
 Get-Content 'C:\GIDC\jamb-status-dry.txt' | Where-Object { $_ -notmatch '^What if' } | ForEach-Object { Write-Host "   $_" }
-if (Select-String -Path 'C:\GIDC\logs\jamb-status.log' -Pattern 'error:' -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { Get-Content 'C:\GIDC\logs\jamb-status.log' -Tail 3 | ForEach-Object { Write-Host "   log: $_" } }
+$tail = @(Get-Content 'C:\GIDC\logs\jamb-status.log' -Tail 3)
+$tail | ForEach-Object { Write-Host "   log: $_" }
+if (($tail -join ' ') -notmatch 'pass done' -or ($tail -join ' ') -match 'error:') { throw 'The dry run did not end cleanly: not installed' }
 
 $p = Join-Path $jobsDir 'jobs.json'
 $o = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json

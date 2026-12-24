@@ -211,8 +211,11 @@ function Run-Once {
 if ($NoRun) { return }
 Log ("start " + $(if ($TestDatabase) { "TEST $TestDatabase" } else { "live" }) + $(if ($dry) { " (WhatIf)" } else { "" }))
 do {
-  try { [void](Run-Once) } catch { Log ("error: " + $_.Exception.Message); Say ("error: " + $_.Exception.Message) "Red"; if ($Once) { throw } }
+  try { [void](Run-Once) } catch { Log ("error: " + $_.Exception.Message); Say ("error: " + $_.Exception.Message) "Red"; if ($Once) { Stop-Process -Id $PID -Force } }
   if ($Once) { break }
   Start-Sleep -Seconds $Seconds
 } while ($true)
-exit 0
+# -Once (tests, dry runs): the work is done and logged. Access's driver can hang
+# or crash powershell.exe as it shuts down, so this copy ends itself here.
+Log "pass done"
+Stop-Process -Id $PID -Force

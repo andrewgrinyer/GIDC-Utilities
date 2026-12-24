@@ -30,7 +30,7 @@ function Writer([string[]] $more) {
   $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$writer`"", "-TestDatabase", "`"$copy`"", "-WorkDir", "`"$work`"", "-Once") + $more
   $p = Start-Process -FilePath "powershell.exe" -ArgumentList $a -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError "$out.err"
   if (-not $p.WaitForExit(180000)) { try { $p.Kill() } catch { }; Step "writer did not finish in 3 minutes, stopped"; throw "writer hung" }
-  Step ("writer exit code " + $p.ExitCode)
+  Step "writer finished"
   foreach ($f in $out, "$out.err") { if (Test-Path $f) { Get-Content $f | ForEach-Object { Step ("   " + $_) } } }
 }
 function Lit($d) { return "#" + $d.ToString("MM/dd/yyyy HH:mm", $inv) + "#" }
@@ -98,9 +98,10 @@ try {
   Check "pass 3 changed nothing ($moved)" ($moved -eq 0)
   "D was put at status " + $after[$ids[3]]
   if (Test-Path (Join-Path $work "access-writes.csv")) { "-- change log"; Get-Content (Join-Path $work "access-writes.csv") }
-  if ($fail) { "SOME FAILED: $fail" } else { "ALL PASSED" }
+  if ($fail) { "SOME FAILED: $fail"; $script:bad = $true } else { "ALL PASSED" }
 } finally {
   Start-Sleep -Seconds 2
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
   "copy deleted. Live and TEST Access were not written."
 }
+if ($script:bad) { exit 1 } else { exit 0 }
