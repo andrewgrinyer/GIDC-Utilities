@@ -11,7 +11,7 @@
 # =====================================================================
 $ErrorActionPreference = 'Stop'
 $jobsDir = 'C:\GIDC\jobs'
-& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/pack-3142' -To 'C:\GIDC' -Files 'gidc-installer-sync.ps1', 'gidc-ordered-sync.ps1'
+& (Join-Path $jobsDir 'install-files.ps1') -From 'powershell/pack-3142' -To 'C:\GIDC' -Files 'gidc-installer-sync.ps1,gidc-ordered-sync.ps1'
 foreach ($f in 'gidc-installer-sync.ps1', 'gidc-ordered-sync.ps1') {
   $a = (Get-FileHash -LiteralPath (Join-Path 'C:\GIDC' $f) -Algorithm SHA1).Hash
   $b = (Get-FileHash -LiteralPath (Join-Path $env:GIDC_REPO ('powershell\pack-3142\' + $f)) -Algorithm SHA1).Hash
