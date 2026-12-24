@@ -206,22 +206,31 @@ function Send-Closets($jobs) {
     }
   }
   $seen = @{}; $sent = 0; $found = 0; $folders = 0
+  $checks = New-Object System.Collections.ArrayList
   foreach ($j in @($jobs) + @($more)) {
     if (-not $j.order_id -or $seen.ContainsKey($j.order_id)) { continue }
     $seen[$j.order_id] = 1
     $folder = $null; try { $folder = Find-Folder $j.last_name $j.first_name $j.sold } catch { }
     if ($folder) { $folders++ }
-    foreach ($f in (Find-Closets $folder)) {
+    $shas = New-Object System.Collections.ArrayList
+    $ok = [bool]$folder
+    $pdfs = @(); try { $pdfs = @(Find-Closets $folder) } catch { $ok = $false }
+    foreach ($f in $pdfs) {
       $found++
-      $bytes = [IO.File]::ReadAllBytes($f.FullName)
+      try { $bytes = [IO.File]::ReadAllBytes($f.FullName) } catch { $ok = $false; continue }   # unreadable: tidy nothing this time
       $sha = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace("-", "")).ToLowerInvariant()
+      [void]$shas.Add($sha)
       if ($dry -or $have.ContainsKey($sha)) { continue }
       [void](Api @{ action = "file"; order_id = $j.order_id; name = $f.Name; sha = $sha; data = [Convert]::ToBase64String($bytes) } 180)
       $sent++
     }
+    [void]$checks.Add([ordered]@{ order_id = [int]$j.order_id; found = $ok; shas = @($shas) })
   }
-  $m = "closets: $($seen.Count) orders, $folders folders found, $found closet PDFs, $sent sent"
-  if ($dry) { Say "Would look: $m" "Cyan" } elseif ($sent) { Log $m }
+  # every order's checked time; a found folder also drops copies no longer in it (Andrew 24 Dec: DRAFT copy must not drift)
+  $removed = 0
+  if (-not $dry -and $checks.Count) { $removed = [int](Api @{ action = "checked"; orders = @($checks) } 120).removed }
+  $m = "closets: $($seen.Count) orders, $folders folders found, $found closet PDFs, $sent sent, $removed removed"
+  if ($dry) { Say "Would look: $m" "Cyan" } elseif ($sent -or $removed) { Log $m }
 }
 
 $lastHash = ""; $lastBeat = [datetime]::MinValue

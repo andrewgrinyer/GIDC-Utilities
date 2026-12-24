@@ -458,7 +458,8 @@ begin
                  from install_signoffs s where s.appt_id = any(ids)),
     'position', (select jsonb_build_object('lat', lat, 'lng', lng, 'at', located_at, 'sample', sample, 'odometer_km', odometer_km, 'odometer_at', odometer_at)
                    from install_trucks where truck = t),
-    'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path) order by c.order_id, c.name), '[]')
+    'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path,
+                   'checked_at', (select k.checked_at from install_closet_checks k where k.order_id = c.order_id)) order by c.order_id, c.name), '[]')
                   from install_closet_files c where c.order_id in
                     (select j.access_order_id from install_jobs j where j.appt_id = any(ids) and j.access_order_id is not null)),
     'invoices', install_invoices_for(ids),
@@ -732,6 +733,17 @@ create table if not exists public.install_closet_files (
   saved_at timestamptz not null default now()
 );
 create index if not exists install_closet_files_order on public.install_closet_files (order_id);
+-- When the server last walked each order's job folder (Andrew 24 Dec: the
+-- copy is a DRAFT, "I'd hate for the drawings to be updated on the server and
+-- not on the app"). Written on every walk, changed or not; folder_found false
+-- means the folder was not found that time and nothing was tidied.
+create table if not exists public.install_closet_checks (
+  order_id     integer primary key,
+  checked_at   timestamptz not null default now(),
+  folder_found boolean not null default false
+);
+alter table public.install_closet_checks enable row level security;
+revoke all on public.install_closet_checks from anon, authenticated;
 alter table public.install_closet_files enable row level security;
 revoke all on public.install_closet_files from anon, authenticated;
 insert into storage.buckets (id, name, public) values ('install-closets', 'install-closets', false)
