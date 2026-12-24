@@ -54,7 +54,7 @@
       dbl: dbl, per: per, jambW: +op.jamb_w > 0 ? +op.jamb_w : 0, swing: op.swing || '', match: !!op.hinge_match,
       openW: +op.open_w || 0, openH: +op.open_h || 0, doorW: dw, doorH: dh, each: each, qty: each * per,
       size: thick ? '3 1/2"' : '3" x 1/4" radius', missing: missing,
-      cW: cW, cH: cH, style: c.style || '', diff: diff, contractMissing: !cW || !cH};
+      cW: cW, cH: cH, style: c.style || '', diff: diff, contractMissing: !cW || !cH, hingeL: thick ? 3.5 : 3};
   }
   /* the three pieces per opening (Andrew): hinge side, strike side, header.
      A double has a hinge side on both legs and no strike. */
@@ -99,9 +99,10 @@
   function hingeYs(p){
     var ih = insideH(p) || (p.doorH > 0 ? p.doorH + 0.5 : 0);
     if(!p.each || !ih) return null;
-    var last = ih - 11, x = p.each > 2 ? (last - 7) / (p.each - 1) : 0, ys = [];
-    for(var i = 0; i < p.each; i++) ys.push(i === p.each - 1 ? last : 7 + x * i);
-    return {ih: ih, ys: ys, x: x};
+    // even spacing (Andrew 24 Dec): X is the clear space from the bottom of one hinge to the top of the next, all equal
+    var L = p.hingeL || 3, last = ih - 11, step = (last - 7) / (p.each - 1), ys = [];
+    for(var i = 0; i < p.each; i++) ys.push(i === p.each - 1 ? last : 7 + step * i);
+    return {ih: ih, ys: ys, L: L, gap: step - L, x: p.each > 2 ? step - L : 0};
   }
   function shimPlan(p){
     var side = !p.doorH ? 0 : p.doorH > 90 ? 5 : 4;
@@ -141,10 +142,9 @@
     else o += txt(W / 2, top + h / 2, 'Hinge Side Not On The Sheet', 'jx');
     // inches from the underside of the header (Y) to the drawing
     var hy = hingeYs(p), ih = hy ? hy.ih : (oh - 1.5), Y = function(inch){ return iTop + inch / ih * (floor - iTop); };
-    var hz = Math.max(8, 3.5 * k);
     if(hy) sides.forEach(function(sd){
       var hx = sd === 'L' ? jx + j - 3 : jx + jw - j - 3;
-      hy.ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + Y(y) + '" width="6" height="' + hz + '" class="jh"/>'; });
+      hy.ys.forEach(function(y){ o += '<rect x="' + hx + '" y="' + Y(y) + '" width="6" height="' + (Y(y + hy.L) - Y(y)) + '" class="jh"/>'; });
     });
     // centre text sits between the inside height line (hinge side) and the far leg
     var hs0 = p.dbl || left === null ? 'L' : (left ? 'L' : 'R'), ihx0 = hs0 === 'L' ? jx + j + 16 : jx + jw - j - 16;
@@ -156,14 +156,19 @@
     var hs = p.dbl || left === null ? 'L' : (left ? 'L' : 'R'), dx = hs === 'L' ? x0 - fr - 14 : x0 + w + fr + 14, ta = hs === 'L' ? 'end' : 'start', tx = hs === 'L' ? dx - 5 : dx + 5;
     var lx = hs === 'L' ? jx + j : jx + jw - j;
     if(hy && sides.length){
-      var pts = [0].concat(hy.ys).concat([ih]);
-      pts.forEach(function(v){ o += ext(lx, Y(v), dx + (hs === 'L' ? -4 : 4), Y(v)); });
-      for(var q = 0; q < pts.length - 1; q++){
-        var a1 = Y(pts[q]), a2 = Y(pts[q + 1]), gap = Math.round((pts[q + 1] - pts[q]) * 16) / 16;
-        // 2 hinges: no X, the one gap between them in inches; 3 or more: every gap is X and should match
-        var lab = q === 0 ? '7"' : q === pts.length - 2 ? '11"' : hy.x ? 'X' + (insideH(p) ? ' ' + frac(gap) + '"' : '') : (insideH(p) ? frac(gap) + '"' : '');
-        o += dim(dx, a1, dx, a2) + txt(tx, (a1 + a2) / 2 + 4, lab, 'jx', ta);
+      // 7" top of jamb to top of top hinge; X bottom of a hinge to top of the next; 11" floor to top of the bottom hinge
+      var segs = [[0, hy.ys[0], '7"']], ins = insideH(p);
+      for(var q = 0; q < hy.ys.length - 1; q++){
+        var g1 = hy.ys[q] + hy.L, g2 = hy.ys[q + 1];
+        segs.push([g1, g2, hy.x ? 'X' + (ins ? ' ' + frac(Math.round(hy.gap * 16) / 16) + '"' : '') : (ins ? frac(Math.round(hy.gap * 16) / 16) + '"' : '')]);
       }
+      segs.push([hy.ys[hy.ys.length - 1], ih, '11"']);
+      var seen = {};
+      segs.forEach(function(sg){
+        [sg[0], sg[1]].forEach(function(v){ if(!seen[v]){ seen[v] = 1; o += ext(lx, Y(v), dx + (hs === 'L' ? -4 : 4), Y(v)); } });
+        var a1 = Y(sg[0]), a2 = Y(sg[1]);
+        o += dim(dx, a1, dx, a2) + txt(tx, (a1 + a2) / 2 + 4, sg[2], 'jx', ta);
+      });
     }
     // the strike / latch (Andrew 24 Dec): 36" up from the floor, a leader to it, dimensioned from the floor
     if(!p.dbl && left !== null){
@@ -180,13 +185,13 @@
     // finished inside width and height (Andrew 24 Dec), from the sales contract
     var fi = insideW(p), iy = top + h * 0.7;
     if(fi){
-      o += dim(jx + j, iy, jx + jw - j, iy) + txt(cx, iy - 6, frac(fi.max) + '" Inside', 'jx') + txt(cx, iy + 15, 'Least ' + frac(fi.min) + '"', 'js');
+      o += dim(jx + j, iy, jx + jw - j, iy) + txt(cx, iy - 6, frac(fi.max) + '" Max', 'jx') + txt(cx, iy + 15, 'Min ' + frac(fi.min) + '"', 'js');
     } else o += txt(W / 2, iy, 'Inside Width: No Door Size', 'jx') + txt(W / 2, iy + 15, 'On The Sales Contract', 'jx');
     // inside height: just inside the hinge side leg, label running up the line
     var fh = insideH(p), ihx = hs === 'L' ? jx + j + 16 : jx + jw - j - 16;
     if(fh){
       var my = (iTop + floor) / 2, lx3 = ihx + (hs === 'L' ? 13 : -5);
-      o += dim(ihx, iTop, ihx, floor) + '<text transform="translate(' + lx3 + ' ' + my + ') rotate(-90)" text-anchor="middle" class="jx">' + esc(frac(fh) + '" Most') + '</text>';
+      o += dim(ihx, iTop, ihx, floor) + '<text transform="translate(' + lx3 + ' ' + my + ') rotate(-90)" text-anchor="middle" class="jx">' + esc(frac(fh) + '" Max') + '</text>';
     } else o += txt(W / 2, top + h * 0.86, 'Inside Height: No Door Size', 'jx');
     // shims, in the gap between jamb and framing
     var sp = shimPlan(p), wedgeV = function(x, y, flip){ var a = flip ? -1 : 1; return '<polygon points="' + x + ',' + (y - 7) + ' ' + (x + a * g) + ',' + (y - 4) + ' ' + (x + a * g) + ',' + (y + 4) + ' ' + x + ',' + (y + 7) + '" class="jw"/>'; };
@@ -220,15 +225,15 @@
     if(p.contractMissing) n.push({red: true, t: 'The sales contract has no door size for this opening. Inside sizes are not shown. Check with the office.'});
     if(p.diff) n.push({red: true, t: 'The sales contract says ' + p.diff + '. The contract size is used here. Check with the office.'});
     if(fi){
-      n.push({t: 'Inside Width: ' + frac(fi.max) + '" Most, ' + frac(fi.min) + '" Least. Please Make As Close To ' + frac(fi.max) + '" As Possible.'});
-      if(fi.shaker === null) n.push({red: true, t: (p.style ? 'Not yet known if ' + p.style + ' is a shaker stile and rail door' : 'Door style not on the sales contract') + ', so the shaker least (' + (p.dbl ? '1 1/4' : '5/8') + '" under) is used.'});
+      n.push({t: 'Inside Width: ' + frac(fi.max) + '" Max, ' + frac(fi.min) + '" Min. Please Make As Close To ' + frac(fi.max) + '" As Possible.'});
+      if(fi.shaker === null) n.push({red: true, t: (p.style ? 'Not yet known if ' + p.style + ' is a shaker stile and rail door' : 'Door style not on the sales contract') + ', so the shaker min (' + (p.dbl ? '1 1/4' : '5/8') + '" under) is used.'});
       else if(fi.shaker) n.push({t: 'Shaker Stile And Rail Door: The Inside Width Can Only Go ' + (p.dbl ? '1 1/4' : '5/8') + '" Under The Door.'});
       n.push({t: 'If The Width Can\u2019t Work Within These Dimensions, Contact The Project Manager, Nick Matsias.'});
     }
-    if(fh) n.push({t: 'Inside Height: ' + frac(fh) + '" Most, Floor To Underside Of The Header. Please Make As Close To ' + frac(fh) + '" As Possible. DO NOT EXCEED.'});
+    if(fh) n.push({t: 'Inside Height: ' + frac(fh) + '" Max, Floor To Underside Of The Header. Please Make As Close To ' + frac(fh) + '" As Possible. DO NOT EXCEED.'});
     if(p.jambW) n.push({t: 'Jamb Depth = Wall Thickness Plus 1/8". This ' + frac(p.jambW) + '" Jamb Suits A ' + frac(p.jambW - 0.125) + '" Wall. Confirm On Site Before Building.'});
     var hy = hingeYs(p);
-    if(hy && hy.x) n.push({t: 'Hinges: 7" From The Top Of The Jamb To The Top Of The Top Hinge, 11" From The Floor To The Top Of The Bottom Hinge. Every X Should Match' + (insideH(p) ? ' (' + frac(Math.round(hy.x * 16) / 16) + '")' : '') + '.'});
+    if(hy && hy.x) n.push({t: 'Hinges: 7" From The Top Of The Jamb To The Top Of The Top Hinge, 11" From The Floor To The Top Of The Bottom Hinge. X Is From The Bottom Of One Hinge To The Top Of The Next; Every X Should Match' + (insideH(p) ? ' (' + frac(Math.round(hy.gap * 16) / 16) + '")' : '') + '.'});
     return n;
   }
   /* Andrew 24 Dec: the top view with the door partly open, showing the swing,
@@ -273,7 +278,7 @@
     if(fw) s.push('Finished inside width ' + frac(fw.max) + '" (slab plus 1/4"), as close to it as possible. It can go down to ' + frac(fw.min) + '", never wider.');
     var fh = insideH(p);
     if(fh) s.push('Finished inside height ' + frac(fh) + '" from the floor to the underside of the header, as close as possible. Do not exceed.');
-    s.push('Hinges: 7" down from the top of the jamb, 11" up from the floor, the rest evenly between. Check every X matches.');
+    s.push('Hinges: 7" down from the top of the jamb, 11" up from the floor, the rest evenly between. X is from the bottom of one hinge to the top of the next; check every X matches.');
     if(!p.dbl) s.push('Latch / strike 36" up from the floor, on the strike side.');
     s.push('Keep the jamb faces flush with the wall on both sides.');
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
