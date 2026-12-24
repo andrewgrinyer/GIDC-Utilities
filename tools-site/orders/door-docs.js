@@ -80,24 +80,12 @@
       if(root.GidcJambs && jambOp(sheet, l)) b.push('<button class="dwlink" data-dwj="' + i + '">Jamb</button>');
       return b.length ? '<div class="dwbtns">' + b.join('') + '</div>' : '<span class="note">GDL, None</span>';
     },
-    /* a swing door whose Prodim drawing the PRLD robot has not made yet
-       (Andrew 24 Dec: "should be available even if it hasn't been
-       manufactured"): admins ask the robot for the order's drawings here,
-       the same request as Cutting's Make Missing Drawings */
-    openMissing: function(h, l, robot, ask){
-      var r = robot && robot.req, can = robot && robot.can;
-      var st = !r ? '' : !r.done_at ? 'Asked the robot' + (r.tries ? ', try ' + esc(r.tries) : '') + '. It checks about every minute; the drawing shows here once it is made.'
-             : r.ok ? 'The robot finished but this drawing is still missing. Check the PRLD file in the job folder.'
-             : 'The robot failed: ' + esc(r.message || 'no reason given') + '.';
-      var html = '<div class="dd-steps" style="font-size:15px"><b>The Prodim drawing for door ' + esc(l.opening) + ' has not been made yet.</b><br>' +
-        'Swing door drawings come from the PRLD robot (Factory Door Pro), the same as on Cutting.</div>' +
-        (st ? '<div class="dd-note">' + st + '</div>' : '') +
-        (can ? ((!r || r.done_at) ? '<button class="dwlink" id="ddAsk" style="font-size:15px;padding:10px 14px">' + (r ? 'Try Again: ' : '') + 'Make Drawings For Order ' + esc(h.order_no) + '</button>' : '')
-             : '<div class="muted">An administrator can press Make Drawings here or on Cutting.</div>');
-      root.GidcOrderDrawing.show(l, 'Manufacturing', html);
-      var b = document.getElementById('ddAsk');
-      if(b) b.onclick = function(){ b.disabled = true; b.textContent = 'Asking…';
-        ask().then(function(){ b.textContent = 'Asked. The robot checks about every minute.'; }, function(e){ b.disabled = false; b.textContent = e.message; }); };
+    /* a swing door whose Prodim drawing has not been made yet. Andrew 24 Dec
+       asked for the Make Drawings button here to be taken out ("it might pull
+       the wrong prld xml files and make wrong doors"): this says so, nothing more. */
+    openMissing: function(h, l){
+      root.GidcOrderDrawing.show(l, 'Manufacturing', '<div class="dd-steps" style="font-size:15px"><b>The Prodim drawing for door ' + esc(l.opening) +
+        ' has not been made yet.</b><br>It shows here once it is in the job folder.</div>');
     },
     openInstall: function(l){ root.GidcOrderDrawing.show(l, 'Install', installHtml(l)); },
     openJamb: function(l, sheet){ var op = jambOp(sheet, l); if(op) root.GidcOrderDrawing.show(l, 'Jamb', jambHtml(op, l)); }
