@@ -78,12 +78,14 @@
      Shaker = the contract style says shaker. No style on the contract = the tighter shaker minimum, flagged. */
   // SHAKER_STYLES: the contract style names Andrew confirms are shaker stile and rail (24 Dec: asked). Until a style is
   // known either way it gets the tighter shaker least, flagged. A name with "shaker" in it counts.
-  var SHAKER_STYLES = [], NOT_SHAKER = [];
+  // Andrew 24 Dec: of the contract styles, 1 Lite Mirror and 1 Lite Laminated are shaker stile and rail;
+  // Whitman, Alki, Bonneville, Mercer, Rosario and every Glissade style are not.
+  var SHAKER_STYLES = ['1 lite mirror', '1 lite laminated'], NOT_SHAKER = ['whitman', 'alki', 'bonneville', 'mercer', 'rosario'];
   function shaker(p){
-    var st = String(p.style || '').trim().toLowerCase();
+    var st = String(p.style || '').trim().toLowerCase().replace(/\s+/g, ' ');
     if(!st) return null;
     if(/shaker/.test(st) || SHAKER_STYLES.indexOf(st) >= 0) return true;
-    return NOT_SHAKER.indexOf(st) >= 0 ? false : null;
+    return NOT_SHAKER.indexOf(st) >= 0 || /^glissade\b/.test(st) ? false : null;
   }
   /* finished inside sizes (Andrew 24 Dec), from the SALES CONTRACT door size only:
      width = slab + 1/4" most; least 1" under a single, 2" under a double (shaker 5/8", 1 1/4").
