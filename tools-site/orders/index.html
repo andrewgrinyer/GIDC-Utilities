@@ -232,7 +232,7 @@ function closetCard(c){
   return '<div class="card"><h2>Closets <span class="n">' + (c.count ? c.count + ' On The Quotation Utility Job' : 'Sold On This Order') + '</span></h2>' +
     (fs.length ? '<div class="cdraft' + (ck.old ? ' old' : '') + '"><b>DRAFT COPIES.</b> ' + esc(ck.text) + ' Confirm With The Job Folder Before Measuring Or Installing.</div>' : '') +
     (fs.length ? '<div class="clist">' + fs.map(function(f, i){ return '<button class="dwlink" data-cl="' + i + '">' + esc(String(f.name).replace(/\.pdf$/i, '')) + '</button>'; }).join('') + '</div>'
-               : '<div class="muted">No closet drawing has been copied from the customer\u2019s order folder yet. The server looks for PDFs with \u201cCloset\u201d in the name.</div>') + '</div>';
+               : '<div class="muted">Check With The Office For The Closet Drawings.</div>') + '</div>';
 }
 function closetChecked(c){
   if(!c || !c.checked_at) return {old: true, text: 'Not Yet Checked Against The Job Folder.'};
