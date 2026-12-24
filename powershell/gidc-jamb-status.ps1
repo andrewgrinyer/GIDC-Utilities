@@ -48,7 +48,8 @@ param(
   [int] $KeepBackups = 24,
   [string] $TestDatabase = "",
   [switch] $Once,
-  [switch] $NoRun
+  [switch] $NoRun,
+  [switch] $Trace
 )
 $ErrorActionPreference = "Stop"
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -113,13 +114,16 @@ function Save-Seen($h) {
 
 # ---- one pass: read, decide ---------------------------------------------------------
 function Plan-Pass($seen) {
+  if ($Trace) { Log "opening $Database" }
   $cn = Open-Db $Database
+  if ($Trace) { Log "open" }
   try {
     $names = @{}; foreach ($r in (Rows $cn "select OrderStatusID, OrderStatusName from def_OrderStatus")) { $names[[int]$r["OrderStatusID"]] = Str $r["OrderStatusName"] }
     if ($names[$RevisitBkd] -notmatch '(?i)revisit') { throw "Order status $RevisitBkd is '$($names[$RevisitBkd])', not Revisit/Repair Booked: stopping" }
     $since = Lit ((Get-Date).Date.AddMonths(-$MonthsBack))
     $orders = Rows $cn "select OrderID, OrderNo, OrderStatusID, InstallBookedDate, RevisitBookedDate, SupplierOrderDoors
                           from Orders where SalesDate >= $since and OrderStatusID is not null and OrderStatusID not in (10, 13)"
+    if ($Trace) { Log ("orders read: " + $orders.Count) }
     foreach ($o in $orders) { $s = Int0 $o["OrderStatusID"]; if ($s -and $s -ne $RevisitBkd) { $seen[[int]$o["OrderID"]] = $s } }
     $cand = @($orders | Where-Object { (Int0 $_["OrderStatusID"]) -eq $RevisitBkd -and (Blank $_["InstallBookedDate"]) -and -not (Blank $_["RevisitBookedDate"]) })
     $plan = New-Object System.Collections.ArrayList
@@ -146,8 +150,9 @@ function Plan-Pass($seen) {
       [void]$plan.Add(@{ order_id = $oid; order_no = (Str $o["OrderNo"]); appt = [int]$jamb[0]["ApptID"]; from = $RevisitBkd; to = $to; to_name = $names[$to]; why = $why })
       if ($plan.Count -ge $MaxPerPass) { Log "more than $MaxPerPass to put back: the rest wait for the next pass"; break }
     }
+    if ($Trace) { Log ("planned: " + $plan.Count) }
     return , $plan
-  } finally { Close-Db $cn }
+  } finally { Close-Db $cn; if ($Trace) { Log "closed" } }
 }
 
 function Backup-Hour {
@@ -194,6 +199,7 @@ function Run-Once {
   $seen = Load-Seen
   $plan = Plan-Pass $seen
   Save-Seen $seen
+  if ($Trace) { Log "seen saved" }
   if (-not $plan.Count) { return 0 }
   if ($dry) {
     foreach ($p in $plan) { Say ("WOULD put order {0} back to {1} ({2}), Phase 1 appointment {3}" -f $p.order_no, $p.to_name, $p.why, $p.appt) "Yellow" }
