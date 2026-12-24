@@ -206,3 +206,4 @@ do {
   if ($Once) { break }
   Start-Sleep -Seconds $Seconds
 } while ($true)
+exit 0
