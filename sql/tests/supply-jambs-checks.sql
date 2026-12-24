@@ -19,11 +19,15 @@ language sql stable security definer set search_path = public as $$
     ('100', '1', 'Bath', 'Swing', 'header', 4.625, 84, 1, 'cf26320c-a5b0-4c2c-8a3e-e8d4bb70d8cd'::uuid, null),
     ('200', '1', 'Den', 'Double', 'hinge',  6.625, 96, 2, '880ff27a-fb86-45ab-8c08-eeb0c3f98662'::uuid, null),
     ('200', '1', 'Den', 'Double', 'header', 6.625, 84, 1, '39e8485c-fa28-4349-bcd4-d48bb7ac507a'::uuid, null),
-    ('200', '2', 'Hall', 'Swing', 'hinge',  null, null, 1, null::uuid, 'Jamb width not on the jamb sheet')
+    ('200', '2', 'Hall', 'Swing', 'hinge',  null, null, 1, null::uuid, 'Jamb width not on the jamb sheet'),
+    ('100', '1', 'Bath', 'Swing', 'shims',  null, null, 1, '6ccb0f74-3196-4035-a169-e8b0430b6f2b'::uuid, null),
+    ('200', '1', 'Den', 'Double', 'shims',  null, null, 1, '6ccb0f74-3196-4035-a169-e8b0430b6f2b'::uuid, null),
+    ('200', '2', 'Hall', 'Swing', 'shims',  null, null, 1, '6ccb0f74-3196-4035-a169-e8b0430b6f2b'::uuid, null)
   ) v(o, opening, location, door_type, piece, jamb_w, length_in, qty, stock_item, flag) where v.o = p_order_no
 $$;
 
 select pg_temp.ok((select count(*) from public.supply_items where uses = 'jamb' and per_unit = 1) = 4, 'four jamb items use jamb');
+select pg_temp.ok((select category || '|' || unit || '|' || per_unit::int from public.supply_items where id = '6ccb0f74-3196-4035-a169-e8b0430b6f2b') = 'install|bundle|6', 'shims item in Install Supplies, 6 openings a bundle');
 select pg_temp.ok((select spec from public.supply_items where id = '880ff27a-fb86-45ab-8c08-eeb0c3f98662') = 'width=6 5/8; length=8 ft', 'spec names width and length');
 
 -- appointments: 100 yesterday (jambs), 200 in 3 days (jambs), 300 today but a normal install
@@ -39,21 +43,22 @@ exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise not
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 create temp table r1 as select public.supply_jamb_use(current_date - 30, current_date + 27) as j;
-select pg_temp.ok((select count(*) from r1, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 1, 'one taken row (order 100, one item)');
-select pg_temp.ok((select (x->>'qty')::int from r1, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 3, 'single takes 3 pieces of 4 5/8 7 ft');
-select pg_temp.ok((select count(*) from r1, jsonb_array_elements(j) x where (x->>'ahead')::boolean) = 2, 'order 200 booked ahead: two items, flagged row left out');
+select pg_temp.ok((select count(*) from r1, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 2, 'order 100: jamb item + shims');
+select pg_temp.ok((select (x->>'qty')::int from r1, jsonb_array_elements(j) x where not (x->>'ahead')::boolean and x->>'spec' <> 'shims') = 3, 'single takes 3 pieces of 4 5/8 7 ft');
+select pg_temp.ok((select count(*) from r1, jsonb_array_elements(j) x where (x->>'ahead')::boolean) = 3, 'order 200 booked ahead: two jamb items + shims, flagged piece left out');
 select pg_temp.ok((select (x->>'qty')::int from r1, jsonb_array_elements(j) x where (x->>'ahead')::boolean and x->>'spec' = 'width=6 5/8; length=8 ft') = 2, 'double: two 8 ft legs');
+select pg_temp.ok((select (x->>'qty')::int from r1, jsonb_array_elements(j) x where (x->>'ahead')::boolean and x->>'spec' = 'shims') = 2, 'order 200: shims for 2 openings, double once');
 select pg_temp.ok(not exists (select 1 from r1, jsonb_array_elements(j) x where (x->>'appt_id')::int = 3), 'normal install takes no jambs');
 reset role;
-select pg_temp.ok((select count(*) from public.supply_jamb_taken) = 1, 'written once');
+select pg_temp.ok((select count(*) from public.supply_jamb_taken) = 2, 'written once');
 
 -- the appointment drops out of install_jobs (30 days on): taken stays, no double take on a second call
 delete from public.install_jobs where appt_id = 1;
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 create temp table r2 as select public.supply_jamb_use(current_date - 30, current_date + 27) as j;
-select pg_temp.ok((select count(*) from r2, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 1, 'taken kept after the booking is gone');
-select pg_temp.ok((select sum((x->>'qty')::int) from r2, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 3, 'not taken twice');
+select pg_temp.ok((select count(*) from r2, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 2, 'taken kept after the booking is gone');
+select pg_temp.ok((select sum((x->>'qty')::int) from r2, jsonb_array_elements(j) x where not (x->>'ahead')::boolean) = 4, 'not taken twice');
 do $$ begin perform 1 from public.supply_jamb_taken; raise exception 'FAIL table readable';
 exception when insufficient_privilege then raise notice 'PASS taken table not readable directly'; end $$;
 reset role;
@@ -64,4 +69,4 @@ set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select public.supply_jamb_use(current_date - 30, current_date + 27) is not null;
 reset role;
-select pg_temp.ok((select count(*) from public.supply_jamb_taken) = 3, 'order 200 taken on its day');
+select pg_temp.ok((select count(*) from public.supply_jamb_taken) = 5, 'order 200 taken on its day');
