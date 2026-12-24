@@ -24,6 +24,7 @@
 <script src="../hwscan/zxing-library-0.21.3.min.js"></script>
 <script src="hospitals.js?v=3.126"></script>
 <script src="layouts.js?v=3.123.1"></script>
+<script src="jambs.js?v=3.141"></script>
 <script src="schedule1.js?v=3.115"></script>
 <style>
 :root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--okbg:#e8f6ec;--warn:#C2410C;--warnbg:#fff4e5;--blue:#1e40af;--bluebg:#eff6ff}
@@ -195,6 +196,13 @@ var ONTRUCK = [
    word the Quotation Utility's contract tick (2.99.28), so both read the same. */
 var PHOTO_OK = 'Grinyer May Use Photos Of My Home And Doors On Its Website, Social Media And Ads. ' +
   'My Name And Address Will Not Be Shown. I Can Change My Mind Later.';
+/* Phase 1 jamb installs (Andrew 24 Dec): their own checklist, first draft */
+var JAMB_CHECKS = [
+  {k: 'plumb', t: 'Every Jamb Plumb, Level And Square'},
+  {k: 'hinge', t: 'Hinge Sides As Drawn'},
+  {k: 'flush', t: 'Jambs Flush With The Walls'},
+  {k: 'clean', t: 'Area Vacuumed, Offcuts Removed'}
+];
 var DONE_CHECKS = [
   {k: 'operate', t: 'Every Door Opens, Closes And Latches'},
   {k: 'gaps', t: 'Gaps Even, Doors Plumb'},
@@ -512,6 +520,21 @@ function drive(key){ var h = S.eta[key]; return h && h.min != null ? {min: h.min
    scanned. */
 function loadItems(j){
   var o = order(j), out = [];
+  if(isJambs(j)){
+    // the jamb takeoff (jamb_takeoff in SQL, one source with Order Supplies) plus the hinges
+    var sh = jambSheet(j);
+    ((sh && sh.takeoff) || []).forEach(function(t){
+      var nm = t.piece === 'hinge' ? 'Hinge Side Jamb' : t.piece === 'strike' ? 'Strike Side Jamb' : 'Header Jamb';
+      out.push({item: 'jamb:' + t.opening + ':' + t.piece, label: 'Door ' + t.opening + ' ' + nm, tap: true, qty: +t.qty || 1,
+        sub: [t.location, t.jamb_w ? GidcJambs.frac(t.jamb_w) + '" Wide' : 'Jamb Width Not On The Sheet', t.length_in ? GidcJambs.frac(t.length_in) + '" Long' : 'Length Rule To Come'].filter(Boolean).join(' \u00b7 ')});
+    });
+    if(o && !o._missing) (o.picks || []).forEach(function(p){
+      if(p.wait || !/hinge/i.test((p.kind || '') + ' ' + (p.item || ''))) return;
+      var key = String(p.line_key || ''), itemKey = p.item_key || key.split('|').slice(1).join('|');
+      out.push({item: key, itemKey: itemKey, label: [p.item, p.colour].filter(Boolean).join(' · '), sub: (p.kind || '') + (p.doors && p.doors.length ? ' · Doors ' + p.doors.join(', ') : ''), qty: +p.qty || 1, hw: true});
+    });
+    return out;
+  }
   if(!o || o._missing) return out;
   (o.doors || []).forEach(function(l){
     (l.panels || []).forEach(function(p){
@@ -765,7 +788,8 @@ function screenToday(){
     ds.forEach(function(l){ var t = l.type || 'Door'; types[t] = (types[t] || 0) + (+l.qty || 1); });
     var tg = Object.keys(types).map(function(t){ return '<span class="tag">' + types[t] + ' ' + esc(t) + '</span>'; }).join('');
     if(!ds.length && j.doors) tg += '<span class="tag">' + j.doors + ' Doors</span>';
-    if(j.kind === 'Revisit') tg += '<span class="tag o">Revisit</span>';
+    if(isJambs(j)){ var jp = jambPlans(j); tg = '<span class="tag b">Phase 1 \u00b7 Jambs Only</span><span class="tag">' + jp.length + ' Opening' + (jp.length === 1 ? '' : 's') + '</span>'; }
+    if(j.kind === 'Revisit' && !isJambs(j)) tg += '<span class="tag o">Revisit</span>';
     if(o && o.job && o.job.closets) tg += '<span class="tag b">' + o.job.closets + ' Closet' + (o.job.closets === 1 ? '' : 's') + '</span>';
     var lj = st.perJob[j.appt_id]; if(lj && lj.total) tg += '<span class="tag ' + (lj.got >= lj.total ? 'g' : 'r') + '">Loaded ' + lj.got + '/' + lj.total + '</span>';
     var done = isDone(j), arr = ev(j.appt_id, 'arrived').length;
@@ -800,7 +824,7 @@ function screenLoad(){
     var lj = st.perJob[j.appt_id], o = order(j);
     var rows = lj.items.map(function(it){
       var g = Math.min(it.qty, loadedQty(j.appt_id, it.item));
-      return '<div class="li"><div class="box ' + (g >= it.qty ? 'on' : '') + '">' + (g >= it.qty ? '\u2713' : '') + '</div><div style="flex:1;min-width:0">' + esc(it.label) +
+      return '<div class="li"' + (it.tap && g < it.qty ? ' data-tapload="' + j.appt_id + '|' + esc(it.item) + '" style="cursor:pointer"' : '') + '><div class="box ' + (g >= it.qty ? 'on' : '') + '">' + (g >= it.qty ? '\u2713' : '') + '</div><div style="flex:1;min-width:0">' + esc(it.label) + (it.tap && g < it.qty ? ' <b style="color:#C80000">Tap When Loaded</b>' : '') +
         (it.sub ? '<div class="bc">' + esc(it.sub) + '</div>' : '') + '</div><span class="q2">' + g + '/' + it.qty + '</span></div>';
     }).join('');
     if(lj.missing) rows = '<div class="note" style="margin:6px 0">' + (o && o._missing === 'function' ? 'The order details are not installed yet, so this job\u2019s list cannot be built.' : 'This job has no Access order linked, so there is nothing to scan.') + '</div>';
@@ -874,6 +898,22 @@ function hardwareOf(o){
     return '<div class="hwr"><span class="q">' + esc(p.wait ? '?' : (+p.qty || 1)) + '</span><div style="flex:1"><b>' + esc(p.item || '') + '</b>' +
       (p.colour ? ' \u00b7 ' + esc(p.colour) : '') + '<div class="sm">' + esc([p.kind, p.doors && p.doors.length ? 'Doors ' + p.doors.join(', ') : ''].filter(Boolean).join(' \u00b7 ')) + '</div></div></div>'; }).join('');
 }
+/* ---------- Phase 1 jambs (Andrew 24 Dec) ----------
+   A job whose appointment note starts "[Phase 1 Jambs]" (install_jobs.phase).
+   The jamb sheet comes from the Quotation Utility; the door size and core
+   from the Access line with the same door number. */
+function isJambs(j){ return j && j.phase === 'jambs'; }
+function jambSheet(j){ return ((S.data && S.data.jamb_sheets) || []).filter(function(x){ return j.access_order_id && x.order_id === j.access_order_id; })[0] || null; }
+function jambPlans(j){
+  var sh = jambSheet(j), o = order(j), lines = (o && o.doors) || [];
+  return ((sh && sh.openings) || []).map(function(op){
+    var l = lines.filter(function(x){ return String(x.opening).trim() === String(op.n).trim(); })[0] || null;
+    var p = GidcJambs.plan(op, l); p.op = op; p.line = l; return p;
+  });
+}
+function doorDocs(j){ return isJambs(j) ? jambPlans(j).map(function(p){ return {no: p.n, where: p.location, type: 'Jambs'}; }) : null; }
+function jambDone(j){ return JAMB_CHECKS; }
+
 /* the job's QuickBooks invoice (newest), from the record the QuickBooks tool keeps */
 function invoiceOf(j){ return ((S.data && S.data.invoices) || []).filter(function(i){ return j.access_order_id && i.order_id === j.access_order_id; })[0] || null; }
 function money(n){ return n == null || isNaN(+n) ? '' : '$' + (+n).toLocaleString('en-CA', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
@@ -919,15 +959,48 @@ function screenJob(id){
              (confirmed() && loaded && prevDone ? '<div class="sm" style="text-align:center">' + (!CUSTOMER_TRACKING ? 'Opens directions.' : j.email ? 'Emails the customer their live tracking link and opens directions.' : 'No email on file, so no tracking link goes out. Directions open.') + '</div>' : '');
   return top('Job ' + (idx + 1) + ' · ' + (j.client || ''), j.order_no ? 'Order ' + esc(j.order_no) : '', '#today') +
     '<div class="wrap"><div class="card"><div style="font-weight:700">' + esc(addr(j)) + '</div>' +
-    '<div class="sm">' + esc(j.kind || 'Install') + ' · booked ' + hm(at(j.starts_at)) + (j.minutes ? ' for ' + mins(j.minutes) : '') + (j.team ? ' · ' + esc(j.team) : '') + '</div>' +
+    '<div class="sm">' + esc(isJambs(j) ? 'Phase 1 Jambs' : j.kind || 'Install') + ' · booked ' + hm(at(j.starts_at)) + (j.minutes ? ' for ' + mins(j.minutes) : '') + (j.team ? ' · ' + esc(j.team) : '') + '</div>' +
     '<div class="row2" style="margin-top:8px">' + (j.phone ? '<a class="btn gh sm" href="tel:' + esc(j.phone.replace(/[^\d+]/g, '')) + '">\ud83d\udcde Call</a>' : '') +
     '<a class="btn gh sm" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a></div></div>' +
     (j.notes ? '<div class="sec">Install Notes From The Office</div><div class="card" style="font-size:14px">' + esc(j.notes) + '</div>' : '') +
+    (isJambs(j) ? jambList(j) :
     '<div class="sec">Doors \u00b7 Tap A Door For Every Detail</div><div class="card" style="padding:4px 8px">' + doors + '</div>' +
     (hardwareOf(o) ? '<div class="sec">Hardware</div><div class="card" style="padding:2px 10px">' + hardwareOf(o) + '</div>' : '') +
     (closet ? '<div class="sec">Closet Drawings</div>' + closet : '') +
-    '<div class="sec">Invoice</div>' + invoiceCard(j) +
+    '<div class="sec">Invoice</div>' + invoiceCard(j)) +
     '</div>' + foot(btn);
+}
+
+function jambList(j){
+  var ps = jambPlans(j), sh = jambSheet(j);
+  var rows = ps.map(function(p, i){
+    return '<tr class="tap" data-go="#jamb/' + j.appt_id + '/' + i + '"><td><b>' + esc(p.n) + '</b></td><td>' + esc(p.location) + '<div class="sm">' + esc(p.type) + '</div></td><td>' +
+      (p.jambW ? GidcJambs.frac(p.jambW) + '"' : '<b style="color:#C80000">Missing</b>') + '</td><td>' + (p.swing ? esc(p.swing) : '<b style="color:#C80000">Missing</b>') +
+      (p.match ? '<div class="sm" style="color:#C80000;font-weight:700">Match Existing</div>' : '') + '</td><td>Drawing \u203a</td></tr>'; }).join('');
+  return '<div class="note" style="background:#E8F0FF;border-color:#9DB8F0;color:#1E3A8A"><b>Phase 1 \u00b7 Jambs Only.</b> The doors come on the Phase 2 install. No payment is collected today.</div>' +
+    '<div class="sec">Jambs \u00b7 From The Jamb Sheet</div><div class="card" style="padding:4px 8px">' +
+    (!sh ? '<div class="note">No jamb sheet was found for this order. The Quotation Utility job must be linked to the Access order and have openings marked Rough Opening. Call the office.</div>'
+         : '<table class="dt"><tr><th>#</th><th>Location</th><th>Jamb</th><th>Swing</th><th></th></tr>' + rows + '</table>') + '</div>' +
+    '<p class="pj sm" style="padding:0 4px">Casing (trim) must be installed prior to digital measurement. GIDC does not guarantee fit if casing has not been installed.</p>';
+}
+function screenJamb(appt, idx){
+  var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
+  var ps = jambPlans(j), k = +idx, p = ps[k]; if(!p) return screenJob(appt);
+  var f = function(pairs){ return fields(pairs); };
+  return top('Door ' + esc(p.n) + ' \u00b7 ' + esc(p.location), 'Phase 1 Jambs', '#job/' + appt) +
+    '<div class="wrap">' + (p.match ? '<div class="note" style="font-size:15px;font-weight:800;color:#C80000;background:#FDECEC;border-color:#F3B4B4">' + esc(GidcJambs.HINGE_NOTE) + '</div>' : '') +
+    (p.missing.length ? '<div class="note"><b>Not on the jamb sheet:</b> ' + esc(p.missing.join(', ')) + '. Check with the office. Nothing here is guessed.</div>' : '') +
+    '<div class="card"><div class="fs">' + f([
+      ['Door Type', p.type], ['Swing (Looking Into The Room)', p.swing ? GidcJambs.SWING[p.swing] || p.swing : ''],
+      ['Jamb Width', p.jambW ? GidcJambs.frac(p.jambW) + '"' : ''], ['Rough Opening', p.openW && p.openH ? GidcJambs.frac(p.openW) + '" x ' + GidcJambs.frac(p.openH) + '"' : ''],
+      ['Door Size', p.doorW && p.doorH ? GidcJambs.frac(p.doorW) + '" x ' + GidcJambs.frac(p.doorH) + '"' + (p.per > 1 ? ' each' : '') : ''],
+      ['Hinge Size', p.each ? p.size : ''], ['Hinge Qty', p.each ? p.qty + (p.per > 1 ? ' (' + p.each + ' each door)' : '') : ''], ['Backset', '1/4"'],
+      ['Pieces', p.dbl ? '2 Hinge Sides + Header' : 'Hinge Side + Strike Side + Header']]) + '</div></div>' +
+    '<div class="sec">Jamb Layout</div><div class="draw">' + GidcJambs.draw(p) + '</div>' +
+    '<div class="sec">Hinge Placement</div><div class="card">' + GidcJambs.detail() + '</div>' +
+    '<div class="card" style="font-size:14px;margin-top:8px;line-height:1.5"><b>Steps</b> <span class="sm">(first draft)</span><br>' + GidcJambs.steps(p).map(function(t, i){ return (i + 1) + '. ' + esc(t); }).join('<br>') + '</div></div>' +
+    foot('<div class="row2"><button class="btn gh"' + (k > 0 ? ' data-go="#jamb/' + appt + '/' + (k - 1) + '"' : ' disabled') + '>\u2039 ' + (k > 0 ? 'Door ' + esc(ps[k - 1].n) : 'First') + '</button>' +
+      '<button class="btn gh"' + (k + 1 < ps.length ? ' data-go="#jamb/' + appt + '/' + (k + 1) + '"' : ' disabled') + '>' + (k + 1 < ps.length ? 'Door ' + esc(ps[k + 1].n) : 'Last') + ' \u203a</button></div>');
 }
 
 function screenLayout(appt, lineId){
@@ -945,6 +1018,7 @@ function screenLayout(appt, lineId){
 }
 
 function photoDoors(j){
+  var dd = doorDocs(j); if(dd) return dd.filter(function(d){ return /^\d+[A-Za-z]?$/.test(d.no); });
   var ds = doorsOf(j), out = [];
   ds.forEach(function(l){ out.push({no: String(l.opening || ''), where: l.location || '', type: l.type || ''}); });
   if(!out.length && j.doors) for(var i = 1; i <= Math.ceil(j.doors); i++) out.push({no: String(i), where: '', type: ''});
@@ -955,7 +1029,8 @@ function screenDone(appt){
   var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
   var ds = photoDoors(j), need = ds.length * 2, have = 0, dk = S.done[appt] || {};
   ds.forEach(function(d){ ['outside', 'inside'].forEach(function(s){ if(hasPhoto(j.appt_id, d.no, s)) have++; }); });
-  var checks = DONE_CHECKS.filter(function(c){ return dk[c.k]; }).length;
+  var CH = isJambs(j) ? JAMB_CHECKS : DONE_CHECKS;
+  var checks = CH.filter(function(c){ return dk[c.k]; }).length;
   var cards = ds.map(function(d){
     return '<div class="card" style="padding:8px"><div style="font-weight:700;font-size:14px">Door ' + esc(d.no) + (d.where ? ' · ' + esc(d.where) : '') + (d.type ? ' · ' + esc(d.type) : '') + '</div><div class="ph">' +
       ['outside', 'inside'].map(function(s){
@@ -967,11 +1042,11 @@ function screenDone(appt){
           : '<div class="pic empty" data-shot="' + esc(k) + '" data-where="' + esc(d.where) + '">\ud83d\udcf7<br>Take ' + (s === 'outside' ? 'Outside' : 'Inside') + ' Photo</div>';
       }).join('') + '</div></div>';
   }).join('');
-  var ready = have >= need && checks === DONE_CHECKS.length;
+  var ready = have >= need && checks === CH.length;
   return top('Completion Checklist', 'Job ' + (jobs().indexOf(j) + 1) + '<br>' + have + ' of ' + need + ' photos', '#job/' + appt) +
-    '<div class="wrap"><div class="card" style="padding:4px 10px">' + DONE_CHECKS.map(function(c){
+    '<div class="wrap"><div class="card" style="padding:4px 10px">' + CH.map(function(c){
       return '<div class="ck" data-dc="' + c.k + '"><div class="box ' + (dk[c.k] ? 'on' : '') + '">' + (dk[c.k] ? '\u2713' : '') + '</div>' + esc(c.t) + '</div>'; }).join('') + '</div>' +
-    '<div class="sec">Photos, Both Sides Of Every Door · to CompanyCam</div>' + (cards || '<div class="card sm">No doors listed for this job.</div>') +
+    '<div class="sec">Photos, Both Sides Of Every ' + (isJambs(j) ? 'Jamb' : 'Door') + ' · to CompanyCam</div>' + (cards || '<div class="card sm">No doors listed for this job.</div>') +
     '<div class="sm" style="padding:0 4px 8px">Each photo goes into this customer\u2019s CompanyCam project with the door number, location and side.</div></div>' +
     foot('<button class="btn red" data-go="#sign/' + appt + '"' + (ready ? '' : ' disabled') + '>' + (ready ? 'Customer Sign Off' : have < need ? (need - have) + ' Photo' + (need - have === 1 ? '' : 's') + ' Still Needed' : 'Tick The Checklist') + '</button>');
 }
@@ -979,6 +1054,7 @@ function screenDone(appt){
 function screenSign(appt){
   var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
   if(!(S.sign && S.sign.appt === j.appt_id)) S.sigDirty = false;
+  if(isJambs(j)) return screenSignJambs(j);
   var ds = photoDoors(j), f = S.sign = S.sign && S.sign.appt === j.appt_id ? S.sign : {appt: j.appt_id, sigData: '', ticks: {}, name: [j.first_name, j.last_name].filter(Boolean).join(' '), method: '', amount: '', paid: false, attention: ''};
   var ok = signReady();
   return top('Customer Sign Off', 'Job ' + (jobs().indexOf(j) + 1), '#done/' + appt) +
@@ -1064,6 +1140,7 @@ function draw(){
   else if(r === '#load') html = screenLoad();
   else if(/^#job\/\d+$/.test(r)) html = screenJob(r.split('/')[1]);
   else if(/^#layout\/\d+\/\d+$/.test(r)) html = screenLayout(r.split('/')[1], r.split('/')[2]);
+  else if(/^#jamb\/\d+\/\d+$/.test(r)) html = screenJamb(r.split('/')[1], r.split('/')[2]);
   else if(/^#done\/\d+$/.test(r)) html = screenDone(r.split('/')[1]);
   else if(/^#sign\/\d+$/.test(r)) html = screenSign(r.split('/')[1]);
   else html = screenToday();
@@ -1138,6 +1215,10 @@ function wire(){
     var w = window.open('', '_blank');
     fn({action: 'invoice', qbo_id: el.getAttribute('data-inv')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
       .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tapload]'), function(el){ el.onclick = function(){
+    var v = el.getAttribute('data-tapload'), a = +v.split('|')[0], item = v.slice(v.indexOf('|') + 1);
+    var j = jobs().filter(function(x){ return x.appt_id === a; })[0], it = j && loadItems(j).filter(function(x){ return x.item === item; })[0];
+    if(j && it) record({j: j, it: it}, 'tap', 1); }; });
   if($('proofBtn')) $('proofBtn').onclick = function(){ var inp = $('proofIn'); inp.value = '';
     inp.onchange = function(){ if(inp.files && inp.files[0]) shrink(inp.files[0], 1600, function(d){ if(d){ S.sign.proof = d; draw(); } }); }; inp.click(); };
   if($('sotest')) $('sotest').onclick = function(){
@@ -1173,7 +1254,20 @@ function wire(){
   if($('lateGo')) $('lateGo').onclick = function(){ S.latePrompt.snoozed = Date.now(); S.latePrompt = null; draw(); };
   if($('lateNote')) $('lateNote').oninput = function(){ S.latePrompt.note = this.value; };
 }
-function signReady(){ var f = S.sign; return f && f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance') && (f.method !== 'etransfer' || !!f.proof); }
+/* Phase 1: a short sign off, no payment, invoice, warranty or thank you email */
+function screenSignJambs(j){
+  var ds = photoDoors(j), f = S.sign = S.sign && S.sign.appt === j.appt_id ? S.sign : {appt: j.appt_id, jambs: true, sigData: '', ticks: {}, name: [j.first_name, j.last_name].filter(Boolean).join(' '), method: '', amount: '', paid: false, attention: ''};
+  return top('Phase 1 Sign Off', 'Job ' + (jobs().indexOf(j) + 1), '#done/' + j.appt_id) +
+    '<div class="wrap"><div class="card" style="font-size:14px"><b>' + esc(j.client) + (j.order_no ? ' · Order ' + esc(j.order_no) : '') + '</b><br>' +
+    'Jambs installed: ' + esc(ds.map(function(d){ return d.no; }).join(', ')) + '<div class="sm">The doors come on the Phase 2 install.</div></div>' +
+    '<div class="card" style="padding:4px 10px"><div class="ck" data-st="complete"><div class="box ' + (f.ticks.complete ? 'on' : '') + '">' + (f.ticks.complete ? '\u2713' : '') + '</div>I Have Seen The Jambs And They Are Installed</div>' +
+    '<div class="ck" data-st="attn"><div class="box ' + (f.ticks.attn ? 'no' : '') + '">' + (f.ticks.attn ? '!' : '') + '</div>Something Needs Attention <span class="sm">(the office calls you)</span></div></div>' +
+    (f.ticks.attn ? '<textarea id="attn" rows="2" placeholder="What needs attention?">' + esc(f.attention) + '</textarea>' : '') +
+    '<label class="f">Customer Name</label><input id="sname" type="text" value="' + esc(f.name) + '">' +
+    '<label class="f">Customer Signature</label><div class="sig"><canvas id="sigc"></canvas><div class="ln">' + esc(f.name || 'Customer') + ' · ' + esc(dayLabel(viewDay())) + '</div><button class="clr" id="sigclr">Clear</button></div>' +
+    '</div>' + foot('<button class="btn red" id="signoff"' + (signReady() ? '' : ' disabled') + '>Finish Phase 1</button>');
+}
+function signReady(){ var f = S.sign; if(f && f.jambs) return f.ticks.complete && f.name.trim().length > 1 && S.sigDirty; return f && f.ticks.complete && f.ticks.care && f.name.trim().length > 1 && S.sigDirty && (f.paid || f.method === 'balance') && (f.method !== 'etransfer' || !!f.proof); }
 
 /* ---------- actions ---------- */
 function refreshConfirm(){ var b = $('confirm'); if(!b) return; var st = startState(); b.disabled = !st.ready; b.textContent = st.ready ? 'Confirm And Lock My Day' : 'Finish The Checklist'; }
@@ -1268,9 +1362,9 @@ function sigPad(c){
 function signOff(){
   var f = S.sign, b = $('signoff'); b.disabled = true; b.textContent = 'Saving…';
   fn({action: 'signoff', appt: f.appt, name: f.name.trim(), ticks: f.ticks, needs_attention: f.ticks.attn ? f.attention : '',
-      photos: !!f.ticks.photos, payment_method: f.method, amount: f.amount === '' ? null : +f.amount, paid_in_full: !!f.paid, proof: f.method === 'etransfer' ? f.proof || '' : '', signature: $('sigc').toDataURL('image/png')})
+      photos: !!f.ticks.photos, payment_method: f.method, amount: f.amount === '' ? null : +f.amount, paid_in_full: !!f.paid, phase: f.jambs ? 'jambs' : '', proof: f.method === 'etransfer' ? f.proof || '' : '', signature: $('sigc').toDataURL('image/png')})
     .then(function(){ S.sign = null; return load(); }).then(function(){ go('#today'); })
-    .catch(function(e){ b.disabled = false; b.textContent = 'Finish Job'; alertMsg(e.message); });
+    .catch(function(e){ b.disabled = false; b.textContent = f.jambs ? 'Finish Phase 1' : 'Finish Job'; alertMsg(e.message); });
 }
 
 /* ---------- running late ----------

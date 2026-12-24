@@ -97,7 +97,7 @@ type Job = {
   appt_id: number; day: string; starts_at: string; minutes: number | null; truck: string; kind: string | null;
   access_order_id: number | null; order_no: string | null; client: string | null; first_name: string | null;
   last_name: string | null; address: string | null; city: string | null; postal: string | null;
-  phone: string | null; email: string | null; notes: string | null; team: string | null;
+  phone: string | null; email: string | null; notes: string | null; team: string | null; phase?: string | null;
 };
 type Truck = { truck: string; titan_unit: string | null; lat: number | null; lng: number | null; speed_kmh: number | null;
   heading: number | null; located_at: string | null; polled_at: string | null; sample: boolean; share_url: string | null };
@@ -610,6 +610,17 @@ Deno.serve(async (req) => {
       const s = await rest("save the sign off", "install_signoffs?on_conflict=appt_id", { method: "POST",
         headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(row) });
       if (!s.ok) return json({ error: "The sign off could not be saved", retry: true }, 500);
+      // Phase 1 jambs (Andrew 24 Dec): a short sign off, no payment, no thank you email
+      if (j.phase === "jambs") {
+        await mail(office, `Phase 1 Jambs Signed Off: ${clean(j.client, 60)}${j.order_no ? " · Order " + j.order_no : ""}`,
+          page("Phase 1 Jambs Signed Off", `<p style="font-size:15px;line-height:1.6"><b>${esc(j.client)}</b>${j.order_no ? ` · Order ${esc(j.order_no)}` : ""}<br>` +
+            `Signed by ${esc(name)} · installer ${esc(myName)}` +
+            (row.needs_attention ? `<br><br><b style="color:#C80000">Needs Attention:</b> ${esc(row.needs_attention)}` : "") +
+            `</p><p style="font-size:13px;color:#6E6E76">Book Phase 2, the doors.</p>`)).catch(() => false);
+        await logEvent(j, "done", { phase: "jambs", needs_attention: !!row.needs_attention }, false);
+        await rest("end tracking", `install_tracking?appt_id=eq.${j.appt_id}&ended_at=is.null`, { method: "PATCH", body: JSON.stringify({ ended_at: new Date().toISOString() }) });
+        return json({ ok: true, phase: "jambs" });
+      }
       // the office hears about every sign off and the payment (office emails stay on)
       const inv = await invoiceOf(j.access_order_id).catch(() => undefined);
       const pm: Record<string, string> = { visa: "Visa Machine", cheque: "Cheque", etransfer: "E Transfer", balance: "Balance Owing" };

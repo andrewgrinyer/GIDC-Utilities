@@ -127,9 +127,12 @@ function Read-Jobs {
     $statusName = if ($o -and -not (Blank $o["OrderStatusID"])) { $os[[int]$o["OrderStatusID"]] } else { "" }
     if ($statusName -match 'cancel') { continue }
     $auto = Int0 $a["AutoApptID"]
+    # Phase 1 jambs (Andrew 24 Dec): a note starting "[Phase 1 Jambs]" is always kept,
+    # whatever the appointment type and whatever the order's booked dates say
+    $phase1 = (Str $a["ApptSubjectLineNote"]) -match '^\s*\[\s*phase\s*1\s*jambs\s*\]'
     # moved installs: only the one on the day the order is booked for (as the board)
-    if ($auto -eq 4 -and $o -and -not (Blank $o["InstallBookedDate"]) -and ([datetime]$o["InstallBookedDate"]).Date -ne $at.Date) { continue }
-    if ($auto -eq 5 -and $o -and -not (Blank $o["RevisitBookedDate"]) -and ([datetime]$o["RevisitBookedDate"]).Date -ne $at.Date) { continue }
+    if (-not $phase1 -and $auto -eq 4 -and $o -and -not (Blank $o["InstallBookedDate"]) -and ([datetime]$o["InstallBookedDate"]).Date -ne $at.Date) { continue }
+    if (-not $phase1 -and $auto -eq 5 -and $o -and -not (Blank $o["RevisitBookedDate"]) -and ([datetime]$o["RevisitBookedDate"]).Date -ne $at.Date) { continue }
     $subj = Str $a["ApptSubject"]
     $client = if ($o -and (Str $o["LastName"])) { $(if (Str $o["FirstName"]) { "$(Str $o["LastName"]), $(Str $o["FirstName"])" } else { Str $o["LastName"] }) }
               elseif ($subj -match '^(.*?)\s+-\s+') { $Matches[1] } else { $subj }

@@ -232,6 +232,33 @@ async function routes(page) {
   await ep2.screenshot({ path: `${OUT}/30-hospital-call-ahead.png` });
   console.log('call ahead second choice:', /Call Ahead, May Close Overnight/.test(await ep2.textContent('.sheet')) ? 'PASS' : 'FAIL');
   await er2.close();
+  // PHASE 1 JAMBS (Andrew 24 Dec): a jambs only job, its drawing, takeoff on the loading list, short sign off
+  const jc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
+  await jc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); });
+  const jp = await jc.newPage(); await routes(jp); jp.on('pageerror', (e) => errs.push(e.message));
+  const JJ = [{ ...J[0], notes: '[Phase 1 Jambs] Two openings', phase: 'jambs' }];
+  const sheet = [{ order_id: 5210, job_id: 'q1', openings: [
+      { n: '1', location: 'Main Bath', jamb_w: 4.625, swing: 'LI', hinge_match: false, open_w: 32.5, open_h: 82, door_type: 'Single Swing', product: '1.375 Hollow' },
+      { n: '4', location: 'Front Hall', jamb_w: 6.625, swing: null, hinge_match: true, open_w: null, open_h: null, door_type: 'Double Swing Dummy', product: '1.375 Solid' }],
+    takeoff: [{ opening: '1', location: 'Main Bath', piece: 'hinge', jamb_w: 4.625, qty: 1 }, { opening: '1', location: 'Main Bath', piece: 'strike', jamb_w: 4.625, qty: 1 }, { opening: '1', location: 'Main Bath', piece: 'header', jamb_w: 4.625, qty: 1 },
+      { opening: '4', location: 'Front Hall', piece: 'hinge', jamb_w: 6.625, qty: 2 }, { opening: '4', location: 'Front Hall', piece: 'header', jamb_w: 6.625, qty: 1 }] }];
+  const jloads = [];
+  await jp.route('**/rpc/installer_day', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...day('GMC 2'), jobs: JJ, jamb_sheets: sheet, loads: jloads, photos: [], signoffs: [], myday: { day: D, truck: 'GMC 2', confirmed_at: new Date().toISOString(), checklist: {} } }) }));
+  await jp.route('**/rpc/install_load_scan', r => { const a = JSON.parse(r.request().postData()); const row = { id: jloads.length + 900, appt_id: a.p_appt, item: a.p_item, qty: a.p_qty, at: new Date().toISOString() }; jloads.push(row); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) }); });
+  const jshot = async (n) => { await jp.waitForTimeout(450); await jp.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+  await jp.goto('http://localhost:8781/installer/#today'); await jp.waitForSelector('.tag.b'); await jshot('50-phase1-today');
+  await jp.goto('http://localhost:8781/installer/#job/1'); await jp.waitForSelector('[data-go="#jamb/1/0"]'); await jshot('51-phase1-job');
+  const pj = await jp.textContent('.wrap');
+  await jp.click('[data-go="#jamb/1/0"]'); await jp.waitForSelector('.draw svg'); await jshot('52-phase1-jamb-drawing-single');
+  await jp.goto('http://localhost:8781/installer/#jamb/1/1'); await jp.waitForSelector('.draw svg'); await jshot('53-phase1-jamb-drawing-double-missing');
+  const pj2 = await jp.textContent('.wrap');
+  await jp.goto('http://localhost:8781/installer/#load'); await jp.waitForSelector('[data-tapload]'); await jshot('54-phase1-loading-takeoff');
+  const jb4 = await jp.locator('[data-tapload]').count(); await jp.click('[data-tapload]'); await jp.waitForTimeout(600);
+  const jaf = await jp.locator('[data-tapload]').count();
+  await jp.goto('http://localhost:8781/installer/#sign/1'); await jp.waitForSelector('#sigc'); await jshot('55-phase1-sign-off');
+  const ps = await jp.textContent('.wrap');
+  console.log('phase 1 jambs:', /Phase 1/.test(pj) && !/Invoice/.test(pj) && /Missing/.test(pj) && /Not on the jamb sheet/.test(pj2) && /CONFIRM EXISTING HINGE/.test(pj2) && jb4 === 5 && jaf === 4 && !/Payment|Invoice/.test(ps) ? "PASS" : "FAIL", jb4, jaf);
+  await jc.close();
   // ODOMETER FROM TITAN: a fresh phone on GMC 2 gets 263325 filled in
   const oc = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 });
   await oc.addInitScript(() => { localStorage.setItem('gidc:session', JSON.stringify({ access_token: 'x', refresh_token: 'y', user: { id: 'u1', email: 'mike@example.com' } })); localStorage.setItem('gidc:installer:' + (function(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(), JSON.stringify({ truck: 'GMC 2' })); });

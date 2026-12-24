@@ -157,6 +157,12 @@ create table if not exists public.install_jobs (
   pulled_at       timestamptz not null default now()
 );
 create index if not exists install_jobs_day on public.install_jobs (day, truck, starts_at);
+-- Andrew 24 Dec, Phase 1 jamb installs: the booking tool (thread "Schedule
+-- jamb installs as Phase 1") starts the Access appointment note with
+-- "[Phase 1 Jambs]"; any case, spaces inside the brackets allowed, so a hand
+-- typed one works too. phase = 'jambs' makes the app a jambs only job.
+alter table public.install_jobs add column if not exists phase text
+  generated always as (case when notes ~* '^\s*\[\s*phase\s*1\s*jambs\s*\]' then 'jambs' end) stored;
 
 create table if not exists public.install_trucks (
   truck        text primary key,
@@ -450,6 +456,7 @@ begin
                   from install_closet_files c where c.order_id in
                     (select j.access_order_id from install_jobs j where j.appt_id = any(ids) and j.access_order_id is not null)),
     'invoices', install_invoices_for(ids),
+    'jamb_sheets', install_jamb_sheets_for(ids),
     'pulled_at', (select max(pulled_at) from install_jobs)
   ) into r;
   return r;
@@ -778,3 +785,68 @@ begin
 end $$;
 revoke all on function public.install_invoice_path(text) from public, anon;
 grant execute on function public.install_invoice_path(text) to authenticated;
+
+-- ---------- 10. the jamb sheet (Andrew 24 Dec) -----------------------------
+-- "turn the jamb sheet from the estimate sales tool into installation
+-- drawings and documents": the Quotation Utility job linked to the Access
+-- order (jobs.access_order_no), its openings marked Rough Opening, as the
+-- Door Jamb Take-Off Work Sheet lists them. Only what was measured; the app
+-- flags anything missing and never fills it in.
+create or replace function public.install_jamb_sheets_for(p_ids integer[])
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r jsonb;
+begin
+  begin
+    select coalesce(jsonb_agg(jsonb_build_object('order_id', x.access_order_id, 'job_id', x.job_id, 'openings', x.ops,
+             'takeoff', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from jamb_takeoff(x.order_no) t))), '[]'::jsonb) into r
+      from (select distinct on (ij.access_order_id) ij.access_order_id, ij.order_no, q.id as job_id,
+                   (select coalesce(jsonb_agg(jsonb_build_object(
+                       'n', op->>'number', 'location', op->>'location', 'jamb_w', op->'jambW', 'swing', op->>'swingDir',
+                       'hinge_match', coalesce((op->>'hingeMatch')::boolean, false), 'existing', op->>'existingType',
+                       'open_w', op->'openW', 'open_h', op->'openH', 'width', op->'width', 'height', op->'height',
+                       'door_type', (select o->'v'->>'doorType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1),
+                       'product', (select o->'v'->>'productType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o where coalesce((o->>'include')::boolean, false) limit 1))
+                     order by e.i), '[]'::jsonb)
+                      from jsonb_array_elements(coalesce(q.data->'openings', '[]'::jsonb)) with ordinality e(op, i)
+                     where op->>'cond' = 'Rough Opening') as ops
+              from install_jobs ij join jobs q on q.access_order_no = ij.order_no
+             where ij.appt_id = any(p_ids) and ij.access_order_id is not null and ij.order_no is not null
+             order by ij.access_order_id, q.updated desc nulls last) x
+     where jsonb_array_length(x.ops) > 0;
+  exception when undefined_table or undefined_column or invalid_text_representation then r := '[]'::jsonb; end;
+  return r;
+end $$;
+revoke all on function public.install_jamb_sheets_for(integer[]) from public, anon, authenticated;
+
+
+-- The jamb takeoff (Andrew 24 Dec: "3 pieces per opening hinge strike
+-- header"). ONE source for the installer materials list and for jamb stock
+-- in Order Supplies (that thread calls this, never its own math). One row
+-- per piece: a single has hinge, strike and header; a double has two hinge
+-- legs and a header. length_in and stock_item (the Shop Supplies jamb item:
+-- 4 5/8 or 6 5/8, 7' or 8', FJP primed) stay null until Andrew says which
+-- piece each leg and header comes from.
+drop function if exists public.jamb_takeoff(text);   -- its columns changed
+create or replace function public.jamb_takeoff(p_order_no text)
+returns table (opening text, location text, door_type text, piece text, jamb_w numeric, length_in numeric, qty integer, stock_item uuid)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  begin
+    return query
+    with q as (select j.data from jobs j where j.access_order_no = p_order_no order by j.updated desc nulls last limit 1),
+         ops as (select op, e.i,
+                        (select o->'v'->>'doorType' from jsonb_array_elements(coalesce(op->'options', '[]'::jsonb)) o
+                          where coalesce((o->>'include')::boolean, false) limit 1) as t
+                   from q, jsonb_array_elements(coalesce(q.data->'openings', '[]'::jsonb)) with ordinality e(op, i)
+                  where op->>'cond' = 'Rough Opening')
+    select ops.op->>'number', ops.op->>'location', ops.t, p.piece,
+           case when coalesce(ops.op->>'jambW', '') ~ '^[0-9.]+$' then (ops.op->>'jambW')::numeric end,
+           null::numeric, p.qty, null::uuid
+      from ops, lateral (values ('hinge', case when coalesce(ops.t, '') ~* 'double' then 2 else 1 end),
+                                ('strike', case when coalesce(ops.t, '') ~* 'double' then 0 else 1 end),
+                                ('header', 1)) p(piece, qty)
+     where p.qty > 0
+     order by ops.i, case p.piece when 'hinge' then 1 when 'strike' then 2 else 3 end;
+  exception when undefined_table or undefined_column then return; end;
+end $$;
+revoke all on function public.jamb_takeoff(text) from public, anon, authenticated;
