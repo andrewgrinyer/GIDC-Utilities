@@ -137,7 +137,7 @@ h2 em{margin-left:auto;font-style:normal;font-size:calc(1*var(--vh));background:
 .job i{font-style:normal;color:#8a8a92;font-size:.86em}
 .job.hotjob{background:#FDECEC;box-shadow:inset .25em 0 0 #C80000;padding-left:.35em;border-radius:.2em}
 .job .rv{color:#fff;background:#8A5A00;border-radius:.4em;padding:0 .3em;font-size:.75em;margin-right:.3em;font-weight:700}
-.job .rv.jb{background:#1F5FA8}
+.job .rv.jb{background:#1F5FA8;white-space:nowrap}
 #msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;border:1px solid #E2E2E6;
   border-radius:calc(1*var(--vh));padding:calc(2*var(--vh)) calc(2*var(--vw));font-size:calc(2*var(--vh));color:#4b4b52;display:none;max-width:calc(60*var(--vw));text-align:center;box-shadow:0 6px 30px #0002}
 .gidc-build{position:fixed;right:calc(.6*var(--vw));bottom:calc(.4*var(--vh));font-size:calc(1*var(--vh));color:#a6a6ae}
@@ -254,7 +254,7 @@ var TRUCKS_DEFAULT = ['GMC 1','GMC 2','Ford','Muffin'];
 var OS = {'waiting for deposit':['Deposit','wait'],'to be templated':['To Template','wait'],'templating booked':['Template Bkd','wait'],
   'to be ordered':['To Order','wait'],'order sent':['Ordered',''],'in production':['In Prod',''],'ready to ship':['Ready Ship','ready'],
   'received to warehouse':['Received','ready'],'install booked':['Install Bkd','ready'],'completed':['Complete','done'],
-  'revisit/repair required':['Revisit Req','hold'],'revisit/repair booked':['Revisit Bkd','wait'],'cancelled':['Cancelled','hold'],
+  'revisit/repair required':['Revisit Req','hold'],'revisit/repair booked':['Revisit Bkd','wait'],'jambs booked':['Jambs Bkd','wait'],'cancelled':['Cancelled','hold'],
   'invoiced, awaiting payment':['Invoiced','done'],'paid, ready to ship':['Paid Ready','ready'],'on hold':['On Hold','hold']};
 /* Priority (Andrew 15 Dec): an install is booked and the WHOLE order (every
    line on it, any product) is not all Ready for Install yet. The status then shows in red. */
@@ -266,6 +266,10 @@ function hot(installDate, doors, ready){
    a revisit, and never red: the doors are not needed for it. */
 var JAMBS = /^\s*\[\s*phase\s*1\s*jambs\s*\]\s*/i;
 function isJambs(a){ return JAMBS.test(a.what || ''); }
+/* Access sets the order to Revisit/Repair Booked when the jambs are booked as a
+   Revisit: on an order with a Phase 1 booking that status reads Jambs Booked. */
+function jambOrder(id){ return !!id && installs.some(function(a){ return (a.access_order_id || a.order_id) === id && isJambs(a); }); }
+function jambStatus(t, id){ return /^revisit\/repair booked$/i.test(String(t || '').trim()) && jambOrder(id) ? 'Jambs Booked' : t; }
 function shortTag(a){
   var s = short[a.access_order_id || a.order_id]; if(!s || !s.length) return '';
   return ' <span class="os k-hot" title="Mis-cut on the Cutting screen, remake: door ' + esc(s.join(', ')) + '">SHORT ' + s.length + ' DOOR' + (s.length > 1 ? 'S' : '') + ': REMAKE ' + esc(s.join(', ')) + '</span>';
@@ -805,7 +809,7 @@ function blockHtml(step, rows, sumOnly, same, day){
     h += '<div class="r ' + cls + (why ? ' same' : '') + (l._mv ? ' mving' : '') + (EDIT && finished(l.access_order_id, l.step) ? ' lock" title="Finished: cannot be moved' : '') + '" data-o="' + esc(l.access_order_id) + '" data-step="' + esc(l.step) + '" data-day="' + esc(l.day) + '"' +
       (why ? ' title="' + esc(why) + '"' : '') + '><span class="grip" title="Drag to another day">&#8942;&#8942;</span><span class="no">' + esc(l.order_no) + '</span><b>' + esc(l.client) +
       (l._mv ? '<span class="mvt' + (l._mv === 'written' ? ' ok' : '') + '">' + (l._mv === 'written' ? 'In Access' : 'Moving') + '</span>' : '') + '</b>' +
-      osTag(l.order_status, hot(l.install_date, l.order_doors, l.doors_ready), l.install_date ? 'install ' + l.install_date + ', ' + n1(l.doors_ready || 0) + '/' + n1(l.order_doors) + ' ready' : '') +
+      osTag(jambStatus(l.order_status, l.access_order_id), hot(l.install_date, l.order_doors, l.doors_ready), l.install_date ? 'install ' + l.install_date + ', ' + n1(l.doors_ready || 0) + '/' + n1(l.order_doors) + ' ready' : '') +
       '<span class="p">' + l.panels + '</span><span class="s">' + (cls === 'full' ? '✓ ' : '') + n1(x) + '/' + n1(d) + '</span></div>';
   });
   return h + '</div>';
@@ -865,7 +869,7 @@ function drawInstalls(mon, today){
         var od = a.order_doors != null ? a.order_doors : a.doors;
         var isHot = !jb && !!(a.access_order_id || a.order_id) && hot(a.starts_at, od, a.doors_ready);
         return '<div class="job' + (isHot ? ' hotjob' : '') + '"><span class="tm">' + clock(at).replace(/ (AM|PM)$/, function(m, ap){ return '<small>' + ap.toLowerCase() + '</small>'; }) + '</span><b>' + (jb ? '<span class="rv jb">PHASE 1 JAMBS</span>' : a.kind === 'Revisit' ? '<span class="rv">REVISIT</span>' : '') +
-          esc(a.client) + (a.order_status || isHot ? osTag(a.order_status, isHot, n1(a.doors_ready || 0) + '/' + n1(od) + ' on the order ready') : '') + shortTag(a) + '</b><i>' + esc(sub) + '</i></div>';
+          esc(a.client) + (a.order_status || isHot ? osTag(jb ? jambStatus(a.order_status, a.access_order_id || a.order_id) : a.order_status, isHot, n1(a.doors_ready || 0) + '/' + n1(od) + ' on the order ready') : '') + shortTag(a) + '</b><i>' + esc(sub) + '</i></div>';
       }).join('') : '<span class="none">No installs</span>') + '</div>';
     });
   });
