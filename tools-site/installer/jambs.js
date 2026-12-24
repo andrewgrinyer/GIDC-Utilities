@@ -76,7 +76,15 @@
   }
   /* shaker stile and rail doors (Andrew 24 Dec): the inside width may only go 5/8" under a single, 1 1/4" under a double.
      Shaker = the contract style says shaker. No style on the contract = the tighter shaker minimum, flagged. */
-  function shaker(p){ return !p.style ? null : /shaker/i.test(p.style); }
+  // SHAKER_STYLES: the contract style names Andrew confirms are shaker stile and rail (24 Dec: asked). Until a style is
+  // known either way it gets the tighter shaker least, flagged. A name with "shaker" in it counts.
+  var SHAKER_STYLES = [], NOT_SHAKER = [];
+  function shaker(p){
+    var st = String(p.style || '').trim().toLowerCase();
+    if(!st) return null;
+    if(/shaker/.test(st) || SHAKER_STYLES.indexOf(st) >= 0) return true;
+    return NOT_SHAKER.indexOf(st) >= 0 ? false : null;
+  }
   /* finished inside sizes (Andrew 24 Dec), from the SALES CONTRACT door size only:
      width = slab + 1/4" most; least 1" under a single, 2" under a double (shaker 5/8", 1 1/4").
      height = door height + 1/2", never more; no least given. */
@@ -213,7 +221,7 @@
     if(p.diff) n.push({red: true, t: 'The sales contract says ' + p.diff + '. The contract size is used here. Check with the office.'});
     if(fi){
       n.push({t: 'Inside Width: ' + frac(fi.max) + '" Most, ' + frac(fi.min) + '" Least. Please Make As Close To ' + frac(fi.max) + '" As Possible.'});
-      if(fi.shaker === null) n.push({red: true, t: 'Door style not on the sales contract, so the shaker stile and rail least (' + (p.dbl ? '1 1/4' : '5/8') + '" under) is used.'});
+      if(fi.shaker === null) n.push({red: true, t: (p.style ? 'Not yet known if ' + p.style + ' is a shaker stile and rail door' : 'Door style not on the sales contract') + ', so the shaker least (' + (p.dbl ? '1 1/4' : '5/8') + '" under) is used.'});
       else if(fi.shaker) n.push({t: 'Shaker Stile And Rail Door: The Inside Width Can Only Go ' + (p.dbl ? '1 1/4' : '5/8') + '" Under The Door.'});
       n.push({t: 'If The Width Can\u2019t Work Within These Dimensions, Contact The Project Manager, Nick Matsias.'});
     }
