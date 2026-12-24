@@ -302,7 +302,7 @@ var USES = {
   /* Andrew, 24 December: jamb pieces come off on the day of the Phase 1
      jamb install, from the same jamb takeoff the installer app lists
      (supply_jamb_use, sql/supply-jambs.sql). spec says width and length. */
-  jamb:          {label: 'Jambs: Phase 1 jamb installs, from the jamb sheet', per: 'Pieces per unit', cut: false, spec: true, group: 'Jambs', jamb: true}
+  jamb:          {label: 'Jambs and shims: Phase 1 jamb installs, from the jamb sheet', per: 'Jamb sheet pieces per unit (1 for a jamb piece, 6 for a bundle of shims)', cut: false, spec: true, group: 'Jambs', jamb: true}
 };
 function isPallet(it){ return !!(it && USES[it.uses] && USES[it.uses].pallet); }
 /* "size=3.5; radius=0.25; finish=Black" read as "3.5, 0.25, Black" */

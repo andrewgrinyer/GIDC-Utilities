@@ -46,6 +46,14 @@ update public.supply_items i
                ('880ff27a-fb86-45ab-8c08-eeb0c3f98662'::uuid, 'width=6 5/8; length=8 ft')) v(id, spec)
  where i.id = v.id and i.uses is null;
 
+-- Shims (Andrew 24 Dec: "1/6 bundle of shims per door jamb", added to Install
+-- Supplies). jamb_takeoff gives one 'shims' row per jamb opening (a double
+-- counts once) with this item as stock_item; per_unit 6 = openings a bundle.
+-- Supplier, minimum and standard order are left blank for Andrew.
+insert into public.supply_items (id, category, shop_name, unit, uses, spec, per_unit, waste_pct, sort, updated_by)
+values ('6ccb0f74-3196-4035-a169-e8b0430b6f2b', 'install', 'Shims', 'bundle', 'jamb', 'shims', 6, 0, 10, 'supply-jambs.sql')
+on conflict (id) do nothing;
+
 -- ---------- 2. what came off, kept for good ---------------------------------
 create table if not exists public.supply_jamb_taken (
   appt_id         integer not null,          -- Access Appointments.ApptID (install_jobs.appt_id)
