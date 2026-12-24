@@ -119,6 +119,10 @@ async function routes(page) {
   console.log('door detail has build sheet fields:', /Collins Lever/.test(dt) && /Door Style/.test(dt) && /Pure White/.test(dt) && !/Elmira|Product/.test(dt) && /Chrome/.test(dt) && /Hinge Qty/.test(dt) && /Solid Core/.test(dt) && /Hinge side tight/.test(dt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('[data-inv]');
   const jt = await page.textContent('.wrap');
+  await page.click('[data-orderpop]'); await page.waitForSelector('#orderPop iframe'); await page.waitForTimeout(1500); await shot('61-view-order-popup');
+  const popSrc = await page.$eval('#orderPop iframe', f => f.getAttribute('src'));
+  await page.click('#orderPopX'); const popGone = !(await page.$('#orderPop'));
+  console.log('view order pop up:', /\/orders\/#o=5210$/.test(popSrc) && popGone ? 'PASS' : 'FAIL', popSrc);
   console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /5 Panel Shaker/.test(jt) && !/Elmira/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
