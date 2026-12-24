@@ -102,6 +102,23 @@
     if(!p.jambW) o += '<text x="' + (W / 2) + '" y="' + (by + 34) + '" text-anchor="middle" class="jx">Jamb Width Not On The Sheet</text>';
     return '<svg viewBox="0 0 ' + W + ' ' + (by + 46) + '" xmlns="http://www.w3.org/2000/svg">' + o + '</svg>';
   }
+  /* Andrew 24 Dec: the top view with the door partly open, showing the swing,
+     exactly as the jamb take off sheet draws it (measurement app swingPaths,
+     44 x 60 box, looking into the room). */
+  function swingPaths(k){
+    var right = k[0] === 'R', out = k[1] === 'O', X = function(x){ return right ? 44 - x : x; };
+    var pts = out ? [[12, 6], [3, 2], [3, 59], [12, 56]] : [[12.5, 6.5], [25, 11.5], [25, 51.5], [12.5, 55.5]];
+    return {frame: 'M' + X(12) + ' 58 L' + X(12) + ' 5 L' + X(33) + ' 5 L' + X(33) + ' 58',
+            door: 'M' + pts.map(function(p){ return X(p[0]) + ' ' + p[1]; }).join(' L') + ' Z', knob: out ? [X(5.5), 33] : [X(22.5), 32]};
+  }
+  function topView(p){
+    if(!p.swing || !/^[LR][IO]$/.test(p.swing)) return '<svg viewBox="0 0 360 60" xmlns="http://www.w3.org/2000/svg"><text x="180" y="34" text-anchor="middle" fill="#C80000" style="font:700 13px Segoe UI,Arial,sans-serif">Swing Direction Not On The Sheet</text></svg>';
+    var q = swingPaths(p.swing);
+    return '<svg viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg"><g transform="translate(116 8) scale(2.9)">' +
+      '<path d="' + q.frame + '" fill="none" stroke="#17171A" stroke-width="2"/><path d="' + q.door + '" fill="#E4D3B0" stroke="#17171A" stroke-width="1.4"/>' +
+      '<circle cx="' + q.knob[0] + '" cy="' + q.knob[1] + '" r="1.6" fill="#17171A"/></g>' +
+      '<text x="180" y="196" text-anchor="middle" style="font:700 13px Segoe UI,Arial,sans-serif;fill:#17171A">' + esc(SWING[p.swing]) + (p.dbl ? ' (Active Door)' : '') + '</text></svg>';
+  }
   /* the hinge placement detail, as the sheet prints it */
   function detail(){
     return '<svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">' +
@@ -123,5 +140,5 @@
     s.push('Check the opening is square and the same width at the top, middle and bottom.');
     return s;
   }
-  root.GidcJambs = {plan: plan, pieces: pieces, draw: draw, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
+  root.GidcJambs = {plan: plan, pieces: pieces, draw: draw, topView: topView, detail: detail, steps: steps, frac: frac, SWING: SWING, HINGE_NOTE: HINGE_NOTE};
 })(window);
