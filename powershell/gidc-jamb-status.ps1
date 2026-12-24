@@ -84,7 +84,7 @@ function Open-Db([string] $path, [switch] $Write) {
 }
 # ACE can crash powershell.exe as it exits (0xC0000005), which is why this runs
 # all the time from GIDC live like the other Access programs, not once a minute.
-function Close-Db($c) { try { $c.Close() } catch { }; try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($c) } catch { } }
+function Close-Db($c) { try { $c.Close() } catch { } }
 function Rows($cn, $sql) {
   $out = New-Object System.Collections.Generic.List[object]
   $rs = $cn.Execute($sql)
@@ -92,7 +92,7 @@ function Rows($cn, $sql) {
     $h = @{}; for ($i = 0; $i -lt $rs.Fields.Count; $i++) { $h[$rs.Fields.Item($i).Name] = $rs.Fields.Item($i).Value }
     $out.Add($h); $rs.MoveNext()
   }
-  $rs.Close(); try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($rs) } catch { }; return , $out
+  $rs.Close(); return , $out
 }
 
 # ---- what was seen before: OrderID -> last status that was not 12 ----------------
