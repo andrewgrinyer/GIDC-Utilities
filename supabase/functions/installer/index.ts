@@ -66,6 +66,8 @@ const ROLES = ["admin", "user", "installer"];
 const CC = "https://api.companycam.com/v2";
 const CC_BUCKET = "companycam-photos";
 const SIGN_BUCKET = "install-signoffs";
+const INVOICE_BUCKET = "order-invoices";
+const CONTRACT_BUCKET = "signed-contracts";   // the Quotation Utility's signed PDFs   // owned by the QuickBooks thread (sql/order-invoices.sql)
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const TRACK_HOURS = 6;
 const TRUCKS = ["GMC 1", "GMC 2", "Ford", "Muffin"];
@@ -163,7 +165,7 @@ Deno.serve(async (req) => {
 
     // Andrew 23 Dec: a manager Viewing As a truck, or Practising, sends nothing:
     // no emails, no tracking links, no CompanyCam, nothing saved. Reads still work.
-    if (!["closet", "eta", "positions"].includes(action)) {
+    if (!["closet", "invoice", "signoff_test", "eta", "positions"].includes(action)) {
       const md = await call("their mode", `${url}/rest/v1/install_modes?select=mode&user_id=eq.${encodeURIComponent(user.id)}`, { headers: asService });
       const mode = md.ok ? ((await md.json().catch(() => [])) as { mode: string }[])[0]?.mode : undefined;
       if (mode) return json({ error: mode === "practice" ? "Practice: nothing was sent" : "View only: nothing was sent", mode }, 409);
@@ -205,16 +207,119 @@ Deno.serve(async (req) => {
       `<h1 style="font-size:22px;margin:22px 0 10px">${esc(title)}</h1>${inner}` +
       `<p style="font-size:12px;color:#6E6E76;margin-top:28px;border-top:1px solid #E2E2E6;padding-top:12px">Grinyer Interior Doors &amp; Closets</p></div>`;
 
-    // ---------------- closet drawing PDF: a ten minute link ----------------
+    // ---------------- closet drawing or invoice PDF: a ten minute link ----------------
+    // Andrew 24 Dec: only people who can open that job may open its files
+    // (install_file_ok, asked as the caller).
     if (action === "closet") {
       const path = String(body.path ?? "");
-      const f = await one<{ path: string }>("the closet file", `install_closet_files?path=eq.${encodeURIComponent(path)}&select=path`);
-      if (!f) return json({ error: "That closet drawing is not here" }, 404);
+      const f = await one<{ path: string }>("the file", `install_closet_files?path=eq.${encodeURIComponent(path)}&select=path`);
+      if (!f) return json({ error: "That file is not here" }, 404);
+      const ok = await call("may they open it", `${url}/rest/v1/rpc/install_file_ok`, {
+        method: "POST", headers: { ...asCaller, "Content-Type": "application/json" }, body: JSON.stringify({ p_path: f.path }) });
+      if (!ok.ok || (await ok.json().catch(() => false)) !== true) return json({ error: "This file is not on one of your jobs" }, 403);
       const sg = await call("closet link", `${url}/storage/v1/object/sign/install-closets/${f.path}`, {
         method: "POST", headers: sj, body: JSON.stringify({ expiresIn: 600 }) });
       const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
       if (!signed) return json({ error: "The link could not be made" }, 500);
       return json({ url: `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}` });
+    }
+
+    // ---------------- the job's QuickBooks invoice: a ten minute link ----------------
+    // Andrew 24 Dec: "a button to pull up the invoice for reviewing and
+    // collecting final payment". The QuickBooks thread keeps order_invoices +
+    // bucket order-invoices; install_invoice_path (asked as the caller) gives
+    // the path only to someone who may open that job.
+    if (action === "invoice") {
+      const p = await call("may they open it", `${url}/rest/v1/rpc/install_invoice_path`, {
+        method: "POST", headers: { ...asCaller, "Content-Type": "application/json" }, body: JSON.stringify({ p_qbo: String(body.qbo_id ?? "") }) });
+      const path = p.ok ? await p.json().catch(() => null) : null;
+      if (!path || typeof path !== "string") return json({ error: "No Invoice Yet, or it is not on one of your jobs" }, 404);
+      const sg = await call("invoice link", `${url}/storage/v1/object/sign/${INVOICE_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        method: "POST", headers: sj, body: JSON.stringify({ expiresIn: 600 }) });
+      const signed = sg.ok ? (await sg.json().catch(() => ({})))?.signedURL : "";
+      if (!signed) return json({ error: "The invoice link could not be made" }, 500);
+      return json({ url: `${url}/storage/v1${String(signed).startsWith("/") ? "" : "/"}${signed}` });
+    }
+
+    // ---------------- the customer's sign off email ----------------
+    // Andrew 22 to 24 Dec: after the sign off the customer gets a thank you
+    // with the paid invoice, the warranty, the referral program and How Did
+    // We Do. Warranty wording and referral amounts are not settled yet, so
+    // the email shows clear boxes for them. It goes to customers only when
+    // CUSTOMER_EMAILS is on AND the job is paid in full; signoff_test sends
+    // it to the caller's own address only (admins and Install Managers).
+    const invoiceOf = async (order: number | null) => {
+      if (!order) return undefined;
+      return await one<{ qbo_number: string; total: number; balance: number; storage_path: string; file_name: string }>("the invoice",
+        `order_invoices?access_order_id=eq.${order}&storage_path=not.is.null&order=saved_at.desc.nullslast&limit=1&select=qbo_number,total,balance,storage_path,file_name`);
+    };
+    const pdfOf = async (path: string) => {
+      const r = await call("the invoice PDF", `${url}/storage/v1/object/${INVOICE_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`, { headers: asService });
+      if (!r.ok) return "";
+      const b = new Uint8Array(await r.arrayBuffer()); let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
+    // Andrew 24 Dec: "And a copy of the initial sales contract they signed":
+    // the exact PDF the Quotation Utility stored at signing (bucket
+    // signed-contracts, in-person/<job>/ or remote/<job>/), newest first, for
+    // the Quotation Utility job linked to this Access order number.
+    const contractOf = async (orderNo: string | null) => {
+      if (!orderNo) return undefined;
+      const jb = await one<{ id: string }>("the quote job", `jobs?access_order_no=eq.${encodeURIComponent(orderNo)}&order=updated.desc.nullslast&limit=1&select=id`).catch(() => undefined);
+      if (!jb?.id) return undefined;
+      let best: { path: string; at: string } | undefined;
+      for (const pre of [`in-person/${encodeURIComponent(jb.id)}/`, `remote/${jb.id}/`]) {
+        const r = await call("signed contracts", `${url}/storage/v1/object/list/${CONTRACT_BUCKET}`, { method: "POST", headers: sj,
+          body: JSON.stringify({ prefix: pre, limit: 50, sortBy: { column: "created_at", order: "desc" } }) }).catch(() => null);
+        const list = (r && r.ok ? await r.json().catch(() => []) : []) as { name: string; created_at: string }[];
+        for (const f of list) if (/\.pdf$/i.test(f.name) && (!best || f.created_at > best.at)) best = { path: pre + f.name, at: f.created_at };
+      }
+      if (!best) return undefined;
+      const d = await call("the signed contract", `${url}/storage/v1/object/${CONTRACT_BUCKET}/${best.path}`, { headers: asService }).catch(() => null);
+      if (!d || !d.ok) return undefined;
+      const b = new Uint8Array(await d.arrayBuffer()); let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return { filename: "Signed Contract " + (best.path.split("/").pop() ?? "").replace(/^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-/, ""), content: btoa(bin) };
+    };
+    const money = (n: unknown) => Number.isFinite(Number(n)) ? "$" + Number(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+    const box = (title: string, inner: string) =>
+      `<div style="border:1px solid #E2E2E6;border-radius:10px;padding:14px 16px;margin:14px 0"><div style="font-weight:800;font-size:15px;margin-bottom:6px">${esc(title)}</div>${inner}</div>`;
+    const todo = (what: string) => `<div style="background:#FFF7D6;border:1px dashed #C9A400;border-radius:8px;padding:10px;font-size:13px;color:#6B5500">${esc(what)}</div>`;
+    const signoffEmail = async (jj: Job, signedName: string, signedAt: string) => {
+      const inv = await invoiceOf(jj.access_order_id);
+      const pdf = inv ? await pdfOf(inv.storage_path) : "";
+      const contract = await contractOf(jj.order_no);
+      const first = clean(jj.first_name, 40) || "there";
+      const when = new Date(signedAt).toLocaleDateString("en-CA", { timeZone: "America/Toronto", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+      const html = page("Thank You For Choosing Grinyer",
+        `<p style="font-size:15px;line-height:1.5">Hi ${esc(first)},</p>` +
+        `<p style="font-size:15px;line-height:1.5">Thank you for having us. Your installation${jj.order_no ? ` for Order ${esc(jj.order_no)}` : ""} was completed and signed off by ${esc(signedName)} on ${esc(when)}.</p>` +
+        box("Your Paid Invoice", pdf && inv ? `<p style="font-size:14px;margin:0">Invoice ${esc(inv.qbo_number)} is attached. Total ${esc(money(inv.total))}, Balance ${esc(money(inv.balance))}.</p>`
+                                           : todo("No invoice was found for this order, so none is attached.")) +
+        box("Your Signed Contract", contract ? `<p style="font-size:14px;margin:0">A copy of the contract you signed is attached.</p>`
+                                             : todo("No signed contract was found for this order, so none is attached.")) +
+        box("Care And Maintenance", todo("Care and maintenance guide to come. It will be attached here.")) +
+        box("Your Warranty", todo("Warranty wording to come from Andrew. Nothing is promised here until it is written.")) +
+        box("How Did We Do?", `<p style="font-size:14px;margin:0 0 8px">Tell us how the install went. Every answer comes straight to our office.</p>` +
+            todo("The How Did We Do page is not built yet. Its button goes here.")) +
+        box("Refer A Friend", todo("Referral program and amounts to come from Andrew.")) +
+        `<p style="font-size:13px;color:#6E6E76;line-height:1.5">Questions? Reply to this email or call the office.</p>`);
+      const list: { filename: string; content: string }[] = [];
+      if (pdf && inv) list.push({ filename: (inv.file_name || `Invoice ${inv.qbo_number}.pdf`).replace(/[\\/:*?"<>|]/g, " "), content: pdf });
+      if (contract) list.push(contract);
+      return { subject: "Thank You From Grinyer Interior Doors & Closets", html, files: list.length ? list : undefined, inv, contract: !!contract };
+    };
+
+    if (action === "signoff_test") {
+      const mgr = await call("are they a manager", `${url}/rest/v1/rpc/can_manage_installs`, { method: "POST", headers: { ...asCaller, "Content-Type": "application/json" }, body: "{}" });
+      if (!mgr.ok || (await mgr.json().catch(() => false)) !== true) return json({ error: "Only admins and Install Managers can send a test" }, 403);
+      const jj = await jobOf(body.appt);
+      if (!jj) return json({ error: "No such job" }, 404);
+      if (!EMAIL.test(myEmail)) return json({ error: "Your login has no email address" }, 400);
+      const e = await signoffEmail(jj, clean(body.name, 80) || [jj.first_name, jj.last_name].filter(Boolean).join(" ") || "the customer", new Date().toISOString());
+      const sent = await mail([myEmail], "TEST: " + e.subject, `<div style="background:#E8F0FF;padding:8px 12px;font:13px Arial">Test copy for ${esc(myEmail)} only. The customer (${esc(jj.email ? jj.email.replace(/^(.).*(@.*)$/, "$1***$2") : "no email on file")}) was not sent anything.</div>` + e.html, e.files);
+      return json({ ok: sent, to: myEmail, invoice: !!e.inv, contract: e.contract });
     }
 
     // ---------------- positions ----------------
@@ -492,7 +597,27 @@ Deno.serve(async (req) => {
       const s = await rest("save the sign off", "install_signoffs?on_conflict=appt_id", { method: "POST",
         headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify(row) });
       if (!s.ok) return json({ error: "The sign off could not be saved", retry: true }, 500);
-      await logEvent(j, "done", { paid_in_full: row.paid_in_full, needs_attention: !!row.needs_attention }, false);
+      // the office hears about every sign off and the payment (office emails stay on)
+      const inv = await invoiceOf(j.access_order_id).catch(() => undefined);
+      const pm: Record<string, string> = { visa: "Visa Machine", cheque: "Cheque", etransfer: "E Transfer", balance: "Balance Owing" };
+      await mail(office, `Signed Off: ${clean(j.client, 60)}${j.order_no ? " · Order " + j.order_no : ""} · ${row.paid_in_full ? "Paid In Full" : "Balance Owing"}`,
+        page("Job Signed Off", `<p style="font-size:15px;line-height:1.6"><b>${esc(j.client)}</b>${j.order_no ? ` · Order ${esc(j.order_no)}` : ""}<br>` +
+          `Signed by ${esc(name)} · installer ${esc(myName)}<br>` +
+          `Payment: <b>${esc(pm[row.payment_method ?? ""] ?? row.payment_method ?? "None recorded")}</b>${row.amount_collected != null ? ` · ${esc(money(row.amount_collected))} collected` : ""}<br>` +
+          `Paid In Full: <b>${row.paid_in_full ? "Yes" : "No"}</b>` +
+          (inv ? `<br>QuickBooks Invoice ${esc(inv.qbo_number)}: total ${esc(money(inv.total))}, balance before today ${esc(money(inv.balance))}` : "<br>No QuickBooks invoice found for this order") +
+          (row.needs_attention ? `<br><br><b style="color:#C80000">Needs Attention:</b> ${esc(row.needs_attention)}` : "") +
+          `</p><p style="font-size:13px;color:#6E6E76">Nothing was written to QuickBooks. Record the payment there.</p>`)).catch(() => false);
+      // the customer's thank you: held until Andrew turns CUSTOMER_EMAILS on, and only when paid in full
+      const customerEmails = (Deno.env.get("CUSTOMER_EMAILS") ?? "").trim().toLowerCase() === "on";
+      const to = j.email && EMAIL.test(j.email) ? j.email : "";
+      let thanked = false;
+      if (customerEmails && to && row.paid_in_full) {
+        const e = await signoffEmail(j, name, row.signed_at);
+        thanked = await mail([to], e.subject, e.html, e.files);
+      }
+      await logEvent(j, "done", { paid_in_full: row.paid_in_full, needs_attention: !!row.needs_attention,
+        thank_you: thanked ? "sent" : !to ? "no email" : !row.paid_in_full ? "waits for payment" : "held" }, thanked);
       await rest("end tracking", `install_tracking?appt_id=eq.${j.appt_id}&ended_at=is.null`, { method: "PATCH", body: JSON.stringify({ ended_at: new Date().toISOString() }) });
       return json({ ok: true, paid_in_full: row.paid_in_full });
     }

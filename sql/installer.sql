@@ -446,6 +446,7 @@ begin
     'closets', (select coalesce(jsonb_agg(jsonb_build_object('order_id', c.order_id, 'name', c.name, 'path', c.path) order by c.order_id, c.name), '[]')
                   from install_closet_files c where c.order_id in
                     (select j.access_order_id from install_jobs j where j.appt_id = any(ids) and j.access_order_id is not null)),
+    'invoices', install_invoices_for(ids),
     'pulled_at', (select max(pulled_at) from install_jobs)
   ) into r;
   return r;
@@ -719,3 +720,58 @@ alter table public.install_closet_files enable row level security;
 revoke all on public.install_closet_files from anon, authenticated;
 insert into storage.buckets (id, name, public) values ('install-closets', 'install-closets', false)
   on conflict (id) do nothing;
+-- Who may open a job's files (Andrew 24 Dec: only people who can open that
+-- job): Install Managers and admins, or an installer invited to an install
+-- of that order from a week back to two weeks ahead.
+create or replace function public.install_order_ok(p_order integer)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_order is not null and (can_manage_installs()
+    or exists (select 1 from install_jobs j
+                where j.access_order_id = p_order
+                  and j.day between current_date - 7 and current_date + 14
+                  and install_invited(j.team, (select name from profiles where id = auth.uid()))))
+$$;
+revoke all on function public.install_order_ok(integer) from public, anon;
+grant execute on function public.install_order_ok(integer) to authenticated;
+
+create or replace function public.install_file_ok(p_path text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from install_closet_files f where f.path = p_path and install_order_ok(f.order_id))
+$$;
+revoke all on function public.install_file_ok(text) from public, anon;
+grant execute on function public.install_file_ok(text) to authenticated;
+
+-- ---------- 9. invoices (Andrew 24 Dec) ---------------------------------------
+-- "open the invoice which will be saved on the server in their file": the
+-- QuickBooks thread owns public.order_invoices and the private bucket
+-- 'order-invoices' (sql/order-invoices.sql), one row per QuickBooks invoice,
+-- looked up here by Access order, never by file name. Read through dynamic
+-- SQL, so this file installs before or after that one.
+create or replace function public.install_invoices_for(p_ids integer[])
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r jsonb;
+begin
+  if to_regclass('public.order_invoices') is null then return '[]'::jsonb; end if;
+  execute $q$
+    select coalesce(jsonb_agg(jsonb_build_object('order_id', i.access_order_id, 'qbo_id', i.qbo_id, 'number', i.qbo_number,
+             'total', i.total, 'balance', i.balance, 'saved_at', i.saved_at) order by i.access_order_id), '[]'::jsonb)
+      from (select distinct on (access_order_id) * from public.order_invoices
+             where access_order_id in (select j.access_order_id from public.install_jobs j where j.appt_id = any($1))
+               and storage_path is not null
+             order by access_order_id, saved_at desc nulls last) i $q$ into r using p_ids;
+  return r;
+end $$;
+revoke all on function public.install_invoices_for(integer[]) from public, anon, authenticated;
+
+-- the stored PDF's path, only for someone who may open that job
+create or replace function public.install_invoice_path(p_qbo text)
+returns text language plpgsql stable security definer set search_path = public as $$
+declare o integer; p text;
+begin
+  if to_regclass('public.order_invoices') is null then return null; end if;
+  execute 'select access_order_id, storage_path from public.order_invoices where qbo_id = $1' into o, p using p_qbo;
+  if p is null or not install_order_ok(o) then return null; end if;
+  return p;
+end $$;
+revoke all on function public.install_invoice_path(text) from public, anon;
+grant execute on function public.install_invoice_path(text) to authenticated;

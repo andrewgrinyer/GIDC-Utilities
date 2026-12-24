@@ -25,9 +25,11 @@ const P = (id, pos) => ({ id, position: pos, style: '5 Panel Shaker' });
 const ORDERS = {
   5210: { header: { order_id: 5210, order_no: '25123', client: 'Thompson, J' }, job: { closets: 0 },
     doors: [
-      { id: 9001, opening: '1', location: 'Main Bath', type_id: 1, type: 'Single Swing', qty: 1, colour: 'Pure White', open_w: 32, open_h: 80, handle_type: 'Lever', panels: [P(15001, 'A')] },
+      { id: 9001, opening: '1', location: 'Main Bath', type_id: 1, type: 'Single Swing', qty: 1, colour: 'Pure White', open_w: 32, open_h: 80, order_w: 30, order_h: 80, core: 'SC', thick: '1 3/8 "', handle_type: 'Lever', swing: 'LI', note: 'Hinge side tight to the wall',
+        sheet: { product: 'Elmira Interior Door', handle: 'Collins Lever', handle_style: 'Passage', handle_finish: 'Chrome', DoorHingeQuantity: 3, DoorHingeSize: '3.5"', DoorHingeRadius: 'Square' }, jamb: true, jamb_thick: '4 9/16', panels: [P(15001, 'A')] },
       { id: 9004, opening: '4', location: 'Front Hall', type_id: 3, type: 'BiFold', qty: 2, colour: 'Pure White', open_w: 48, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15004, 'A'), P(15005, 'B'), P(15006, 'C'), P(15007, 'D')] },
-      { id: 9006, opening: '6', location: 'Primary Closet', type_id: 4, type: 'ByPass', qty: 2, colour: 'Pure White', open_w: 72, open_h: 82, cut_w: 37, cut_h: 80, handle_type_id: 6, handle_type: 'Finger Pull Round', valance: 72, bump_stops: true, bump_l: 81.25, bump_r: 81.25, floor_strip: false, panels: [P(15008, 'A'), P(15009, 'B')] },
+      { id: 9006, opening: '6', location: 'Primary Closet', type_id: 4, type: 'ByPass', qty: 2, colour: 'Pure White', open_w: 72, open_h: 82, cut_w: 37, cut_h: 80, handle_type_id: 6, handle_type: 'Finger Pull Round', valance: 72, bump_stops: true, bump_l: 81.25, bump_r: 81.25, floor_strip: false, overlap: '1"',
+        sheet: { product: 'Bypass Door', frame: 'Matte Black', insert_type: 'Mirror', insert: 'Clear', DoorTrackNumber: 1, DoorTrackLength: 72, DoorFloorGuideNumber: 1, DoorFingerPullNumber: 2, DoorRollerSetNumber: 2, DoorAddPine: true }, panels: [P(15008, 'A'), P(15009, 'B')] },
       { id: 9007, opening: '7', location: 'Office', type_id: 3, type: 'BiFold', qty: 1, colour: 'Pure White', open_w: 24, open_h: 80.5, cut_w: 11.75, cut_h: 79, panels: [P(15010, 'A'), P(15011, 'B')] },
     ],
     picks: [
@@ -43,7 +45,8 @@ const state = { tc: [], myday: null, loads: [], events: [], photos: [], signoffs
 function day(t) {
   t = t || 'GMC 2';
   return { day: D, truck: t, me: 'Mike Sample', manager: true, trucks: [{ truck: 'GMC 1', jobs: 2 }, { truck: 'GMC 2', jobs: 3, invited: 3 }, { truck: 'Ford', unit: 'Isuzu', jobs: 1 }, { truck: 'Muffin', jobs: 0 }],
-    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }] };
+    myday: state.myday, jobs: J, calendar: 'GMC 2', by_invite: true, loads: state.loads, events: state.events, photos: state.photos, signoffs: state.signoffs, position: null, closets: [{ order_id: 5210, name: 'Closet Design Thompson.pdf', path: '5210/abc-Closet.pdf' }],
+    invoices: [{ order_id: 5210, qbo_id: '777', number: '1291', total: 4980.5, balance: 1240, saved_at: D + 'T06:00:00Z' }] };
 }
 async function routes(page) {
   await page.route('https://baakegbtuygtldksmant.supabase.co/**', async (route) => {
@@ -111,6 +114,12 @@ async function routes(page) {
   await page.evaluate(() => history.back()); await page.waitForTimeout(300);
   await page.goto('http://localhost:8781/installer/#job/1'); await page.reload(); await page.waitForSelector('.dt'); await shot('05-job');
   await page.click('[data-go="#layout/1/9006"]'); await page.waitForSelector('.draw svg'); await shot('06-layout-bypass');
+  await page.goto('http://localhost:8781/installer/#layout/1/9001'); await page.waitForSelector('.fs'); await shot('06b-door-detail-swing');
+  const dt = await page.textContent('.wrap');
+  console.log('door detail has build sheet fields:', /Collins Lever/.test(dt) && /Chrome/.test(dt) && /Hinge Qty/.test(dt) && /Solid Core/.test(dt) && /Hinge side tight/.test(dt) ? 'PASS' : 'FAIL');
+  await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('[data-inv]');
+  const jt = await page.textContent('.wrap');
+  console.log('job shows hardware colours + invoice:', /Satin Nickel/.test(jt) && /Invoice 1291/.test(jt) && /\$1,240\.00/.test(jt) ? 'PASS' : 'FAIL');
   await page.goto('http://localhost:8781/installer/#layout/1/9004'); await page.waitForSelector('.draw svg'); await shot('07-layout-bifold-double');
   await page.goto('http://localhost:8781/installer/#layout/2/9101'); await page.waitForSelector('.draw svg'); await shot('08-layout-bypass-3-door');
   await page.goto('http://localhost:8781/installer/#job/1'); await page.waitForSelector('#leave'); await page.click('#leave'); await page.waitForSelector('#arrived'); await shot('09-job-on-the-way');

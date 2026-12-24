@@ -180,3 +180,25 @@ select jsonb_array_length(r->'jobs') as jobs, r->>'me' as me from install_person
 select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
 select install_installers(current_date);
 reset role;
+
+\echo -- invoices (Andrew 24 Dec): none before order_invoices exists, then the newest per order, path only for people on the job
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select r->'invoices' as no_table_yet from installer_day(current_date) r;
+reset role;
+create table if not exists public.order_invoices (qbo_id text primary key, access_order_id integer, order_no text, qbo_number text,
+  total numeric, balance numeric, file_name text, storage_path text, saved_at timestamptz);
+insert into order_invoices values ('q1', 5210, '25123', '1290', 1500, 500, 'Invoice 1290 - 5210 Thompson.pdf', '5210/q1.pdf', now() - interval '1 day'),
+  ('q2', 5210, '25123', '1291', 1500, 300, 'Invoice 1291 - 5210 Thompson.pdf', '5210/q2.pdf', now()),
+  ('q3', 9999, '1', '1', 1, 1, 'x.pdf', '9999/q3.pdf', now()) on conflict do nothing;
+update install_jobs set team = 'Mike Sample, Dan' where appt_id = 1;   -- full name: other Mikes exist by now
+set role authenticated;
+select set_config('request.jwt.claim.sub', md5('inst')::uuid::text, false);
+select x->>'number' as newest_number, x->>'balance' as balance from installer_day(current_date) r, jsonb_array_elements(r->'invoices') x;
+select install_invoice_path('q2') as on_my_job, install_invoice_path('q3') as not_my_job_null;
+select set_config('request.jwt.claim.sub', md5('sam')::uuid::text, false);
+select install_invoice_path('q2') as sam_not_on_job_null;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select install_invoice_path('q3') as manager_sees_any;
+reset role;
+drop table public.order_invoices;

@@ -82,6 +82,9 @@ body{margin:0;background:var(--paper);font-family:"Segoe UI",-apple-system,Arial
 .dt td,.dt th{padding:6px 4px;border-bottom:1px solid #f0f0f2;text-align:left;vertical-align:top}
 .dt th{font-size:11px;color:var(--mut);font-weight:700;text-transform:uppercase}
 .dt tr.tap{cursor:pointer}.dt tr.tap td:last-child{color:var(--red);font-weight:700}
+.fs{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13.5px}.fs div{min-width:0}.fs span{display:block;font-size:11px;color:var(--mut);font-weight:700;text-transform:uppercase}.fs b{display:block;overflow-wrap:anywhere}
+.hwr{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #f0f0f2;font-size:14px}.hwr:last-child{border:0}.hwr .q{font-weight:800;min-width:34px}
+.inv{display:flex;align-items:center;gap:10px}.inv .t{flex:1;font-size:14px}
 .ph{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .pic{height:110px;border-radius:10px;background:#EFEFF2 center/cover no-repeat;position:relative;overflow:hidden;display:flex;align-items:flex-end;cursor:pointer}
 .pic.empty{background:#fff;border:2px dashed #c9c9cf;align-items:center;justify-content:center;color:var(--mut);font-size:13px;font-weight:600;text-align:center}
@@ -233,7 +236,7 @@ function pKey(){ return 'gidc:installer:practice:' + M.day + ':' + M.uid; }
 function pData(){ if(!M.pd){ try { M.pd = JSON.parse(localStorage.getItem(pKey()) || 'null'); } catch(e) {} M.pd = M.pd || {state: null, myday: null, loads: [], events: [], photos: [], signoffs: [], undone: []}; } return M.pd; }
 function pStore(){ try { localStorage.setItem(pKey(), JSON.stringify(M.pd)); } catch(e) {} }
 var READS = {installer_day: 1, order_detail: 1, order_drawing_info: 1, install_truck_view: 1, install_mode_set: 1, hw_code_match: 1};
-var SAFE_FN = {closet: 1, eta: 1, positions: 1};
+var SAFE_FN = {closet: 1, invoice: 1, signoff_test: 1, eta: 1, positions: 1};
 function viewOnly(){ var e = new Error('View Only: Nothing Was Saved'); e.view = true; return Promise.reject(e); }
 function rpc(name, args){
   if(!M || READS[name]) return rpc0(name, args);
@@ -818,6 +821,63 @@ function screenLocked(){
     '<button class="btn red" data-go="#start">Start My Day</button></div>';
 }
 
+/* ---------- job detail (Andrew 24 Dec: "Should have everything the build
+   sheet has, hardware colours etc") ----------
+   Every field the Cutting build sheet prints, from the same order lines,
+   shown only when it applies. Hardware comes from the order page's pick rows,
+   with colours. */
+function fields(pairs){
+  return pairs.filter(function(p){ var v = p[1]; return v !== null && v !== undefined && v !== false && String(v).trim() !== '' && String(v).trim() !== '0'; })
+    .map(function(p){ return '<div><span>' + esc(p[0]) + '</span><b>' + (p[1] === true ? '\u2713 Yes' : esc(p[1])) + '</b></div>'; }).join('');
+}
+function doorFields(l){
+  var x = l.sheet || {}, ck = String(l.core || '').toUpperCase();
+  var core = /^H|HOLLOW/.test(ck) ? 'Hollow Core' : /^S|SOLID/.test(ck) ? 'Solid Core' : l.core;
+  var w = l.cut_w > 0 ? l.cut_w : l.order_w, h = l.cut_h > 0 ? l.cut_h : l.order_h;
+  var each = [3, 11].indexOf(l.type_id) >= 0 || (l.panels || []).length > 1;
+  return fields([
+    ['Product', x.product], ['Door Type', l.type],
+    ['Opening Size', l.open_w > 0 ? frac(l.open_w) + ' w x ' + frac(l.open_h || 0) + ' h' : ''],
+    ['Door Size', w > 0 ? frac(w) + ' x ' + frac(h || 0) + (each ? ' each' : '') : ''],
+    ['Core', [core, String(l.thick || '').replace(/\s+"/, '"').trim()].filter(Boolean).join(' ')],
+    ['Paint Colour', l.colour], ['Frame Colour', x.frame], ['Insert Type', x.insert_type], ['Insert Colour', x.insert],
+    ['Door Overlap', l.overlap], ['Swing', l.swing_code],
+    ['Handle Type', l.handle_type], ['Handle', x.handle], ['Handle Style', x.handle_style], ['Handle Finish', x.handle_finish],
+    ['Hinge Qty', x.DoorHingeQuantity], ['Hinge Size', x.DoorHingeSize], ['Hinge Radius', x.DoorHingeRadius],
+    ['Track', [x.DoorTrackNumber > 0 ? x.DoorTrackNumber + ' x' : '', x.DoorTrackLength > 0 ? frac(Number(x.DoorTrackLength)) + '"' : ''].filter(Boolean).join(' ')],
+    ['Floor Guides', x.DoorFloorGuideNumber], ['Finger Pulls', x.DoorFingerPullNumber], ['Roller Sets', x.DoorRollerSetNumber],
+    ['Valance', l.valance > 0 ? frac(l.valance) + '"' : ''], ['Bump Stops', l.bump_stops ? 'L ' + frac(l.bump_l || 0) + '", R ' + frac(l.bump_r || 0) + '"' : ''],
+    ['Build Down', l.build_down], ['Mini Valance', l.mini_valance], ['Trim Style', x.trim_style],
+    ['Mag Catch', l.mag_catch], ['Astragal', l.astragal], ['Flush Bolt', l.flush_bolt],
+    ['Jamb / Thickness', l.jamb ? (l.jamb_thick && l.jamb_thick !== '0' ? l.jamb_thick : true) : ''],
+    ['Add Pine', x.DoorAddPine], ['Floor Strip', l.floor_strip], ['Barn Door Track', x.DoorBarnTrack],
+    ['Bore Handle Hole', l.bore], ['Re-Rail', l.rerail], ['Re-Stile', l.restile]
+  ]);
+}
+function doorPanels(l){
+  var ps = (l.panels || []).slice().sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+  return ps.map(function(p){
+    var sm = [p.style, p.model && p.model !== p.style ? p.model : ''].filter(Boolean).join(' \u00b7 ');
+    var pa = [p.active ? 'Active' : '', p.pin ? 'Pin' : ''].filter(Boolean).join(', ');
+    return '<div class="sm">Panel ' + esc(p.position || '') + (sm ? ': ' + esc(sm) : '') + (pa ? ' (' + esc(pa) + ')' : '') + '</div>'; }).join('');
+}
+function hardwareOf(o){
+  var ps = (o && o.picks) || [];
+  if(!ps.length) return '';
+  return ps.map(function(p){
+    return '<div class="hwr"><span class="q">' + esc(p.wait ? '?' : (+p.qty || 1)) + '</span><div style="flex:1"><b>' + esc(p.item || '') + '</b>' +
+      (p.colour ? ' \u00b7 ' + esc(p.colour) : '') + '<div class="sm">' + esc([p.kind, p.doors && p.doors.length ? 'Doors ' + p.doors.join(', ') : ''].filter(Boolean).join(' \u00b7 ')) + '</div></div></div>'; }).join('');
+}
+/* the job's QuickBooks invoice (newest), from the record the QuickBooks tool keeps */
+function invoiceOf(j){ return ((S.data && S.data.invoices) || []).filter(function(i){ return j.access_order_id && i.order_id === j.access_order_id; })[0] || null; }
+function money(n){ return n == null || isNaN(+n) ? '' : '$' + (+n).toLocaleString('en-CA', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function invoiceCard(j){
+  var v = invoiceOf(j);
+  return '<div class="card inv"><div class="t">' + (v ? '<b>Invoice ' + esc(v.number || '') + '</b><div class="sm">Total ' + esc(money(v.total)) + ' \u00b7 Balance <b style="color:' + (+v.balance > 0 ? '#C80000' : '#15803d') + '">' + esc(money(v.balance)) + '</b></div>'
+                                          : '<b>No Invoice Yet</b><div class="sm">The office has not saved a QuickBooks invoice for this order.</div>') + '</div>' +
+    (v ? '<button class="btn gh sm" style="width:auto" data-inv="' + esc(v.qbo_id) + '">View Invoice \u203a</button>' : '') + '</div>';
+}
+
 function screenJob(id){
   var j = jobs().filter(function(x){ return x.appt_id === +id; })[0]; if(!j) return screenToday();
   var o = order(j), ds = doorsOf(j), idx = jobs().indexOf(j), done = isDone(j);
@@ -826,10 +886,10 @@ function screenJob(id){
   var st = loadState(), loaded = st.total === 0 || st.got >= st.total || ((S.data && S.data.events) || []).some(function(e){ return e.kind === 'leaving_short'; });
   var nav = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(addr(j));
   var rows = ds.map(function(l){
-    var lay = [1, 2, 3, 4, 7, 8, 11].indexOf(l.type_id) >= 0;
-    var size = l.open_w ? frac(l.open_w) + ' x ' + frac(l.open_h) : '';
-    return '<tr class="' + (lay ? 'tap' : '') + '"' + (lay ? ' data-go="#layout/' + j.appt_id + '/' + l.id + '"' : '') + '><td><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td>' + esc(l.type || '') +
-      (l.handle_type ? '<div class="sm">' + esc(l.handle_type) + '</div>' : '') + '</td><td>' + esc(size) + '</td><td>' + (lay ? 'Layout \u203a' : '') + '</td></tr>';
+    var size = l.open_w ? frac(l.open_w) + ' x ' + frac(l.open_h) : '', x = l.sheet || {};
+    var hw = [x.handle, x.handle_finish].filter(Boolean).join(' \u00b7 ') || l.handle_type || '';
+    return '<tr class="tap" data-go="#layout/' + j.appt_id + '/' + l.id + '"><td><b>' + esc(l.opening) + '</b></td><td>' + esc(l.location || '') + '</td><td>' + esc(l.type || '') +
+      (l.colour ? '<div class="sm">' + esc(l.colour) + '</div>' : '') + (hw ? '<div class="sm">' + esc(hw) + '</div>' : '') + '</td><td>' + esc(size) + '</td><td>Details \u203a</td></tr>';
   }).join('');
   var styles = {}; ds.forEach(function(l){ (l.panels || []).forEach(function(p){ if(p.style) styles[p.style] = 1; }); if(l.colour) styles[l.colour] = 1; });
   var doors = !o ? '<div class="sm">No Access order is linked to this appointment.</div>'
@@ -857,18 +917,22 @@ function screenJob(id){
     '<div class="row2" style="margin-top:8px">' + (j.phone ? '<a class="btn gh sm" href="tel:' + esc(j.phone.replace(/[^\d+]/g, '')) + '">\ud83d\udcde Call</a>' : '') +
     '<a class="btn gh sm" href="' + nav + '" target="_blank">\ud83e\udded Navigate</a></div></div>' +
     (j.notes ? '<div class="sec">Install Notes From The Office</div><div class="card" style="font-size:14px">' + esc(j.notes) + '</div>' : '') +
-    '<div class="sec">Doors</div><div class="card" style="padding:4px 8px">' + doors + '</div>' +
+    '<div class="sec">Doors \u00b7 Tap A Door For Every Detail</div><div class="card" style="padding:4px 8px">' + doors + '</div>' +
+    (hardwareOf(o) ? '<div class="sec">Hardware</div><div class="card" style="padding:2px 10px">' + hardwareOf(o) + '</div>' : '') +
     (closet ? '<div class="sec">Closet Drawings</div>' + closet : '') +
+    '<div class="sec">Invoice</div>' + invoiceCard(j) +
     '</div>' + foot(btn);
 }
 
 function screenLayout(appt, lineId){
   var j = jobs().filter(function(x){ return x.appt_id === +appt; })[0]; if(!j) return screenToday();
   var ds = doorsOf(j), l = ds.filter(function(x){ return String(x.id) === String(lineId); })[0]; if(!l) return screenJob(appt);
-  var lays = ds.filter(function(x){ return [1, 2, 3, 4, 7, 8, 11].indexOf(x.type_id) >= 0; }), k = lays.indexOf(l);
-  var lay = window.GidcLayouts ? GidcLayouts.draw(l) : {svg: '', steps: []};
+  var lays = ds, k = lays.indexOf(l), canLay = [1, 2, 3, 4, 7, 8, 11].indexOf(l.type_id) >= 0;
+  var lay = canLay && window.GidcLayouts ? GidcLayouts.draw(l) : {svg: '', steps: []};
   return top('Door ' + (l.opening || '') + ' · ' + (l.location || ''), esc(l.type || ''), '#job/' + appt) +
-    '<div class="wrap"><div class="draw">' + lay.svg + '</div>' +
+    '<div class="wrap">' + (l.note ? '<div class="note" style="margin-bottom:8px"><b>Note:</b> ' + esc(l.note) + '</div>' : '') +
+    '<div class="card"><div class="fs">' + doorFields(l) + '</div>' + (doorPanels(l) ? '<div style="margin-top:8px;border-top:1px solid #f0f0f2;padding-top:6px">' + doorPanels(l) + '</div>' : '') + '</div>' +
+    (lay.svg ? '<div class="sec">Layout</div><div class="draw">' + lay.svg + '</div>' : '') +
     (lay.steps.length ? '<div class="card" style="font-size:14px;margin-top:8px;line-height:1.5"><b>Steps</b><br>' + lay.steps.map(function(s, i){ return (i + 1) + '. ' + esc(s); }).join('<br>') + '</div>' : '') + '</div>' +
     foot('<div class="row2"><button class="btn gh"' + (k > 0 ? ' data-go="#layout/' + appt + '/' + lays[k - 1].id + '"' : ' disabled') + '>\u2039 ' + (k > 0 ? 'Door ' + esc(lays[k - 1].opening) : 'First') + '</button>' +
       '<button class="btn gh"' + (k + 1 < lays.length ? ' data-go="#layout/' + appt + '/' + lays[k + 1].id + '"' : ' disabled') + '>' + (k + 1 < lays.length ? 'Door ' + esc(lays[k + 1].opening) : 'Last') + ' \u203a</button></div>');
@@ -919,14 +983,16 @@ function screenSign(appt){
       return '<div class="ck" data-st="' + t[0] + '"><div class="box ' + (f.ticks[t[0]] ? 'on' : '') + '">' + (f.ticks[t[0]] ? '\u2713' : '') + '</div>' + t[1] + '</div>'; }).join('') +
     '<div class="ck" data-st="attn"><div class="box ' + (f.ticks.attn ? 'no' : '') + '">' + (f.ticks.attn ? '!' : '') + '</div>Something Needs Attention <span class="sm">(the office books a go back)</span></div></div>' +
     (f.ticks.attn ? '<textarea id="attn" rows="2" placeholder="What needs attention?">' + esc(f.attention) + '</textarea>' : '') +
+    '<div class="sec">Invoice \u00b7 Go Over It With The Customer</div>' + invoiceCard(j) +
     '<div class="sec">Payment</div><div class="card"><div class="row2">' +
     [['visa', 'Visa Machine'], ['cheque', 'Cheque'], ['etransfer', 'E Transfer'], ['balance', 'Balance Owing']].map(function(m){
       return '<button class="btn sm ' + (f.method === m[0] ? 'red' : 'gh') + '" data-pm="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
     (f.method && f.method !== 'balance' ? '<label class="f">Amount Collected</label><input id="amt" type="number" inputmode="decimal" step="0.01" placeholder="0.00" value="' + esc(f.amount) + '">' : '') +
-    '<div class="ck" data-st="paid" style="margin-top:6px"><div class="box ' + (f.paid ? 'on' : '') + '">' + (f.paid ? '\u2713' : '') + '</div><div>Paid In Full<div class="sm">The Thank You email with the paid invoice goes once this is ticked. Balance Owing holds it until the office records the payment.</div></div></div></div>' +
+    '<div class="ck" data-st="paid" style="margin-top:6px"><div class="box ' + (f.paid ? 'on' : '') + '">' + (f.paid ? '\u2713' : '') + '</div><div>Paid In Full<div class="sm">The office is emailed the payment at Finish Job. The customer\u2019s Thank You email ' + (CUSTOMER_TRACKING ? 'goes once this is ticked.' : 'is held while the app is tested.') + '</div></div></div></div>' +
     '<div class="card" style="padding:4px 10px"><div class="ck" data-st="photos"><div class="box ' + (f.ticks.photos ? 'on' : '') + '">' + (f.ticks.photos ? '\u2713' : '') + '</div><div>' + esc(PHOTO_OK) + '<div class="sm">Optional. Leave it unticked for No.</div></div></div></div>' +
     '<label class="f">Customer Name</label><input id="sname" type="text" value="' + esc(f.name) + '">' +
     '<label class="f">Customer Signature</label><div class="sig"><canvas id="sigc"></canvas><div class="ln">' + esc(f.name || 'Customer') + ' · ' + esc(dayLabel(viewDay())) + '</div><button class="clr" id="sigclr">Clear</button></div>' +
+    ((M || S.data.manager) ? '<button class="btn gh sm" id="sotest" style="margin-top:10px">Email Me A Test Of The Customer Email</button><div class="sm" style="text-align:center">Managers only. Goes to your own email, never the customer.</div>' : '') +
     '</div>' + foot('<button class="btn red" id="signoff"' + (ok ? '' : ' disabled') + '>Finish Job</button>');
 }
 
@@ -1059,6 +1125,15 @@ function wire(){
     var w = window.open('', '_blank');
     fn({action: 'closet', path: el.getAttribute('data-closet')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
       .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-inv]'), function(el){ el.onclick = function(){
+    var w = window.open('', '_blank');
+    fn({action: 'invoice', qbo_id: el.getAttribute('data-inv')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
+      .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
+  if($('sotest')) $('sotest').onclick = function(){
+    var b = this; b.disabled = true; b.textContent = 'Sending\u2026';
+    fn({action: 'signoff_test', appt: S.sign.appt, name: S.sign.name})
+      .then(function(r){ b.textContent = 'Sent To ' + r.to + (r.invoice ? '' : ' (no invoice yet)') + (r.contract ? '' : ' (no signed contract found)'); })
+      .catch(function(e){ b.disabled = false; b.textContent = 'Email Me A Test Of The Customer Email'; alertMsg(e.message); }); };
   if($('pnote')) $('pnote').oninput = function(){ S.problem.note = this.value; };
   if($('pphoto')) $('pphoto').onclick = function(){ takePhoto(function(data){ S.problem.image = data; draw(); }); };
   if($('confirm')) $('confirm').onclick = confirmDay;
@@ -1075,7 +1150,10 @@ function wire(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-shot]'), function(el){ el.onclick = function(){ doorPhoto(el.getAttribute('data-shot'), el.getAttribute('data-where')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-st]'), function(el){ el.onclick = function(){ var k = el.getAttribute('data-st');
     if(k === 'paid') S.sign.paid = !S.sign.paid; else S.sign.ticks[k] = !S.sign.ticks[k]; draw(); }; });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-pm]'), function(el){ el.onclick = function(){ S.sign.method = el.getAttribute('data-pm'); if(S.sign.method === 'balance') S.sign.paid = false; draw(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-pm]'), function(el){ el.onclick = function(){ S.sign.method = el.getAttribute('data-pm'); if(S.sign.method === 'balance') S.sign.paid = false;
+    // the invoice balance fills the amount, which the installer can change
+    var jv = jobs().filter(function(x){ return x.appt_id === S.sign.appt; })[0], v = jv && invoiceOf(jv);
+    if(S.sign.method !== 'balance' && S.sign.amount === '' && v && +v.balance > 0) S.sign.amount = String(+v.balance); draw(); }; });
   if($('amt')) $('amt').oninput = function(){ S.sign.amount = this.value; };
   if($('attn')) $('attn').oninput = function(){ S.sign.attention = this.value; };
   if($('sname')) $('sname').oninput = function(){ S.sign.name = this.value; var b = $('signoff'); if(b) b.disabled = !signReady(); };
