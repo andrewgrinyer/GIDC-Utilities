@@ -152,6 +152,12 @@ function Get-Target($f) {
     if (-not $who) { $who = 'No Name ' + $f.job_id.Substring(0, [Math]::Min(6, $f.job_id.Length)) }
     return [pscustomobject]@{ Folder = (Join-Path (Get-MonthFolder $QuotesRoot $d) 'Not Linked'); Prefix = $who; Linked = $false }
   }
+  if ((Blank $acc.LastName) -and -not (Blank $job.customer)) {
+    # Access has no last name (estimate 10985, 25 Dec): the name on the job instead, "First Last"
+    $parts = @(([string]$job.customer).Trim() -split '\s+')
+    $acc.LastName = $parts[-1]
+    if ((Blank $acc.FirstName) -and $parts.Count -gt 1) { $acc.FirstName = ($parts[0..($parts.Count - 2)] -join ' ') }
+  }
   if ($f.folder -eq 'order') {
     if (-not $acc.SalesDate) { throw "Waiting: Access does not show estimate $($acc.EstimateID) as sold yet, so it has no Sold Orders folder" }
     $no = if ($acc.OrderNo) { $acc.OrderNo } else { [string]$acc.EstimateID }

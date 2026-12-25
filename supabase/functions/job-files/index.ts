@@ -69,8 +69,11 @@ Deno.serve(async (req) => {
   try {
     if (action === "pending") {
       const limit = Math.min(Math.max(Number(body.limit) || 20, 1), 100);
-      const rows = await read<Row>(`job_files?filed_at=is.null&hold=is.false&order=tries.asc,doc_at.asc.nullsfirst,made_at.asc&limit=${limit}` +
-        `&select=id,job_id,key,kind,grp,folder,title,bucket,path,made_at,doc_at,filed_path,archived_at,meta,tries`);
+      // a file that failed waits longer each time (a minute per try, at most an hour): "not sold yet" can take weeks
+      const rows = (await read<Row & { error_at: string | null }>(`job_files?filed_at=is.null&hold=is.false&order=tries.asc,doc_at.asc.nullsfirst,made_at.asc&limit=500` +
+        `&select=id,job_id,key,kind,grp,folder,title,bucket,path,made_at,doc_at,filed_path,archived_at,meta,tries,error_at`))
+        .filter((r) => !r.error_at || Date.now() - Date.parse(r.error_at) >= Math.min(r.tries || 1, 60) * 60000)
+        .slice(0, limit);
       if (!rows.length) return json({ ok: true, files: [] });
       const jobIds = [...new Set(rows.map((r) => r.job_id))];
       const inList = jobIds.map((j) => `"${j.replace(/"/g, "")}"`).join(",");
