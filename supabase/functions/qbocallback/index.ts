@@ -856,6 +856,9 @@ async function storageLink(path: string) {
   if (!r.ok || !j.signedURL) return null;
   return `${SB_URL}/storage/v1${j.signedURL}`;
 }
+// last name for the file: Access first, else the QuickBooks customer's last word ("Marie Alvina Payne:2026-2372 Bruswick" = Payne)
+const fileLast = (a: any, inv: any) => safeName(String(a?.last_name ?? "").trim()) ||
+  safeName(String(inv.CustomerRef?.name ?? "").split(":")[0].trim().split(/\s+/).pop() ?? "") || "Customer";
 async function keepInvoice(c: Conn, inv: any, m: { order: any; note: string }) {
   const base = { qbo_id: String(inv.Id), qbo_number: inv.DocNumber ?? "", customer: inv.CustomerRef?.name ?? "", total: inv.TotalAmt,
     balance: inv.Balance, qbo_updated: inv.MetaData?.LastUpdatedTime ?? null, match_note: m.note };
@@ -863,7 +866,7 @@ async function keepInvoice(c: Conn, inv: any, m: { order: any; note: string }) {
     await dbWrite("POST", "order_invoices?on_conflict=qbo_id", { ...base, access_order_id: null, order_no: null }, "resolution=merge-duplicates,return=minimal");
     return { doc: inv.DocNumber, matched: false, note: m.note };
   }
-  const a = m.order, last = safeName(String(a.last_name ?? "").trim()) || "Customer";
+  const a = m.order, last = fileLast(a, inv);
   const fileName = safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${a.order_no} ${last}`) + ".pdf";
   const path = `${a.order_no}/${inv.Id}.pdf`;
   await storagePut(path, await qboPdf(c, inv.Id));
@@ -944,7 +947,7 @@ async function pdfPreview(userId: string) {
   const toolMade = new Map((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&qbo_id=not.is.null&select=qbo_id,order_no`)).map((x: any) => [String(x.qbo_id), String(x.order_no ?? "")]));
   const rows = recent.map((inv: any) => {
     const m = matchInvoice(inv, byId, sold, toolMade);
-    const last = m.order ? safeName(String(m.order.last_name ?? "")) : "";
+    const last = m.order ? fileLast(m.order, inv) : "";
     return { id: inv.Id, doc: inv.DocNumber, date: inv.TxnDate, customer: inv.CustomerRef?.name, total: inv.TotalAmt, balance: inv.Balance,
       order: m.order?.order_no ?? null, file: m.order ? safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${m.order.order_no} ${last}`) + ".pdf" : null, note: m.note };
   });
