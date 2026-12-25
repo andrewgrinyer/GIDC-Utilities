@@ -1,0 +1,46 @@
+<!DOCTYPE html><html><head><link rel="stylesheet" href="base.css"><style>
+.tree{font-family:Menlo,Consolas,monospace;font-size:9.2px;line-height:1.75;background:#f7f7f7;border:.6px solid #c8c8c8;padding:8px 12px;margin-top:4px}
+.f{font-weight:bold}.ar{color:#6b6b6b}.new{color:#b5121b;font-weight:bold}
+.i{display:inline-block;width:14px}
+.lbl{font-size:7.5px;font-weight:bold;color:#fff;background:#b5121b;border-radius:2px;padding:0 4px;margin-left:6px;font-family:Helvetica}
+.lg{background:#6b6b6b}
+td{font-size:9.5px}
+</style></head><body>
+<div class="page">
+<div class="top"><img src="grinyer-logo.png"><div class="addr">Sample For Andrew<br>Not A Customer Document<br>25 December 2026</div></div>
+<h1>Where Each Job PDF Is Saved <small>Sample Job: Jane Sample, Estimate 5309</small></h1>
+<h2>When Each PDF Is Made</h2>
+<table><tr><th>When</th><th>PDF</th><th>Folder</th><th>The Older Copy</th></tr>
+<tr><td>Initial measurement is locked (Quotation Utility)</td><td>Initial Measurement</td><td>Customer Quotation</td><td>Never replaced, it is the original</td></tr>
+<tr><td>Estimate saved or sent, each option, each revision</td><td>Estimate Option A Rev 2</td><td>Customer Quotation</td><td>Older revision of that option moves to Archive</td></tr>
+<tr><td>Contract signed</td><td>Signed Contract</td><td>Customer Sold Orders</td><td>Any earlier signed copy moves to Archive</td></tr>
+<tr><td>Change order signed and approved</td><td>Change Order 001</td><td>Customer Sold Orders</td><td>The contract (or last change order) moves to Archive</td></tr>
+<tr><td>Final Measure finished (Final Measure app)</td><td>Final Measurement Report</td><td>Customer Sold Orders</td><td>A redo moves the earlier report to Archive</td></tr>
+<tr><td>Closet design sold and signed in the Quotation Utility</td><td>Closet Design Rev 3</td><td>Customer Sold Orders</td><td>Older revision moves to Archive</td></tr>
+</table>
+<h2>Customer Quotation Folder</h2>
+<div class="tree">
+<span class="f">D:\ServerFolders\Customer Quotations and Designs\Customer Quotations\2026\12 December\</span><br>
+<span class="i"></span><span class="f">Sample, Jane - 12 Main St, Cambridge, ON N1R 1A1\</span><br>
+<span class="i"></span><span class="i"></span>5309 Sample Initial Measurement.pdf<br>
+<span class="i"></span><span class="i"></span><span class="new">5309 Sample Estimate Option A Rev 3.pdf</span><span class="lbl">NEWEST</span><br>
+<span class="i"></span><span class="i"></span><span class="new">5309 Sample Estimate Option B Rev 1.pdf</span><span class="lbl">NEWEST</span><br>
+<span class="i"></span><span class="i"></span><span class="ar">(office files already in the folder are left exactly as they are)</span><br>
+<span class="i"></span><span class="i"></span><span class="f">Archive\</span><br>
+<span class="i"></span><span class="i"></span><span class="i"></span><span class="ar">5309 Sample Estimate Option A Rev 1 (Replaced 26 Dec 2026 3.10 PM).pdf</span><br>
+<span class="i"></span><span class="i"></span><span class="i"></span><span class="ar">5309 Sample Estimate Option A Rev 2 (Replaced 27 Dec 2026 11.42 AM).pdf</span>
+</div>
+<h2>Customer Sold Orders Folder</h2>
+<div class="tree">
+<span class="f">D:\ServerFolders\Customer Quotations and Designs\Customer Orders\2026\12 December\</span><br>
+<span class="i"></span><span class="f">Sample, Jane - 12 Main St, Cambridge, ON N1R 1A1\</span><br>
+<span class="i"></span><span class="i"></span><span class="new">5309 Sample Change Order 001.pdf</span><span class="lbl">CURRENT CONTRACT</span><br>
+<span class="i"></span><span class="i"></span>5309 Sample Final Measurement Report.pdf<br>
+<span class="i"></span><span class="i"></span><span class="new">5309 Sample Closet Design Rev 3.pdf</span><span class="lbl">NEWEST</span><br>
+<span class="i"></span><span class="i"></span><span class="ar">(Access, PRLD, XML and invoice files already filed here stay where they are)</span><br>
+<span class="i"></span><span class="i"></span><span class="f">Archive\</span><br>
+<span class="i"></span><span class="i"></span><span class="i"></span><span class="ar">5309 Sample Signed Contract (Replaced By Change Order 001, 4 Jan 2027).pdf</span><br>
+<span class="i"></span><span class="i"></span><span class="i"></span><span class="ar">5309 Sample Closet Design Rev 2 (Replaced 30 Dec 2026 9.05 AM).pdf</span>
+</div>
+<div class="note"><b>How it works:</b> the apps make the PDF the moment the step happens and keep a copy in the cloud. The server (SVR-GDDC) picks it up within a minute, finds or makes the customer's folder by the same name the office already uses, files the PDF, and moves the older copy into that folder's Archive. Nothing is ever deleted, and only files the apps made are ever moved, so anything the office saves by hand is never touched. If the server is off, the PDFs wait and are filed when it comes back.</div>
+</div></body></html>
