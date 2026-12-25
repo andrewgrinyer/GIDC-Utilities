@@ -49,6 +49,14 @@ on:
         description: Install even if the safety check says no (Andrew must agree)
         type: boolean
         default: false
+      hw_search:
+        description: barcodelookup.com searches after the install, joined by ';' (mpn:X for an item number), or empty
+        type: string
+        default: ''
+      label_test:
+        description: label photos in the branch to read with hw-label-read after the install, joined by ';', or empty
+        type: string
+        default: ''
       qbo_sample:
         description: QuickBooks TEST company sample to make after the install (test_dealer or test_retail), or empty
         type: string
@@ -197,6 +205,41 @@ jobs:
 
       # Andrew 20 Dec 2026: samples are checked by Claude before Andrew is asked
       # to look. The function refuses samples unless it is on the TEST company.
+      - name: Bar code search
+        if: inputs.hw_search != ''
+        env:
+          SEARCH: ${{ inputs.hw_search }}
+        run: |
+          set -uo pipefail
+          key=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/api-keys?reveal=true" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          [ -z "$key" ] && { echo "::error::No service key"; exit 1; }
+          echo "::add-mask::$key"
+          IFS=';' read -ra QS <<< "$SEARCH"
+          for q in "${QS[@]}"; do
+            by=search; case "$q" in mpn:*|barcode:*|title:*|search:*) by="${q%%:*}"; q="${q#*:}";; esac
+            body=$(jq -cn --arg s "$q" --arg b "$by" '{search: $s, by: $b}')
+            echo "=== $by: $q"
+            curl -sS -X POST "https://$PROJECT_REF.supabase.co/functions/v1/hw-code-lookup" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "$body" | jq -c . | head -c 8000
+            echo
+          done
+      - name: Label read test
+        if: inputs.label_test != ''
+        env:
+          PHOTOS: ${{ inputs.label_test }}
+        run: |
+          set -uo pipefail
+          key=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/api-keys?reveal=true" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          [ -z "$key" ] && { echo "::error::No service key"; exit 1; }
+          echo "::add-mask::$key"
+          IFS=';' read -ra PS <<< "$PHOTOS"
+          for f in "${PS[@]}"; do
+            case "$f" in tests/label-photos/*.jpg) ;; *) echo "::error::$f is not in tests/label-photos"; continue;; esac
+            [ -f "$f" ] || { echo "::error::$f is not on the branch"; continue; }
+            echo "=== $f"
+            jq -n --rawfile img <(base64 -w0 "$f") '{test: true, image: $img}' > /tmp/body.json
+            curl -sS --max-time 150 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/hw-label-read" -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @/tmp/body.json | jq . | head -c 8000
+            echo
+          done
       - name: QuickBooks sample
         if: inputs.qbo_sample != ''
         env:

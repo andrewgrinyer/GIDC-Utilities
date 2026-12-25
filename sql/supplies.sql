@@ -220,7 +220,7 @@ alter table public.supply_items add constraint supply_items_ok
          and (uses is null or uses in ('rerail', 'pine', 'valance_small', 'valance_large', 'doors',
                                        'astragal_7', 'astragal_8', 'hinge', 'track', 'roller_set',
                                        'floor_guide', 'finger_pull', 'flush_bolt',
-                                       'pallet', 'door_foam'))
+                                       'pallet', 'door_foam', 'jamb'))
          and (uses is null or coalesce(per_unit, 0) > 0)
          and (per_unit is null or per_unit < 100000)
          and waste_pct >= 0 and waste_pct <= 100

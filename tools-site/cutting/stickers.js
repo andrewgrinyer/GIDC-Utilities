@@ -54,7 +54,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function num(v) { if (v == null || v === '' || isNaN(Number(v))) return ''; return String(Math.round(Number(v) * 1000) / 1000); }
 
-  var TRIM = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+  var TRIM = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip', T: 'Bifold Track' };
   var BIG = { V: 'VAL', L: 'BS L', R: 'BS R', F: 'FS' };
 
   /* the label, 3.5 x 1.1 inch */
@@ -68,7 +68,7 @@
     '.stk .part{font-weight:700;font-size:9pt}' +
     '.stk .b{position:absolute;left:.2in;top:.55in;width:1.9in;height:.27in}.stk .b .bc{display:block;width:100%;height:100%}' +
     '.stk .big{position:absolute;right:.2in;top:.6in;font-size:16pt;font-weight:700;white-space:nowrap}' +
-    '.stk.trim .big{font-size:14pt;top:.62in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
+    '.stk.trim .big{font-size:14pt;top:.62in}.stk.track .big{font-size:20pt;top:.55in}.stk .big small{font-size:7pt;font-weight:400;margin-left:.04in;vertical-align:top}' +
     '.stk .f{position:absolute;left:.2in;right:.2in;bottom:.11in;display:flex;justify-content:space-between;white-space:nowrap}';
 
   // s = {kind:'door'|'trim', part, code, client, order, openings, location,
@@ -88,7 +88,7 @@
   }
 
   // Print a whole document through a hidden frame.
-  function printDoc(title, css, body) {
+  function printDoc(title, css, body, done) {
     var old = document.getElementById('stkprint'); if (old) old.remove();
     var f = document.createElement('iframe');
     f.id = 'stkprint'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -97,13 +97,26 @@
     doc.open();
     doc.write('<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>');
     doc.close();
-    setTimeout(function () { f.contentWindow.focus(); f.contentWindow.print(); }, 300);
+    setTimeout(function () { f.contentWindow.focus(); f.contentWindow.print(); if (done) setTimeout(done, 400); }, 300);
+  }
+  var LABEL_CSS = '@page{size:3.5in 1.1in;margin:0}html,body{margin:0;padding:0}';
+  // Andrew 23 Dec: a whole production day, one print job per order, so the
+  // printer (Auto Cut off, Cut at End on) cuts between jobs, not between doors.
+  function printJobs(jobs, done) {
+    var i = 0;
+    (function next() {
+      if (i >= jobs.length) { if (done) done(); return; }
+      var j = jobs[i++];
+      window.GIDC_STICKERS.printDoc(j.title, j.css, j.body, next);
+    })();
+  }
+  function stickerJob(title, list) {
+    return { title: title, css: LABEL_CSS + CSS + '.stk{page-break-after:always;break-after:page}.stk:last-child{page-break-after:auto;break-after:auto}', body: list.map(sticker).join('') };
   }
   // One sticker per label.
   function print(list) {
-    window.GIDC_STICKERS.printDoc('Stickers', '@page{size:3.5in 1.1in;margin:0}html,body{margin:0;padding:0}' + CSS +
-      '.stk{page-break-after:always;break-after:page}.stk:last-child{page-break-after:auto;break-after:auto}', list.map(sticker).join(''));
+    var j = stickerJob('Stickers', list); window.GIDC_STICKERS.printDoc(j.title, j.css, j.body);
   }
 
-  window.GIDC_STICKERS = { code128: code128, barcodeSvg: barcodeSvg, sticker: sticker, print: print, printDoc: printDoc, esc: esc, CSS: CSS, TRIM: TRIM, BIG: BIG, num: num };
+  window.GIDC_STICKERS = { code128: code128, barcodeSvg: barcodeSvg, sticker: sticker, print: print, printDoc: printDoc, printJobs: printJobs, stickerJob: stickerJob, esc: esc, CSS: CSS, TRIM: TRIM, BIG: BIG, num: num };
 })();

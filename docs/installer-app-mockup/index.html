@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GIDC Installer App Mockup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Mockup only. Sample customers and data. Nothing here talks to Access, Supabase, CompanyCam or Titan. -->
+<style>
+:root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--okbg:#e8f6ec;--warn:#C2410C;--warnbg:#fff4e5;--blue:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;background:#d9dce1;font-family:"Segoe UI",-apple-system,Arial,sans-serif;color:var(--ink)}
+.wall{display:flex;flex-wrap:wrap;gap:28px;padding:28px;align-items:flex-start}
+.cap{width:390px;font-size:13px;color:#333;margin:6px 4px 0}
+.cap b{color:var(--red)}
+.q{background:#fff4e5;border:1px solid #f3c78f;border-radius:8px;padding:6px 8px;margin-top:6px;color:#7a3a06}
+.phone{width:390px;height:844px;background:var(--paper);border-radius:38px;border:10px solid #111;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.tablet{width:1100px;height:720px;background:var(--paper);border-radius:26px;border:12px solid #111;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.sb{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;font-weight:600;background:#fff}
+.top{background:#fff;border-bottom:1px solid var(--rule);padding:8px 14px;display:flex;align-items:center;gap:10px}
+.top img{height:22px}
+.top .t{font-weight:700;font-size:16px;flex:1}
+.top .who{font-size:12px;color:var(--mut);text-align:right}
+.back{font-size:22px;color:var(--red);font-weight:700;line-height:1}
+.body{flex:1;overflow:hidden;padding:12px 12px 0}
+.leave{background:var(--red);color:#fff;border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.leave .k{font-size:12px;text-transform:uppercase;letter-spacing:.06em;opacity:.9}
+.leave .v{font-size:38px;font-weight:800;line-height:1.05}
+.leave .s{font-size:12.5px;opacity:.95;margin-top:2px}
+.leave .cd{float:right;text-align:right;font-size:12px;margin-top:4px}
+.leave .cd b{display:block;font-size:22px}
+.card{background:#fff;border:1px solid var(--rule);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.job{display:flex;gap:10px}
+.job .n{width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.job .nm{font-weight:700;font-size:15px}
+.job .ad{font-size:12.5px;color:var(--mut)}
+.tags{margin-top:5px;display:flex;flex-wrap:wrap;gap:4px}
+.tag{font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px;background:#EFEFF2;color:#333}
+.tag.r{background:#fce8e8;color:var(--red)}
+.tag.g{background:var(--okbg);color:#166534}
+.tag.o{background:var(--warnbg);color:var(--warn)}
+.tag.b{background:#eff6ff;color:#1e40af}
+.win{margin-left:auto;text-align:right;font-size:12px;color:var(--mut);white-space:nowrap}
+.win b{display:block;color:var(--ink);font-size:14px}
+.drive{display:flex;align-items:center;gap:8px;margin:-2px 0 6px 13px;padding-left:22px;border-left:3px dashed #c9c9cf;font-size:12.5px;color:#333;min-height:38px}
+.drive .fb{margin-left:auto;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:3px 8px;font-size:12px}
+.drive .fb b{color:var(--red)}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:13px;font-size:16px;font-weight:700;text-align:center;font-family:inherit}
+.btn.red{background:var(--red);color:#fff}
+.btn.ink{background:var(--ink);color:#fff}
+.btn.gh{background:#fff;color:var(--ink);border:1px solid var(--rule)}
+.btn.dis{background:#cfd0d5;color:#fff}
+.btn.org{background:var(--warn);color:#fff}
+.foot{padding:10px 12px 22px;background:#fff;border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:8px}
+.row2{display:flex;gap:8px}.row2 .btn{flex:1}
+.sec{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:10px 2px 5px}
+.ck{display:flex;align-items:center;gap:10px;padding:var(--ckp,8px) 2px;border-bottom:1px solid #f0f0f2;font-size:14px}
+.ck:last-child{border-bottom:0}
+.box{width:24px;height:24px;border-radius:7px;border:2px solid #b8b9c0;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}
+.box.on{background:var(--ok);border-color:var(--ok)}
+.box.no{background:var(--red);border-color:var(--red)}
+.ck .sm{font-size:11.5px;color:var(--mut)}
+.mine{font-size:10.5px;font-weight:700;color:#1e40af;background:#eff6ff;border-radius:6px;padding:1px 6px;margin-left:auto;white-space:nowrap}
+.yn{margin-left:auto;display:flex;gap:4px}
+.yn span{font-size:12px;font-weight:700;border-radius:8px;padding:4px 9px;border:1px solid var(--rule);color:#555}
+.yn .y{background:var(--ok);color:#fff;border-color:var(--ok)}
+.yn .x{background:var(--red);color:#fff;border-color:var(--red)}
+.prog{height:10px;background:#e5e6ea;border-radius:99px;overflow:hidden;margin:6px 0 2px}
+.prog i{display:block;height:100%;background:var(--ok)}
+.scan{background:var(--ink);color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.scan .ic{width:38px;height:38px;border-radius:10px;background:#2d2d33;display:flex;align-items:center;justify-content:center;font-size:20px}
+.last{background:var(--okbg);border:1px solid #b7e2c3;border-radius:12px;padding:8px 10px;font-size:13px;margin-bottom:8px;color:#14532d}
+.li{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid #f0f0f2;font-size:13px}
+.li .q2{margin-left:auto;font-weight:700;white-space:nowrap}
+.li .bc{font-family:Consolas,monospace;font-size:11px;color:var(--mut)}
+.dt{width:100%;border-collapse:collapse;font-size:12.5px}
+.dt td,.dt th{padding:5px 4px;border-bottom:1px solid #f0f0f2;text-align:left;vertical-align:top}
+.dt th{font-size:11px;color:var(--mut);font-weight:700;text-transform:uppercase}
+.ph{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.pic{height:92px;border-radius:10px;background:linear-gradient(135deg,#e9e3d6,#cfc6b4);position:relative;overflow:hidden;display:flex;align-items:flex-end}
+.pic.empty{background:#fff;border:2px dashed #c9c9cf;align-items:center;justify-content:center;color:var(--mut);font-size:12.5px;font-weight:600;text-align:center}
+.pic .lb{background:rgba(23,23,26,.82);color:#fff;font-size:10.5px;padding:3px 6px;width:100%}
+.pic .door{position:absolute;left:34%;top:10%;width:32%;height:78%;background:#fafafa;border:2px solid #bbb;border-radius:2px}
+.pic .door:after{content:"";position:absolute;left:12%;right:12%;top:8%;bottom:8%;border:2px solid #ddd}
+.pic .ok{position:absolute;top:6px;right:6px;background:var(--ok);color:#fff;border-radius:50%;width:20px;height:20px;font-size:13px;display:flex;align-items:center;justify-content:center;font-weight:800}
+.sig{height:150px;background:#fff;border:2px solid var(--rule);border-radius:12px;position:relative}
+.sig svg{position:absolute;inset:0}
+.sig .ln{position:absolute;left:16px;right:16px;bottom:30px;border-top:1px solid #aaa;font-size:11px;color:var(--mut);padding-top:3px}
+.alert{background:var(--warn);color:#fff;border-radius:16px;padding:14px}
+.alert .h{font-size:20px;font-weight:800}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}
+.sheet{background:#fff;border-radius:22px 22px 0 0;padding:16px 14px 26px;width:100%}
+.draw{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:6px}
+.pdf{background:#fff;border:1px solid var(--rule);border-radius:10px;display:flex;align-items:center;gap:10px;padding:9px 10px;margin-bottom:6px;font-size:13px}
+.pdf .i{width:30px;height:36px;background:#fce8e8;color:var(--red);font-weight:800;font-size:10px;border-radius:4px;display:flex;align-items:center;justify-content:center}
+.lock{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);background:#fff;border:1px dashed #c9c9cf;border-radius:12px;padding:9px 10px;margin-bottom:8px}
+.stars{font-size:24px;color:#f59e0b;letter-spacing:2px}
+h1.title{font-size:22px;margin:24px 28px 0}
+p.intro{margin:6px 28px 0;max-width:1100px;font-size:14px;color:#333}
+</style>
+</head>
+<body>
+<h1 class="title">GIDC Installer App, Mockup For Review</h1>
+<p class="intro">Screens in the order an installer uses them on a phone (iPad shows the same screens larger). Sample customers and made up times. Orange boxes are questions for Andrew. Blue "Added By Claude" tags are items I suggested.</p>
+<div class="wall">
+
+<!-- 1 TODAY -->
+<div id="s1"><div class="phone">
+ <div class="sb"><span>7:18</span><span>5G 82%</span></div>
+ <div class="top"><img src="grinyer-logo.png" alt=""><div class="t">Today</div><div class="who">Wed 23 Dec<br>Truck 2 · Sample Installer</div></div>
+ <div class="body">
+  <div class="leave"><div class="cd">in<b>24 min</b></div><div class="k">Leave The Shop By</div><div class="v">7:42 AM</div><div class="s">38 min drive with today's traffic. Arrive 8:20 for an 8:30 start.</div></div>
+  <div class="card job"><div class="n">1</div><div style="flex:1"><div class="nm">J. Thompson</div><div class="ad">14 Sample Cres, Waterloo</div><div class="tags"><span class="tag">3 Bifold</span><span class="tag">1 Bypass</span><span class="tag">2 Swing</span><span class="tag g">Paid Deposit</span></div></div><div class="win">Start<b>8:30</b>Est. 2 h 30</div></div>
+  <div class="drive">🚐 22 min to Job 2<span class="fb">Finish By <b>11:23</b></span></div>
+  <div class="card job"><div class="n">2</div><div style="flex:1"><div class="nm">R. Patel</div><div class="ad">88 Example St, Kitchener</div><div class="tags"><span class="tag">2 Bypass</span><span class="tag b">Closet · 2 Drawings</span></div></div><div class="win">Start<b>11:45</b>Est. 3 h</div></div>
+  <div class="drive">🚐 31 min to Job 3<span class="fb">Finish By <b>3:14</b></span></div>
+  <div class="card job"><div class="n">3</div><div style="flex:1"><div class="nm">M. Chen</div><div class="ad">5 Placeholder Rd, Guelph</div><div class="tags"><span class="tag">4 Swing</span><span class="tag o">Final Payment On Site</span></div></div><div class="win">Start<b>3:45</b>Est. 1 h 15</div></div>
+  <div class="drive" style="border-left-color:transparent">🏁 Back at the shop about 5:40</div>
+ </div>
+ <div class="foot"><button class="btn red">Start My Day</button></div>
+</div>
+<div class="cap"><b>1. Today.</b> Leave By time at the top, worked out from live and predicted traffic and the first start time, and it moves if traffic changes. Each drive shows its travel time and the Finish By time needed to reach the next job on time. Closet jobs show too.</div></div>
+
+<!-- 2 START CHECKLIST -->
+<div id="s2"><div class="phone" style="--ckp:4px">
+ <div class="sb"><span>7:20</span><span>5G 82%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Daily Start Checklist</div><div class="who">7 of 15</div></div>
+ <div class="body">
+  <div class="prog"><i style="width:47%"></i></div>
+  <div class="sec">Quick Vehicle Check · Truck 2</div>
+  <div class="card" style="padding:4px 10px">
+   <div class="ck">Tires Look Good<div class="yn"><span class="y">OK</span><span>Problem</span></div></div>
+   <div class="ck">Lights And Signals Work<div class="yn"><span class="y">OK</span><span>Problem</span></div></div>
+   <div class="ck">No Dash Warning Lights<div class="yn"><span class="y">OK</span><span>Problem</span></div></div>
+   <div class="ck">Fuel Over Half<span class="mine">Added By Claude</span><div class="yn"><span>OK</span><span>Problem</span></div></div>
+   <div class="ck">Ladder And Load Straps Secure<span class="mine">Added By Claude</span><div class="yn"><span>OK</span><span>Problem</span></div></div>
+   <div class="ck">Odometer<div class="yn"><span style="min-width:90px;text-align:right">84 512 km</span></div></div>
+  </div>
+  <div class="sec">On The Truck</div>
+  <div class="card" style="padding:4px 10px">
+   <div class="ck"><div class="box on">✓</div>Extra Install Materials</div>
+   <div class="ck"><div class="box on">✓</div>Battery Box (Charged)</div>
+   <div class="ck"><div class="box on">✓</div>Touch Up Paint <span class="sm">· today's colours</span></div>
+   <div class="ck"><div class="box"></div>Cleaner And Rags</div>
+   <div class="ck"><div class="box"></div>Visa Machine (Charged)</div>
+   <div class="ck"><div class="box"></div>Floor Protection And Shoe Covers<span class="mine">Added By Claude</span></div>
+   <div class="ck"><div class="box"></div>Shop Vacuum<span class="mine">Added By Claude</span></div>
+   <div class="ck"><div class="box"></div>Spare Screws, Shims, Caulking<span class="mine">Added By Claude</span></div>
+   <div class="ck"><div class="box"></div>First Aid Kit<span class="mine">Added By Claude</span></div>
+  </div>
+ </div>
+ <div class="foot"><button class="btn dis">Confirm And Lock My Day</button></div>
+</div>
+<div class="cap"><b>2. Daily Start Checklist.</b> Any "Problem" on the vehicle check emails the office with a photo. Touch Up Paint lists the colours on today's jobs. Confirming locks the day's job list and opens the material pages.
+<div class="q">Question: I read "when locked the material pages will open" as: when the installer confirms this checklist, the day locks and Loading opens. Is that right, or should a job open its materials when it is tapped?</div></div></div>
+
+<!-- 3 LOADING -->
+<div id="s3"><div class="phone">
+ <div class="sb"><span>7:31</span><span>5G 81%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Loading Checklist</div><div class="who">17 of 24<br>scanned</div></div>
+ <div class="body">
+  <div class="prog"><i style="width:71%"></i></div>
+  <div class="scan"><div class="ic">▥</div><div style="flex:1"><b>Scan Each Item As It Goes On The Truck</b><div style="font-size:12px;opacity:.8">Scanner listening</div></div></div>
+  <div class="last">✓ Job 1 · Door 4 · Bifold Panel A scanned 7:31</div>
+  <div class="sec">Job 1 · J. Thompson</div>
+  <div class="card" style="padding:2px 10px">
+   <div class="li"><div class="box on">✓</div>Door 1 Swing 2/8 x 6/8 Shaker<span class="q2">1/1</span></div>
+   <div class="li"><div class="box on">✓</div>Door 4 Bifold Panels A B C D<span class="q2">4/4</span></div>
+   <div class="li"><div class="box"></div>Door 6 Bypass Valance + 2 Bump Stops<span class="q2">0/3</span></div>
+   <div class="li"><div class="box on">✓</div>Hinges Satin Nickel <span class="bc">Doors 1, 2 · 3 boxes of 2</span><span class="q2">6/6</span></div>
+   <div class="li"><div class="box"></div>Bypass Track 72" <span class="bc">Door 6</span><span class="q2">0/1</span></div>
+   <div class="li"><div class="box on">✓</div>Handles Collins Chrome <span class="bc">Doors 1, 2</span><span class="q2">2/2</span></div>
+  </div>
+  <div class="sec">Job 2 · R. Patel</div>
+  <div class="card" style="padding:2px 10px">
+   <div class="li"><div class="box on">✓</div>Doors 1 and 2 Bypass Panels<span class="q2">4/4</span></div>
+   <div class="li"><div class="box"></div>Floor Guides <span class="bc">Doors 1, 2</span><span class="q2">0/4</span></div>
+   <div class="li"><div class="box"></div>Finger Pulls Round Black <span class="bc">Doors 1, 2</span><span class="q2">4/8</span></div>
+   <div class="li" style="color:var(--mut)"><div class="box" style="border-style:dashed"></div>Closet Organizer <span class="sm">(not scanned, doors only for now)</span></div>
+  </div>
+ </div>
+ <div class="foot"><button class="btn dis">7 Items Still To Scan</button><div style="text-align:center;font-size:12px;color:var(--mut)">Leaving short? Office can approve it from the tools site.</div></div>
+</div>
+<div class="cap"><b>3. Loading Checklist.</b> Built from the order page's hardware pick list plus the door, valance and bump stop stickers from Cutting. Every item must be scanned before "Leave For Job 1" turns on. Doors only for now; closets show but are not scanned.</div></div>
+
+<!-- 4 JOB -->
+<div id="s4"><div class="phone">
+ <div class="sb"><span>8:21</span><span>5G 79%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Job 1 · J. Thompson</div><div class="who">Order 25123</div></div>
+ <div class="body">
+  <div class="card"><div style="font-weight:700">14 Sample Cres, Waterloo</div><div class="ad" style="font-size:12.5px;color:var(--mut)">Side door, dog in the house, park on the street</div>
+   <div class="row2" style="margin-top:8px"><button class="btn gh" style="padding:9px;font-size:14px">📞 Call</button><button class="btn gh" style="padding:9px;font-size:14px">🧭 Navigate</button><button class="btn gh" style="padding:9px;font-size:14px">📷 Photos</button></div></div>
+  <div class="sec">Doors</div>
+  <div class="card" style="padding:4px 8px">
+   <table class="dt"><tr><th>#</th><th>Location</th><th>Type</th><th>Size</th></tr>
+   <tr><td><b>1</b></td><td>Main Bath</td><td>Swing LH</td><td>2/8 x 6/8</td></tr>
+   <tr><td><b>2</b></td><td>Linen</td><td>Swing RH</td><td>1/6 x 6/8</td></tr>
+   <tr><td><b>4</b></td><td>Front Hall</td><td>Bifold Double</td><td>48 x 80.5 opening</td></tr>
+   <tr><td><b>5</b></td><td>Pantry</td><td>Bifold Single</td><td>30 x 80.5</td></tr>
+   <tr><td><b>6</b></td><td>Primary Closet</td><td>Bypass 2 Door</td><td>72 x 82 · Small Valance</td></tr>
+   <tr><td><b>7</b></td><td>Office</td><td>Bifold Single</td><td>24 x 80.5</td></tr></table>
+   <div style="font-size:12px;color:var(--mut);margin-top:4px">5 Panel Shaker · Pure White · Collins Chrome</div>
+  </div>
+  <div class="sec">Install Notes From The Office</div>
+  <div class="card" style="font-size:13px">Remove old mirror bypass in primary closet. Customer Tear Out and Paint. Final payment $1,240.00 on Visa.</div>
+ </div>
+ <div class="foot"><div class="row2"><button class="btn ink">Install Layouts</button><button class="btn red">Start Install</button></div></div>
+</div>
+<div class="cap"><b>4. Job.</b> Everything for the job in one place, like the Access door order page: doors with their permanent numbers, style, colour, hardware and the office notes. Same data as the order page thread.</div></div>
+
+<!-- 5 BYPASS LAYOUT -->
+<div id="s5"><div class="phone">
+ <div class="sb"><span>8:44</span><span>5G 78%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Door 6 · Primary Closet</div><div class="who">Bypass 2 Door</div></div>
+ <div class="body">
+  <div class="draw"><svg viewBox="0 0 360 470" width="100%">
+   <style>.l{stroke:#17171A;stroke-width:1.6;fill:none}.f{fill:#fff;stroke:#17171A;stroke-width:1.6}.d{stroke:#C80000;stroke-width:1.2;fill:none}.tx{font:700 12px Segoe UI,Arial;fill:#17171A}.tr{font:700 12px Segoe UI,Arial;fill:#C80000}.sm{font:11px Segoe UI,Arial;fill:#6E6E76}</style>
+   <text x="10" y="18" class="tx">FRONT VIEW · LOOKING INTO THE CLOSET</text>
+   <rect x="30" y="40" width="300" height="22" class="f"/><text x="180" y="55" text-anchor="middle" class="sm">Small Valance 4 3/4 · 72" long</text>
+   <line x1="30" y1="68" x2="330" y2="68" stroke="#17171A" stroke-width="4"/><text x="335" y="72" class="sm">Track</text>
+   <rect x="30" y="70" width="12" height="330" fill="#d6c7a8" stroke="#17171A"/><rect x="318" y="70" width="12" height="330" fill="#d6c7a8" stroke="#17171A"/>
+   <rect x="44" y="72" width="150" height="326" class="f"/><text x="119" y="235" text-anchor="middle" class="tx">BACK DOOR (A)</text><text x="119" y="252" text-anchor="middle" class="sm">37" x 80"</text>
+   <rect x="166" y="76" width="150" height="322" fill="#f3f3f5" stroke="#17171A" stroke-width="1.6"/><text x="241" y="235" text-anchor="middle" class="tx">FRONT DOOR (B)</text><text x="241" y="252" text-anchor="middle" class="sm">37" x 80"</text>
+   <circle cx="56" cy="235" r="5" class="l"/><circle cx="304" cy="235" r="5" class="l"/>
+   <text x="36" y="415" class="sm">Bump stop L</text><text x="270" y="415" class="sm">Bump stop R</text>
+   <rect x="160" y="398" width="40" height="8" fill="#17171A"/><text x="180" y="425" text-anchor="middle" class="tr">Floor Guide centred on overlap</text>
+   <line x1="30" y1="440" x2="330" y2="440" class="d"/><line x1="30" y1="434" x2="30" y2="446" class="d"/><line x1="330" y1="434" x2="330" y2="446" class="d"/>
+   <text x="180" y="458" text-anchor="middle" class="tr">Opening 72"  ·  Overlap 2"</text>
+  </svg></div>
+  <div class="card" style="font-size:12.5px;margin-top:8px"><b>Steps</b><br>1. Fasten bump stops, 81 1/4" long, both sides.<br>2. Track 3/4" in from the front of the valance.<br>3. Back door on the back rail first, then front.<br>4. Floor guide centred where the doors overlap.<br>5. Finger pulls: back door left edge, front door right edge.</div>
+ </div>
+ <div class="foot"><div class="row2"><button class="btn gh">‹ Door 5</button><button class="btn gh">Door 7 ›</button></div></div>
+</div>
+<div class="cap"><b>5. Install Layout, Bypass.</b> Drawn from the same numbers as the Cutting screen drawings (valance, bump stops, finger pull edges, floor strip if ordered), turned into an install view with steps. Tap to go full screen.</div></div>
+
+<!-- 6 BIFOLD LAYOUT -->
+<div id="s6"><div class="phone">
+ <div class="sb"><span>9:30</span><span>5G 75%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Door 4 · Front Hall</div><div class="who">Bifold Double</div></div>
+ <div class="body">
+  <div class="draw"><svg viewBox="0 0 360 470" width="100%">
+   <style>.f{fill:#fff;stroke:#17171A;stroke-width:1.6}.d{stroke:#C80000;stroke-width:1.2;fill:none}.tx{font:700 12px Segoe UI,Arial;fill:#17171A}.tr{font:700 12px Segoe UI,Arial;fill:#C80000}.sm{font:11px Segoe UI,Arial;fill:#6E6E76}</style>
+   <text x="10" y="18" class="tx">FRONT VIEW · DOORS CLOSED</text>
+   <rect x="24" y="40" width="312" height="10" fill="#17171A"/><text x="180" y="66" text-anchor="middle" class="sm">Top track 48" · top mini valance over track</text>
+   <rect x="26" y="74" width="76" height="320" class="f"/><rect x="102" y="74" width="76" height="320" class="f"/><rect x="182" y="74" width="76" height="320" class="f"/><rect x="258" y="74" width="76" height="320" class="f"/>
+   <text x="64" y="240" text-anchor="middle" class="tx">A</text><text x="140" y="240" text-anchor="middle" class="tx">B</text><text x="220" y="240" text-anchor="middle" class="tx">C</text><text x="296" y="240" text-anchor="middle" class="tx">D</text>
+   <circle cx="34" cy="82" r="4" fill="#C80000"/><circle cx="34" cy="386" r="4" fill="#C80000"/><circle cx="326" cy="82" r="4" fill="#C80000"/><circle cx="326" cy="386" r="4" fill="#C80000"/>
+   <circle cx="170" cy="82" r="4" fill="#2563eb"/><circle cx="190" cy="82" r="4" fill="#2563eb"/>
+   <rect x="26" y="394" width="16" height="10" fill="#C80000"/><rect x="318" y="394" width="16" height="10" fill="#C80000"/>
+   <circle cx="170" cy="240" r="4" fill="none" stroke="#17171A"/><circle cx="190" cy="240" r="4" fill="none" stroke="#17171A"/>
+   <text x="10" y="428" class="sm"><tspan fill="#C80000">●</tspan> Pivot pins and floor brackets (jamb side)</text>
+   <text x="10" y="446" class="sm"><tspan fill="#2563eb">●</tspan> Guide wheels in track · ○ Knobs and aligners</text>
+   <text x="180" y="466" text-anchor="middle" class="tr">Each panel 11 3/4 · Opening 48 x 80 1/2</text>
+  </svg></div>
+  <div class="card" style="font-size:12.5px;margin-top:8px"><b>Steps</b><br>1. Track tight to the head jamb, centred.<br>2. Floor brackets plumb under the top pivots.<br>3. Hang A B, then C D. Set height with the pivot.<br>4. Aligners on the back of B and C, 10" from the floor.</div>
+ </div>
+ <div class="foot"><div class="row2"><button class="btn gh">‹ Door 2</button><button class="btn gh">Door 5 ›</button></div></div>
+</div>
+<div class="cap"><b>6. Install Layout, Bifold.</b> Single shows A B, double shows A B C D like Cutting. Panel widths are the final cut widths from Cutting so the installer knows what came off.
+<div class="q">Question: the step wording is my placeholder. Do you want to write the install steps for each door type, or keep only the drawing?</div></div></div>
+
+<!-- 7 CLOSET -->
+<div id="s7"><div class="phone">
+ <div class="sb"><span>12:02</span><span>5G 66%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Job 2 · Closet</div><div class="who">R. Patel</div></div>
+ <div class="body">
+  <div class="sec">Closet Drawings From The Job Folder</div>
+  <div class="pdf"><div class="i">PDF</div><div style="flex:1"><b>Primary Walk In.pdf</b><div style="font-size:11.5px;color:var(--mut)">Saved 2 Dec · 1 page</div></div>›</div>
+  <div class="pdf"><div class="i">PDF</div><div style="flex:1"><b>Kids Reach In.pdf</b><div style="font-size:11.5px;color:var(--mut)">Saved 2 Dec · 1 page</div></div>›</div>
+  <div class="draw" style="height:470px;position:relative">
+   <svg viewBox="0 0 340 460" width="100%">
+    <style>.f{fill:#fff;stroke:#17171A;stroke-width:1.4}.sm{font:11px Segoe UI,Arial;fill:#6E6E76}.tx{font:700 12px Segoe UI,Arial;fill:#17171A}</style>
+    <text x="10" y="18" class="tx">Primary Walk In.pdf · page 1</text>
+    <rect x="20" y="40" width="300" height="360" class="f"/>
+    <rect x="30" y="60" width="90" height="320" class="f"/><line x1="30" y1="110" x2="120" y2="110" stroke="#17171A"/><line x1="30" y1="160" x2="120" y2="160" stroke="#17171A"/><line x1="30" y1="210" x2="120" y2="210" stroke="#17171A"/><rect x="30" y="260" width="90" height="40" class="f"/><rect x="30" y="300" width="90" height="40" class="f"/><rect x="30" y="340" width="90" height="40" class="f"/>
+    <line x1="130" y1="90" x2="310" y2="90" stroke="#17171A" stroke-width="3"/><line x1="130" y1="230" x2="310" y2="230" stroke="#17171A" stroke-width="3"/>
+    <text x="220" y="84" text-anchor="middle" class="sm">Double hang</text><text x="75" y="420" text-anchor="middle" class="sm">Drawer tower</text><text x="170" y="430" text-anchor="middle" class="sm">(the real PDF opens here, pinch to zoom)</text>
+   </svg>
+  </div>
+ </div>
+ <div class="foot"><button class="btn gh">Open Full Screen</button></div>
+</div>
+<div class="cap"><b>7. Closet Jobs.</b> Closet jobs show in the day list and the job screen lists every closet PDF saved in the job folder on the server. Tap one to open it. Nothing is scanned for closets yet.
+<div class="q">Question: which folder are closet PDFs saved in? I will read the job folder the same way Cutting reads door PDFs.</div></div></div>
+
+<!-- 8 COMPLETION -->
+<div id="s8"><div class="phone">
+ <div class="sb"><span>10:52</span><span>5G 71%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Completion Checklist</div><div class="who">Job 1<br>9 of 12 photos</div></div>
+ <div class="body">
+  <div class="card" style="padding:4px 10px">
+   <div class="ck"><div class="box on">✓</div>Every Door Opens, Closes And Latches</div>
+   <div class="ck"><div class="box on">✓</div>Gaps Even, Doors Plumb</div>
+   <div class="ck"><div class="box on">✓</div>Touch Ups Done</div>
+   <div class="ck"><div class="box"></div>Old Doors Removed, Area Vacuumed</div>
+  </div>
+  <div class="sec">Photos, Both Sides Of Every Door · to CompanyCam</div>
+  <div class="card" style="padding:8px">
+   <div style="font-weight:700;font-size:13px">Door 4 · Front Hall · Bifold</div>
+   <div class="ph"><div class="pic"><div class="door"></div><span class="ok">✓</span><span class="lb">Door 4 Front Hall · Outside</span></div><div class="pic"><div class="door"></div><span class="ok">✓</span><span class="lb">Door 4 Front Hall · Inside</span></div></div>
+  </div>
+  <div class="card" style="padding:8px">
+   <div style="font-weight:700;font-size:13px">Door 6 · Primary Closet · Bypass</div>
+   <div class="ph"><div class="pic"><div class="door"></div><span class="ok">✓</span><span class="lb">Door 6 Primary Closet · Outside</span></div><div class="pic empty">📷<br>Take Inside Photo</div></div>
+  </div>
+  <div style="font-size:12px;color:var(--mut);padding:0 4px">Photos upload to this customer's CompanyCam project with the door label, the same link the Quotation Utility uses. Saved on the phone first if there is no signal.</div>
+ </div>
+ <div class="foot"><button class="btn dis">3 Photos Still Needed</button></div>
+</div>
+<div class="cap"><b>8. Completion Checklist.</b> The app asks for the outside and inside of each door by number and location and will not go to sign off until every door has both.</div></div>
+
+<!-- 9 SIGN OFF -->
+<div id="s9"><div class="phone">
+ <div class="sb"><span>11:08</span><span>5G 69%</span></div>
+ <div class="top"><span class="back">‹</span><div class="t">Customer Sign Off</div><div class="who">Job 1</div></div>
+ <div class="body">
+  <div class="card" style="font-size:13px"><b>J. Thompson · Order 25123</b><br>6 doors installed: 1, 2, 4, 5, 6, 7<br>Balance <b>$0.00</b> <span class="tag g" style="margin-left:6px">Paid In Full · Visa 11:04</span></div>
+  <div class="card" style="padding:4px 10px">
+   <div class="ck"><div class="box on">✓</div>I Have Inspected The Work And It Is Complete</div>
+   <div class="ck"><div class="box on">✓</div>I Received The Care And Warranty Information</div>
+   <div class="ck"><div class="box"></div>Something Needs Attention <span class="sm">(opens a go back)</span></div>
+  </div>
+  <div class="sec">Customer Signature</div>
+  <div class="sig"><svg viewBox="0 0 340 150"><path d="M30 95c20-40 35-45 40-20s10 30 25-5 20-30 28 0 10 20 30-10 30-15 35 5 25 15 50-10" stroke="#17171A" stroke-width="2.4" fill="none"/></svg><div class="ln">J. Thompson · 23 Dec 2026 11:08 AM</div></div>
+  <div class="sec">Installer</div>
+  <div class="card" style="font-size:13px">Sample Installer · signed in · GPS at the job address</div>
+ </div>
+ <div class="foot"><button class="btn red">Finish Job And Send Thank You</button></div>
+</div>
+<div class="cap"><b>9. Full Sign Off On Screen.</b> The signed sign off PDF goes into the job folder and CompanyCam. Finish Job starts the customer follow up (thank you email, paid invoice, warranty, refer a friend, How Did We Do), drawn in the follow up thread. The email goes only when the job shows Paid In Full; a Balance Owing holds it until the payment is recorded.</div></div>
+
+<!-- 10 RUNNING LATE -->
+<div id="s10"><div class="phone">
+ <div class="sb"><span>11:40</span><span>5G 64%</span></div>
+ <div class="top"><img src="grinyer-logo.png" alt=""><div class="t">Today</div><div class="who">Truck 2</div></div>
+ <div class="body">
+  <div class="leave" style="background:var(--warn)"><div class="k">Should Have Left Job 1 At</div><div class="v">11:23 AM</div><div class="s">22 min to R. Patel with traffic</div></div>
+  <div class="card job" style="opacity:.55"><div class="n" style="background:var(--ok)">✓</div><div style="flex:1"><div class="nm">J. Thompson</div><div class="ad">Signed off 11:08 · still on site</div></div></div>
+  <div class="card job"><div class="n">2</div><div style="flex:1"><div class="nm">R. Patel</div><div class="ad">88 Example St, Kitchener</div></div><div class="win">Start<b>11:45</b></div></div>
+ </div>
+ <div class="dim"><div class="sheet">
+  <div class="alert"><div class="h">You Are Running About 25 Min Behind</div><div style="font-size:13.5px;margin-top:4px">Still at Job 1 at 11:40 with a 22 min drive. You would reach R. Patel about 12:05 for an 11:45 start.</div></div>
+  <div style="height:10px"></div>
+  <button class="btn red">Tell The Office</button>
+  <div style="height:8px"></div>
+  <div class="row2"><button class="btn gh" style="font-size:14px">Leaving Now</button><button class="btn gh" style="font-size:14px">Add A Note</button></div>
+  <div style="font-size:12px;color:var(--mut);margin-top:8px;text-align:center">If nobody taps anything in 10 minutes the office is told anyway.</div>
+ </div></div>
+</div>
+<div class="cap"><b>10. Running Late.</b> The app compares the time now plus the drive to the next start. When it will be more than 15 minutes late it asks the installer, and the office gets an email and a red card to call the next customer.
+<div class="q">Question: is 15 minutes the right trigger, and who in the office should get it?</div></div></div>
+
+<!-- 11 OFFICE -->
+<div id="s11" style="width:1124px"><div class="tablet">
+ <div class="top"><img src="grinyer-logo.png" alt=""><div class="t">Installs Today · Office View (tools site, Installation)</div><div class="who">Wed 23 Dec · 11:41 AM</div></div>
+ <div style="display:flex;flex:1;gap:12px;padding:12px;overflow:hidden">
+  <div style="flex:1.3;background:#e8ecef;border-radius:14px;position:relative;overflow:hidden">
+   <svg viewBox="0 0 600 600" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+    <rect width="600" height="600" fill="#eef1ea"/>
+    <path d="M0 200 L600 260" stroke="#f6d77a" stroke-width="14"/><path d="M200 0 L260 600" stroke="#fff" stroke-width="10"/><path d="M0 430 L600 390" stroke="#fff" stroke-width="10"/><path d="M420 0 L380 600" stroke="#fff" stroke-width="8"/>
+    <path d="M90 120 Q220 230 330 330" stroke="#C2410C" stroke-width="4" stroke-dasharray="8 6" fill="none"/>
+    <circle cx="90" cy="120" r="10" fill="#16a34a"/><text x="106" y="124" font-size="13" font-weight="700">Job 1 done</text>
+    <circle cx="330" cy="330" r="10" fill="#17171A"/><text x="346" y="334" font-size="13" font-weight="700">Job 2 R. Patel 11:45</text>
+    <g transform="translate(118,150)"><rect x="-38" y="-14" width="76" height="28" rx="8" fill="#C2410C"/><text x="0" y="5" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Truck 2</text></g>
+    <g transform="translate(470,170)"><rect x="-38" y="-14" width="76" height="28" rx="8" fill="#16a34a"/><text x="0" y="5" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Truck 1</text></g>
+    <g transform="translate(250,500)"><rect x="-38" y="-14" width="76" height="28" rx="8" fill="#16a34a"/><text x="0" y="5" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Truck 3</text></g>
+       </svg>
+   <div style="position:absolute;left:12px;bottom:10px;font-size:12px;color:#6E6E76;background:rgba(255,255,255,.85);padding:3px 8px;border-radius:6px">Truck positions from Titan GPS, refreshed every minute</div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+   <div class="alert"><div class="h">Truck 2 Running 25 Min Late</div><div style="font-size:13.5px;margin:4px 0 8px">Next: R. Patel, 11:45 start, new arrival about 12:05. Installer note: "Bypass track had to be shimmed."</div><div class="row2"><button class="btn" style="background:#fff;color:var(--warn);padding:9px">📞 Call R. Patel</button><button class="btn" style="background:rgba(255,255,255,.2);color:#fff;padding:9px">Mark Customer Told</button></div></div>
+   <div class="card"><div style="display:flex;justify-content:space-between"><b>Truck 1 · Sample Installer A</b><span class="tag g">On Time</span></div><div style="font-size:13px;color:var(--mut);margin-top:3px">Job 2 of 3 in progress · photos 4 of 8 · loaded 100%</div></div>
+   <div class="card"><div style="display:flex;justify-content:space-between"><b>Truck 2 · Sample Installer</b><span class="tag o">25 Min Late</span></div><div style="font-size:13px;color:var(--mut);margin-top:3px">Job 1 signed off 11:08 · still on site · $1,240.00 collected</div></div>
+   <div class="card"><div style="display:flex;justify-content:space-between"><b>Truck 3 · Sample Installer C</b><span class="tag g">On Time</span></div><div style="font-size:13px;color:var(--mut);margin-top:3px">Driving to Job 1 · arrives 11:52</div></div>
+   <div class="card"><div style="display:flex;justify-content:space-between"><b>Start Checklists</b><span class="tag r">1 Problem</span></div><div style="font-size:13px;color:var(--mut);margin-top:3px">Truck 3: rear signal light out (photo)</div></div>
+  </div>
+ </div>
+</div>
+<div class="cap" style="width:1100px"><b>11. Office View.</b> On the tools site under Installation: every truck on a map from Titan GPS, late alerts with a one tap call to the next customer, start checklist problems, and loading and photo progress.</div></div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order Page and Pick Hardware mockup · GIDC</title>
+<!-- Mockup only (23 Dec 2026). Real Access orders 5208 and 5205 as the cutting sync
+     holds them, read only. Nothing live, nothing written anywhere.
+     Open with #order-5208, #pick-5208, #order-5205, #pick-5205 (add -wrong to show a wrong scan). -->
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111}
+.top{height:56px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px}.logo img{height:30px;background:#fff;border-radius:4px;padding:2px 6px}
+.top .sp{flex:1}
+.top .who{font-size:14px;color:#cbd5e1}
+.tabs{display:flex;gap:6px}
+.tabs a{color:#cbd5e1;text-decoration:none;font-weight:700;font-size:14px;padding:7px 12px;border-radius:8px;background:#232a35}
+.tabs a.on{background:#C80000;color:#fff}
+.wrap{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card{background:#fff;border-radius:12px;padding:12px 14px}
+.hd{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center}
+.hd .no{font-size:30px;font-weight:900;color:#C80000;line-height:1}
+.hd .nm{font-size:24px;font-weight:800}
+.hd .ad{color:#444;font-size:15px;margin-top:2px}
+.hd .btns{display:flex;gap:8px}
+button,.btn{border:0;border-radius:10px;font-weight:800;font-size:15px;padding:11px 15px;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-block}
+.red{background:#C80000;color:#fff}.blue{background:#2563eb;color:#fff}.grey{background:#e5e7eb;color:#374151}.green{background:#16a34a;color:#fff}.amber{background:#d97706;color:#fff}
+.facts{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:10px}
+.f{background:#F6F6F7;border-radius:8px;padding:6px 9px}
+.f .k{font-size:11.5px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+.f .v{font-size:15px;font-weight:700;margin-top:1px}
+.f.miss{background:#fff7ed;border:1px dashed #f59e0b}.f.miss .v{color:#92400e}
+h2{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:10px}
+h2 .n{font-size:13px;color:#6b7280;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{background:#17171A;color:#fff;text-align:left;padding:7px 7px;font-size:12px;font-weight:700;white-space:nowrap}
+td{padding:6px 7px;border-top:1px solid #edf0f4;vertical-align:top}
+td.num{text-align:right;white-space:nowrap}
+tr.band td{background:#F6F6F7;font-weight:800;color:#C80000;font-size:12.5px;padding:5px 8px}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:800;margin:1px 2px 1px 0;white-space:nowrap}
+.t-on{background:#dcfce7;color:#166534}.t-warn{background:#fee2e2;color:#991b1b}.t-info{background:#e0e7ff;color:#3730a3}.t-ask{background:#fef3c7;color:#92400e;border:1px dashed #f59e0b}
+.st{font-size:12px;font-weight:800;border-radius:20px;padding:2px 9px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
+.grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
+.hw td{font-size:14px}
+.sw{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid #0003}
+.note{font-size:12.5px;color:#555}
+.ask{background:#fffbeb;border:2px dashed #f59e0b;border-radius:10px;padding:9px 12px;font-size:13.5px}
+.ask b{color:#92400e}
+.legend{font-size:12.5px;color:#555;margin-top:6px}
+/* pick screen */
+.scanbar{display:flex;gap:10px;align-items:center}
+#scanbox{flex:0 0 220px;height:46px;border:3px solid #22c55e;border-radius:10px;background:#0f1a12;color:#86efac;font-size:17px;padding:6px 10px;display:flex;align-items:center}
+.toast{flex:1;border-radius:10px;padding:11px 14px;font-size:17px;font-weight:800}
+.toast.ok{background:#16a34a;color:#fff}.toast.bad{background:#dc2626;color:#fff}
+.prog{display:flex;align-items:center;gap:12px}
+.bar{flex:1;height:14px;background:#e5e7eb;border-radius:7px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a}
+.big{font-size:22px;font-weight:900}
+.pick td{font-size:15.5px;padding:9px 8px;vertical-align:middle}
+.pick tr.done td{background:#f0fdf4;color:#4b5563}
+.pick tr.cur td{background:#dbeafe}
+.pick tr.bad td{background:#fee2e2}
+.pick tr.wait td{background:#fffbeb}
+.tk{display:inline-block;width:30px;height:30px;border-radius:8px;border:2px solid #9aa5b4;text-align:center;line-height:26px;font-weight:900;color:#fff;font-size:17px}
+.tk.g{background:#16a34a;border-color:#16a34a}.tk.q{border-style:dashed;border-color:#f59e0b;color:#d97706}
+.cnt{font-size:20px;font-weight:900;white-space:nowrap}
+.cnt small{font-size:13px;color:#6b7280;font-weight:700}
+.code{font-size:12px;color:#6b7280}
+.code b{color:#111}
+.code.no{color:#b45309;font-weight:700}
+.foot{display:flex;gap:10px;align-items:center}
+.foot .hint{color:#555;font-size:14px;flex:1}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><img src="grinyer-logo.png" alt="Grinyer">Order Details</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="sp"></div>
+  <div class="who">Mockup · Real Access Orders, Read Only · 23 Dec 2026</div>
+</div>
+<div class="wrap" id="app"></div>
+<script src="orders.js"></script>
+<script>
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+function frac(v){ if(v==null||v==='')return ''; v=+v; const neg=v<0; v=Math.abs(v);
+  let w=Math.floor(v), f=Math.round((v-w)*16);
+  if(f===16){w++;f=0}
+  if(!f) return (neg?'-':'')+w;
+  let n=f,d=16; while(n%2===0){n/=2;d/=2}
+  return (neg?'-':'')+(w?w+' ':'')+n+'/'+d; }
+const sz = (w,h) => frac(w)+' x '+frac(h);
+const ft = h => { h=+h; return Math.floor(h/12)+'/'+(h%12); };   // 80 -> 6/8 (feet/inches, Andrew 22 Dec)
+const day = d => { const x=new Date(d+'T12:00:00'); return x.toLocaleDateString('en-CA',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
+const FIN = {'Matte Black':'#1b1b1b','Aged Bronze':'#5a4636','Satin Nickel':'#b9bcbd','Satin Brass':'#c9a64b','Bright Chrome':'#e6e8ea'};
+const sw = f => `<span class="sw" style="background:${FIN[f]||'#fff'}"></span>${f||''}`;
+const PART = {Passage:'F10', Privacy:'F40', Dummy:'F170'};
+const HCODE = {Latitude:'LAT', Andover:'AND', Bowery:'BWE', Northbrook:'NBK'};
+const FCODE = {'Matte Black':'622','Aged Bronze':'716','Satin Nickel':'619','Satin Brass':'608'};
+// what the Schlage list draft and the Hardware Scan Test know today (schlage-handle-barcodes-draft.xlsx)
+const KNOWN = {'F10 LAT 622':'Box Pack 16071 · Visual Pack UPC 061045191894','F10 LAT 619':'Box Pack 00168 · Visual Pack UPC 061045020637','F170 LAT 622':'Box Pack 16139 · bar code not yet taught'};
+const TRACKS=[48,60,72,96];
+function tracksFor(w){ for(const t of TRACKS) if(t>=w) return [t]; let left=w,out=[]; while(left>0){ const t=TRACKS.find(x=>x>=left)||96; out.push(t); left-=t;} return out; }
+
+// ---------- hardware worked out from the door lines (Order Supplies rules, gidc-supplies-sync.ps1) ----------
+function hardware(o){
+  const items=[]; const add=(cat,name,fin,qty,doors,opt={})=>{
+    const key=cat+'|'+name+'|'+fin; let it=items.find(i=>i.key===key);
+    if(!it){ it={key,cat,name,fin,qty:0,doors:[],...opt}; items.push(it); }
+    it.qty+=qty; if(!it.doors.includes(doors)) it.doors.push(doors); };
+  for(const l of o.lines){
+    const s=l.sheet||{}, fin=s.handle_finish||'', n=l.opening, q=+l.qty||1, t=l.type_id;
+    const swing=[1,2,7,8].includes(t);
+    // handles
+    if(s.handle && ['Passage','Privacy','Dummy','Privacy & Dummy','Passage & Dummy'].includes(l.handle_type)){
+      const parts = l.handle_type.includes('&') ? [l.handle_type.split(' & ')[0],'Dummy'] : Array(t===7?q:1).fill(l.handle_type);
+      for(const p of parts){ const pn=[PART[p],HCODE[s.handle],FCODE[fin]].join(' ');
+        add('Handles',`${s.handle} ${p}`+(s.trim_style&&s.trim_style!=='Standard'?' · '+s.trim_style+' Rose':''),fin,1,n,{part:pn,code:KNOWN[pn]}); }
+    }
+    // hinges: DoorHingeQuantity per door; Aged Bronze hinges are supplied Matte Black (Andrew 3 Dec)
+    if(swing && s.DoorHingeQuantity){ const hq=+s.DoorHingeQuantity; const hf= fin==='Aged Bronze'?'Matte Black':fin;
+      add('Hinges',`${s.DoorHingeSize}" Hinge · ${frac(s.DoorHingeRadius)}" Radius`,hf,hq*q,n,{unit:'Box of 2',swap:fin==='Aged Bronze'}); }
+    if(l.flush_bolt) add('Flush Bolts','Flush Bolt · 6" Radius Bottom',fin,1,n);
+    // Andrew 23 Dec: our counting rules win over the Access numbers
+    if(t===7) add('Mag Catches','Mag Catch','',2,n,{note:'2 per dummy door set'});
+    if(t===9||t===10){ const k=t===9?1:2; add('Mag Catches','Mag Catch','',k,n,{note:k===1?'1 per single pivot':'2 per double pivot'});
+      add('Tracks','Premium Bifold Track','',k,n,{note:k===1?'1 per single pivot':'2 per double pivot'}); }
+    if(t===5) add('Tracks','Barn Door Track','',q,n,{note:q>1?'2 per double barn':'1 per single barn'});
+    if(t===3||t===11){ add('Tracks',t===11?'Premium Bifold Track':'Bifold Track','',q,n,{note:q>1?'2 per double bifold':'1 per single bifold'});
+      add('Bifold Hardware','Bifold Knob','',0,n,{wait:'Knob count waiting on Andrew.'}); }
+    if(t===4){ const w=+l.open_w; const tr=tracksFor(w);
+      for(const x of tr) add('Tracks',`Bypass Track ${x}"`,'',1,n,{note:`Opening ${frac(w)}", shortest track that covers it`});
+      const extra=Math.max(0,(q-2)-(tr.length-1)*2);
+      add('Rollers','Extra Roller Set','',extra,n,{zero:extra===0});
+      add('Floor Guides','Floor Guide','',2,n,{note:'2 per bypass system'});
+      const pulls=q<=3?4:2*q; const sq=l.handle_type==='Finger Pull Square';
+      if(sq){ add('Finger Pulls','Finger Pull Square (Front)',fin,pulls/2,n); add('Finger Pulls','Finger Pull Round (Back)',fin,pulls/2,n,{unit:'Pairs'}); }
+      else add('Finger Pulls','Finger Pull Round',fin,pulls,n,{unit:'Ordered In Pairs'});
+    }
+  }
+  const order=['Handles','Hinges','Mag Catches','Flush Bolts','Tracks','Rollers','Floor Guides','Finger Pulls','Bifold Hardware','Pivot Hardware','Barn Hardware'];
+  return items.filter(i=>!i.zero).sort((a,b)=>order.indexOf(a.cat)-order.indexOf(b.cat)||a.name.localeCompare(b.name));
+}
+
+// ---------- order page ----------
+function tags(l){ const s=l.sheet||{}, t=[];
+  if(l.restile) t.push('<span class="tag t-warn">ReStile</span>');
+  if(l.rerail) t.push('<span class="tag t-warn">ReRail</span>');
+  if(l.router) t.push('<span class="tag t-info">Cut On Router</span>');
+  if(l.router_stop) t.push('<span class="tag t-info">Router And Stop</span>');
+  if(l.bore) t.push('<span class="tag t-info">Bore Handle</span>');
+  if(l.mag_catch) t.push('<span class="tag t-on">Mag Catch</span>');
+  if(l.astragal) t.push('<span class="tag t-on">Astragal</span>');
+  if(l.flush_bolt) t.push('<span class="tag t-on">Flush Bolt</span>');
+  if(l.bump_stops) t.push(`<span class="tag t-on">Bump Stops L ${frac(l.bump_l)} R ${frac(l.bump_r)}</span>`);
+  if(l.valance) t.push(`<span class="tag t-on">Valance ${frac(l.valance)}</span>`);
+  if(s.DoorAddPine) t.push('<span class="tag t-on">Pine</span>');
+  if(l.floor_strip) t.push('<span class="tag t-on">Floor Strip</span>');
+  if(l.jamb) t.push(`<span class="tag t-on">Jamb ${l.jamb_thick}</span>`);
+  return t.join(''); }
+function orderPage(o){
+  const L=o.lines, doors=L.reduce((a,l)=>a+(+l.qty||1),0), hw=hardware(o);
+  const hwRows=hw.map(i=>`<tr class="${i.wait?'wait':''}"><td>${i.cat}</td><td><b>${i.name}</b>${i.swap?'<div class="note">Aged Bronze hinges are supplied as Matte Black</div>':''}${i.note?`<div class="note">${i.note}</div>`:''}</td><td>${i.fin?sw(i.fin):'<span class="note">No Colour In Access</span>'}</td><td class="num">${i.wait?'<span class="tag t-ask">Waiting On Andrew</span>':'<b>'+i.qty+'</b>'+(i.unit?`<div class="note">${i.unit}</div>`:'')}</td><td class="note">${i.doors.join(', ')}</td></tr>`).join('');
+  const picked = o.no==='5208' ? 'Not Started' : 'Not Started';
+  return `
+  <div class="card">
+    <div class="hd">
+      <div><div class="no">${o.no}</div><div class="note">Access Job</div></div>
+      <div><div class="nm">${o.client}</div><div class="ad">${o.info.address} · ${o.info.phone}</div></div>
+      <div class="btns"><a class="btn red" href="#pick-${o.no}">Pick Hardware</a><button class="grey">Drawings</button><button class="grey">Job Folder</button><button class="grey">Print</button></div>
+    </div>
+    <div class="facts">
+      <div class="f"><div class="k">Order Status</div><div class="v">${o.status}</div></div>
+      <div class="f"><div class="k">Sold</div><div class="v">${day(o.info.sold)}</div></div>
+      <div class="f"><div class="k">Schedule Cut Date</div><div class="v">${day(o.cut)}</div></div>
+      <div class="f"><div class="k">Install Booked</div><div class="v">${o.no==='5208'?'Not Booked Yet':'Not Booked Yet'}</div></div>
+      <div class="f"><div class="k">Doors</div><div class="v">${L.length} Openings · ${doors} Doors</div></div>
+      <div class="f"><div class="k">Hardware Ordered</div><div class="v">${o.no==='5208'?'Not Set':'Yes'}</div></div>
+      <div class="f"><div class="k">Hardware Picked</div><div class="v">${picked}</div></div>
+      <div class="f miss"><div class="k">Installer · Install Time</div><div class="v">From Access (Not Read Yet)</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Door Order Specifications <span class="n">Same order as the Access door order screen, one row per opening</span></h2>
+    <table>
+      <tr><th>#</th><th>Location</th><th>Door Type</th><th>Qty</th><th>Opening</th><th>Door Slab</th><th>Cut Size</th><th>Style</th><th>Core</th><th>Paint Colour</th><th>Handle</th><th>Hinges</th><th>Shop And Trim</th><th>Production</th></tr>
+      ${L.map(l=>{const s=l.sheet||{};return `<tr>
+        <td><b>${l.opening}</b></td><td><b>${l.location}</b><div class="note">${l.pn.join(' ')}</div></td><td>${l.type}</td><td class="num">${l.qty}</td>
+        <td class="num">${sz(l.open_w,l.open_h)}</td><td class="num">${sz(l.order_w,l.order_h)}<div class="note">${ft(l.order_w)} x ${ft(l.order_h)}</div></td>
+        <td class="num">${l.cut_w?sz(l.cut_w,l.cut_h):''}</td>
+        <td>${l.style_list}</td><td>${l.core} ${l.thick.replace(' "','"')}</td><td>${l.colour}</td>
+        <td>${l.handle_type||''}${s.handle?`<div class="note">${s.handle} · ${sw(s.handle_finish)}${s.trim_style?' · '+s.trim_style:''}</div>`:(s.handle_finish&&l.handle_type?`<div class="note">${sw(s.handle_finish)}</div>`:'')}</td>
+        <td>${s.DoorHingeQuantity?`${s.DoorHingeQuantity} x ${s.DoorHingeSize}" · ${frac(s.DoorHingeRadius)}" R`:''}</td>
+        <td>${tags(l)}${l.note?`<div class="note"><b>Note:</b> ${l.note}</div>`:''}</td>
+        <td><span class="st">${l.status}</span></td></tr>`}).join('')}
+    </table>
+  </div>
+  <div class="grid2">
+    <div class="card hw">
+      <h2>Hardware For This Order <span class="n">Worked out from the door lines with the Order Supplies counting rules</span></h2>
+      <table><tr><th>Type</th><th>Item</th><th>Colour</th><th>Qty</th><th>Doors</th></tr>${hwRows}</table>
+    </div>
+    <div class="card">
+      <h2>Install Details</h2>
+      <table>
+        <tr><td><b>Site</b></td><td>${o.info.address}</td></tr>
+        <tr><td><b>Phone</b></td><td>${o.info.phone}</td></tr>
+        <tr><td><b>Door Notes</b></td><td>${L.filter(l=>l.note).map(l=>`Door ${l.opening} ${l.location}: ${l.note}`).join('<br>')||'None'}</td></tr>
+        <tr><td><b>Trim Pieces</b></td><td>${L.filter(l=>l.bump_stops||l.valance).map(l=>`Door ${l.opening}: ${l.bump_stops?`2 Bump Stops (L ${frac(l.bump_l)}, R ${frac(l.bump_r)}) `:''}${l.valance?`Valance ${frac(l.valance)}`:''}`).join('<br>')||'None'}</td></tr>
+        <tr><td><b>Closets</b></td><td>None On This Job</td></tr>
+        <tr class="band"><td colspan="2">From The Quotation Utility Job (Not On This Mockup Yet)</td></tr>
+        <tr><td colspan="2" class="note">Tear Out, Floor Gap, Install Photos, Final Measure Notes, Signed Contract. These live on the Quotation Utility job and the dealer portal order, not in Access; the build would show them here.</td></tr>
+      </table>
+      <div class="ask" style="margin-top:10px"><b>Waiting On Andrew:</b> how many bifold knobs per bifold. That line stays yellow until he says. Counting rules here win over the numbers typed in Access (Andrew 23 Dec).</div>
+    </div>
+  </div>`;
+}
+
+// ---------- pick hardware ----------
+function pickPage(o, wrong){
+  const hw=hardware(o).filter(i=>i.cat!=='Rollers'||i.qty>0);
+  // mockup state: some rows already scanned
+  const pickedQty = i => {
+    if(o.no==='5208'){ if(i.cat==='Handles' && i.name.includes('Passage')) return i.qty; if(i.cat==='Handles'&&i.name.includes('Privacy')) return 2; if(i.cat==='Hinges') return 8; }
+    if(o.no==='5205'){ if(i.cat==='Handles'&&i.name.includes('Privacy')) return i.qty; if(i.cat==='Hinges') return 12; }
+    return 0; };
+  const cur = o.no==='5208' ? (i=>i.cat==='Handles'&&i.name.includes('Privacy')) : (i=>i.cat==='Handles'&&i.name.includes('Passage'));
+  let need=0, got=0;
+  const rows=hw.map(i=>{ const p=pickedQty(i); const done=!i.wait&&p>=i.qty; if(!i.wait){need+=i.qty; got+=Math.min(p,i.qty);}
+    const isCur=!done&&cur(i); const cls=i.wait?'wait':done?'done':isCur?(wrong?'bad':'cur'):'';
+    const unitN = i.cat==='Hinges' ? `<small> hinges · scan ${i.qty/2} boxes of 2</small>`:'';
+    const codeTxt = i.code ? `<span class="code">${i.part} · <b>${i.code}</b></span>` : i.part ? `<span class="code no">${i.part} · No Bar Code Yet: Scan Once And Press Teach This Code</span>` : `<span class="code no">No Bar Code Yet: Teach This Code</span>`;
+    return `<tr class="${cls}"><td style="width:44px"><span class="tk ${done?'g':i.wait?'q':''}">${done?'✓':i.wait?'?':''}</span></td>
+      <td><b>${i.name}</b><div>${codeTxt}</div>${i.swap?'<div class="note">Aged Bronze hinges come as Matte Black</div>':''}</td>
+      <td>${i.fin?sw(i.fin):'<span class="note">Any</span>'}</td>
+      <td class="note">Doors ${i.doors.join(', ')}</td>
+      <td class="num">${i.wait?'<span class="tag t-ask">Waiting On Andrew</span>':`<span class="cnt">${Math.min(p,i.qty)} <small>of</small> ${i.qty}</span>${unitN}`}</td>
+      <td style="width:110px">${i.wait||done?'':'<button class="grey" style="padding:7px 10px;font-size:13px">Short</button>'}</td></tr>`; });
+  const cats=[...new Set(hw.map(i=>i.cat))];
+  let body=''; for(const c of cats){ body+=`<tr class="band"><td colspan="6">${c.toUpperCase()}</td></tr>`; body+=rows.filter((r,k)=>hw[k].cat===c).join(''); }
+  const toast = wrong
+    ? `<div class="toast bad">✗ Wrong Item: Latitude Passage SATIN NICKEL. This Order Needs Aged Bronze. Put It Back.</div>`
+    : (o.no==='5208' ? `<div class="toast ok">✓ Latitude Privacy Matte Black · 2 of 3 · Door 1 Powder, 3 Main Bath, 10 Master Bed</div>` : `<div class="toast ok">✓ 3" Hinges Matte Black, Box of 2 · 12 of 12 Done</div>`);
+  const pct=Math.round(100*got/need);
+  return `
+  <div class="card">
+    <div class="hd">
+      <div><div class="no">${o.no}</div><div class="note">Pick Hardware</div></div>
+      <div><div class="nm">${o.client}</div><div class="ad">${o.lines.length} openings · Cut ${day(o.cut)} · Install Not Booked Yet</div></div>
+      <div class="btns"><a class="btn grey" href="#order-${o.no}">Back To Order</a><button class="grey">Print Pick List</button></div>
+    </div>
+  </div>
+  <div class="card scanbar"><div id="scanbox">▍ Scan Box Listening</div>${toast}</div>
+  <div class="card prog"><span class="big">${got} of ${need} Picked</span><div class="bar"><i style="width:${pct}%"></i></div><span class="note">${(k=>k+(k===1?" line":" lines"))(hw.filter(i=>i.wait).length)} waiting on Andrew</span></div>
+  <div class="card" style="padding:0;overflow:hidden"><table class="pick">${body}</table></div>
+  <div class="card foot"><div class="hint">Every scan counts one. A box that holds more than one (hinges come 2 to a box) counts its whole box. A code we have never seen asks for Teach This Code. A short item emails Ashley and shows SHORT on the order and the installer's loading list.</div>
+    <button class="grey">Teach This Code</button><button class="green" style="opacity:.45">Hardware Picked (All Scanned)</button></div>`;
+}
+
+// ---------- router ----------
+function show(){
+  const h=(location.hash||'#order-5208').slice(1); const [view,no,flag]=h.split('-');
+  const o=ORDERS.find(x=>x.no===no)||ORDERS[0];
+  $('#tabs').innerHTML=ORDERS.map(x=>`<a href="#${view}-${x.no}" class="${x.no===o.no?'on':''}">${x.no} ${x.client.split(',')[0]}</a>`).join('');
+  $('#app').innerHTML = view==='pick' ? pickPage(o, flag==='wrong') : orderPage(o);
+}
+addEventListener('hashchange',show); show();
+</script>
+</body>
+</html>

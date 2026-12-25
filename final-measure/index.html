@@ -248,13 +248,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.31.1"></script>
-<script src="prld-codec.js?v=1.31.1"></script>
-<script src="prld-templates.js?v=1.31.1"></script>
-<script src="prld-convert.js?v=1.31.1"></script>
+<script src="fflate.js?v=1.32"></script>
+<script src="prld-codec.js?v=1.32"></script>
+<script src="prld-templates.js?v=1.32"></script>
+<script src="prld-convert.js?v=1.32"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.31.3 · 23 Dec 2026';
+const VERSION = 'Final Measure 1.32 · 24 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -1660,14 +1660,41 @@ function prldBlock(){
     (ps.busy ? 'Sending PRLD File...' : 'Send PRLD File to the Office') +
     '<input type="file" id="prld-in" accept=".prld" style="display:none"' + (ps.busy ? ' disabled' : '') + '></label></div>' +
     '<p class="sub">After measuring: tap Send PRLD File to the Office, then Browse, the USB drive, and the .prld the Proliner saved. ' +
-    'The server files it with the order and makes the XML for the order from it.</p>';
+    'The server makes DRAFT door drawings from it, to go over with the customer here. ' +
+    'The final drawings and XML are made from the order once the office accepts it.</p>';
   if(f) h += '<div class="flag ok">Sent ' + esc(f.name) + ' on ' + esc(fmtDate(f.at)) + '</div>';
-  if(f && s1 && s1.prld_path === f.path)
-    h += s1.ok ? '<div class="flag ok">XML made by Factory Door Pro and on the order' + (s1.project ? ' (' + esc(s1.project) + ')' : '') + '</div>'
-               : '<div class="flag warn">The server could not make the XML yet: ' + esc(s1.message || 'no reason given') + '</div>';
-  else if(f) h += '<div class="flag">Waiting for the server to make the XML.</div>';
+  const mine = f && s1 && s1.prld_path === f.path;
+  if(mine && s1.ok && s1.drafts){
+    /* 1.32, Andrew 24 Dec: the draft drawings, to review with the customer */
+    if(!ps.links && !ps.linking) draftLinks(o.id);
+    h += '<div class="flag ok">Draft drawings ready (' + s1.drafts.length + ', marked DRAFT, not for making doors)</div>';
+    if(ps.links && ps.links.length)
+      h += '<div class="row" style="margin-top:8px;flex-wrap:wrap">' + ps.links.map(l =>
+        '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(l.url) + '">Door ' + esc(l.door) + '</a>').join('') + '</div>';
+    else if(ps.linking) h += '<div class="flag">Getting the drawings...</div>';
+  }
+  else if(mine && s1.ok) h += '<div class="flag ok">Filed with the order' + (s1.project ? ' (' + esc(s1.project) + ')' : '') + '</div>';
+  else if(mine) h += '<div class="flag warn">The server could not make the draft drawings: ' + esc(s1.message || 'no reason given') +
+    '. Send the PRLD again to try again, or tell the office.</div>';
+  else if(f){
+    h += '<div class="flag">The server is making the draft drawings. This takes about 2 to 4 minutes; this screen checks by itself.</div>';
+    if(!ps.timer) ps.timer = setTimeout(() => { ps.timer = null; ps.links = null; prldStatus(o.id); }, 20000);
+  }
   if(ps.err) h += '<div class="flag warn">' + esc(ps.err) + '</div>';
   return h;
+}
+async function draftLinks(id){
+  const ps = prldState[id] || (prldState[id] = {});
+  ps.linking = true;
+  try{
+    const r = await sb('/functions/v1/prld-robot', {method:'POST', headers: sbHeaders(true),
+      body: JSON.stringify({action: 'draft_links', order_id: id})});
+    const j = await r.json().catch(() => null);
+    if(!r.ok) throw new Error((j && j.error) || ('The portal answered ' + r.status));
+    ps.links = (j && j.links) || [];
+  }catch(e){ ps.links = []; ps.err = 'Could not get the draft drawings: ' + (e.message || 'try again'); }
+  ps.linking = false;
+  if(state.order && state.order.id === id && state.view === 'job') render();
 }
 async function prldStatus(id){
   const ps = prldState[id] || (prldState[id] = {});
@@ -1690,8 +1717,8 @@ function prldSend(file){
         body: JSON.stringify({action: 'upload_prld', order_id: o.id, name: file.name, data: btoa(bin)})});
       const j = await r.json().catch(() => null);
       if(!r.ok) throw new Error((j && j.error) || ('The portal answered ' + r.status));
-      toast('Sent ' + file.name + ' to the office');
-      ps.st = null;
+      toast('Sent ' + file.name + '. The draft drawings follow in a few minutes.');
+      ps.st = null; ps.links = null;
     }catch(e){ ps.err = 'Not sent: ' + (e.message || 'try again'); toast(ps.err); }
     ps.busy = false; render();
   };

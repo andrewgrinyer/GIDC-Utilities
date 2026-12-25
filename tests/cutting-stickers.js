@@ -60,7 +60,7 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   await pg.addInitScript(() => localStorage.setItem('gidc:cutting', JSON.stringify({ open: { L: 4955, R: null } })));
   await pg.goto('https://tools.test/cutting/');
   await pg.locator('#paneL [data-stk]').waitFor({ timeout: 15000 });
-  await pg.evaluate(() => { window.__docs = []; GIDC_STICKERS.printDoc = function (t, css, body) { window.__docs.push({ t: t, css: css, body: body }); }; });
+  await pg.evaluate(() => { window.__docs = []; GIDC_STICKERS.printDoc = function (t, css, body, done) { window.__docs.push({ t: t, css: css, body: body }); if (done) setTimeout(done, 0); }; });
   const names = await pg.$$eval('#orders .o .n', els => els.map(e => e.textContent));
   retail.forEach(r => check(names.includes(r.order_no + ' ' + r.want), 'screen name ' + r.want));
   check(names.includes('4953 HULL, 1534'), 'dealer job shows the number once: 4953 HULL, 1534');
@@ -100,6 +100,16 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
   const pr = calls.filter(c => c[0] === 'cut_stickers_printed').pop();
   check(pr && pr[1].p_codes.join(',') === '15360,15361,15371,15372,8598V,8598L,8598R,8598F', 'the print is recorded with every code: ' + (pr && pr[1].p_codes.join(',')));
 
+  // bifold tracks (Andrew 23 Dec): 1 for a single, 2 for a double, premium the same, none for GDL
+  const trk = await pg.evaluate(() => {
+    const L = (id, op, t, q, gdl) => ({ id: id, opening: op, type_id: t, type: 'BiFold', qty: q, gdl: !!gdl, open_w: 30 * q, order_w: 30, order_h: 80, colour: 'Extra White',
+      panels: gdl ? [] : Array.from({ length: 2 * q }, (_, i) => ({ id: id * 10 + i, position: 'ABCD'[i], style: 'Mercer' })) });
+    const o = { access_order_id: 1, order_no: '1', client: 'KENDALL, 15', info: {}, lines: [L(8601, '2', 3, 1), L(8644, '7', 3, 2), L(8650, '9', 11, 2), L(8660, '4', 3, 1, true)] };
+    const t = GIDC_CUT.stickersOf(o).filter(s => s.kind === 'track');
+    return { codes: t.map(s => s.code + '=' + s.big + '/' + s.size).join(','), html: GIDC_STICKERS.sticker(t[1]) };
+  });
+  check(trk.codes === '8601T1=2AB/30,8644T1=7AB/60,8644T2=7CD/60,8650T1=9AB/60,8650T2=9CD/60', 'track stickers: single 2AB, double 7AB 7CD, premium the same, none for GDL: ' + trk.codes);
+  check(/Bifold Track/.test(trk.html) && />7CD</.test(trk.html.replace('>7AB<', '')) || />7AB</.test(trk.html), 'a track sticker reads Bifold Track with the big door mark');
   check(!(await pg.locator('#paneL [data-bs]').getAttribute('class')).includes('done'), 'Build Sheet is green before it is printed');
   await pg.waitForFunction(() => document.querySelector('#paneL [data-stk]').classList.contains('done'), null, { timeout: 8000 }).catch(() => {});
   check((await pg.locator('#paneL [data-stk]').getAttribute('class')).includes('done'), 'Print Stickers goes grey once printed');
@@ -157,5 +167,23 @@ let failed = 0; const check = (ok, m) => { console.log((ok ? 'ok    ' : 'FAIL  '
     await p3.screenshot({ path: path.join(SHOTS, '4-build-sheet.png'), fullPage: true });
     await p3.pdf({ path: path.join(SHOTS, '4-build-sheet.pdf'), format: 'Letter' });
   }
+  // a whole production day (Andrew 23 Dec): one print job per order, build sheets in one document
+  await pg.evaluate(() => { window.__docs = []; });
+  await pg.click('#daystk'); await pg.waitForTimeout(500);
+  let jobs = await pg.evaluate(() => window.__docs.map(d => d.t + ':' + (d.body.match(/class="stk /g) || []).length));
+  check(jobs.length === 1 && /^Stickers 4960/.test(jobs[0]), 'Day Stickers prints only the order not printed yet, as its own job: ' + jobs.join(', '));
+  await pg.waitForFunction(() => document.getElementById('daystk').classList.contains('done'), null, { timeout: 8000 }).catch(() => {});
+  check((await pg.locator('#daystk').getAttribute('class')).includes('done'), 'Day Stickers goes grey once the whole day is printed');
+  await pg.evaluate(() => { window.__docs = []; });
+  let dq = ''; pg.once('dialog', d => { dq = d.message(); d.accept(); });
+  await pg.click('#daystk'); await pg.waitForTimeout(600);
+  jobs = await pg.evaluate(() => window.__docs.map(d => d.t));
+  check(/already been printed/.test(dq) && jobs.length === 2 && /^Stickers 4953/.test(jobs[0]) && /^Stickers 4960/.test(jobs[1]), 'a second press asks, then prints every order, one job each, in schedule order: ' + jobs.join(', '));
+  await pg.evaluate(() => { window.__docs = []; });
+  pg.once('dialog', d => d.accept());
+  await pg.click('#daybs'); await pg.waitForTimeout(500);
+  const dbs = await pg.evaluate(() => window.__docs.map(d => ({ t: d.t, pages: (d.body.match(/class="pg"/g) || []).length, css: d.css })));
+  check(dbs.length === 1 && dbs[0].pages === 2 && /break-after:page/.test(dbs[0].css), 'Day Build Sheets: one document, each order on its own pages: ' + JSON.stringify(dbs.map(d => d.t + ' ' + d.pages)));
+  if (SHOTS) await pg.locator('.day').screenshot({ path: path.join(SHOTS, 'day-buttons.png') });
   await b.close(); process.exit(failed ? 1 : 0);
 })();

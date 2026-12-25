@@ -98,7 +98,7 @@ begin
     raise exception 'Unknown dealer access: %', new.dealer_role;
   end if;
   if new.role is not null
-     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting') then
+     and new.role not in ('admin', 'user', 'sales', 'manufacturing', 'installer', 'sanding', 'painting', 'board') then
     raise exception 'Unknown team role: %', new.role;
   end if;
   return new;

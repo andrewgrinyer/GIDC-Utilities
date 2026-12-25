@@ -115,28 +115,50 @@ if ($Teach) {
 if (-not $cfg.Key -and -not $Preview) { throw 'No GIDC_KPI_KEY on this machine' }
 if (-not $cfg.Key) { throw 'No GIDC_KPI_KEY on this machine, even a preview needs it to ask the portal' }
 
+# the robot's own window out of the way, so it never sits over Factory Door Pro
+if (-not $Preview) { [GidcFdp]::HideConsole() }
+
 # one robot at a time
 # (a Preview touches nothing, so it may run beside the robot, even a paused one)
 $mutex = New-Object Threading.Mutex($false, 'Global\GidcPrldRobot')
 if (-not $Preview -and -not $mutex.WaitOne(0)) { Write-Host 'Another PRLD robot is already running.'; exit 0 }
 
 # Factory Door Pro, start to finish: import the PRLD, (door PDFs), the XML.
-function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs) {
+function Invoke-Fdp([string] $prldPath, $prld, [string] $folder, [string] $xmlPath, [bool] $pdfs, [string] $name) {
+  if (-not $name) { $name = $prld.Project }   # Factory Door Pro names the project after the PRLD file
   $out = @{ Pdfs = $null; Openings = 0 }
   [void](Start-Fdp $cfg)
   Invoke-FdpImport $prldPath
+  # 19 Dec: the XML first, because its Save box proves the right project is
+  # picked (the name it suggests); the PDFs then open that same picked row.
+  # 19 Dec: right after an import Factory Door Pro scrolls to the project and
+  # picks it, so the first try uses that pick (no typing; typing needs the
+  # robot's screen in front). The Save box name proves it; then it picks by typing.
+  Invoke-FdpExportXml $name $xmlPath
+  $out.Openings = Test-FdpXml $xmlPath $prld $name
+  Log "XML checked: $($out.Openings) openings, project $name"
   if ($pdfs) {
-    Select-FdpProject $prld.Project
-    $out.Pdfs = Invoke-FdpExportPdfs $prld.Project $folder $prld.Openings.Count
+    $out.Pdfs = Invoke-FdpExportPdfs $name $folder $prld.Openings.Count
     Log "Made $($out.Pdfs) door PDFs"
-    [void](Start-Fdp $cfg)                     # back to the Project List
   }
-  Select-FdpProject $prld.Project
-  Invoke-FdpExportXml $prld.Project $xmlPath
-  $out.Openings = Test-FdpXml $xmlPath $prld
-  Log "XML checked: $($out.Openings) openings, project $($prld.Project)"
   Stop-Fdp
   return $out
+}
+# Andrew 24 Dec 2026: the drafts of an order (the drawings made from the
+# Final Measure PRLD) move to the order folder's Archive folder when the
+# final drawings are made, and when newer drafts replace them. Moved, never
+# deleted. Only the robot's own "<name> GIDCRB DRAFT" folders are touched.
+function Move-DraftsToArchive([string] $folder, [string] $why) {
+  $drafts = @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '* GIDCRB DRAFT' })
+  if (-not $drafts.Count) { return }
+  $arch = Join-Path $folder 'Archive'
+  New-Item -ItemType Directory -Force -Path $arch | Out-Null
+  foreach ($d in $drafts) {
+    $to = Join-Path $arch ('{0} {1}' -f $d.Name, $d.LastWriteTime.ToString('yyyy-MM-dd HHmm'))
+    $n = 2; $base = $to; while (Test-Path -LiteralPath $to) { $to = "$base ($n)"; $n++ }
+    Move-Item -LiteralPath $d.FullName -Destination $to
+    Log "Drafts moved to the archive ($why): $to"
+  }
 }
 function Add-Picture($res) {
   $shot = $script:LastShot
@@ -146,6 +168,20 @@ function Add-Picture($res) {
   try { if ($shot -and (Get-Item -LiteralPath $shot).Length -lt 3MB) { $res.picture = [Convert]::ToBase64String([IO.File]::ReadAllBytes($shot)) } } catch { }
 }
 
+# Andrew 19 Dec: the robot's files are named after the CUSTOMER (the Access
+# last name, which is what the dealer typed, with the dealer code taken off
+# the front: "CIN Hoskins" -> "Hoskins"), with GIDCRB on the end. The PRLD is
+# saved under that name too, so Factory Door Pro's project (named after the
+# file) and its PDF folder carry it: "Hoskins GIDCRB.xml", "Hoskins GIDCRB\3.pdf".
+# The PDFs keep their opening numbers (the Cutting screen reads "3.pdf").
+function Get-OutName([string] $project, $acc) {
+  $last = (([string]$acc.LastName) -replace '[\\/:*?"<>|]', ' ').Trim()
+  $parts = @($last -split '\s+' | Where-Object { $_ })
+  if ($parts.Count -gt 1 -and $parts[0] -cmatch '^[A-Z]{2,5}$') { $parts = $parts[1..($parts.Count - 1)] }
+  $name = ($parts -join ' ').Trim(' ', '-', '_', ',')
+  if (-not $name) { $name = ($project -replace '[\\/:*?"<>|]', ' ').Trim() }
+  return ($name + ' GIDCRB')
+}
 function Do-Job($job) {
   $tag = '{0} stage {1}' -f $job.order_ref, $job.stage
   $res = @{ action = 'report'; order_id = $job.order_id; stage = [int]$job.stage; prld_path = $job.prld_path; tries = [int]$job.tries; order_ref = $job.order_ref; ok = $false }
@@ -164,22 +200,41 @@ function Do-Job($job) {
     $res.folder = $fold.Path
     Log ("Folder {0}{1}" -f $fold.Path, $(if ($fold.Made) { ' (new, made by the robot)' } else { '' }))
     $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
-    $xmlPath = Join-Path $fold.Path ($safe + '.xml')
+    $outName = Get-OutName $prld.Project $acc
+    $xmlPath = Join-Path $fold.Path ($outName + '.xml')
     if ($Preview) {
-      Log ("PREVIEW: would save {0}.prld, import it in Factory Door Pro, save {1}{2}" -f $safe, $xmlPath,
-        $(if ([int]$job.stage -eq 2) { " and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe)" } else { ' and attach it to the order' }))
+      Log ("PREVIEW: would save {0}.prld, import it in Factory Door Pro, {1}" -f $outName,
+        $(if ([int]$job.stage -eq 2) { "save $xmlPath and $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $outName)" } else { "make $($prld.Openings.Count) DRAFT drawings in $(Join-Path $fold.Path ($outName + ' DRAFT'))" }))
       return
     }
-    $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes
+    $prldPath = Save-PrldInFolder $fold.Path $outName $bytes
     Log "Saved $prldPath"
-    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath ([int]$job.stage -eq 2)
-    $res.pdfs = $done.Pdfs; $n = $done.Openings
     if ([int]$job.stage -eq 1) {
-      $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
-      $res.xml_name = $safe + '.xml'
+      # Andrew 24 Dec: the Final Measure PRLD makes DRAFT drawings only, no
+      # XML in the order folder. Factory Door Pro works in the robot's own
+      # work folder; only the stamped drafts reach the order folder.
+      $work = Join-Path $script:RobotDir ('work\' + [guid]::NewGuid().ToString('N'))
+      New-Item -ItemType Directory -Force -Path $work | Out-Null
+      $res.work = $work
+      $done = Invoke-Fdp $prldPath $prld $work (Join-Path $work ($outName + '.xml')) $true $outName
+      $pdfDir = Join-Path $work (($outName -replace '[\\/:*?"<>|]', ' ').Trim())
+      $res.drafts = @(Get-ChildItem -LiteralPath $pdfDir -Filter *.pdf -File | Sort-Object { [int]($_.BaseName -replace '\D', '') } | ForEach-Object {
+        @{ door = $_.BaseName; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) } })
+      $res.pdfs = $res.drafts.Count
+      $res.draftDir = Join-Path $fold.Path ($outName + ' DRAFT')
+      $res.ok = $true
+      $res.message = "$($res.pdfs) draft drawings made (no XML)"
+    } else {
+      $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true $outName
+      $res.pdfs = $done.Pdfs
+      if ($job.grinyer) {     # the final XML of a Grinyer order goes on the portal order
+        $res.xml = [Convert]::ToBase64String([IO.File]::ReadAllBytes($xmlPath))
+        $res.xml_name = $outName + '.xml'
+      }
+      $res.ok = $true
+      $res.message = "$($res.pdfs) door PDFs and the final XML saved"
+      Move-DraftsToArchive $fold.Path 'final drawings made'
     }
-    $res.ok = $true
-    $res.message = if ([int]$job.stage -eq 1) { "XML made and attached ($n openings)" } else { "$($res.pdfs) door PDFs and the final XML saved" }
   } catch {
     $res.message = $_.Exception.Message
     Add-Picture $res
@@ -187,8 +242,27 @@ function Do-Job($job) {
     try { Stop-Fdp } catch { }
   }
   if (-not $Preview) {
-    try { $a = Invoke-RobotApi $cfg $res; Log ("Reported {0}{1}" -f $(if ($res.ok) { 'done' } else { 'failure' }), $(if ($a.emailed) { ', Andrew emailed' } else { '' })) }
-    catch { Log "Could not report to the portal: $($_.Exception.Message)" }
+    $draftDir = $res.draftDir; $work = $res.work
+    $res.Remove('draftDir'); $res.Remove('work')
+    try {
+      $a = Invoke-RobotApi $cfg $res
+      Log ("Reported {0}{1}" -f $(if ($res.ok) { 'done' } else { 'failure' }), $(if ($a.emailed) { ', Andrew emailed' } else { '' }))
+      if ($res.ok -and $draftDir) {
+        # the stamped drafts come back: they replace the order's earlier drafts (those go to the archive)
+        $folder = Split-Path -Parent $draftDir
+        Move-DraftsToArchive $folder 'newer drafts'
+        New-Item -ItemType Directory -Force -Path $draftDir | Out-Null
+        foreach ($d in @($a.drafts)) { if ($d) { [IO.File]::WriteAllBytes((Join-Path $draftDir $d.name), [Convert]::FromBase64String($d.data)) } }
+        Log ("{0} DRAFT drawings saved in {1}" -f @($a.drafts).Count, $draftDir)
+      }
+    } catch {
+      Log "Could not report to the portal: $($_.Exception.Message)"
+      if ($res.ok -and $draftDir) {   # count it as a failed try, so it is not redone every minute without end
+        try { $res.ok = $false; $res.Remove('drafts'); $res.message = "The drafts could not be marked DRAFT and kept: $($_.Exception.Message)"
+              [void](Invoke-RobotApi $cfg $res) } catch { }
+      }
+    }
+    if ($work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
 
@@ -211,24 +285,29 @@ function Do-Request($q) {
       $bytes = [IO.File]::ReadAllBytes($tmp); Remove-Item -LiteralPath $tmp -Force
       $prld = Read-Prld $bytes
       Log "PRLD from the portal: $($q.prld_name)"
-      if (-not $Preview) { $prldPath = Save-PrldInFolder $fold.Path $prld.Project $bytes } else { $prldPath = '(preview)' }
+      $srcBytes = $bytes
     } else {
       # newest .prld in the folder (or one folder down), not the robot's own "replaced" copies
       $f = @(Get-ChildItem -LiteralPath $fold.Path -Filter *.prld -File -Recurse -Depth 1 -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -notmatch ' replaced \d' } | Sort-Object LastWriteTime -Descending) | Select-Object -First 1
       if (-not $f) { throw "No PRLD for this order, neither on the portal nor in $($fold.Path)" }
       $prldPath = $f.FullName
-      $prld = Read-Prld ([IO.File]::ReadAllBytes($prldPath))
+      $srcBytes = [IO.File]::ReadAllBytes($prldPath)
+      $prld = Read-Prld $srcBytes
       Log "PRLD from the order folder: $prldPath"
     }
     Log ("PRLD project '{0}', openings {1}" -f $prld.Project, ($prld.Openings -join ' '))
     $safe = ($prld.Project -replace '[\\/:*?"<>|]', ' ').Trim()
-    $xmlPath = Join-Path $fold.Path ($safe + '.xml')
+    $outName = Get-OutName $prld.Project $acc
+    $xmlPath = Join-Path $fold.Path ($outName + '.xml')
+    # the robot's own copy of the PRLD under the customer name (the dealer's file stays as it is)
+    if (-not $Preview) { $prldPath = Save-PrldInFolder $fold.Path $outName $srcBytes; Log "Saved $prldPath" }
     if ($Preview) { Log "PREVIEW: would make $($prld.Openings.Count) door PDFs in $(Join-Path $fold.Path $safe) and save $xmlPath"; return }
-    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true
+    $done = Invoke-Fdp $prldPath $prld $fold.Path $xmlPath $true $outName
     $res.pdfs = $done.Pdfs
     $res.ok = $true
     $res.message = "$($done.Pdfs) door PDFs and the final XML saved"
+    Move-DraftsToArchive $fold.Path 'final drawings made'
   } catch {
     $res.message = $_.Exception.Message
     Add-Picture $res

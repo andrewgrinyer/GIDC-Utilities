@@ -277,7 +277,7 @@ const APPS = [
     url:  './goback/',
     icon: 'back',
     /* Tools 3.57, Andrew 21 Dec: the shop keeps go backs. */
-    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer']
+    who:  ['admin', 'user', 'sales', 'manufacturing', 'installer', 'board']
   },
   {
     name: 'Company Dashboard',
@@ -301,7 +301,8 @@ const APPS = [
     /* Tools 3.18, Andrew 14 Dec: the live TV board that replaces the
        paper Cut, Prime, Paint and Packaging schedules, with installs by
        truck. Everybody who works here: can_see_production_board().
-       Tools 3.57: 'team' no longer holds manufacturing, so it is named. */
+       Tools 3.57: 'team' no longer holds manufacturing, so it is named.
+       Tools 3.122: the board role (the shop TV) opens this and nothing else. */
     name: 'Production Board',
     group: 'Production',
     desc: 'The live TV board: this week and next week\u2019s Cut, Prime, Paint and Packaging schedules, and installs by truck.',
@@ -411,6 +412,20 @@ const APPS = [
     badge: 'sup_gdl_waiting_count'
   },
   {
+    /* Tools 3.113, Andrew 23 Dec: Order Details. One page per order with
+       every door, the hardware and the install details, laid out like the
+       Access door order screen, and Pick Hardware: the order's hardware as
+       a checklist ticked off by scanning each box. Reads the cut schedule
+       (cut_orders). can_see_order_detail() / can_pick_hardware() in
+       sql/order-page.sql. Installers may look, not pick. */
+    name: 'Order Details',
+    group: 'Production',   // Andrew 23 Dec: moved from Project Management
+    desc: 'Every door, the hardware and the install details of an order on one page, and Pick Hardware: scan each box as it is picked.',
+    url:  './orders/',
+    icon: 'list',
+    who:  function(me){ return ['admin', 'user', 'manufacturing', 'installer'].indexOf(me.role) !== -1 || (me.order_details === true && !!me.role && !me.dealer_role); }
+  },
+  {
     /* Tools 3.94, Andrew 22 Dec: Hardware Scan Test. Scan a Schlage box with
        a hand scanner or the phone camera and see what was read and which
        handle it is. A test only: no stock, orders or Access. Taught codes in
@@ -421,6 +436,30 @@ const APPS = [
     url:  './hwscan/',
     icon: 'tag',
     who:  ['admin', 'user', 'manufacturing']
+  },
+  {
+    /* Tools 3.115, Andrew 22 and 23 Dec: the installer app. The day's jobs
+       from the confirmed truck's calendar, Leave By with traffic, morning
+       checklist, loading scans, layouts, door photos, sign off, live
+       tracking email. can_use_installer() in the database. */
+    name: 'Installer',
+    group: 'Installation',
+    desc: 'Today\u2019s jobs for your truck, the morning checklist, loading scans, install layouts, door photos and the customer sign off.',
+    url:  './installer/',
+    icon: 'calendar',
+    /* Andrew 23 Dec: off the crews' screens while it is tested. Admins and
+       Install Managers only; the app itself says "not open yet" to others. */
+    who:  function(me){ return me.role === 'admin' || me.install_manager === true; }
+  },
+  {
+    /* Tools 3.115: the office side. Every truck on the Titan map, late
+       alerts, checklist problems. can_see_install_office(). */
+    name: 'Installs Today',
+    group: 'Installation',
+    desc: 'Every truck on the map, running late alerts with a call to the next customer, and each job\u2019s progress.',
+    url:  './installs/',
+    icon: 'map',
+    who:  ['admin', 'user']
   },
   {
     name: 'Go Backs',
@@ -740,6 +779,8 @@ function tileHtml(a, pins){
 var $ = function(id){ return document.getElementById(id); };
 var ME = null;
 function showSignedIn(me){
+  /* Tools 3.122: the shop TV login has one page, so it goes straight there. */
+  if(GIDCAuth.isBoard && GIDCAuth.isBoard(me)){ location.replace('./board/'); return; }
   ME = me;
   drawGrid(me);
   $('signin').style.display = 'none';
@@ -763,7 +804,7 @@ function showSignedIn(me){
    longer manage logins; they send people here.
 
    Each login has two kinds of access, either, both or neither:
-     Team access    role         admin, user, sales, manufacturing, installer, sanding, painting
+     Team access    role         admin, user, sales, manufacturing, installer, sanding, painting, board
      Dealer access  dealer_role  dealer, dealer_admin, for one dealer
    That is two-sided-access.sql, and this screen is its other half.
 
@@ -792,13 +833,15 @@ function signInName(email){ return String(email || '').replace(/@shop\.gidc\.ca$
 /* The word stored is on the left, what a person reads is on the right. The
    stored word never changes, because every login already carries one. */
 var TEAM_LABEL = {admin:'Administrator', user:'Staff', sales:'Sales',
-  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting'};
+  manufacturing:'Manufacturing', installer:'Installer', sanding:'Sanding', painting:'Painting', board:'Shop TV Board Only'};
 /* Tools 3.48, Andrew 20 Dec: Sanding sees the Initial Sand and Final Sand
    tabs of Finishing and the Sanding Supplies list, nothing else
    (sql/sanding-role.sql). */
 /* Tools 3.50, Andrew 20 Dec: Painting sees Finishing, all of Order
    Supplies, Door Inventory and the Company Dashboard (sql/painting-role.sql). */
-var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'admin'];
+/* Tools 3.122, Andrew 23 Dec: Shop TV Board Only opens the Production Board
+   and nothing else, and goes straight to it after sign in (sql/board-role.sql). */
+var TEAM_PICK = ['user', 'sales', 'manufacturing', 'sanding', 'painting', 'installer', 'board', 'admin'];
 /* 3.16, Andrew 10 Dec: Measure Tech opens the Final Measure app
    (finalmeasure.gidc.ca). Some people sell AND measure, so it is a tick on
    the row (profiles.measure_tech) on top of their team access, not a team
@@ -809,6 +852,9 @@ function hasTechCol(){ return PEOPLE.rows.some(function(u){ return 'measure_tech
    administrator) decide the change orders that come in from the final
    measure: Approve No Price Change, Approve and Send to Sign, or Decline,
    on the job in the Quotation Utility (profiles.change_order). */
+/* Install Manager tick (Andrew 23 Dec): opens the Manager View in the
+   installer app (profiles.install_manager). Administrators always can. */
+function hasImCol(){ return PEOPLE.rows.some(function(u){ return 'install_manager' in u; }); }
 function hasCoCol(){ return PEOPLE.rows.some(function(u){ return 'change_order' in u; }); }
 /* Tools 3.82, Andrew 22 Dec: Employees, Dealers and Suppliers. A supplier
    login carries its supplier company's name (profiles.supplier_name, from
@@ -1030,7 +1076,7 @@ function drawPeople(loading, err){
      kinds of access, then two buttons and a More menu for the rest. Wider
      than the tiles above it, because a dealer's name is long. */
   var tech = hasTechCol(), coCol = hasCoCol(), supCol = hasSupCol();
-  var nCols = 4 + (tech ? 1 : 0) + (coCol ? 1 : 0) + (PEOPLE.verify !== null ? 1 : 0) + (PEOPLE.seen ? 1 : 0);
+  var nCols = 4 + (tech ? 1 : 0) + (coCol ? 1 : 0) + (hasImCol() ? 1 : 0) + (PEOPLE.verify !== null ? 1 : 0) + (PEOPLE.seen ? 1 : 0);
   h += '<div class="find"><input id="ppl-q" type="search" autocomplete="off" spellcheck="false" ' +
     'placeholder="Search name, email or company" value="' + esc(PEOPLE.q || '') + '">' +
     '<span class="sub">Tap Employees, Dealers or Suppliers to open or close the group.</span></div>';
@@ -1039,6 +1085,7 @@ function drawPeople(loading, err){
   h += '<div class="scroll"><table><thead><tr><th>Person</th><th>Team access</th>' +
     (tech ? '<th title="Opens the Final Measure app, finalmeasure.gidc.ca">Measure Tech</th>' : '') +
     (coCol ? '<th title="Decides the change orders that come in from the final measure">Change Orders</th>' : '') +
+    (hasImCol() ? '<th title="Opens the Manager View in the installer app: see what any truck sees">Install Manager</th>' : '') +
     '<th>Dealer access</th>' + (PEOPLE.verify !== null ? '<th>Address</th>' : '') +
     (PEOPLE.seen ? '<th title="When they last signed in, and whether they have chosen a password">Last sign in</th>' : '') +
     '<th></th></tr></thead><tbody>';
@@ -1111,6 +1158,9 @@ function personRow(u, g, co, tech, coCol, supCol){
       (coCol ? '<td class="tick" data-l="Change Orders"><label><input type="checkbox" data-cotick="' + esc(u.id) + '"' +
         (u.change_order || u.role === 'admin' ? ' checked' : '') + (u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
         '><span class="lbl"> Change Order Group</span></label></td>' : '') +
+      (hasImCol() ? '<td class="tick" data-l="Install Manager"><label><input type="checkbox" data-imtick="' + esc(u.id) + '"' +
+        (u.install_manager || u.role === 'admin' ? ' checked' : '') + (u.role === 'admin' ? ' disabled title="Administrators always can"' : '') +
+        '><span class="lbl"> Install Manager</span></label></td>' : '') +
       '<td data-l="Dealer access"><div class="dealer"><select data-dealerrole="' + esc(u.id) + '">' +
         options(DEALER_PICK, DEALER_LABEL, want, 'None') + '</select>' +
         (want ? '<select class="' + (needsDealer ? 'needs' : '') + '" data-dealerof="' +
@@ -1399,11 +1449,12 @@ document.addEventListener('change', function(e){
     if(PEOPLE.noEmail){ $('nu-dealerrole').value = ''; }
     return;
   }
-  var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick;
+  var id = d.team || d.dealerrole || d.dealerof || d.mtech || d.cotick || d.imtick;
   if(!id) return;
   var u = rowOf(id), change;
   if(d.mtech !== undefined) change = {measure_tech: !!t.checked};
   if(d.cotick !== undefined) change = {change_order: !!t.checked};
+  if(d.imtick !== undefined) change = {install_manager: !!t.checked};
 
   if(d.team !== undefined) change = {role: t.value || null};
   if(d.dealerrole !== undefined){
@@ -1426,6 +1477,7 @@ function showSignIn(){
   $('signin').style.display = '';
   $('grid').classList.remove('show');
   $('whoami').classList.remove('show');
+  setTimeout(function(){ try{ $('si-u').focus(); }catch(e){} }, 50);   // 3.122.1: ready to type with no cursor
 }
 function attempt(){
   var btn = $('si-go'), err = $('si-err');
@@ -1452,8 +1504,17 @@ function attempt(){
     });
 }
 $('si-go').addEventListener('click', attempt);
-['si-u','si-p'].forEach(function(id){
-  $(id).addEventListener('keydown', function(e){ if(e.key === 'Enter') attempt(); });
+/* Tools 3.122.1, Andrew 23 Dec: the shop TV has no cursor. Arrow keys move
+   between the name, the password and the button; Enter in the name box goes
+   to the password, Enter in the password signs in. */
+['si-u','si-p','si-go'].forEach(function(id, i, all){
+  $(id).addEventListener('keydown', function(e){
+    if(e.key === 'ArrowDown' && all[i+1]){ e.preventDefault(); $(all[i+1]).focus(); return; }
+    if(e.key === 'ArrowUp' && i > 0){ e.preventDefault(); $(all[i-1]).focus(); return; }
+    if(e.key !== 'Enter' || id === 'si-go') return;
+    if(id === 'si-u' && !$('si-p').value){ e.preventDefault(); $('si-p').focus(); return; }
+    attempt();
+  });
 });
 GIDCAuth.load();
 GIDCAuth.whoami().then(function(me){
@@ -1489,8 +1550,50 @@ GIDCAuth.whoami().then(function(me){
 <!-- Tools 3.108, Andrew 22 Dec: Supplier Door Orders list uses the whole screen, the whole page scrolls, headings stay in view (no small box). -->
 <!-- Tools 3.109, Andrew 22 Dec: Concept SGA GDL Orders shows what was ordered per door (type, style, panels, sizes, frame, insert, extras, note); whole page scrolls. -->
 <!-- Tools 3.110, Andrew 23 Dec: copyright line "© 2026 Andrew Grinyer. All Rights Reserved." on every page (tool top bar, foot of this page). -->
+<!-- Tools 3.113, Andrew 23 Dec: Order Details page + Pick Hardware (orders/, sql/order-page.sql, fn hw-code-lookup). -->
+<!-- Tools 3.114, Andrew 23 Dec: bifold knobs 1 per single, 2 per double on Pick Hardware. -->
+<!-- Tools 3.117, 23 Dec: one install of 3.114 (bifold knobs), 3.115 (installer app) and 3.116 (Packing admin override). -->
+<!-- Tools 3.115, Andrew 22 and 23 Dec: Installer app (truck calendar jobs, Leave By, Ford Schedule 1 inspection, short truck check, toolbox meeting, loading scans, layouts, photos, sign off with photo permission, tracking email) and Installs Today office view. -->
+<!-- Tools 3.118, Andrew 23 Dec: Order Details: Back To Orders button, logo goes to the tools menu, Open Drawing per door (no Cutting link), door/GDL/handle order status + ETA, tile moved to Production, Order Details tick (Nick). -->
+<!-- Tools 3.128, Andrew 23 Dec: Cutting Day Stickers (one print job per order, printer cuts between jobs) and Day Build Sheets. -->
+<!-- Tools 3.112, Andrew 23 Dec: bifold track stickers from Cutting (2AB, 2CD; barcode line id + T1/T2), tracks last on the Packing screen. -->
 <!-- Tools 3.111, Andrew 23 Dec: confidential line beside the copyright (tool top bar, foot of this page) and an agree line on the sign in box. -->
+<!-- Tools 3.116, Andrew 23 Dec: Packing admin override for a sticker that will not scan (admins only, own login; sql/packing.sql pack_override). -->
 <div style="text-align:center;font-size:11px;color:#8E8E99;padding:18px 16px 34px"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</div>
-<div class="gidc-build">Tools 3.111 · 23 Dec 2026</div>
+<!-- Tools 3.119, Andrew 23 Dec: installer bifold layout puts the knob on the lead door, hinge side, 36" up, centred on the stile (pattern) or 2" in (flat). -->
+<!-- Tools 3.120, Andrew 23 Dec: installer bypass steps in his order, stud finder note, valance on every GIDC bypass, 4 door A/D back B/C front with stopper, oversize valance build down section, square pulls, one floor guide per overlap. -->
+<!-- Tools 3.124, Andrew 23 Dec: installer Manager View (pick a day and truck, the team on it by name, what each sees and ticked, who and when), View Only and Practice (server refuses every write), Install Manager tick on People. -->
+<!-- Tools 3.125, Andrew 23 Dec: Pick Hardware matches a looked up box by itself (no teach step), Undo, Barcode Not Found, Bar Codes To Sort Out for admins. -->
+<!-- Tools 3.141, Andrew 24 Dec: installer job detail = every build sheet field per door + hardware with colours; View Invoice from the QuickBooks record (order_invoices, by order, only for people on the job); office emailed every sign off and payment; customer Thank You email (invoice, signed contract, care guide, warranty, How Did We Do, referral places) built, held unless CUSTOMER_EMAILS=on, managers can email themselves a test; E Transfer proof; door style + colour, no supplier; Phase 1 jamb installs ([Phase 1 Jambs] note marker, jamb sheet drawings, jamb_takeoff on the loading list, short sign off). -->
+<!-- Tools 3.130, Andrew 23 Dec: installer See What Someone Sees: pick an installer, their app exactly as they see it under one small bar (Skip Checklist, Switch, Reset, Exit), nothing saved; their next day with installs when none today. -->
+<!-- Tools 3.127, Andrew 23 Dec: installer toolbox safety meeting once a week on Monday (or the first working day that week); truck checks and odometer stay daily; server matches. -->
+<!-- Tools 3.126, Andrew 23 Dec: installer Hospital button on every screen (103 full emergency departments in Southern Ontario, quickest drive of the closest three, call ahead sites as a second choice, no 911 button); odometer fills in from Titan; Skip Checklist in Practice only (server refuses a real day without the checks). -->
+<!-- Tools 3.131, Andrew 23 Dec: "the order board needs to have all orders, doors, gdl's and closets...just not show the dealer orders": Order Details lists every retail order from Access (sql/order-page.sql (6b), server job "order list sync"), filter Doors / GDL / Closets, a short page for orders not on the cut schedule. -->
+<!-- Tools 3.131, Andrew 23 Dec: Read Labels on Pick Hardware: one photo of one box label or a group, read on the device (no AI), each label matched like a scanned box, unread labels never counted, one tap undoes the photo, a second photo asks first. -->
+<!-- Tools 3.132, Andrew 23 Dec: bifold and premium bifold drawings: one side cut up to 3/4" a pair (1 1/2" double), sizes to the nearest 1/16", red warning over 3/8" an edge (Cutting and Order Details). -->
+<!-- Tools 3.133, Andrew 23 Dec: "the photo app isn't working ... maybe we should try the ai option?": Read Labels sends the photo to the hw-label-read function, Claude copies each label's item number and words (any angle, top label only), the same strict matching decides what fits, labels it is not sure of show Could Not Read, daily limit 150 photos (60 a person), same photo never paid twice. The on device reader is removed. -->
+<!-- Tools 3.134, Andrew 23 Dec: "We need the option to teach hinges ... through inventory tool. Once scan and it goes in. We can use the photo from the ur code site": Order Supplies, Hardware: Teach Hinge Bar Codes card (supplies/order/teach-hinges.js, sql/order-page.sql 7e): scan once, tap size, corner, finish, hinges a box (2), saved in hw_codes so Pick Hardware ticks it by itself; codes scanned on orders and not known are listed to teach without a new scan; barcodelookup photo; no stock change; Matte Black stands in for Aged Bronze. -->
+<!-- Tools 3.135, Andrew 23 Dec: "the add bar code ... is a nightmare. no need for a camera scanner, need a simple button and then a text field ... and a save button showing it worked" and "add the photo of the hardware item to the displayed box": the Teach Hinge card is gone; every hinge card on Order Supplies, Hardware has Add Barcode (one text box, Enter or Save, green Saved), its codes with a remove x, and the barcodelookup photo (supplies/order/barcodes.js, sql/order-page.sql 7e). A code on another hinge says which and is never moved. -->
+<!-- Tools 3.136, Andrew 23 Dec: "All items in materials need to have the option to scan them in": Add Barcode, box size and photo on every card of every Order Supplies list (supplies/order/barcodes.js, sql/supply-barcodes.sql supply_codes). Hardware on Pick Hardware lists (hinges, tracks, rollers, floor guides, finger pulls, flush bolts, mag catches, bifold knobs) is saved there too, so picking ticks it by scan. No stock changes. -->
+<!-- Tools 3.137, Andrew 23 Dec "Yes. Quickly.": Scan In Stock on every Order Supplies list. Each box scanned adds its box size, shows the item, the amount and the new on hand, with Undo; a box on an open PO is received against it so nothing counts twice (supplies/order/stock-scan.js, sql/supply-barcodes.sql section 2). -->
+<!-- Tools 3.138, Andrew 23 Dec: Installer tile off the crews' screens while it is tested (admins and Install Managers only, the app says Not Open Yet to anyone else); nothing about customer tracking or emails on screen; the server holds the On Our Way email unless CUSTOMER_EMAILS is on. -->
+<!-- Tools 3.139, Andrew 24 Dec: Edit Schedule on the Schedule Viewer (admins drag steps to another day; later steps follow; finished work locked; sql/schedule-edit.sql). -->
+<!-- Tools 3.140, Andrew 24 Dec: big red THIS WOULD PREVENT AN INSTALL warning on Edit Schedule when a move leaves a step on or after the booked install (install dates are fixed, never moved). -->
+<!-- Tools 3.142, Andrew 24 Dec: jamb stock in Order Supplies (Shop): the four jamb items come off on the Phase 1 jamb install day, pieces from jamb_takeoff (same list as the installer app), written once per appointment (sql/supply-jambs.sql). -->
+<!-- Tools 3.142 also carries the installer round (3.141 never went out alone) and Phase 1 jamb drawings: rough framing, shims (4 a side for 80 to 90 doors, 5 for 96; 1 across the top single, 3 double), hinge count from the take off sheet with the middle hinge evenly between, strike 36" up from the floor; and the board/viewer PHASE 1 JAMBS tag (vlsnur). -->
+<!-- Tools 3.143, Andrew 24 Dec: jamb drawing dimensions with arrows (rough opening, inside width + height, 36" latch with a leader, hinge 7" / 11" / X that should match), inside sizes from the SALES CONTRACT (job.portalLines slab size, flagged when missing or when Access differs), inside width least 5/8" (single) or 1 1/4" (double) for shaker stile and rail (style says shaker; no style = tighter, flagged), notes: make as close as possible, Nick Matsias, height DO NOT EXCEED, jamb depth = wall + 1/8" confirm on site (first step). -->
+<!-- Tools 3.144, Andrew 24 Dec: jamb drawing rough opening over 3" bigger than the contract door (either way, all doors of the opening) = add blocking at the shim locations; 4" or more = a bigger door recommended (Nick Matsias). -->
+<!-- Tools 3.145, Andrew 24 Dec: Arrival Checklist on every appointment after I've Arrived and before the Completion Checklist: introduce yourself and the crew, review the work with the customer, tour, existing damage photos (CompanyCam, tag Existing Damage) or No Existing Damage Found; saved as install event arrival_check. -->
+<!-- Tools 3.146, Andrew 24 Dec: shaker stile and rail styles for the jamb minimum = 1 Lite Mirror, 1 Lite Laminated (and any name with shaker); Whitman, Alki, Bonneville, Mercer, Rosario, Glissade are not. Other styles still get the tighter minimum, flagged. -->
+<!-- Tools 3.147, Andrew 24 Dec: installer job screen View Order button opens Order Details for the job in a pop up (search, back buttons and top bar hidden inside it). -->
+<!-- Tools 3.148, Andrew 24 Dec: "buttons added to the orders app so we can open/review all associated drawings for each door. Jamb if applicable, manufacturing drawings, and install drawing": Order Details door rows have Manufacturing (Cutting drawing), Install (Installer App layout) and Jamb (only when the opening is a Rough Opening on the Quotation Utility jamb sheet) (orders/door-docs.js, sql/order-page.sql 7f order_jamb_sheet). -->
+<!-- Tools 3.149, Andrew 24 Dec "The manufacturing drawing should be available even if it hasn't been manufactured": a swing door with no Prodim PDF yet opens "Manufacturing · Not Made Yet" with Make Drawings For Order N (admins, the PRLD robot request Cutting uses) and the robot's state (orders/door-docs.js). -->
+<!-- Tools 3.150, Andrew 24 Dec "Take it out. I'm concerned it might pull the wrong prld xml files and make wrong doors": the Make Drawings button is gone from Order Details; a swing door with no Prodim drawing yet just says so. Cutting is unchanged. -->
+<!-- Tools 3.151, Andrew 24 Dec "Orders screen needs to show all the doors and closets if the order has them": Order Details lists every Access door line (GDL too, and orders with no cut date yet) and a Closets card opens the closet PDFs. -->
+<div class="gidc-build">Tools 3.151 · 24 Dec 2026</div>
+<!-- Tools 3.123, Andrew 23 Dec: installer swing layouts (single, double dummy, double AST) with his steps, every drawing to true proportions, AST inactive handle on the pick list. -->
+<!-- Tools 3.122.1, Andrew 23 Dec: sign in boxes on every tool page when signed out (shop TV has no cursor), arrow keys and Enter move through sign in. -->
+<!-- Tools 3.122, Andrew 23 Dec: Shop TV Board Only login role, opens only the Production Board and lands there after sign in. -->
+<!-- Tools 3.121, Andrew 23 Dec: installer bifold layout shows the top mini valance and a section drawing when the order has the mini valance tick. -->
 </body>
 </html>

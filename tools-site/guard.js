@@ -80,11 +80,59 @@
           '<p><a href="https://dealers.gidc.ca">Open the dealer portal</a></p></div>';
         return;
       }
-      hold.innerHTML = '<div><b style="color:#17171A;font-size:17px">Please sign in</b>' +
-        '<p>This tool is part of the GIDC tools site.<br>' +
-        'Sign in on the tools page and it will open.</p>' +
-        '<p><a href="/">Go to the tools page</a></p></div>';
+      signInHere();
     });
+  }
+
+  /* Tools 3.122.1, Andrew 23 Dec: the shop TV browser has no working cursor, so
+     "Go to the tools page" could not be pressed. Signed out, a tool now shows
+     the sign in boxes itself, large, with the name box ready to type in. The
+     remote's arrows move between the boxes and the button, and Enter (OK, or
+     Next on the on screen keyboard) goes to the next one and then signs in.
+     The session is kept like any other sign in, so the TV stays signed in. */
+  function signInHere(){
+    var big = 'display:block;width:100%;box-sizing:border-box;font:inherit;font-size:24px;' +
+              'padding:14px 16px;margin:0 0 14px;border:2px solid #C9C9CF;border-radius:10px;background:#fff;color:#17171A';
+    hold.innerHTML = '<form id="gidc-si" style="width:min(520px,90vw);font-size:22px;text-align:left" autocomplete="on">' +
+      '<b style="display:block;color:#17171A;font-size:30px;margin-bottom:6px">Please sign in</b>' +
+      '<p style="margin:0 0 18px">This tool is part of the GIDC tools site.</p>' +
+      '<label for="gidc-si-u">Sign in name or email</label>' +
+      '<input id="gidc-si-u" style="' + big + '" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
+        'autocomplete="username" enterkeyhint="next">' +
+      '<label for="gidc-si-p">Password</label>' +
+      '<input id="gidc-si-p" type="password" style="' + big + '" autocomplete="current-password" enterkeyhint="go">' +
+      '<button id="gidc-si-go" type="submit" style="' + big + ';background:#C80000;border-color:#C80000;color:#fff;font-weight:700">Sign In</button>' +
+      '<div id="gidc-si-err" style="color:#C80000;min-height:1.5em"></div>' +
+      '<p style="margin:8px 0 0;font-size:16px"><a href="/">Go to the tools page</a></p></form>';
+    var u = document.getElementById('gidc-si-u'), pw = document.getElementById('gidc-si-p'),
+        go = document.getElementById('gidc-si-go'), err = document.getElementById('gidc-si-err'),
+        order = [u, pw, go];
+    var ring = document.createElement('style');
+    ring.textContent = '#gidc-si input:focus,#gidc-si button:focus{outline:4px solid #1A73E8;outline-offset:2px}';
+    hold.appendChild(ring);
+    function move(el, by){ var i = order.indexOf(el) + by; if(i >= 0 && i < order.length) order[i].focus(); }
+    order.forEach(function(el){
+      el.addEventListener('keydown', function(e){
+        var k = e.key || '';
+        if(k === 'ArrowDown'){ e.preventDefault(); move(el, 1); }
+        else if(k === 'ArrowUp'){ e.preventDefault(); move(el, -1); }
+        else if(k === 'Enter' && el !== go && !(el === pw && u.value.trim() && pw.value)){
+          e.preventDefault(); if(el === u && !u.value.trim()) return; move(el, 1);
+        }
+      });
+    });
+    document.getElementById('gidc-si').addEventListener('submit', function(e){
+      e.preventDefault();
+      if(!u.value.trim()){ u.focus(); return; }
+      if(!pw.value){ pw.focus(); return; }
+      go.disabled = true; go.textContent = 'Signing in…'; err.textContent = '';
+      GIDCAuth.signIn(u.value, pw.value).then(function(){ location.reload(); })
+        .catch(function(x){
+          go.disabled = false; go.textContent = 'Sign In';
+          err.textContent = (x && x.message) || 'Could not sign in'; pw.value = ''; pw.focus();
+        });
+    });
+    setTimeout(function(){ u.focus(); }, 50);
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

@@ -58,6 +58,19 @@
 --    lbs). pack_weight() keeps it on the dealer portal pallet
 --    (pallets.weight_lbs, weight_by, weight_at) and the portal's Invoice
 --    pallet screen starts its Shipment lbs from it.
+--
+--  ADMIN OVERRIDE FOR A STICKER THAT WILL NOT SCAN (Tools 3.116, Andrew 23 Dec 2026)
+--    Andrew said no to a button the shop could use, and asked instead for
+--    "an override that an admin can use from their app only". An admin,
+--    signed in as themselves, can tick a door On or Check by hand when its
+--    sticker will not scan. The shop's logins (manufacturing, user) never see
+--    it and the database refuses it for anyone who is not an admin.
+--    can_override_pack() who may: admin only (an allowlist).
+--    pack_override()     the admin's tick; same rules as a scan (cleared,
+--                        not packed, Check needs On), kept as how = override
+--                        with the admin's name and login.
+--    pack_mark() now refuses a hand tick that names a sticker, so nobody but
+--    an admin can tick a stickered door without scanning it.
 -- =====================================================================
 
 -- ---------- 1. who may ------------------------------------------------
@@ -97,6 +110,17 @@ comment on function public.can_clear_pallet is
   'Who may clear a dealer portal pallet for packing (Andrew 20 Dec 2026): admin only. An allowlist.';
 revoke all on function public.can_clear_pallet() from public, anon;
 grant execute on function public.can_clear_pallet() to authenticated;
+
+-- Tools 3.116: who may tick a door whose sticker will not scan: admins only.
+create or replace function public.can_override_pack()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_admin(), false);
+$$;
+comment on function public.can_override_pack is
+  'Who may tick a door On or Check on the Packing screen when its sticker will not scan '
+  '(Andrew 23 Dec 2026): admin only, signed in as themselves. An allowlist.';
+revoke all on function public.can_override_pack() from public, anon;
+grant execute on function public.can_override_pack() to authenticated;
 
 -- ---------- 2. tables -------------------------------------------------
 alter table public.pallets add column if not exists packed_at timestamptz;
@@ -145,7 +169,7 @@ create table if not exists public.pack_marks (
 alter table public.pack_marks drop constraint if exists pack_marks_pass_ok;
 alter table public.pack_marks add constraint pack_marks_pass_ok check (pass in ('on','check'));
 alter table public.pack_marks drop constraint if exists pack_marks_how_ok;
-alter table public.pack_marks add constraint pack_marks_how_ok check (how in ('scan','hand'));
+alter table public.pack_marks add constraint pack_marks_how_ok check (how in ('scan','hand','override'));
 alter table public.pack_marks drop constraint if exists pack_marks_state_ok;
 alter table public.pack_marks add constraint pack_marks_state_ok check (state in ('ok','undone'));
 create index if not exists pack_marks_pallet on public.pack_marks (pallet_id);
@@ -234,13 +258,18 @@ grant execute on function public.pack_pallets() to authenticated;
 -- The page has matched the sticker to a packing list row; this keeps the
 -- tick. A second tick of the same sticker on the same pass is refused as
 -- already done. A check tick needs the door to be on first.
-create or replace function public.pack_mark(
-  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
-  p_panel integer default null, p_code text default null, p_out_of_order boolean default false)
+-- Tools 3.116: the rules live in pack_mark_do, which nobody can call
+-- straight; pack_mark (a scan, or a hand tick of a door with no sticker) and
+-- pack_override (an admin's tick of a sticker that will not scan) call it.
+create or replace function public.pack_mark_do(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid,
+  p_panel integer, p_code text, p_out_of_order boolean, p_how text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare who text; pal pallets; new_id bigint;
 begin
   if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  if p_how not in ('scan','hand','override') then raise exception 'Unknown tick'; end if;
+  if p_how = 'override' and not public.can_override_pack() then raise exception 'Not allowed'; end if;
   if p_pass not in ('on','check') then return jsonb_build_object('ok', false, 'message', 'Unknown pass'); end if;
   select * into pal from pallets where id = p_pallet;
   if not found then return jsonb_build_object('ok', false, 'message', 'That pallet is gone'); end if;
@@ -267,13 +296,45 @@ begin
   select name into who from profiles where id = auth.uid();
   insert into pack_marks (pallet_id, pass, row_key, order_id, panel_id, code, how, out_of_order, by_name)
     values (p_pallet, p_pass, p_row, p_order, p_panel, left(p_code, 40),
-            case when p_code is null then 'hand' else 'scan' end, coalesce(p_out_of_order, false), who)
+            p_how, coalesce(p_out_of_order, false), who)
     returning id into new_id;
   update pack_state set revision = revision + 1, changed_at = now() where id = 1;
   return jsonb_build_object('ok', true, 'id', new_id);
 end $$;
+revoke all on function public.pack_mark_do(uuid, text, text, uuid, integer, text, boolean, text) from public, anon, authenticated;
+
+create or replace function public.pack_mark(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
+  p_panel integer default null, p_code text default null, p_out_of_order boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_use_packing() then raise exception 'Not allowed'; end if;
+  -- Andrew 18 Dec: the scan proves the door is there. A hand tick that names
+  -- a sticker is a stickered door ticked without its scan: admins only, by
+  -- pack_override (Tools 3.116, Andrew 23 Dec).
+  if nullif(trim(coalesce(p_code, '')), '') is null and p_panel is not null then
+    return jsonb_build_object('ok', false, 'message', 'Scan the sticker. Only an admin can tick a door with a sticker by hand');
+  end if;
+  return public.pack_mark_do(p_pallet, p_pass, p_row, p_order, p_panel, nullif(trim(coalesce(p_code, '')), ''),
+           p_out_of_order, case when nullif(trim(coalesce(p_code, '')), '') is null then 'hand' else 'scan' end);
+end $$;
 revoke all on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) from public, anon;
 grant execute on function public.pack_mark(uuid, text, text, uuid, integer, text, boolean) to authenticated;
+
+-- ---------- 4b. admin override: a sticker that will not scan (Tools 3.116) ----------
+-- Andrew 23 Dec 2026: only an admin, from their own login. One call per
+-- sticker (p_panel; empty for a bifold track sticker or a door with none).
+-- Kept as how = override with the admin's name (by_name) and login (by_id).
+create or replace function public.pack_override(
+  p_pallet uuid, p_pass text, p_row text, p_order uuid default null,
+  p_panel integer default null, p_out_of_order boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.can_override_pack() then raise exception 'Not allowed'; end if;
+  return public.pack_mark_do(p_pallet, p_pass, p_row, p_order, p_panel, 'Admin override', p_out_of_order, 'override');
+end $$;
+revoke all on function public.pack_override(uuid, text, text, uuid, integer, boolean) from public, anon;
+grant execute on function public.pack_override(uuid, text, text, uuid, integer, boolean) to authenticated;
 
 -- ---------- 5. take back ------------------------------------------------------
 -- A door cannot come off while its check tick stands: take the check back
