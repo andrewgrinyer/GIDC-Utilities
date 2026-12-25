@@ -4766,6 +4766,7 @@ async function saveJob(job){
     const before = state.jobs.find(x => x.id === job.id);
     state.jobs = await loadIndex();
     profileWatch(before, job);
+    jfSoon(job.id);                                  // 2.99.31: its PDFs into the customer folders
     return;
   }
   try{
@@ -6834,6 +6835,7 @@ function sure(o){
     '<div class="sure-row">' +
       '<button class="btn" data-sure="no">Cancel</button>' +
       '<button class="btn ' + (o.goClass || 'btn-danger') + '" data-sure="yes">' + esc(o.go || 'Delete') + '</button>' +
+      (o.alt ? '<button class="btn" data-sure="alt">' + esc(o.alt) + '</button>' : '') +   // 2.99.31
     '</div></div></div>';
   const cancel = box.querySelector('[data-sure="no"]');
   if(cancel) cancel.focus();          // the key under your finger backs out
@@ -6843,7 +6845,7 @@ function sureClose(answer){
   const box = $('#sure');
   box.style.display = 'none'; box.innerHTML = '';
   const go = sureGo; sureGo = null;
-  if(go) go(!!answer);
+  if(go) go(answer === 'alt' ? 'alt' : !!answer);
 }
 
 let toastT;
@@ -8313,6 +8315,225 @@ async function qboCatchUp(){
   await sure({title:'QuickBooks catch up done', what:made.length + ' invoiced' + (made.length ? ': ' + made.join(', ') : '') + '.',
     why:left.length ? 'Left for you: ' + left.join('; ') + '.' : 'Nothing was left.', final:'', go:'OK', goClass:'btn-primary'});
 }
+/* ================================================================
+   2.99.31 (Andrew 25 Dec 2026): JOB PDFs INTO THE CUSTOMER FOLDERS.
+   The Initial Measurement and every estimate go to the customer's
+   Quotation folder on the server; signed closet designs to the Sold
+   Orders folder (signed contracts and change orders are filed from the
+   copy send-contract and remote-sign already store, by the database:
+   sql/job-files.sql). Each PDF is made here, from the job as saved in
+   Supabase (never the job on screen), put in the private job-files
+   bucket and recorded with gidc_job_file_add; gidc-job-files.ps1 on
+   SVR-GDDC files it and moves the older copy into Archive.
+   Andrew: "We don't need the photos. We need all of the details."
+   ================================================================ */
+const JF = {due:new Set(), timer:null, busy:false, lastKey:0};
+const JF_ROLES = ['admin', 'user', 'sales'];
+const canFilePdfs = () => !!(SB && state.me && state.view !== 'remote' && JF_ROLES.indexOf(String(state.me.role || '')) >= 0);
+const jfDay = t => { const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(t)) ? t + 'T12:00:00Z' : t); return isNaN(d) ? '' : d.toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric', timeZone:'America/Toronto'}); };
+const jfTime = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('en-US', {month:'long', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', timeZone:'America/Toronto'}) + ' Eastern'; };
+const jfIn = v => (v === '' || v == null) ? '' : (isNaN(parseFloat(v)) ? String(v) : sizeText(v) + '"');
+const jfYes = v => v === true ? 'Yes' : v === false ? '' : (v || '');
+const jfTc = s => String(s || '').replace(/\b[a-z]/g, ch => ch.toUpperCase());
+const jfSwing = c => { const s = SWING_DIRS.find(x => x[0] === c); return s ? jfTc(s[1]) : (c || ''); };
+// keys document by document; the title is the file name after "<estimate> <Lastname>"
+const jfEstimateTitle = (job, k, rev) => 'Estimate' + (Object.keys((job.qt && job.qt.opts) || {}).length > 1 ? ' Option ' + k : '') + ' Rev ' + rev;
+
+// every detail recorded for one opening, as label and value pairs
+function jfOpeningPairs(op){
+  const P = [
+    ['Quantity', op.qty], ['Existing Door', op.existingType], ['Opening Has', op.cond],
+    ['Jamb Width', jfIn(op.jambW)],
+    ['Opening Width', jfIn(op.openW != null ? op.openW : op.width)], ['Opening Height', jfIn(op.openH != null ? op.openH : op.height)],
+    ['Swing', jfSwing(op.swingDir)], ['Match Existing Hinges', op.hingeMatch ? 'Yes' : ''],
+    ['Door Width Typed', jfIn(op.doorW)], ['Door Height Typed', jfIn(op.doorH)],
+    ['Door Count Override', op.qtyOverride ? 'Yes' : '']];
+  const opts = (op.options || []).filter(o => o && o.v && (o.include || (op.options || []).length === 1));
+  opts.forEach((o, i) => {
+    const n = opts.length > 1 ? ' ' + (i + 1) : '', v = o.v;
+    let size = '';
+    try{ const s = lineSize(op, o); if(s && s.width && s.height) size = sizeText(s.width) + '" x ' + sizeText(s.height) + '"'; }catch(e){ /* older job */ }
+    P.push(['Door Type' + n, v.doorType], ['Product Type' + n, v.productType], ['Door Style' + n, v.doorStyle],
+      ['Door Size' + n, size],
+      ['Jamb Install' + n, jfIn(v.jamb)], ['Router And Stop' + n, v.routerStop], ['Re Rail' + n, v.reRail], ['Re Stile' + n, v.reStile],
+      ['Handle Type' + n, v.handleType], ['Handle Style' + n, v.handleStyle], ['Hardware Finish' + n, v.hwColour],
+      ['Paint Colour' + n, v.paintColour], ['Frame Colour' + n, v.frameColour], ['Insert Colour' + n, v.insertColour],
+      ['Third Track' + n, jfYes(v.thirdTrack)], ['Oversized Valance Build Down' + n, jfYes(v.valance)],
+      ['Middle Door Finger Pulls' + n, jfYes(v.midPulls)], ['Install' + n, v.install]);
+    if(v.mixTypes && Array.isArray(v.mix)) v.mix.forEach((m, j) => { if(m && m.style) P.push(['Mixed Door ' + (MIX_LETTERS[j] || j + 1) + n, m.style]); });
+  });
+  P.push(['Note', op.note]);
+  return P;
+}
+function jfClosetPairs(c){
+  const P = [['Location', c.location], ['Shape', ({reach:'Reach In', walk:'Walk In', open:'Three Walls', custom:'Drawn'})[c.shape] || c.shape]];
+  Object.keys(c.dims || {}).forEach(k => P.push([k === 'Door' ? 'Door Opening' : 'Wall ' + k, jfIn(c.dims[k])]));
+  P.push(['Ceiling Height', jfIn(c.ceiling)]);
+  (c.marks || []).forEach((m, i) => P.push(['Mark ' + (i + 1), [m.type, m.wall ? 'Wall ' + m.wall : '', m.from ? jfIn(m.from) + ' From Corner' : '',
+    m.size ? jfIn(m.size) + ' Wide' : '', m.off ? jfIn(m.off) + ' Off Floor' : '', m.tall ? jfIn(m.tall) + ' High' : ''].filter(Boolean).join(', ')]));
+  P.push(['Note', c.note]);
+  return P;
+}
+async function jfLogo(){
+  try{ const src = (document.querySelector('.brand img') || {}).src || 'grinyer-logo.png';
+    return new Uint8Array(await (await fetch(src)).arrayBuffer()); }catch(e){ return null; }
+}
+async function jfReady(){
+  if(!window.PDFLib) await loadScript(PDFLIB_SRC);
+  if(!window.jobReportPdf) await loadScript('job-report-pdf.js');
+}
+async function initialPdf(job){
+  await jfReady();
+  const o = job.orig, ops = o ? (o.ops || []) : (job.openings || []).concat(Object.values((job.qt && job.qt.parked) || {}));
+  const removed = new Set(Object.keys(job.removed || {}));
+  const live = ops.filter(op => !removed.has(op.id)).sort((a, b) => (+a.number || 0) - (+b.number || 0));
+  const gone = ops.filter(op => removed.has(op.id));
+  const sections = [{heading:'Job', pairs:[
+    ['Customer', job.customer], ['Address', job.address], ['City', job.city], ['Phone', job.phone], ['Email', job.email],
+    ['Date', jfDay(job.date)], ['Sales Representative', job.salesRep || job.owner], ['Lead Time', job.leadTime],
+    ['Measured', job.inHome ? 'In Home Measurement' : 'Measured'], ['Quote No.', quoteNo(job)],
+    ['Locked', o ? jfTime(o.at) + (o.by ? ', ' + o.by : '') : 'Not Locked (Job Before 3 Dec 2026)'],
+    ['Condo', job.condo ? 'Yes' : ''], ['Floor Gap', jfIn(job.floorGap)], ['Order Note', job.note]]}];
+  sections.push({heading:'Openings As Measured (Every Detail Recorded)', boxes:live.map(op => ({
+    head:'Opening ' + op.number + (op.location ? ', ' + op.location : ''),
+    right:((op.options || []).find(x => x.include) || (op.options || [])[0] || {v:{}}).v.doorType || '', pairs:jfOpeningPairs(op)}))});
+  if(!live.length) sections.push({heading:'Openings', text:'No door openings on this job.'});
+  if(gone.length) sections.push({heading:'Removed Openings', boxes:gone.map(op => ({head:'Opening ' + op.number + (op.location ? ', ' + op.location : ''),
+    right:'Removed ' + jfDay((job.removed[op.id] || {}).removedAt), pairs:jfOpeningPairs(op)}))});
+  if((job.closets || []).length) sections.push({heading:'Closets', boxes:job.closets.map(c => ({head:'Closet ' + (c.number || '') + (c.location ? ', ' + c.location : ''),
+    right:'Closet Organizer', pairs:jfClosetPairs(c)}))});
+  const mats = (job.materials || []).filter(m => m && m.desc);
+  if(mats.length) sections.push({heading:'Special Materials And Rework', pairs:mats.map((m, i) => ['Line ' + (i + 1), m.desc + (m.qty ? ', Qty ' + m.qty : '')])});
+  sections.push({heading:'About This Record', text:o
+    ? 'These are the measurements and choices as recorded in the home, locked in the Quotation Utility on ' + jfTime(o.at) + '. They never change afterwards. Prices are on the estimate.'
+    : 'This job was started before original measurements were locked (3 Dec 2026), so this is the job as it stands now.'});
+  return jobReportPdf({title:'Initial Measurement', subtitle:(job.quoteNo || quoteNo(job)), tag:o ? 'ORIGINAL MEASUREMENTS, LOCKED' : '',
+    logo:await jfLogo(), sections, footer:'Initial Measurement For ' + (job.customer || 'This Job') + '. Saved Automatically To The Customer Quotation Folder.'});
+}
+// one locked revision's estimate, as revPdf makes it, on a copy of the job
+async function jfEstimateBytes(job, k, rev){
+  const Q = ensureQuotes(job), O = Q.opts[k], r = O && O.revs.find(x => x.rev === rev);
+  if(!r) throw new Error('revision ' + k + ' ' + rev + ' is not on the job');
+  applyChoices(job, r.data); Q.active = k; O.next = false;
+  O.revs = O.revs.filter(x => x.rev <= rev);
+  calcJob(job);
+  const bytes = await contractPdf(job, {quote:true, blank:true});
+  if(calc.job !== job) throw new Error('busy');       // the screen worked something out meanwhile: make it again later
+  return bytes;
+}
+// what this job should have on file
+function jfWants(job, backfill){
+  const out = [];
+  const has = (job.openings || []).length || (job.closets || []).length || job.orig;
+  if(!has) return out;
+  if(job.orig || backfill) out.push({key:'initial', kind:'initial', grp:'initial', folder:'quote', title:'Initial Measurement',
+    at:job.orig ? job.orig.at : new Date(job.created || Date.now()).toISOString(), make:j => initialPdf(j)});
+  const opts = (job.qt && job.qt.opts) || {};
+  Object.keys(opts).sort().forEach(k => (opts[k].revs || []).forEach(r => {
+    const ev = (r.events || []).filter(e => e.kind === 'estimate' || e.kind === 'send-sign' || e.kind === 'revised');
+    if(!ev.length) return;
+    out.push({key:'estimate:' + k + ':' + r.rev, kind:'estimate', grp:'estimate:' + k, folder:'quote', title:jfEstimateTitle(job, k, r.rev),
+      at:ev[0].at || r.at, make:j => jfEstimateBytes(j, k, r.rev)});
+  }));
+  const s = job.signed;
+  if(s && s.at && job.closetFile && (job.closets || []).length){
+    const f = job.closetFile;
+    out.push({key:'closet:' + (f.path || f.local || f.name + ':' + f.size), kind:'closet', grp:'closet', folder:'order', title:'Closet Design',
+      at:s.at, make:j => designBytes(j)});
+  }
+  return out;
+}
+async function jfKeys(id){
+  const r = await sb('/rest/v1/rpc/gidc_job_file_keys', {method:'POST', headers:sbHeaders(true), body:JSON.stringify({p_job:id})});
+  if(!r.ok) throw new Error('job files not set up (' + r.status + ')');
+  return new Set((await r.json()).map(x => typeof x === 'string' ? x : x.gidc_job_file_keys));
+}
+async function jfSend(id, w, bytes, backfill){
+  const path = id + '/' + w.key.replace(/[^\w.-]+/g, '-').slice(0, 80) + '-' + uid() + '.pdf';
+  const up = await sb('/storage/v1/object/job-files/' + path, {method:'POST',
+    headers:Object.assign(sbHeaders(), {'Content-Type':'application/pdf'}), body:bytes});
+  if(!up.ok) throw new Error('the PDF could not be stored (' + up.status + ')');
+  const r = await sb('/rest/v1/rpc/gidc_job_file_add', {method:'POST', headers:sbHeaders(true), body:JSON.stringify({
+    p_job:id, p_key:w.key, p_kind:w.kind, p_grp:w.grp, p_folder:w.folder, p_title:w.title, p_path:path,
+    p_doc_at:w.at || null, p_meta:{app:VERSION_TAG()}, p_backfill:!!backfill})});
+  if(!r.ok) throw new Error('the PDF could not be recorded (' + r.status + ')');
+}
+const VERSION_TAG = () => { const m = /Quotation Utility ([\d.]+)/.exec((document.querySelector('.gidc-build') || {}).textContent || ''); return m ? 'QU ' + m[1] : 'QU'; };
+// make and send what one job is missing; returns how many were sent
+async function jfFileJob(id, backfill){
+  const keys = await jfKeys(id);
+  let job = await loadJob(id);
+  const wants = jfWants(job, backfill).filter(w => !keys.has(w.key));
+  let sent = 0;
+  for(const w of wants){
+    const copy = JSON.parse(JSON.stringify(job));
+    let bytes;
+    try{ bytes = await w.make(copy); }
+    finally{ if(state.job && calc.job !== state.job) calcJob(state.job); }   // the open job's figures back on screen
+    await jfSend(id, w, bytes, backfill);
+    sent++;
+  }
+  return sent;
+}
+// after a save: file that job a few seconds later, in the background
+function jfSoon(id){
+  if(!canFilePdfs() || !id) return;
+  JF.due.add(id);
+  clearTimeout(JF.timer);
+  JF.timer = setTimeout(jfRun, 6000);
+}
+async function jfRun(){
+  if(JF.busy) return;
+  if(Date.now() - JF.lastKey < 4000){ JF.timer = setTimeout(jfRun, 4000); return; }   // the rep is typing: wait
+  JF.busy = true;
+  try{
+    for(const id of [...JF.due]){
+      JF.due.delete(id);
+      try{ await jfFileJob(id, false); }
+      catch(e){ if(e && e.message === 'busy') JF.due.add(id); else console.log('job PDFs for ' + id + ': ' + (e && e.message)); }
+    }
+  }finally{ JF.busy = false; }
+  if(JF.due.size){ clearTimeout(JF.timer); JF.timer = setTimeout(jfRun, 15000); }
+}
+document.addEventListener('keydown', () => { JF.lastKey = Date.now(); }, true);
+document.addEventListener('pointerdown', () => { JF.lastKey = Date.now(); }, true);
+
+// Andrew 25 Dec: "go back and do this for all orders". Past jobs are filed on
+// hold; once Andrew has seen the counts an administrator presses Release.
+async function jfStatus(){
+  const r = await sb('/rest/v1/rpc/gidc_job_files_status', {method:'POST', headers:sbHeaders(true), body:'{}'});
+  if(!r.ok) throw new Error('Job PDFs are not set up yet (' + r.status + ')');
+  return r.json();
+}
+async function jfCatchUp(){
+  if(!isAdmin()) return toast('Only an administrator can do this');
+  let st; try{ st = await jfStatus(); }catch(e){ return toast(e.message); }
+  const all = state.jobs.filter(j => (+j.openings || 0) > 0 || (+j.closets || 0) > 0);
+  const linked = all.filter(j => j.accEst).length;
+  const pick = await sure({title:'Job PDFs Into The Customer Folders',
+    what:all.length + ' jobs with doors or closets: ' + linked + ' linked to Access, ' + (all.length - linked) + ' not linked (those go into Not Linked in the month of the job). ' +
+      'On file: ' + st.filed + ' filed, ' + st.waiting + ' waiting for the server, ' + st.on_hold + ' past PDFs on hold' + (st.failing ? ', ' + st.failing + ' not filed yet (see the server log)' : '') + '.',
+    why:'Make Past PDFs makes the Initial Measurement and every estimate for every job (signed contracts and change orders are already on hold from the store) and keeps them ON HOLD. ' +
+      'Nothing goes into the folders until you press Release Past PDFs.',
+    final:'', go:'Make Past PDFs', goClass:'btn-primary', alt:st.on_hold ? 'Release ' + st.on_hold + ' Past PDFs' : ''});
+  if(pick === 'alt'){
+    const r = await sb('/rest/v1/rpc/gidc_job_files_release', {method:'POST', headers:sbHeaders(true), body:'{}'});
+    return toast(r.ok ? 'Released ' + (await r.json()) + ' PDFs. The server files them within a few minutes.' : 'Could not release (' + r.status + ')');
+  }
+  if(!pick) return;
+  let made = 0, left = [];
+  for(let i = 0; i < all.length; i++){
+    const j = all[i];
+    toast('Job PDFs ' + (i + 1) + ' of ' + all.length + ': ' + (j.customer || j.id));
+    for(let tries = 0; tries < 3; tries++){
+      try{ made += await jfFileJob(j.id, true); break; }
+      catch(e){ if(e && e.message === 'busy' && tries < 2) continue; left.push((j.customer || j.id) + ': ' + ((e && e.message) || 'not made')); break; }
+    }
+  }
+  await sure({title:'Past PDFs Made', what:made + ' PDFs made and on hold.', why:left.length ? 'Not made: ' + left.slice(0, 15).join('; ') + (left.length > 15 ? ' and ' + (left.length - 15) + ' more' : '') + '.' : 'Every job is done.',
+    final:'Press Job PDFs again to release them into the folders.', go:'OK', goClass:'btn-primary'});
+}
+
 async function accClick(d){
   if(!canLinkAccess()) return toast('Only office staff or an administrator can link jobs to Access');
   if(d.accshow !== undefined){ state.jf.status = '_unlinked'; state.jfOpen = true; return render(); }
@@ -8379,6 +8600,7 @@ function renderJobs(){
   $('#bar').innerHTML = '<h1>Door orders</h1>' +
     '<span class="crumb">' + esc(state.me.name) + (isAdmin() ? ' (admin)' : '') + '</span>' +
     (SB && isAdmin() ? '<button class="btn btn-ghost btn-sm" data-qbocatch="1">QuickBooks Catch Up</button>' : '') +
+    (SB && isAdmin() ? '<button class="btn btn-ghost btn-sm" data-jfcatch="1">Job PDFs</button>' : '') +
     '<button class="btn btn-ghost btn-sm" data-signout="1">Sign out</button>';
   // every signed-in user can see and open every job
   const visible = sortJobs(state.jobs.filter(jobFilters));
@@ -8833,7 +9055,7 @@ function renderJob(){
    Every data attribute the click handler answers to. It is one list rather than
    a hand-written selector because the selector fell out of step with the
    handler once already, and the buttons it left out simply did nothing. */
-const CLICK_KEYS = ['toportal','toqbo','qbocatch','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
+const CLICK_KEYS = ['toportal','toqbo','qbocatch','jfcatch','qrevise','qnew','qopt','qrm','qpdf','signrestore','addback','origlock','origview','opnoteadd','open','del','new','back','toggle','inc','edit','skip','done',
   'addopt','rmopt','addop','rmop','xml','exp','setup','signin','signout','users',
   'adduser','rmuser','chip','dtype','osize','only','seed','diag','role',
   'applydef','cleardef','repopen','pickqty','qtyover','qtyauto','track3','review','revback','revprint','padof',
@@ -8879,7 +9101,7 @@ document.addEventListener('click', async e => {
      dark outside it means Cancel. */
   if(sureGo){
     const btn = e.target.closest('[data-sure]');
-    if(btn) return sureClose(btn.dataset.sure === 'yes');
+    if(btn) return sureClose(btn.dataset.sure === 'alt' ? 'alt' : btn.dataset.sure === 'yes');
     if(!e.target.closest('.sure-card')) sureClose(false);
     return;
   }
@@ -8895,6 +9117,7 @@ document.addEventListener('click', async e => {
   if(d.toportal){ e.stopImmediatePropagation(); return sendToPortal(d.toportal); }   // 2.99
   if(d.toqbo){ e.stopImmediatePropagation(); return sendToQbo(d.toqbo); }            // 2.99.23
   if(d.qbocatch){ e.stopImmediatePropagation(); return qboCatchUp(); }               // 2.99.25
+  if(d.jfcatch){ e.stopImmediatePropagation(); return jfCatchUp(); }                 // 2.99.31
   if(d.review !== undefined){
     // 2.99.15, Andrew 18 Dec: no review until every quoted opening has its quantity
     const op = job && qtyMissing(job);
@@ -9556,7 +9779,7 @@ document.addEventListener('keydown', e => {
     /* Escape is Cancel, and nothing else reaches the page behind it. */
     if(e.key === 'Escape'){ e.preventDefault(); return sureClose(false); }
     if(e.key === 'Enter' && e.target.closest && e.target.closest('[data-sure]')){
-      e.preventDefault(); return sureClose(e.target.dataset.sure === 'yes');
+      e.preventDefault(); return sureClose(e.target.dataset.sure === 'alt' ? 'alt' : e.target.dataset.sure === 'yes');
     }
     if(e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ') e.preventDefault();
     return;
@@ -10739,6 +10962,6 @@ document.addEventListener('click', async e => {
   }
 }, true);
 </script>
-<div class="gidc-build">GIDC Quotation Utility 2.99.29 · 23 Dec 2026</div>
+<div class="gidc-build">GIDC Quotation Utility 2.99.31 · 25 Dec 2026</div>
 </body>
 </html>
