@@ -6,7 +6,7 @@
    file cached whatever came back, so a single 403 from the edge could be kept
    and handed out afterwards, which is exactly what happened on 23 Sep 2026.
    A response already in the cache from that version is ignored and refetched. */
-const CACHE = 'gidc-17.7';  // 2.99.29 AI picture line on Before and After, estimate terms wording (Andrew 23 Dec); 2.99.28 optional photo permission tick above the order signature, saved with the signature (Andrew 23 Dec); 2.99.27 copyright line on the job list and sign in screen (Andrew 23 Dec); 2.99.26 22" x 6'8" mirror doors are special order, S/O (Andrew 21 Dec); 2.99.25 QuickBooks invoice kept at signing, real send, catch up (Andrew 21 Dec); 2.99.24 QuickBooks invoice reads the whole Hardware box (barn, pocket, pivot); 2.99.23 QuickBooks Invoice button on sold jobs (admin, Andrew 20 Dec); 2.99.22 GDL quantity to the portal is the doors in the set (Andrew 20 Dec); 2.99.21 change orders from Final Measure reviewed on the job (Andrew 19 Dec); 2.99.20 router and stop, mixed door picks, GDL frame and insert travel to the portal order; 2.99.19, middle door finger pulls travel to Final Measure and Cutting (Andrew 18 Dec)
+const CACHE = 'gidc-17.9';  // 2.99.31 job PDFs into the customer folders on the server (Andrew 25 Dec); 2.99.29 AI picture line on Before and After, estimate terms wording (Andrew 23 Dec); 2.99.28 optional photo permission tick above the order signature, saved with the signature (Andrew 23 Dec); 2.99.27 copyright line on the job list and sign in screen (Andrew 23 Dec); 2.99.26 22" x 6'8" mirror doors are special order, S/O (Andrew 21 Dec); 2.99.25 QuickBooks invoice kept at signing, real send, catch up (Andrew 21 Dec); 2.99.24 QuickBooks invoice reads the whole Hardware box (barn, pocket, pivot); 2.99.23 QuickBooks Invoice button on sold jobs (admin, Andrew 20 Dec); 2.99.22 GDL quantity to the portal is the doors in the set (Andrew 20 Dec); 2.99.21 change orders from Final Measure reviewed on the job (Andrew 19 Dec); 2.99.20 router and stop, mixed door picks, GDL frame and insert travel to the portal order; 2.99.19, middle door finger pulls travel to Final Measure and Cutting (Andrew 18 Dec)
 const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.png', './icon-512.png',
                './apple-touch-icon.png', './manifest.webmanifest',
                './handle-hardware-selection.pdf', './bypass-door-overlap-guide.pdf',
@@ -17,7 +17,7 @@ const SHELL = ['./', './index.html', './hyperformula-3.0.1.min.js', './icon-192.
                './condo-closet-wall-spaces.pdf', './condo-closet-wall-spaces.png',
                './oversized-valance-build-down.pdf', './oversized-valance-build-down.png',
                './bypass-door-overlap-guide.png', './bifold-door-fit-guide.png',
-               './pdf-lib-1.17.1.min.js', './pdfjs-3.11.174.min.js', './pdfjs-worker-3.11.174.min.js',
+               './pdf-lib-1.17.1.min.js', './job-report-pdf.js', './pdfjs-3.11.174.min.js', './pdfjs-worker-3.11.174.min.js',
                './gidc-about-family.jpg', './gidc-about-factory.jpg', './gidc-about-template.jpg',
                './gidc-about-cnc.jpg', './gidc-about-cut-doors.jpg', './gidc-about-paint.jpg',
                './gidc-about-oven.jpg', './gidc-about-installed.jpg', './gidc-about-sanding.jpg',
