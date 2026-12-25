@@ -8416,6 +8416,7 @@ async function jfEstimateBytes(job, k, rev){
   if(!r) throw new Error('revision ' + k + ' ' + rev + ' is not on the job');
   applyChoices(job, r.data); Q.active = k; O.next = false;
   O.revs = O.revs.filter(x => x.rev <= rev);
+  await getCalc();                                    // the price workbook, if review was never opened on this device
   calcJob(job);
   const bytes = await contractPdf(job, {quote:true, blank:true});
   if(calc.job !== job) throw new Error('busy');       // the screen worked something out meanwhile: make it again later

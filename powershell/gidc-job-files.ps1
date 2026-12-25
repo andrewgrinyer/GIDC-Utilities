@@ -43,7 +43,7 @@ function Log($m) {
   Write-Host $m
   try {
     if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
-    $f = Join-Path $LogDir "job-files.log"
+    $f = Join-Path $LogDir "job-files-detail.log"   # job-files.log is GIDC live's own
     if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 2MB) { Move-Item -LiteralPath $f -Destination ($f + '.old') -Force }
     Add-Content -LiteralPath $f -Value ((Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + "  " + $m)
   } catch { }

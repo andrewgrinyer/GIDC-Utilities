@@ -55,10 +55,12 @@ const fail = m => { console.log('FAIL ' + m); process.exitCode = 1; };
       if(state.job && calc.job !== state.job) calcJob(state.job);
       out.files[w.key] = Array.from(b);
     }
+    out.saved = saved;
     out.screenTotal = cv('U54'); out.calcIsScreen = calc.job === state.job;
     out.backfillKeys = jfWants({openings:[], closets:[]}, true).length;
     return out;
   });
+  fs.writeFileSync(path.join(OUT, 'job-files-sample-job.json'), JSON.stringify(res.saved));
   console.log(res.keys.join('\n'));
   if(!res.keys.some(k => k.startsWith('initial | Initial Measurement | quote'))) fail('no initial measurement');
   if(!res.keys.some(k => k.startsWith('estimate:A:1 | Estimate Rev 1 | quote'))) fail('no estimate A rev 1');

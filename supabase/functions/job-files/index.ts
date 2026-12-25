@@ -134,6 +134,54 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    /* ---- the job PDF robot on SVR-GDDC (Andrew 25 Dec: fully automated, no buttons) ---- */
+    const rpcCall = async <T>(fn: string, args: Record<string, unknown> = {}): Promise<T> => {
+      const r = await rest(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
+      if (!r.ok) throw new Error(`${fn}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+      return await r.json();
+    };
+    if (action === "robot-jobs") {
+      return json({ ok: true, jobs: await rpcCall<{ id: string; h: string }[]>("gidc_jf_robot_jobs") });
+    }
+    if (action === "robot-job") {
+      const id = String(body.id ?? "");
+      if (!id) return json({ error: "Send id" }, 400);
+      const rows = await read<{ id: string; data: Record<string, unknown> }>(`jobs?id=eq.${encodeURIComponent(id)}&select=id,data`);
+      if (!rows.length) return json({ error: "No such job" }, 404);
+      const keys = (await read<{ key: string }>(`job_files?job_id=eq.${encodeURIComponent(id)}&select=key`)).map((x) => x.key);
+      const cf = (rows[0].data?.closetFile ?? null) as { path?: string } | null;
+      let design_url = "";
+      if (cf?.path) {
+        const s = await fetch(`${url}/storage/v1/object/sign/signed-contracts/${encodeURI(cf.path)}`,
+          { method: "POST", headers: { ...svc, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }) });
+        if (s.ok) design_url = `${url}/storage/v1${(await s.json()).signedURL}`;
+      }
+      return json({ ok: true, job: rows[0].data, keys, design_url });
+    }
+    if (action === "robot-finals") {
+      return json({ ok: true, orders: await rpcCall<unknown[]>("gidc_jf_robot_finals") });
+    }
+    if (action === "robot-add") {
+      const job = String(body.job ?? ""), key = String(body.key ?? ""), pdf = String(body.pdf ?? "");
+      const kinds = ["initial", "estimate", "closet", "final"];
+      if (!job || !key || !pdf || !kinds.includes(String(body.kind))) return json({ error: "Send job, key, kind, pdf" }, 400);
+      const bytes = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
+      if (new TextDecoder().decode(bytes.slice(0, 4)) !== "%PDF") return json({ error: "That is not a PDF" }, 400);
+      const have = await read<{ id: string }>(`job_files?job_id=eq.${encodeURIComponent(job)}&key=eq.${encodeURIComponent(key)}&select=id`);
+      if (have.length) return json({ ok: true, new: false });
+      const path = `${job}/${key.replace(/[^\w.-]+/g, "-").slice(0, 80)}-${crypto.randomUUID().slice(0, 8)}.pdf`;
+      const up = await fetch(`${url}/storage/v1/object/job-files/${encodeURI(path)}`,
+        { method: "POST", headers: { ...svc, "Content-Type": "application/pdf" }, body: bytes });
+      if (!up.ok) return json({ error: `The PDF could not be stored (${up.status})` }, 500);
+      const ins = await rest("job_files?on_conflict=job_id,key", {
+        method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify({ job_id: job, key, kind: body.kind, grp: String(body.grp ?? body.kind), folder: body.folder === "order" ? "order" : "quote",
+          title: String(body.title ?? ""), bucket: "job-files", path, doc_at: body.doc_at ?? null, made_by_name: "Job PDF Robot",
+          hold: false, meta: { ...(typeof body.meta === "object" && body.meta ? body.meta as Record<string, unknown> : {}), robot: true } }) });
+      if (!ins.ok) return json({ error: `The record could not be saved (${ins.status} ${(await ins.text()).slice(0, 200)})` }, 500);
+      return json({ ok: true, new: true });
+    }
+
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
