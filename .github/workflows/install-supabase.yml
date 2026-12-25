@@ -128,7 +128,7 @@ jobs:
                 echo "Would run $(wc -l < "$f") lines. First lines:"; head -n 12 "$f" ;;
               read-only)
                 if /tmp/q.sh "set default_transaction_read_only = on;
-          $(cat "$f")" > /tmp/out.json; then jq . /tmp/out.json | head -c 60000; else echo "::error::$f failed:"; cat /tmp/out.json; fail=1; fi ;;
+          $(cat "$f")" > /tmp/out.json; then jq . /tmp/out.json | head -c 400000; else echo "::error::$f failed:"; cat /tmp/out.json; fail=1; fi ;;
               install)
                 if /tmp/q.sh "$(cat "$f")" > /tmp/out.json; then
                   echo "Ran $f. Result:"; jq . /tmp/out.json | head -c 20000
