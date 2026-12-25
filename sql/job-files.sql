@@ -132,6 +132,15 @@ revoke all on function public.gidc_job_file_keys(text) from public, anon;
 grant execute on function public.gidc_job_file_keys(text) to authenticated;
 
 -- ---- contracts signed by email ------------------------------------------------
+-- a time the app wrote, ISO text or (older test data) milliseconds; null if neither
+create or replace function public.gidc_jf_ts(p text)
+returns timestamptz language plpgsql immutable as $$
+begin
+  if p is null or p = '' then return null; end if;
+  if p ~ '^\d{11,14}$' then return to_timestamp(p::bigint / 1000.0); end if;
+  return p::timestamptz;
+exception when others then return null;
+end $$;
 -- remote-sign stores the signed PDF in signed-contracts and writes
 -- data.signed.path; the contracts it replaced keep their path in data.contracts.
 create or replace function public.gidc_job_files_from_signed(p_job text, p_data jsonb, p_hold boolean)
@@ -142,8 +151,8 @@ begin
   if s ? 'path' and coalesce(s->>'path', '') <> '' and coalesce(s->>'at', '') <> '' then
     insert into public.job_files (job_id, key, kind, grp, folder, title, bucket, path, doc_at, meta, made_by_name, hold)
     values (p_job, 'contract:' || (s->>'at'), 'contract', 'contract', 'order',
-            case when coalesce((s->>'rev')::int, 0) > 0 then 'Change Order ' || lpad(s->>'rev', 3, '0') else 'Signed Contract' end,
-            'signed-contracts', s->>'path', (s->>'at')::timestamptz,
+            case when coalesce(nullif(regexp_replace(coalesce(s->>'rev', ''), '\D', '', 'g'), '')::int, 0) > 0 then 'Change Order ' || lpad(regexp_replace(s->>'rev', '\D', '', 'g'), 3, '0') else 'Signed Contract' end,
+            'signed-contracts', s->>'path', public.gidc_jf_ts(s->>'at'),
             jsonb_build_object('rev', s->'rev', 'where', 'remote', 'name', s->>'name'), 'Signed by email', p_hold)
     on conflict (job_id, key) do nothing;
   end if;
@@ -151,8 +160,8 @@ begin
     if coalesce(c->>'path', '') <> '' and coalesce(c->>'at', '') <> '' then
       insert into public.job_files (job_id, key, kind, grp, folder, title, bucket, path, doc_at, meta, made_by_name, hold)
       values (p_job, 'contract:' || (c->>'at'), 'contract', 'contract', 'order',
-              case when coalesce((c->>'rev')::int, 0) > 0 then 'Change Order ' || lpad(c->>'rev', 3, '0') else 'Signed Contract' end,
-              'signed-contracts', c->>'path', (c->>'at')::timestamptz,
+              case when coalesce(nullif(regexp_replace(coalesce(c->>'rev', ''), '\D', '', 'g'), '')::int, 0) > 0 then 'Change Order ' || lpad(regexp_replace(c->>'rev', '\D', '', 'g'), 3, '0') else 'Signed Contract' end,
+              'signed-contracts', c->>'path', public.gidc_jf_ts(c->>'at'),
               jsonb_build_object('rev', c->'rev', 'where', c->>'where', 'name', c->>'name'), 'Signed contract on file', p_hold)
       on conflict (job_id, key) do nothing;
     end if;
@@ -181,7 +190,10 @@ declare r record;
 begin
   for r in select id, data from public.jobs
             where coalesce(data->'signed'->>'path', '') <> '' or jsonb_array_length(coalesce(data->'contracts', '[]'::jsonb)) > 0 loop
-    perform public.gidc_job_files_from_signed(r.id, r.data, true);
+    begin
+      perform public.gidc_job_files_from_signed(r.id, r.data, true);
+    exception when others then raise notice 'job % not recorded: %', r.id, sqlerrm;
+    end;
   end loop;
 end $$;
 

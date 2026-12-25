@@ -29,6 +29,7 @@ function sameSecret(a: string, b: string): boolean {
 }
 
 type Row = {
+  hold?: boolean;
   id: string; job_id: string; key: string; kind: string; grp: string; folder: string; title: string;
   bucket: string; path: string; made_at: string; doc_at: string | null; filed_path: string | null;
   archived_at: string | null; meta: Record<string, unknown>; tries: number;
@@ -81,12 +82,15 @@ Deno.serve(async (req) => {
         `access_customers?estimate_id=in.(${est.join(",")})&select=estimate_id,order_id,order_no,first_name,last_name,address,city,created_on,sold_on`) : [];
       // every row of these jobs, for the copies each new file replaces and the closet revision number
       const all = await read<Row>(`job_files?job_id=in.(${encodeURIComponent(inList)})` +
-        `&select=id,job_id,key,kind,grp,folder,title,made_at,doc_at,filed_path,archived_at`);
+        `&select=id,job_id,key,kind,grp,folder,title,made_at,doc_at,filed_path,archived_at,hold`);
       const files = [];
       for (const r of rows) {
         const j = jobs.find((x) => x.id === r.job_id) as unknown as Record<string, unknown> | undefined;
         const a = j && j.access_estimate_id != null ? acc.find((x) => x.estimate_id === j.access_estimate_id) ?? null : null;
         const sameGrp = all.filter((x) => x.job_id === r.job_id && x.grp === r.grp);
+        // one at a time, oldest first, so each newer copy sees the older one filed and moves it to Archive
+        const when = (x: Row) => String(x.doc_at ?? x.made_at);
+        if (sameGrp.some((x) => x.id !== r.id && !x.hold && !x.filed_path && when(x) < when(r))) continue;
         const replaces = sameGrp.filter((x) => x.id !== r.id && x.filed_path && !x.archived_at)
           .map((x) => ({ id: x.id, path: x.filed_path, title: x.title }));
         let title = r.title;
