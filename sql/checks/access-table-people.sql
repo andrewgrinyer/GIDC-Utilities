@@ -2,7 +2,7 @@
 -- Who has access to what (26 Dec 2026): every login with every profiles column,
 -- the dealer it belongs to, and its sign in state. No passwords are read.
 select coalesce(jsonb_agg(row order by row->>'kind', row->>'name'), '[]') as people from (
-  select to_jsonb(p)
+  select coalesce(to_jsonb(p), jsonb_build_object('name', '(no profile row)'))
          || jsonb_build_object(
               'kind', 'login',
               'login_email', u.email,
@@ -19,3 +19,7 @@ select coalesce(jsonb_agg(row order by row->>'kind', row->>'name'), '[]') as peo
   select to_jsonb(p) || jsonb_build_object('kind', 'profile without login')
     from public.profiles p where not exists (select 1 from auth.users u where u.id = p.id)
 ) x;
+-- Every dealer company, with how many logins belong to it.
+select coalesce(jsonb_agg(jsonb_build_object('name', d.name, 'active', d.active, 'tag', d.access_tag,
+         'logins', (select count(*) from public.profiles p where p.dealer_id = d.id)) order by d.name), '[]') as dealers
+  from public.dealers d;
