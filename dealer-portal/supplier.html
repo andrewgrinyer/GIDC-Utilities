@@ -47,7 +47,7 @@
 --g:#1E7A3C;--g-soft:#E6F4EA;--y:#9A6A00;--y-soft:#FFF5D6;--r:#B00020;--r-soft:#FDE7EA;--b:#1F5FAF;--b-soft:#E8F0FB}
 *{box-sizing:border-box}html,body{margin:0;padding:0}
 body{background:var(--paper);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{max-width:1400px;margin:0 auto;padding:20px 16px 60px}
+.wrap{max-width:none;margin:0 auto;padding:20px 16px 60px}
 .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 h1{font-size:24px;margin:0}.sub{color:var(--muted);margin:4px 0 12px;max-width:100ch}
 .out{margin-left:auto;color:var(--muted);font-size:13px}
@@ -94,8 +94,10 @@ input.req{border:1.5px solid var(--r)}
    page; each list table scrolls inside its own box under them with the headings frozen, so the
    headings always line up with the columns, also when the table scrolls sideways. */
 .tabs{position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 0;margin-bottom:2px}
-#list .tw{overflow:auto;max-height:calc(100vh - var(--tabsH, 56px) - 16px);max-height:calc(100dvh - var(--tabsH, 56px) - 16px);-webkit-overflow-scrolling:touch}
-#list .tw th{position:sticky;top:0;z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
+/* Andrew 22 Dec (later): no small scrolling box. The list uses the whole screen, the whole page
+   scrolls, and the column headings stick under the frozen tabs. */
+#list .card{overflow:visible}#list .tw{overflow:visible}
+#list .tw th{position:sticky;top:var(--tabsH, 56px);z-index:2;background:#FAFAFB;box-shadow:inset 0 -1px 0 var(--rule)}
 #list .in{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--rule);border-radius:7px;background:#fff;max-width:150px}
 #list .send{padding:4px 12px;margin:4px 0 0 0;display:block}#list .send:disabled{opacity:.35}
 #list .tag{white-space:normal;line-height:1.3}#list td{vertical-align:top}#list .in[data-f=d]{max-width:140px}
@@ -138,14 +140,6 @@ function tabsH(){
   labelCells();
   var t = document.querySelector('.tabs'); if(!t) return;
   document.documentElement.style.setProperty('--tabsH', t.offsetHeight + 'px');
-  /* a card's own heading sits above its table, so the table is that much shorter */
-  document.querySelectorAll('#list .tw').forEach(function(w){
-    var card = w.closest('.card'), above = card ? w.getBoundingClientRect().top - card.getBoundingClientRect().top : 0;
-    /* and whatever the page has under the card (its bottom padding) must still fit */
-    var below = card ? Math.max(0, document.documentElement.scrollHeight - (card.getBoundingClientRect().bottom + window.scrollY)) : 0;
-    if(card && card.nextElementSibling) below = 18;
-    w.style.maxHeight = Math.max(240, window.innerHeight - t.offsetHeight - above - Math.min(below, 120) - 12) + 'px';
-  });
 }
 window.addEventListener('resize', tabsH); setInterval(tabsH, 1000);
 new MutationObserver(function(){ requestAnimationFrame(tabsH); }).observe(document.body, {childList: true, subtree: true});

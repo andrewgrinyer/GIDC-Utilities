@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grinyer · Installs Today</title>
+<!-- gidc-guard
+     who: admin and user (the office). can_see_install_office() in the database.
+     Tools 3.115, Andrew 22 and 23 Dec 2026: every truck on a map from Titan
+     GPS, running late alerts with a one tap call to the next customer,
+     morning checklist problems, and loading, photo and sign off progress.
+     It writes nothing to Access. -->
+<script>window.GIDC_TOOL = {who: ['admin', 'user']};</script>
+<script src="/gate.js"></script>
+<script src="/guard.js"></script>
+<link rel="stylesheet" href="../salesmap/leaflet.css">
+<script src="../salesmap/leaflet.js"></script>
+<style>
+:root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--warn:#C2410C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);font-family:"Segoe UI",-apple-system,Arial,sans-serif;color:var(--ink)}
+.top{background:#fff;border-bottom:1px solid var(--rule);padding:10px 16px;display:flex;align-items:center;gap:12px}
+.top img{height:24px}.top .t{font-weight:700;font-size:18px;flex:1}
+.top input{font-size:15px;padding:6px 8px;border:1px solid var(--rule);border-radius:8px}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;padding:12px;height:calc(100vh - 100px)}
+@media (max-width:900px){.grid{grid-template-columns:1fr;height:auto}#map{height:380px}}
+#map{border-radius:14px;border:1px solid var(--rule);min-height:300px}
+.side{overflow:auto;display:flex;flex-direction:column;gap:8px}
+.card{background:#fff;border:1px solid var(--rule);border-radius:14px;padding:10px 12px}
+.card .h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700}
+.sm{font-size:13px;color:var(--mut)}
+.tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;background:#EFEFF2;color:#333;white-space:nowrap}
+.tag.g{background:#e8f6ec;color:#166534}.tag.o{background:#fff4e5;color:var(--warn)}.tag.r{background:#fce8e8;color:var(--red)}
+.alert{background:var(--warn);color:#fff;border-radius:14px;padding:12px}
+.alert .h{font-size:18px;font-weight:800}
+.btn{border:0;border-radius:10px;padding:9px 12px;font-weight:700;font-family:inherit;cursor:pointer;text-decoration:none;display:inline-block;font-size:14px}
+.btn.w{background:#fff;color:var(--warn)}.btn.c{background:rgba(255,255,255,.22);color:#fff}
+.jobs{margin:6px 0 0;padding:0;list-style:none;font-size:13.5px}
+.jobs li{display:flex;gap:8px;padding:4px 0;border-top:1px solid #f0f0f2}
+.jobs li b{width:58px;flex:none}
+.truck{background:var(--ink);color:#fff;font-weight:800;font-size:12px;border-radius:8px;padding:4px 8px;white-space:nowrap}
+.truck.late{background:var(--warn)}.truck.ok{background:var(--ok)}
+table.u{font-size:13px;border-collapse:collapse}table.u td{padding:3px 6px}table.u input{width:150px;padding:5px;border:1px solid var(--rule);border-radius:6px}
+</style>
+</head>
+<body>
+<div class="top"><img src="/cutting/grinyer-logo.png" alt=""><div class="t">Installs Today</div><input type="date" id="day"><span class="sm" id="upd"></span></div>
+<div class="grid"><div id="map"></div><div class="side" id="side"><div class="card">Loading…</div></div></div>
+<script>
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function rpc(f, a){ return GIDCAuth.api('/rest/v1/rpc/' + f, {method: 'POST', body: JSON.stringify(a || {})}).then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.message || 'Refused'); return j; }); }); }
+function fn(b){ return GIDCAuth.api('/functions/v1/installer', {method: 'POST', body: JSON.stringify(b)}).then(function(r){ return r.json().catch(function(){ return {}; }); }); }
+function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function hm(s){ var d = new Date(String(s).length <= 19 ? String(s).slice(0, 19) : s); if(isNaN(+d)) return ''; var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + ('0' + m).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+var map = null, marks = {}, isAdmin = false, D = null, P = null;
+$('day').value = ymd(new Date());
+$('day').onchange = load;
+
+function load(){
+  Promise.all([rpc('install_office', {p_day: $('day').value}), fn({action: 'positions'})]).then(function(r){ D = r[0]; P = r[1] || {}; draw(); })
+    .catch(function(e){ $('side').innerHTML = '<div class="card">Could not load: ' + esc(e.message) + '</div>'; });
+}
+function draw(){
+  $('upd').textContent = 'Updated ' + hm(new Date().toISOString()) + (D.pulled_at ? ' · Access read ' + hm(D.pulled_at) : '');
+  var trucks = (P.trucks || D.trucks || []), out = '';
+  var late = (D.events || []).filter(function(e){ return e.kind === 'late' && !e.handled_at; });
+  late.forEach(function(e){
+    var j = (D.jobs || []).filter(function(x){ return x.appt_id === e.appt_id; })[0] || {};
+    out += '<div class="alert"><div class="h">' + esc(e.truck) + ' Running ' + esc(e.detail.minutes || '') + ' Min Late</div>' +
+      '<div style="font-size:14px;margin:4px 0 8px">Next: ' + esc(j.client || '') + ', booked ' + hm(j.starts_at) + (e.detail.note ? '. Installer note: \u201c' + esc(e.detail.note) + '\u201d' : '') + (e.detail.auto ? ' (sent automatically)' : '') + '</div>' +
+      (j.phone ? '<a class="btn w" href="tel:' + esc(j.phone.replace(/[^\d+]/g, '')) + '">\ud83d\udcde Call ' + esc(j.client) + '</a> ' : '') +
+      '<button class="btn c" data-told="' + e.id + '">Mark Customer Told</button></div>';
+  });
+  var probs = (D.events || []).filter(function(e){ return e.kind === 'checklist_problem' || e.kind === 'leaving_short'; });
+  if(probs.length) out += '<div class="card"><div class="h">Start Checklists <span class="tag r">' + probs.length + ' To Look At</span></div>' +
+    probs.map(function(e){ return '<div class="sm" style="margin-top:4px">' + esc(e.truck) + (e.kind === 'leaving_short' ? ' left short: ' : ': ') + esc((e.detail.items || []).slice(0, 4).join(', ')) + (e.detail.note ? ' · ' + esc(e.detail.note) : '') + ' (' + esc(e.who) + ', ' + hm(e.at) + ')</div>'; }).join('') + '</div>';
+  trucks.forEach(function(t){
+    var js = (D.jobs || []).filter(function(j){ return j.truck === t.truck; });
+    var day = (D.days || []).filter(function(d){ return d.truck === t.truck; })[0];
+    var isLate = late.some(function(e){ return e.truck === t.truck; });
+    var loads = (D.loads || []).filter(function(l){ return l.truck === t.truck; }).reduce(function(n, l){ return n + l.qty; }, 0);
+    var tag = !js.length ? '<span class="tag">No Jobs</span>' : isLate ? '<span class="tag o">Late</span>' : day && day.confirmed_at ? '<span class="tag g">On The Road</span>' : '<span class="tag">Not Started</span>';
+    out += '<div class="card"><div class="h">' + esc(t.truck) + (day ? ' · ' + esc(day.installer) : '') + tag + '</div>' +
+      '<div class="sm">' + (day && day.confirmed_at ? 'Checklist done ' + hm(day.confirmed_at) + (day.odometer ? ' · ' + day.odometer + ' km' : '') : 'Morning checklist not done') +
+      (loads ? ' · ' + loads + ' items scanned on' : '') + (t.located_at ? ' · seen ' + hm(t.located_at) : '') + '</div>' +
+      (js.length ? '<ul class="jobs">' + js.map(function(j){
+        var ev = (D.events || []).filter(function(e){ return e.appt_id === j.appt_id; }).map(function(e){ return e.kind; });
+        var so = (D.signoffs || []).filter(function(s){ return s.appt_id === j.appt_id; })[0];
+        var ph = (D.photos || []).filter(function(p){ return p.appt_id === j.appt_id; }).length;
+        var st = so ? '<span class="tag g">Signed Off' + (so.paid_in_full ? ', Paid' : ', Balance Owing') + '</span>' + (so.needs_attention ? ' <span class="tag r">Needs Attention</span>' : '')
+               : ev.indexOf('arrived') >= 0 ? '<span class="tag">On Site · ' + ph + ' photos</span>' : ev.indexOf('on_way') >= 0 ? '<span class="tag">On The Way</span>' : '';
+        return '<li><b>' + hm(j.starts_at) + '</b><span style="flex:1">' + esc(j.client) + ' <span class="sm">' + esc(j.city || '') + '</span></span>' + st + '</li>'; }).join('') + '</ul>' : '') +
+      '</div>';
+  });
+  if(isAdmin) out += '<div class="card"><div class="h">Titan Units (admins)</div><div class="sm">The unit name or number Titan uses for each truck.' + (P.titan === 'no_key' ? ' No Titan key yet, so no positions.' : '') + '</div><table class="u">' +
+    trucks.map(function(t){ return '<tr><td>' + esc(t.truck) + '</td><td><input data-unit="' + esc(t.truck) + '" value="' + esc(t.titan_unit || '') + '"></td></tr>'; }).join('') + '</table></div>';
+  $('side').innerHTML = out;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-told]'), function(b){ b.onclick = function(){ b.disabled = true; rpc('install_event_handled', {p_id: +b.getAttribute('data-told')}).then(load); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-unit]'), function(i){ i.onchange = function(){ rpc('install_truck_unit', {p_truck: i.getAttribute('data-unit'), p_unit: i.value}); }; });
+  drawMap(trucks, late);
+}
+function drawMap(trucks, late){
+  if(!map){
+    map = L.map('map').setView([43.45, -80.49], 10);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap'}).addTo(map);
+  }
+  var pts = [];
+  trucks.forEach(function(t){
+    if(t.lat == null) return;
+    var cls = late.some(function(e){ return e.truck === t.truck; }) ? 'late' : 'ok', ll = [t.lat, t.lng];
+    var icon = L.divIcon({className: '', html: '<div class="truck ' + cls + '">' + esc(t.truck) + '</div>', iconSize: [70, 24], iconAnchor: [35, 12]});
+    if(marks[t.truck]) marks[t.truck].setLatLng(ll).setIcon(icon); else marks[t.truck] = L.marker(ll, {icon: icon}).addTo(map);
+    pts.push(ll);
+  });
+  if(pts.length && !map._fitted){ map.fitBounds(pts, {padding: [40, 40], maxZoom: 13}); map._fitted = true; }
+}
+GIDCAuth.load();
+GIDCAuth.whoami().then(function(me){ isAdmin = !!(me && me.role === 'admin'); load(); });
+setInterval(function(){ if(!document.hidden) load(); }, 60000);
+})();
+</script>
+</body>
+</html>

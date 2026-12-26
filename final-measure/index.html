@@ -51,7 +51,7 @@ header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:
 .brand img{height:34px;width:auto;display:block}
 #hdbtn{flex:none}#hdbtn:empty{display:none}
 .optrow{margin-top:8px;gap:8px}.optrow .chips{margin:0}.optrow .chip{min-height:36px;padding:6px 12px}
-.thickrow{margin-top:6px;gap:8px}.thickrow .chips{margin:0}.thickrow .chip{min-height:32px;padding:4px 12px}
+.thickrow{margin-top:6px;gap:8px}.row.hhrow{flex-wrap:nowrap;margin-top:4px}.hhrow .sub{flex:none}.hhrow .chips{flex-wrap:nowrap;gap:6px}#app.v-door .hhrow .chip{padding:2px 9px}#app.v-door .astg .chips{gap:3px;flex-wrap:nowrap}#app.v-door .astg .chip{padding:2px 6px;font-size:13px}#app.v-door .hhrow .chips{gap:3px}.thickrow .chips{margin:0}.thickrow .chip{min-height:32px;padding:4px 12px}
 #submitted{position:fixed;inset:0;z-index:50;background:#1e8e3e;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;cursor:pointer}
 #submitted h2{font-size:40px;margin:8px 0;color:#fff}#submitted p{font-size:20px;margin:6px 0}#submitted .sm{font-size:15px;opacity:.85}#submitted .tick{font-size:84px;line-height:1}
 #hdback{flex:none}#hdback:empty{display:none}#hdback .btn{padding-left:10px;padding-right:12px}#hdback a.btn{text-decoration:none;display:inline-flex;align-items:center}
@@ -248,13 +248,13 @@ body.padding{overflow:hidden}
 <div id="toast"></div>
 <!-- 1.28.3: ?v= makes a new version fetch fresh copies; an older copy kept by the phone was still served on Andrew's iPad (19 Dec).
      1.27.2: the PRLD converter (same files as tools-site/prld), for the newer Proliner on GIDC Options 5.0 -->
-<script src="fflate.js?v=1.31"></script>
-<script src="prld-codec.js?v=1.31"></script>
-<script src="prld-templates.js?v=1.31"></script>
-<script src="prld-convert.js?v=1.31"></script>
+<script src="fflate.js?v=1.32"></script>
+<script src="prld-codec.js?v=1.32"></script>
+<script src="prld-templates.js?v=1.32"></script>
+<script src="prld-convert.js?v=1.32"></script>
 <script>
 'use strict';
-const VERSION = 'Final Measure 1.31 · 20 Dec 2026';
+const VERSION = 'Final Measure 1.33 · 25 Dec 2026';
 const CONFIG = {
   supabaseUrl: 'https://baakegbtuygtldksmant.supabase.co',
   supabaseAnonKey: 'sb_publishable_CSwwslH9Jt60-WK2fEJORw_k-R9n8Vj'
@@ -618,6 +618,13 @@ const handleTypeOf = r => { const f = r.final || {}; return String((f.handle ===
 const gidcActiveDefault = r => isDouble(r) && /^\s*dummy\s*$/i.test(handleTypeOf(r)) ? GIDC.passive : GIDC.lock;
 const gidcLock = (r, passive) => { const f = r.final || {}, L = isDouble(r) ? GIDC.locksDouble : GIDC.locks;
   const v = passive ? f.lockP : f.lock; return L.indexOf(v) >= 0 ? v : passive ? GIDC.passive : gidcActiveDefault(r); };
+/* Final Measure 1.31.1, Andrew 22 Dec: a double swing gets a handle height
+   field. The Proliner measures a single's handle on the door, but not a
+   double's, so the height typed in Final Measure goes into the opening's
+   LockPos field (GIDC Options 5.0), where the measured files carry 36 or 37.
+   Singles are left as they were. */
+const LOCK_HEIGHTS = ['34', '35', '36', '37', '38'], LOCK_HEIGHT = '36';
+const lockHeight = r => { const v = String((r.final || {}).lockH || ''); return LOCK_HEIGHTS.indexOf(v) >= 0 ? v : LOCK_HEIGHT; };
 const gidcLockBackset = t => /2\.75/.test(t) ? '2.75' : '2.375';
 function gidcMeasurement(r){
   const dbl = isDouble(r), sw = swingOf(r), tag = dbl ? 'InteriorDouble' : 'Interior', T = n => '\t'.repeat(n);
@@ -654,7 +661,7 @@ function gidcMeasurement(r){
            T(5) + '<Split>0.0000</Split>\n' + T(5) + '<Astragal>' + astragalOf(r, GIDC.astragals) + '</Astragal>\n' : '') +
     T(4) + '</' + tag + '>\n' +
     T(4) + '<BlankDoorWxH_WxH>' + (z ? z.name + (dbl ? ' ' + z.name : '') : '') + '</BlankDoorWxH_WxH>\n' +
-    T(4) + '<HingePos/>\n' + T(4) + '<LockPos/>\n' +
+    T(4) + '<HingePos/>\n' + T(4) + (dbl ? '<LockPos>' + lockHeight(r) + '</LockPos>\n' : '<LockPos/>\n') +
     T(3) + '</Measurement>\n';
 }
 function gidcPreset(o, when){
@@ -668,7 +675,7 @@ function gidcPreset(o, when){
     '\t</Project>\n</ProlinerDoor>\n';
 }
 
-return {stockPreset, gidcPreset, GIDC, gidcActiveDefault, thick, thickOfType, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, ASTRAGALS: STOCK_ASTRAGALS, BACKSET: STOCK_BACKSET, FLOOR_REVEALS, FLOOR_REVEAL, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
+return {stockPreset, gidcPreset, GIDC, gidcActiveDefault, lockHeight, LOCK_HEIGHTS, thick, thickOfType, inFile, stockName, isSwing, HINGE_SIZES: STOCK_HINGE_SIZES, HINGE_RADII: STOCK_HINGE_RADII, BACKSETS: STOCK_BACKSETS, ASTRAGALS: STOCK_ASTRAGALS, BACKSET: STOCK_BACKSET, FLOOR_REVEALS, FLOOR_REVEAL, LOCKS: STOCK_LOCKS, LOCK: STOCK_LOCK};
 })();
 /* PROLINER FILE END */
 /* SIZE PAD ADAPTER
@@ -1002,6 +1009,7 @@ async function push(apply){
     const back = await rpc('gidc_fm_save', {p_id: o.id, p_rows: rows, p_fm: o.form.finalMeasure || null});
     state.dirty = false; o.status = back && back.status;
     fmTellPortal(o);                         // 1.30: the portal's popup refreshes its copy
+    if(apply) setTimeout(jfRetry, 500);      // 1.33
   }catch(e){ toast(e.message || 'Not saved, it stays on this phone'); clearTimeout(saveT); saveT = setTimeout(push, 30000); }
   state.saving = false; paintSave();
 }
@@ -1579,7 +1587,10 @@ function viewList(){
       '<div class="sub">' + esc([o.customer_addr, o.customer_city].filter(Boolean).join(', ')) + '</div>' +
       '<div class="sub">' + esc([(o.form.rows || []).length + ' doors', fj.sold_on ? 'Sold ' + fmtDate(fj.sold_on) : '', fj.rep ? 'by ' + fj.rep : ''].filter(Boolean).join(' · ')) + '</div></button>';
   });
-  h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + '<br>' + esc(VERSION) + '</p>';
+  if((state.me || {}).role === 'admin') h += '</div><div style="text-align:center;margin:10px 0"><button class="btn sm" data-jfpast="1">Make Past Final Measurement Reports</button>';   // 1.33
+  h += '</div><p class="sub" style="text-align:center">' + esc((state.me || {}).name || '') + '<br>' + esc(VERSION) +
+    '<br><span style="font-size:11px;opacity:.8"><b>Confidential. For Authorized Grinyer Users Only.</b> Use Is Recorded. ' +
+    'Do Not Share Customer, Dealer Or Price Information Outside Grinyer.<br>© 2026 Andrew Grinyer. All Rights Reserved.</span></p>';
   return h;
 }
 function viewJob(){
@@ -1651,14 +1662,41 @@ function prldBlock(){
     (ps.busy ? 'Sending PRLD File...' : 'Send PRLD File to the Office') +
     '<input type="file" id="prld-in" accept=".prld" style="display:none"' + (ps.busy ? ' disabled' : '') + '></label></div>' +
     '<p class="sub">After measuring: tap Send PRLD File to the Office, then Browse, the USB drive, and the .prld the Proliner saved. ' +
-    'The server files it with the order and makes the XML for the order from it.</p>';
+    'The server makes DRAFT door drawings from it, to go over with the customer here. ' +
+    'The final drawings and XML are made from the order once the office accepts it.</p>';
   if(f) h += '<div class="flag ok">Sent ' + esc(f.name) + ' on ' + esc(fmtDate(f.at)) + '</div>';
-  if(f && s1 && s1.prld_path === f.path)
-    h += s1.ok ? '<div class="flag ok">XML made by Factory Door Pro and on the order' + (s1.project ? ' (' + esc(s1.project) + ')' : '') + '</div>'
-               : '<div class="flag warn">The server could not make the XML yet: ' + esc(s1.message || 'no reason given') + '</div>';
-  else if(f) h += '<div class="flag">Waiting for the server to make the XML.</div>';
+  const mine = f && s1 && s1.prld_path === f.path;
+  if(mine && s1.ok && s1.drafts){
+    /* 1.32, Andrew 24 Dec: the draft drawings, to review with the customer */
+    if(!ps.links && !ps.linking) draftLinks(o.id);
+    h += '<div class="flag ok">Draft drawings ready (' + s1.drafts.length + ', marked DRAFT, not for making doors)</div>';
+    if(ps.links && ps.links.length)
+      h += '<div class="row" style="margin-top:8px;flex-wrap:wrap">' + ps.links.map(l =>
+        '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(l.url) + '">Door ' + esc(l.door) + '</a>').join('') + '</div>';
+    else if(ps.linking) h += '<div class="flag">Getting the drawings...</div>';
+  }
+  else if(mine && s1.ok) h += '<div class="flag ok">Filed with the order' + (s1.project ? ' (' + esc(s1.project) + ')' : '') + '</div>';
+  else if(mine) h += '<div class="flag warn">The server could not make the draft drawings: ' + esc(s1.message || 'no reason given') +
+    '. Send the PRLD again to try again, or tell the office.</div>';
+  else if(f){
+    h += '<div class="flag">The server is making the draft drawings. This takes about 2 to 4 minutes; this screen checks by itself.</div>';
+    if(!ps.timer) ps.timer = setTimeout(() => { ps.timer = null; ps.links = null; prldStatus(o.id); }, 20000);
+  }
   if(ps.err) h += '<div class="flag warn">' + esc(ps.err) + '</div>';
   return h;
+}
+async function draftLinks(id){
+  const ps = prldState[id] || (prldState[id] = {});
+  ps.linking = true;
+  try{
+    const r = await sb('/functions/v1/prld-robot', {method:'POST', headers: sbHeaders(true),
+      body: JSON.stringify({action: 'draft_links', order_id: id})});
+    const j = await r.json().catch(() => null);
+    if(!r.ok) throw new Error((j && j.error) || ('The portal answered ' + r.status));
+    ps.links = (j && j.links) || [];
+  }catch(e){ ps.links = []; ps.err = 'Could not get the draft drawings: ' + (e.message || 'try again'); }
+  ps.linking = false;
+  if(state.order && state.order.id === id && state.view === 'job') render();
 }
 async function prldStatus(id){
   const ps = prldState[id] || (prldState[id] = {});
@@ -1681,8 +1719,8 @@ function prldSend(file){
         body: JSON.stringify({action: 'upload_prld', order_id: o.id, name: file.name, data: btoa(bin)})});
       const j = await r.json().catch(() => null);
       if(!r.ok) throw new Error((j && j.error) || ('The portal answered ' + r.status));
-      toast('Sent ' + file.name + ' to the office');
-      ps.st = null;
+      toast('Sent ' + file.name + '. The draft drawings follow in a few minutes.');
+      ps.st = null; ps.links = null;
     }catch(e){ ps.err = 'Not sent: ' + (e.message || 'try again'); toast(ps.err); }
     ps.busy = false; render();
   };
@@ -1873,13 +1911,15 @@ function viewDoor(){
     h += gap + '<div class="lockg"><label>' + (L.passive ? 'Active handle' : 'Handle') + ' on the Proliner</label>' +
         chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lock, L.lock), 'lock') + '</div>' +
       (L.passive ? gap + '<div class="lockg"><label>Passive handle on the Proliner</label>' + chips(L.locks.map(n => [n, LOCK_NAMES[n] || n]), lockShown(L.locks, f.lockP, L.passive), 'lockP') + '</div>' : '') +
-      '<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ', the library picked on the job screen.' +
+      '<div class="was">Lists from ' + (plLib() === 'gidc' ? 'GIDC Options 5.0' : 'ProlinerDoorLibrary') + ' (job screen).' +
       (PROLINER.inFile(r) ? '' : ' Pre hung doors do not go into the Proliner file.') + '</div>';
   }
   h += '</div>';
   if(isSlab(r) && dbl){
     const A = astragals(), a = A.find(v => sameNum(v, f.astragal)) || A[0];
-    h += '<div class="card"><h3>Astragal</h3><label>Astragal width</label>' + chips(A.map(v => [v, v]), a, 'astragal') + '</div>';
+    h += '<div class="card astg"><h3>Astragal width</h3>' + chips(A.map(v => [v, v]), a, 'astragal') +
+      /* 1.31.1, Andrew 22 Dec: the Proliner measures a single's handle, not a double's, so a double gets a handle height for the file (LockPos) */
+      (PROLINER.inFile(r) && plLib() === 'gidc' ? '<div class="row thickrow hhrow"><span class="sub">Handle height</span>' + chips(PROLINER.LOCK_HEIGHTS.map(n => [n, n]), PROLINER.lockHeight(r), 'lockH') + '</div>' : '') + '</div>';
   }
 
   // note and photos
@@ -2162,9 +2202,137 @@ function viewConfirm(){
   return h;
 }
 
+/* ================= 1.33 Final Measurement Report PDF =================
+   Andrew 25 Dec 2026: after the final measurement a PDF report is saved into
+   the customer's order folder on the server. Every reading per door (no
+   photos), changes from the contract shaded yellow. It is made on this
+   device when the final measure is confirmed and saved, kept in Supabase
+   (job-files), and the server files it; a newer one moves the older to the
+   Archive folder. The record is on the job behind the order. */
+const JF_LIBS = ['pdf-lib-1.17.1.min.js', 'job-report-pdf.js'];
+const jfLoad = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src + '?v=1.33';
+  s.onload = ok; s.onerror = () => no(new Error(src + ' did not load')); document.head.appendChild(s); });
+async function jfReady(){ if(!window.PDFLib) await jfLoad(JF_LIBS[0]); if(!window.jobReportPdf) await jfLoad(JF_LIBS[1]); }
+const jfTime = d => { try{ return new Date(d).toLocaleString('en-CA', {timeZone:'America/Toronto', month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'}); }catch(e){ return ''; } };
+const jfIn = v => num(v) == null ? '' : sizeText(v) + '"';
+async function jfLogo(){ try{ const src = (document.querySelector('.brand img') || {}).src; return src ? new Uint8Array(await (await fetch(src)).arrayBuffer()) : null; }catch(e){ return null; } }
+// every reading on one door, and whether it differs from the contract
+function jfDoorPairs(r){
+  const f = r.final || {}, s = soldOf(r), P = [];
+  const diff = (a, b) => num(a) != null && num(b) != null ? Math.abs(num(a) - num(b)) > 0.001 : false;
+  const add = (l, v, ch) => P.push([l, v, !!ch]);
+  add('Door Type', r.doorType); add('Door Style', r.doorStyle); add('Quantity', r.qty); add('Location', r.location);
+  add('Sold Opening', [jfIn(s.openW), jfIn(s.openH)].filter(Boolean).join(' x '));
+  THREE_ALL().forEach(([k, l]) => add(l, jfIn(f[k])));
+  add('Opening Width Used', jfIn(f.openW), diff(f.openW, s.openW) || (num(f.openW) != null && num(s.openW) == null));
+  add('Opening Height Used', jfIn(f.openH), diff(f.openH, s.openH) || (num(f.openH) != null && num(s.openH) == null));
+  add('Slab Width', jfIn(f.slabW), diff(f.slabW, s.slabW));
+  add('Door Height', jfIn(f.doorH), diff(f.doorH, s.height != null ? s.height : r.height));
+  if(isSlab(r) && f.thick) add('Door Thickness', thickText(f.thick), f.thick !== PROLINER.thickOfType(r));
+  add('Floor Reveal', jfIn(f.floorReveal));
+  if(isThree(r)){ const sq = outOfSquare(r); if(sq) add('Square', sq, true); }
+  if(isSwing(r)){
+    add('Swing', f.swing ? dirName(SWING_DIRS, f.swing) : '', f.swing && s.swing && f.swing !== s.swing);
+    add('Hinges', f.hQty ? f.hQty + (f.hSize ? ', ' + f.hSize : '') : f.hSize);
+    add('Hinge Backset', f.hBackset);
+    try{ const L = libLists(r), lk = lockShown(L.locks, f.lock, L.lock);
+      add('Proliner Handle', LOCK_NAMES[lk] || lk);
+      if(L.passive){ const lp = lockShown(L.locks, f.lockP, L.passive); add('Passive Handle', LOCK_NAMES[lp] || lp); } }catch(e){}
+    if(f.astragal) add('Astragal', f.astragal);
+  }
+  if(isBypass(r) && f.front) add('Front Door', dirName(BYPASS_FRONT, f.front));
+  if(isBifold(r) && f.open) add('Folds', dirName(BIFOLD_OPEN, f.open));
+  if(canBump(r)) add('Bump Stops', bumpOn(r) ? 'Left ' + (jfIn(f.bumpL) || '?') + ', Right ' + (jfIn(f.bumpR) || '?') : 'None');
+  if(isBypass(r) && !isGdl(r)) add('Valance Width', jfIn(f.valanceW));
+  if(canMidPull(r)) add('Middle Door Finger Pulls', midPulls(r) ? 'Yes' : 'No', midPulls(r) !== !!s.midPulls);
+  if(isBifold(r) && f.bifoldTrim === 'yes') add('Bifold Trim', 'Left ' + (jfIn(f.trimL) || '?') + ', Right ' + (jfIn(f.trimR) || '?'), true);
+  if(isBifold(r) && f.miniValance === 'yes') add('Top Mini Valance', 'Yes (Opening Height 3/4" Less)', true);
+  if(canStrip(r)) add('Floor Strip', stripOn(r) ? 'Yes' : 'No');
+  if(canPine(r)) add('Add Pine', pineOn(r) ? 'Yes' : 'No');
+  if(isBarn(r)) add('Ledger Board', jfIn(f.ledgerLen || LEDGER_DEF));
+  const paint = f.paintChosen || f.paintColour;
+  add('Paint Colour', paint || r.paintColour, paint && paint !== r.paintColour);
+  if(f.handle === 'changed'){ const h = f.newHandle || {}; add('Handle', 'Changed To ' + [h.handleType, h.handleStyle, h.hwColour].filter(Boolean).join(', '), true); }
+  else add('Handle', [r.handleType, r.handleStyle, r.hwColour].filter(Boolean).join(', ') + (f.handle === 'ok' ? ' (Checked)' : ''));
+  add('Note', f.note);
+  add('Measured', f.at ? jfTime(f.at) + (f.by ? ', ' + f.by : '') : '');
+  return P;
+}
+function jfClosetPairs(c){
+  const P = [], s = c.sold || {}, d = c.dims || {}, h = c.heights || {};
+  Object.keys(Object.assign({}, s.dims || {}, d)).sort().forEach(k => {
+    const a = num((s.dims || {})[k]), b = num(d[k]);
+    P.push(['Wall ' + k, (b != null ? jfIn(b) : '') + (a != null ? ' (Drawing ' + jfIn(a) + ')' : ''), a != null && b != null && Math.abs(a - b) > 0.001]); });
+  Object.keys(h).sort().forEach(k => P.push(['Height ' + k, jfIn(h[k]), num(s.ceiling) != null && num(h[k]) != null && Math.abs(num(s.ceiling) - num(h[k])) > 0.001]));
+  P.push(['Ceiling', jfIn(c.ceiling)]); P.push(['Note', c.note]);
+  return P;
+}
+async function finalPdf(o){
+  await jfReady();
+  const fj = o.form.fromJob || {}, fm = o.form.finalMeasure || {}, rows = o.form.rows || [];
+  const sections = [{heading:'Job', pairs:[
+    ['Customer', o.customer_name || fj.customer || o.order_ref], ['Order', o.order_ref], ['Address', [o.customer_addr, o.customer_city].filter(Boolean).join(', ')],
+    ['Phone', fj.phone], ['Email', fj.email], ['Access Job', fj.order_no], ['Sold', fj.sold_on ? fmtDate(fj.sold_on) : ''], ['Sold By', fj.rep],
+    ['Measured By', fm.measuredBy], ['Confirmed', jfTime(fm.confirmedAt) + (fm.confirmedBy ? ', ' + fm.confirmedBy : '')],
+    ['Customer Sign Off', fm.colourSignOff ? (fm.colourSignOff.name || '') + ', ' + jfTime(fm.colourSignOff.at) : '']]}];
+  sections.push({heading:'Doors (Every Reading Recorded)', boxes:rows.map(r => ({head:'Door ' + (r.opening || '') + (r.location ? ', ' + r.location : ''),
+    right:r.doorType || '', pairs:jfDoorPairs(r)}))});
+  const cl = Object.values(fm.closets || {});
+  if(cl.length) sections.push({heading:'Closets', boxes:cl.map(c => ({head:'Closet ' + (c.number || '') + (c.location ? ', ' + c.location : ''), right:'Closet Organizer', pairs:jfClosetPairs(c)}))});
+  const ch = (fm.changes || []).filter(x => (x.changes || []).length || (x.flags || []).length);
+  if(ch.length) sections.push({heading:'Changes From The Contract', pairs:ch.map(x => ['Door ' + x.opening, (x.changes || []).concat(x.flags || []).join('; '), true])});
+  if(state.co || fm.co) sections.push({heading:'Change Order', text:'A change order for colour or hardware was sent to the office with this final measure. The signed change order is filed beside the contract.'});
+  sections.push({heading:'About This Record', text:'The final measurements as confirmed in Final Measure (' + jfTime(fm.confirmedAt) + '). Sizes in yellow differ from the signed contract. The original measurement job is never changed.'});
+  return jobReportPdf({title:'Final Measurement Report', subtitle:o.order_ref || '', tag:'CONFIRMED', logo:await jfLogo(), sections,
+    footer:'Final Measurement Report For ' + (o.order_ref || 'This Order') + '. Saved Automatically To The Customer Order Folder.'});
+}
+const JF_Q = 'fm:jobfiles';
+const jfQueue = () => { try{ return JSON.parse(localStorage.getItem(JF_Q) || '[]'); }catch(e){ return []; } };
+const jfQueueSet = L => { try{ localStorage.setItem(JF_Q, JSON.stringify(L)); }catch(e){} };
+async function jfKeys(job){ const k = await rpc('gidc_job_file_keys', {p_job: job}); return new Set((k || []).map(x => typeof x === 'string' ? x : x.gidc_job_file_keys)); }
+// make, store and record one order's report; false when it was already on file
+async function jfFile(o, backfill){
+  const job = (o.form.fromJob || {}).id, at = (o.form.finalMeasure || {}).confirmedAt;
+  if(!job || !at) return false;
+  const key = 'final:' + at;
+  if((await jfKeys(job)).has(key)) return false;
+  const bytes = await finalPdf(o);
+  const path = job + '/' + key.replace(/[^\w.-]+/g, '-') + '-' + Math.random().toString(36).slice(2, 10) + '.pdf';
+  const up = await sb('/storage/v1/object/job-files/' + path, {method:'POST', headers:Object.assign(sbHeaders(), {'Content-Type':'application/pdf'}), body:bytes});
+  if(!up.ok) throw new Error('the report could not be stored (' + up.status + ')');
+  await rpc('gidc_job_file_add', {p_job:job, p_key:key, p_kind:'final', p_grp:'final', p_folder:'order', p_title:'Final Measurement Report',
+    p_path:path, p_doc_at:at, p_meta:{order:o.id, order_ref:o.order_ref || '', by:(state.me || {}).name || '', version:VERSION}, p_backfill:!!backfill});
+  return true;
+}
+// after a confirm: kept on this device until it is on file (no signal in a basement)
+async function jfAfterConfirm(o){
+  const q = jfQueue().filter(x => x.id !== o.id); q.push({id:o.id, at:(o.form.finalMeasure || {}).confirmedAt}); jfQueueSet(q);
+  return jfRetry();
+}
+let jfBusy = false;
+async function jfRetry(){
+  if(jfBusy || navigator.onLine === false || !session) return; jfBusy = true;
+  try{ for(const x of jfQueue()){
+      try{ const o = await loadOrder(x.id), now = o && (o.form.finalMeasure || {}).confirmedAt;
+        if(now !== x.at && !(now && now > x.at)) continue;      // the confirm is not on the portal yet: keep it
+        if(now === x.at) await jfFile(o, false);
+        jfQueueSet(jfQueue().filter(y => !(y.id === x.id && y.at === x.at))); }
+      catch(e){ console.warn('final measurement report', e); } } }
+  finally{ jfBusy = false; }
+}
+window.addEventListener('online', jfRetry);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') jfRetry(); });
+// admin: the reports for finals confirmed before 1.33, on hold until released in the Quotation Utility
+async function jfPast(){
+  const L = state.orders.filter(o => (o.form.finalMeasure || {}).confirmedAt);
+  let made = 0, had = 0, bad = 0; toast('Making ' + L.length + ' reports...');
+  for(const x of L){ try{ (await jfFile(await loadOrder(x.id), true)) ? made++ : had++; }catch(e){ bad++; console.warn(e); } }
+  toast(made + ' made, ' + had + ' already on file' + (bad ? ', ' + bad + ' failed' : '') + '. Release them in the Quotation Utility, Job PDFs.');
+}
+
 /* ================= taps and typing ================= */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-open],[data-door],[data-closet],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-plprld],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear],[data-pmsend],[data-pmstop],[data-pmcheck]');
+  const t = e.target.closest('[data-go],[data-open],[data-door],[data-closet],[data-set],[data-signin],[data-signout],[data-confirm],[data-ccam],[data-padof],[data-plxml],[data-plprld],[data-cset],[data-cto],[data-sigclear],[data-csave],[data-fclear],[data-kbt],[data-mclear],[data-pmsend],[data-pmstop],[data-pmcheck],[data-jfpast]');
   if(!t) return;
   const d = t.dataset;
   if(d.padof && state.view === 'closet'){ const rr = curR(); if(!rr) return; const want = kbPick(rr, d.padof);   // 1.27
@@ -2188,6 +2356,7 @@ document.addEventListener('click', async e => {
     THREE_ALL().forEach(([k]) => { delete r.final[k]; }); r.final.openW = ''; r.final.openH = ''; applyOptions(r);
     KB.sel = null; $('kbin').value = ''; touch(r); render(); kbFocus(); return toast('Measurements cleared, start again at 1');
   }
+  if(d.jfpast) return jfPast();   // 1.33
   if(d.plxml) return prolinerDownload();
   if(d.plprld) return prolinerPrld();   // 1.27.2
   if(d.fclear){ e.preventDefault(); state.q = ''; state.f = {st:'', rep:''}; return render(); }
@@ -2229,6 +2398,7 @@ document.addEventListener('click', async e => {
     state.order.form.rows.forEach(r => { if(r.final) Object.assign(r, finalFields(r)); });
     state.dirty = true; draftPut(state.order); clearTimeout(saveT);
     await push(true);
+    jfAfterConfirm(state.order).catch(() => {});   // 1.33: the Final Measurement Report into the order folder (waits on this phone until the confirm is saved)
     toast(state.dirty ? 'Confirmed on this phone. It goes to the portal when there is signal.' : 'Final measure confirmed and saved to the portal');
     if(coPreview().length || state.co){ coPending(state.order.id, true); if(!state.dirty) await coSend(); }   // 1.29
     if(!state.dirty) return submitted();   // 1.29.1: saved, so green Order Submitted, then the job list

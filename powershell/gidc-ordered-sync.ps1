@@ -146,7 +146,10 @@ function Read-Lines {
     $pt = Int0 $l["DoorProductTypeID"]
     $psId = Int0 $l["DoorProductionStatusID"]; $psName = if ($psId) { $ps[$psId] } else { "" }
     $dosName = if (Blank $l["DoorOrderStatusID"]) { "" } else { $dos[[int]$l["DoorOrderStatusID"]] }
-    $later = $o["_status"] -match $OrderLater
+    # A Revisit booked before the install (a Phase 1 jamb install, Andrew 24 Dec)
+    # says nothing about the doors having arrived: only a revisit on an order
+    # with an install date counts as later.
+    $later = ($o["_status"] -match $OrderLater) -and -not ($o["_status"] -match 'revisit' -and (Blank $o["InstallBookedDate"]))
     $last = Str $o["LastName"]; $first = Str $o["FirstName"]
     $base = [ordered]@{
       line_id = $lid; order_id = $oid; order_no = Str $o["OrderNo"]; po = PoOf $last $first (Str $o["Address1"])

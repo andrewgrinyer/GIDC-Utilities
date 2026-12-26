@@ -41,7 +41,7 @@
 <script>window.GIDC_TOOL = {who: ['admin', 'user', 'manufacturing']};</script>
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
-<script src="./packseq.js"></script>
+<script src="./packseq.js?v=3.112"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%}
@@ -142,6 +142,17 @@ tr.just td{box-shadow:inset 0 0 0 9999px rgba(134,239,172,.35)}
   .foot{gap:6px}.foot button{font-size:13px;padding:7px 10px}.foot .hint{font-size:11px}
 }
 .nost{color:#991b1b;font-weight:700;font-size:12.5px}
+/* Tools 3.116 (Andrew 23 Dec): admin override for a sticker that will not scan */
+.ovrn{color:#6d28d9;font-weight:800;font-size:12.5px}
+#ovr{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:2147483640;padding:16px}
+#ovr.show{display:flex}
+#ovr .card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:20px 22px;border-top:8px solid #6d28d9;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#ovr h2{margin:0 0 8px;font-size:22px;color:#4c1d95}
+#ovr .d{font-size:18px;font-weight:800;margin:6px 0 10px}
+#ovr p{margin:6px 0;font-size:15px;color:#374151}
+#ovr .b{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+#ovr button{border:0;border-radius:10px;font-weight:800;font-size:17px;padding:13px 18px;cursor:pointer;font-family:inherit}
+#ovr .go{background:#6d28d9;color:#fff}#ovr .no{background:#e5e7eb;color:#111}
 .foot{display:flex;gap:10px;align-items:center}
 .wt{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .wt input{width:150px;height:52px;font-size:26px;font-weight:800;border:3px solid #d97706;border-radius:10px;padding:4px 10px;font-family:inherit}
@@ -182,6 +193,7 @@ body.fs .list{overflow-x:hidden}
   <div class="scan"><input id="scanbox" autocomplete="off" placeholder="Ready to scan" inputmode="none"><div id="toast"></div></div>
   <button id="fs" class="fsb" data-fs="1" title="Full screen: hides the pallet list and the browser bars, and makes the door list bigger">Full Screen</button>
 </div>
+<div id="ovr"></div>
 <div class="main">
   <div class="side" id="side"></div>
   <div class="pane" id="pane"></div>
@@ -191,7 +203,7 @@ body.fs .list{overflow-x:hidden}
 'use strict';
 var SEQ = window.GidcPackSeq;
 var DOUBLE = [2, 7, 8];
-var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false };
+var state = { pallets: [], open: null, rev: null, just: null, busy: false, loaded: false, admin: false, ovr: null };
 state.warnShut = {};
 try { state.warnShut = JSON.parse(localStorage.getItem('gidc:packing-warn') || '{}') || {}; } catch (e) {}
 /* Andrew 21 Dec: Full Screen, like the Cutting screen. Hides the pallet list
@@ -271,6 +283,16 @@ function build(p){
     rs.forEach(function(r){ for (var j = 0; j < (r.panels || 1) && at < ps.length; j++) r.stickers.push(ps[at++]); });
     if (o.access && ps.length !== need) warn.push(r0(rs[0]) + ': Access has ' + plural(ps.length, 'door') + ', the packing list ' + need);
   });
+  /* Andrew 23 Dec: the bifold tracks go on last, one row per track sticker
+     (line id + T1 or T2, printed by Cutting). A GDL bifold has no Access
+     sticker, so its track is ticked by hand. */
+  SEQ.packTracks(seq).forEach(function(r){
+    r.key = rowKey(r); r.stickers = []; rows.push(r);
+    var o = orders.filter(function(x){ return x.id === r.orderId; })[0];
+    var line = ((o && o.form && o.form.rows) || [])[r.line] || {};
+    var l = o ? accessLines(o, line, r.line).filter(function(a){ return (a.panels || []).length; })[0] : null;
+    if (l) r.stickers.push({ id: String(l.id) + 'T' + r.n, pos: '', line: l, stage: null, track: true });
+  });
   function r0(r){ return r.customer + ' ' + r.opening; }
   var noAccess = orders.filter(function(o){ return !o.access; }).map(function(o){ return (o.order_ref || o.customer_name || '').trim(); });
 
@@ -300,7 +322,7 @@ function build(p){
   var customers = []; orders.forEach(function(o){ var c = (o.order_ref || o.customer_name || '').trim(); if (customers.indexOf(c) === -1) customers.push(c); });
   return { p: p, rows: rows, onN: onN, chkN: chkN, phase: phase, last: last, warn: warn, noAccess: noAccess,
            next: rows.filter(function(r){ return !r.on; })[0] || null, customers: customers,
-           doors: rows.reduce(function(s, r){ return s + (r.panels || 1); }, 0) };
+           doors: rows.reduce(function(s, r){ return s + (r.track ? 0 : r.panels || 1); }, 0) };
 }
 
 /* Tools 3.34 (Andrew 19 Dec): where each door is, the same stages as the
@@ -392,7 +414,13 @@ function render(){
       'The pallet may still be getting orders added.' + (b.onN ? ' Its clearance came off after packing started (an order was added or taken off); ' + b.onN + ' already on stay ticked.' : '') + '</div></div></div>';
   } else if (b.phase === 'load' && b.next) {
     var r = b.next;
-    x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
+    if (r.track) x += '<div class="next"><div><div class="big">Next</div><div class="pk">' + r.pack + '</div></div>' +
+      '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.opening) + ' \u00b7 Bifold Track ' + esc(r.openLabel) + '</div>' +
+      '<div class="det">' + (r.location ? esc(r.location) + ' \u00b7 ' : '') + esc(r.dtype.replace(' Track', '')) + ' ' + frac(r.width) + ' \u00b7 ' + esc(r.trackOf) +
+      (r.stickers.length ? ' \u00b7 scan sticker ' + esc(r.stickers[0].id) : '') + '</div></div>' +
+      '<div class="sc"><span class="badge b-n">HARDWARE \u00b7 GOES ON LAST</span>' +
+      (!r.stickers.length ? '<span class="badge b-x">No sticker: tap its box</span>' : '') + '</div></div>';
+    else x += '<div class="next"><div><div class="big">Next door</div><div class="pk">' + r.pack + '</div></div>' +
       '<div><div class="who">' + esc(r.customer) + ' \u00b7 Opening ' + esc(r.openLabel) + (r.location ? ' \u00b7 ' + esc(r.location) : '') + '</div>' +
       '<div class="det">' + esc(r.dtype) + ' \u00b7 ' + esc(r.style) + ' \u00b7 ' + frac(r.width) + ' x ' + frac(r.height) + (r.paint ? ' \u00b7 Paint: ' + esc(r.paint) : '') +
       (r.panels > 1 ? ' \u00b7 <b>' + r.panels + ' panels, scan both</b>' : '') + '</div></div>' +
@@ -420,15 +448,15 @@ function render(){
     var cls = (b.phase === 'load' && r === b.next ? 'cur' : (b.phase === 'check' ? r.chk : r.on) ? 'done' : '') + (state.just === r.key ? ' just' : '');
     var need = r.stickers.length || 1;
     function box(pass, done, n){
-      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0);
+      var off = (b.phase === 'wait' && !n) || (pass === 'check' && !r.on) || (!done && !n && r.stickers.length > 0 && !state.admin);
       var c = done ? (pass === 'on' ? ' g' : ' p') : n ? ' half' + (pass === 'check' ? ' p2' : '') : '';
       return '<span class="tk' + c + (off ? ' off' : '') + '" data-tick="' + esc(r.key) + '" data-pass="' + pass + '">' +
         (done ? '\u2713' : n ? n + '/' + need : '') + '</span>';
     }
     x += '<tr class="' + cls + '" data-row="' + esc(r.key) + '"><td class="xs"><b>' + r.pack + '</b></td><td>' + esc(r.customer) + '</td><td><b>' + esc(r.openLabel) + '</b></td>' +
-      '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + esc(r.dtype) + '</td><td>' + esc(r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
+      '<td class="xs">' + esc(r.location) + '</td><td class="xs">' + (r.track ? '<b>Track ' + esc(r.openLabel) + '</b>' : esc(r.dtype)) + '</td><td>' + esc(r.track ? r.dtype.replace(' Track', '') : r.style) + '</td><td>' + frac(r.width) + '</td><td>' + frac(r.height) + '</td>' +
       '<td class="xs">' + esc(r.core) + '</td><td>' + stageChip(r) + '</td><td class="xs">' + esc(r.note) + (r.flag ? (r.note ? '<br>' : '') + '<span class="flag">Out of order</span>' : '') +
-      (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + '</td>' +
+      (!r.stickers.length ? (r.note || r.flag ? '<br>' : '') + '<span class="nost">No sticker</span>' : '') + ovrNote(r) + '</td>' +
       '<td>' + box('on', r.on, r.onN) + '</td><td>' + box('check', r.chk, r.chkN) + '</td></tr>';
   });
   x += '</table></div>';
@@ -436,7 +464,8 @@ function render(){
     (b.phase === 'wait' ? 'Waiting for Clearance from the office. Scans are refused until then.'
      : b.phase === 'load' ? 'Scan each door sticker as it goes on the pallet. A door out of order is ticked but flagged.'
      : b.phase === 'check' ? 'Scan every sticker again. When the last one is checked the pallet is Packed and the dealer portal pallet gets a Packed time.'
-     : '') + (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
+     : '') + (state.admin && (b.phase === 'load' || b.phase === 'check') ? ' Admin: tap an empty box to tick a door whose sticker will not scan.' : '') +
+    (b.last ? ' Last: ' + (b.last.pass === 'on' ? 'on ' : 'checked ') + esc(rowName(b, b.last.row_key)) + '.' : '') + '</span></div>';
 
   var keep = document.getElementById('list'), top = keep && state.lastPallet === b.p.id ? keep.scrollTop : null;
   var wtFocus = document.activeElement && document.activeElement.id === 'wt';
@@ -490,7 +519,7 @@ function beep(ok){
     o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
 }
 function oops(e){ beep(false); toast('bad', e.message); }
-function desc(r){ return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 ' + r.dtype + ' ' + frac(r.width) + ' x ' + frac(r.height); }
+function desc(r){ if (r.track) return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 Bifold Track ' + r.trackOf.replace('Track ', ''); return r.pack + ' \u00b7 ' + r.customer + ' ' + r.openLabel + ' \u00b7 ' + r.dtype + ' ' + frac(r.width) + ' x ' + frac(r.height); }
 
 /* after a tick: reload, then say what is next, and stamp the pallet Packed
    when that was the last check */
@@ -518,7 +547,7 @@ function ticked(b, r, pass, warn){
 }
 
 function mark(b, r, pass, s, code, warn){
-  return rpc('pack_mark', { p_pallet: b.p.id, p_pass: pass, p_row: r.key, p_order: r.orderId, p_panel: s ? s.id : null,
+  return rpc('pack_mark', { p_pallet: b.p.id, p_pass: pass, p_row: r.key, p_order: r.orderId, p_panel: s && !s.track ? s.id : null,
                             p_code: code || null, p_out_of_order: !!warn }).then(function(j){
     if (!j.ok) { beep(false); toast(j.already ? 'info' : 'bad', j.message + ': ' + desc(r)); return load(); }
     return ticked(b, r, pass, warn);
@@ -526,8 +555,9 @@ function mark(b, r, pass, s, code, warn){
 }
 
 function scan(code){
-  if (!/^\D{0,3}\d{1,9}\D{0,3}$/.test(code)) { beep(false); return toast('bad', 'That is not a sticker number: ' + code.slice(0, 40)); }
-  var n = Number(code.replace(/\D/g, '')), hits = sticker[n] || [];
+  var tm = /^\s*(\d{1,9})T([1-9])\s*$/i.exec(code);   // a bifold track sticker, 8644T1
+  if (!tm && !/^\D{0,3}\d{1,9}\D{0,3}$/.test(code)) { beep(false); return toast('bad', 'That is not a sticker number: ' + code.slice(0, 40)); }
+  var n = tm ? tm[1] + 'T' + tm[2] : Number(code.replace(/\D/g, '')), hits = sticker[n] || [];
   var b = cur();
   if (!hits.length) { beep(false); return toast('bad', '\u2717 ' + n + ' is not on any open pallet'); }
   if (!b) {            // no pallet picked yet: the door says which
@@ -571,9 +601,62 @@ function tap(key, pass){
   if (pass === 'check' && b.phase !== 'check') { beep(false); toast('bad', 'The check scan starts when every door is on'); return Promise.resolve(); }
   /* Andrew 18 Dec: the scan proves the door is on the pallet, so a box can be
      ticked by hand only when Access has no sticker for that door */
-  if (r.stickers.length) { beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve(); }
+  if (r.stickers.length) {
+    if (state.admin) { askOverride(b, r, pass); return Promise.resolve(); }
+    beep(false); toast('bad', 'Scan the sticker on ' + desc(r) + '. Only a door with no sticker in Access can be ticked by hand.'); return Promise.resolve();
+  }
   var warn = pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
   return mark(b, r, pass, null, null, warn);
+}
+
+/* ---------- admin override: a sticker that will not scan (Tools 3.116) ----------
+   Andrew 23 Dec 2026: no button for the shop; "an override that an admin can
+   use from their app only". Shown only when the database says this login is
+   an admin (can_override_pack); the database refuses it for anybody else.
+   One tick per sticker still to do on that pass, kept as an admin override
+   with the admin's name. */
+function ovrNote(r){
+  var names = [];
+  ['on', 'check'].forEach(function(p){ r.marks[p].forEach(function(m){ if (m.how === 'override') { var n = (p === 'on' ? 'On' : 'Check') + (m.by_name ? ' by ' + m.by_name : ''); if (names.indexOf(n) === -1) names.push(n); } }); });
+  return names.length ? '<br><span class="ovrn">Admin Override: ' + esc(names.join(', ')) + '</span>' : '';
+}
+function stillToDo(r, pass){
+  return r.stickers.filter(function(s){
+    return !r.marks[pass].some(function(m){ return s.track ? !m.panel_id : m.panel_id === s.id; });
+  });
+}
+function askOverride(b, r, pass){
+  var left = stillToDo(r, pass);
+  if (!left.length) return;
+  state.ovr = { pallet: b.p.id, key: r.key, pass: pass };
+  var o = document.getElementById('ovr');
+  o.innerHTML = '<div class="card"><h2>Sticker Won\u2019t Scan (Admin Override)</h2>' +
+    '<div class="d">' + esc(desc(r)) + '</div>' +
+    '<p>Tick this door <b>' + (pass === 'on' ? 'On The Pallet' : 'Checked') + '</b> without scanning it.' +
+    (left.length > 1 ? ' This ticks all ' + left.length + ' panels still to do.' : '') + '</p>' +
+    '<p>Only do this with the door in front of you. It is recorded as an Admin Override under your name.</p>' +
+    '<div class="b"><button class="go" data-ovrgo="1">Tick It</button><button class="no" data-ovrno="1">Cancel</button></div></div>';
+  o.classList.add('show');
+}
+function shutOverride(){ state.ovr = null; var o = document.getElementById('ovr'); o.classList.remove('show'); o.innerHTML = ''; }
+function doOverride(){
+  var w = state.ovr; shutOverride();
+  var b = cur(); if (!w || !b || b.p.id !== w.pallet) return Promise.resolve();
+  var r = b.rows.filter(function(x){ return x.key === w.key; })[0]; if (!r) return Promise.resolve();
+  var warn = w.pass === 'on' && b.next && b.next !== r ? 'Not next: ' + b.next.pack + ' should go before ' + r.pack : '';
+  var chain = Promise.resolve(), bad = null;
+  stillToDo(r, w.pass).forEach(function(s){
+    chain = chain.then(function(){
+      if (bad) return;
+      return rpc('pack_override', { p_pallet: b.p.id, p_pass: w.pass, p_row: r.key, p_order: r.orderId,
+                                    p_panel: s.track ? null : s.id, p_out_of_order: !!warn })
+        .then(function(j){ if (!j.ok && !j.already) bad = j.message; });
+    });
+  });
+  return chain.then(function(){
+    if (bad) { beep(false); toast('bad', bad + ': ' + desc(r)); return load(); }
+    return ticked(b, r, w.pass, warn);
+  });
 }
 
 function undoLast(){
@@ -612,8 +695,10 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 function go(p){ state.busy = true; var done = function(){ state.busy = false; }; return p.catch(oops).then(done, done); }
 document.addEventListener('input', function(e){ if (e.target && e.target.id === 'wt') state.wtDraft = e.target.value; });
 document.addEventListener('click', function(e){
-  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel]');
-  if (!t) return;
+  var t = e.target.closest('[data-open],[data-tick],[data-undo],[data-back],[data-fs],[data-warn],[data-wtsave],[data-wtedit],[data-wtcancel],[data-ovrgo],[data-ovrno]');
+  if (!t) { if (e.target && e.target.id === 'ovr') shutOverride(); return; }
+  if (t.dataset.ovrno) return shutOverride();
+  if (t.dataset.ovrgo) { if (state.busy) return; return go(doOverride()); }
   if (t.dataset.wtedit) { state.wtEdit = state.open; state.wtDraft = null; render(); var wi = document.getElementById('wt'); if (wi) wi.focus(); return; }
   if (t.dataset.wtcancel) { state.wtEdit = null; state.wtDraft = null; return render(); }
   if (t.dataset.wtsave) { if (state.busy) return; return go(saveWeight()); }
@@ -632,6 +717,9 @@ function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
   render();
+  /* Tools 3.116: the database says whether this login is an admin; anything
+     else (the shop's logins, an older database) shows no override */
+  rpc('can_override_pack', {}).then(function(j){ state.admin = j === true; if (state.admin) render(); }).catch(function(){ state.admin = false; });
   load().then(function(){ lastFull = Date.now(); setInterval(poll, 4000); }).catch(function(e){ toast('bad', 'Could not load the pallets: ' + e.message); });
   box.focus();
 }

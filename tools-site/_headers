@@ -5,5 +5,14 @@
 # settings did not touch it, because that clears cookies and storage, not the
 # file cache. no-cache still lets a browser keep its copy. It just has to
 # check with us before using it, so a stale refusal can never stick again.
+#
+# Security review 25 Dec 2026: only GIDC's own sites may show these pages
+# inside a frame (the dealer portal opens Final Measure in a popup frame),
+# browsers must not guess file types, links out to other sites carry only
+# the site name, and browsers always use https.
 /*
   Cache-Control: no-cache
+  Content-Security-Policy: frame-ancestors 'self' https://*.gidc.ca
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000

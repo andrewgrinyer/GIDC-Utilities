@@ -269,9 +269,9 @@ if (typeof Deno !== "undefined") Deno.serve(async (req) => {
       const meR = auth ? await call("who is calling", `${url}/auth/v1/user`, { headers: { apikey: anon || service, Authorization: auth } }) : null;
       const user = meR && meR.ok ? await meR.json().catch(() => null) : null;
       if (!user?.id) return json({ error: "Sign in again" }, 401);
-      const [me] = await rest("your login", `profiles?id=eq.${user.id}&select=id,name,email,role,measure_tech`);
+      const [me] = await rest("your login", `profiles?id=eq.${user.id}&select=id,name,email,role,measure_tech,active`);
       // an allowlist: administrators and Measure Techs, the people who use Final Measure
-      if (!me || !(me.role === "admin" || me.measure_tech === true)) return json({ error: "Only administrators and measure techs send the paint sign off" }, 403);
+      if (!me || me.active === false || !(me.role === "admin" || me.measure_tech === true)) return json({ error: "Only administrators and measure techs send the paint sign off" }, 403);
       const oid = String(body?.order_id ?? "");
       if (!/^[0-9a-f-]{36}$/i.test(oid)) return json({ error: "Say which order" }, 400);
       const latest = async () => ((await rest("the latest link", `paint_signoffs?order_id=eq.${oid}&order=sent_at.desc&limit=1&select=*`)) as Row[])[0];

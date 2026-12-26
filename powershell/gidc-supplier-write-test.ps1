@@ -46,6 +46,17 @@ try {
   Check ($o -match "move 2: NOT WRITTEN" -and $o -match "move 3: NOT WRITTEN") "unknown order and a date years away are refused"
   $after2 = Dates $copy $OrderNo
   Check ($after2[29].v -eq "2027-01-27" -and $after2[30].v -eq "2027-01-29") "a refused move changes nothing (all or none)"
+  # 2b. a Schedule Viewer drag (Tools 3.139): cut, prime, paint and packaging in one move, arrival untouched
+  $mv4 = Join-Path $dir "moves-4.json"
+  '[{"id":4,"order_no":"' + $OrderNo + '","dates":{"cut":"2027-02-08","prime":"2027-02-09","paint":"2027-02-10","pack":"2027-02-11"}}]' | Set-Content -LiteralPath $mv4
+  & powershell -ExecutionPolicy Bypass -NoProfile -File $sync -TestDatabase $copy -MoveFile $mv4 -WorkDir $dir -LogDir $dir
+  $after4 = Dates $copy $OrderNo
+  Write-Host ("After schedule move: " + (($after4.Keys | Sort-Object | ForEach-Object { "$_=" + $after4[$_].v + " [" + $after4[$_].t + "]" }) -join ", "))
+  Check ($after4[30].v -eq "2027-02-08" -and $after4[30].t -eq "08-Feb-27") "schedule move: cut written"
+  Check ($after4[31].v -eq "2027-02-09" -and $after4[31].t -eq "09-Feb-27") "schedule move: prime written"
+  Check ($after4[32].v -eq "2027-02-10" -and $after4[32].t -eq "10-Feb-27") "schedule move: paint written"
+  Check ($after4[33].v -eq "2027-02-11" -and $after4[33].t -eq "11-Feb-27") "schedule move: packaging written"
+  Check ($after4[29].v -eq "2027-01-27" -and $after4[28].v -eq $before[28].v) "schedule move: arrival and Door ETA untouched"
   # 3. read side on the copy, dry
   $r = & powershell -ExecutionPolicy Bypass -NoProfile -File $sync -TestDatabase $copy -WorkDir $dir -LogDir $dir -WhatIf -Once 2>&1 | Out-String
   Write-Host ($r.Substring(0, [Math]::Min(1500, $r.Length)))

@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#e9edf2;font-family:Inter,Arial,sans-serif;color:#17171A;width:1200px;padding:20px;box-sizing:border-box}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:22px 0 8px}.note{font-size:14px;color:#333;line-height:1.45;margin:0 0 8px}
+.scr{background:#e9edf2;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px #0003}
+.top{background:#14181f;color:#fff;display:flex;gap:14px;align-items:center;padding:10px 14px;font-size:20px;font-weight:700}
+.scan{border:3px solid #16a34a;border-radius:10px;padding:8px 14px;color:#9ca3af;font-weight:400;width:280px;font-size:17px}
+.ok{background:#16a34a;border-radius:10px;padding:9px 14px;flex:1;font-size:16px}
+.pane{padding:12px}
+.nx{background:#fff;border:3px solid #2563eb;border-radius:12px;padding:10px 16px;display:flex;gap:22px;align-items:center;margin-bottom:10px}
+.nx .l{color:#2563eb;font-weight:800;font-size:15px}.nx .n{font-size:40px;font-weight:900;color:#17171A}
+.nx .h{font-size:24px;font-weight:800}.nx .s{font-size:16px;color:#333}
+.hw{margin-left:auto;background:#17171A;color:#fff;border-radius:8px;padding:6px 12px;font-weight:800}
+table{border-collapse:collapse;width:100%;background:#fff}
+.scr th{background:#17171A;color:#fff;text-align:left;padding:8px;font-size:15px}.scr td{padding:8px;font-size:15px;border-bottom:1px solid #e5e7eb}
+.band td{color:#C80000;font-weight:800;background:#f6f6f7}
+.done td{background:#f0fdf4;color:#555}.cur td{background:#e0ecff;font-weight:700}
+.trk td{background:#fff7ed}
+.box{display:inline-block;width:26px;height:26px;border:2px solid #9ca3af;border-radius:6px;vertical-align:middle}
+.box.on{background:#16a34a;border-color:#16a34a;color:#fff;text-align:center;font-size:18px;line-height:26px}
+.pdf{background:#fff;padding:22px 26px;box-shadow:0 1px 4px #0003;border-radius:4px}
+.ph{display:flex;align-items:flex-end;border-bottom:2px solid #C80000;padding-bottom:8px}
+.ph b{font-size:22px}.ph .r{margin-left:auto;color:#C80000;font-size:21px;font-weight:700}.ph small{display:block;color:#6E6E76;font-size:12px;font-weight:400}
+.red{color:#C80000;font-weight:700;margin:6px 0}
+.pdf table{font-size:11.5px}.pdf th{background:#17171A;color:#fff;padding:6px;text-align:left}.pdf td{padding:4px 6px;border:1px solid #E2E2E6}
+.pdf .bd td{background:#C80000;color:#fff;font-weight:700;border-color:#C80000}
+.pdf .tk td{background:#fff7ed}
+.q{background:#fff7d6;border:1px solid #e8c95a;border-radius:8px;padding:10px 14px;font-size:14px;line-height:1.5;margin-top:18px}
+</style></head><body>
+<h1>Bifold Tracks on Dealer Skids (mockup)</h1>
+<p class="note">On dealer orders the bifold tracks go on the skid LAST, so they are listed at the very end of the packing list, after every door, one line per track sticker, named like the sticker (3AB, 7AB, 7CD). Packing scans them like doors: scan on, then the check scan.</p>
+<h2>Packing screen: the doors are on, the tracks come next</h2>
+<div class="scr"><div class="top">Packing <span class="scan">Ready to scan</span><span class="ok">&#10003; 6 · CDC Hull 1534 · Opening 9 Single Swing on the pallet. Next: 7 Bifold Track 3AB</span></div>
+<div class="pane"><div class="nx"><div><div class="l">NEXT</div><div class="n">7</div></div><div><div class="h">CDC Hull 1534 · Opening 3 · Bifold Track 3AB</div><div class="s">Front Hall Closet · Single Bifold 30 · scan sticker 8601T1</div></div><span class="hw">HARDWARE · GOES ON LAST</span></div>
+<table><tr><th>#</th><th>Customer</th><th>Opening</th><th>Location</th><th>Type</th><th>Style</th><th>W</th><th>H</th><th>On</th><th>Check</th></tr>
+<tr class="band"><td colspan="10">84 &amp; under</td></tr>
+<tr class="done"><td>4</td><td>CDC Hull 1534</td><td>7</td><td>Master Closet</td><td>Bifold</td><td>Bowery 5 Panel Shaker</td><td>30</td><td>79</td><td><span class="box on">&#10003;</span></td><td><span class="box"></span></td></tr>
+<tr class="done"><td>5</td><td>CDC Hull 1534</td><td>3</td><td>Front Hall Closet</td><td>Bifold</td><td>Bowery 5 Panel Shaker</td><td>30</td><td>79</td><td><span class="box on">&#10003;</span></td><td><span class="box"></span></td></tr>
+<tr class="done"><td>6</td><td>CDC Hull 1534</td><td>9</td><td>Bath</td><td>Single Swing</td><td>Bowery 5 Panel Shaker</td><td>28</td><td>80</td><td><span class="box on">&#10003;</span></td><td><span class="box"></span></td></tr>
+<tr class="band"><td colspan="10">Bifold Tracks · go on last</td></tr>
+<tr class="cur trk"><td>7</td><td>CDC Hull 1534</td><td>3</td><td>Front Hall Closet</td><td><b>Track 3AB</b></td><td>Single Bifold</td><td>30</td><td></td><td><span class="box"></span></td><td><span class="box"></span></td></tr>
+<tr class="trk"><td>8</td><td>CDC Hull 1534</td><td>7</td><td>Master Closet</td><td><b>Track 7AB</b></td><td>Double Bifold</td><td>60</td><td></td><td><span class="box"></span></td><td><span class="box"></span></td></tr>
+<tr class="trk"><td>9</td><td>CDC Hull 1534</td><td>7</td><td>Master Closet</td><td><b>Track 7CD</b></td><td>Double Bifold</td><td>60</td><td></td><td><span class="box"></span></td><td><span class="box"></span></td></tr>
+</table></div></div>
+<h2>Printed packing list from the dealer portal: tracks at the end</h2>
+<div class="pdf"><div class="ph"><div><b>Door Packing Sequence</b><small>CDC · 1 order · 6 pallet levels · 3 bifold tracks · generated December 23, 2026</small></div><span class="r">CDC Pallet 22</span></div>
+<div class="red">Pack #1 = BOTTOM of stack. Pack in listed order, building the stack upward. Bifold tracks go on last.</div>
+<table><tr><th>Pack</th><th>Customer</th><th>Opening</th><th>Location</th><th>Panels</th><th>Door Type</th><th>Style</th><th>Core</th><th>Panel H</th><th>Panel W</th><th>Paint</th><th>Note</th></tr>
+<tr class="bd"><td colspan="12">84 and under</td></tr>
+<tr><td>4</td><td>Hull 1534</td><td>7</td><td>Master Closet</td><td>4</td><td>Bifold</td><td>Bowery 5 Panel Shaker</td><td>HC</td><td>79</td><td>14 3/4"</td><td>Chantilly Lace</td><td></td></tr>
+<tr><td>5</td><td>Hull 1534</td><td>3</td><td>Front Hall Closet</td><td>2</td><td>Bifold</td><td>Bowery 5 Panel Shaker</td><td>HC</td><td>79</td><td>14 3/4"</td><td>Chantilly Lace</td><td></td></tr>
+<tr><td>6</td><td>Hull 1534</td><td>9</td><td>Bath</td><td>1</td><td>Single Swing</td><td>Bowery 5 Panel Shaker</td><td>HC</td><td>80</td><td>28"</td><td>Chantilly Lace</td><td></td></tr>
+<tr class="bd"><td colspan="12">Bifold Tracks · go on last</td></tr>
+<tr class="tk"><td>7</td><td>Hull 1534</td><td>3</td><td>Front Hall Closet</td><td><b>Track 3AB</b></td><td>Single Bifold</td><td></td><td></td><td></td><td>30"</td><td></td><td>Sticker 8601T1</td></tr>
+<tr class="tk"><td>8</td><td>Hull 1534</td><td>7</td><td>Master Closet</td><td><b>Track 7AB</b></td><td>Double Bifold</td><td></td><td></td><td></td><td>60"</td><td></td><td>Sticker 8644T1</td></tr>
+<tr class="tk"><td>9</td><td>Hull 1534</td><td>7</td><td>Master Closet</td><td><b>Track 7CD</b></td><td>Double Bifold</td><td></td><td></td><td></td><td>60"</td><td></td><td>Sticker 8644T2</td></tr>
+</table></div>
+<div class="q"><b>Question</b><br>When an order is spread over more than one skid, my plan is that each track goes on the skid that carries its own bifold doors, at the end of that skid's list. Is that right, or should all the tracks go on the last skid?</div>
+</body></html>

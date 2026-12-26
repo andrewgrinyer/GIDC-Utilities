@@ -56,9 +56,12 @@ const json = (body: unknown, status = 200) =>
 const SHOP = "@shop.gidc.ca";
 const isShop = (email: unknown) => String(email ?? "").toLowerCase().endsWith(SHOP);
 const SIGN_IN = /^[a-z0-9][a-z0-9._-]{1,29}$/;
-const SHOP_PW_MIN = 6;
+const SHOP_PW_MIN = 10;   // security review 25 Dec 2026 (was 6)
+// Security review 25 Dec 2026: a shop login has no email, so no warning of a
+// reset and no way to prove who it is. It may only have production access.
+const SHOP_ROLES = ["manufacturing", "sanding", "painting", "board"];
 
-const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "sanding", "painting"];
+const TEAM = ["admin", "user", "sales", "manufacturing", "installer", "sanding", "painting", "board"];
 const DEALER = ["dealer", "dealer_admin"];
 
 const esc = (v: unknown) =>
@@ -367,6 +370,8 @@ Deno.serve(async (req) => {
     if (password.length < SHOP_PW_MIN)
       return json({ error: `The password has to be at least ${SHOP_PW_MIN} characters` }, 400);
     if (role && !TEAM.includes(role)) return json({ error: "Unknown team access" }, 400);
+    if (role && !SHOP_ROLES.includes(role))
+      return json({ error: "A login with no email can only have Production access (manufacturing, sanding, painting or board). Give them an email address for anything else." }, 400);
     if (dealer_role) return json({ error: "A login with no email cannot have dealer access" }, 400);
     if (supplier_name) return json({ error: "A supplier login needs an email address" }, 400);
     if (!role && !measure_tech) return json({ error: "Give them team access" }, 400);

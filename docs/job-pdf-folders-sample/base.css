@@ -1,0 +1,28 @@
+@page{size:Letter;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#1a1a1a;font-size:10.5px}
+.page{width:8.5in;height:11in;padding:.45in .5in .5in;position:relative;page-break-after:always;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.2px solid #1a1a1a;padding-bottom:8px}
+.top img{height:40px}
+.addr{text-align:right;color:#6b6b6b;font-size:8.5px;line-height:1.35}
+h1{font-size:20px;margin:12px 0 2px;display:flex;align-items:baseline;gap:12px}
+h1 small{font-size:9px;font-weight:normal;color:#6b6b6b}
+.rows{margin-top:6px}
+.row{display:flex;border-bottom:.6px solid #c8c8c8;padding:6px 0}
+.row .k{width:1.6in;font-size:7.5px;font-weight:bold;color:#6b6b6b;letter-spacing:.3px;text-transform:uppercase;padding-top:2px}
+.row .v{flex:1}
+h2{font-size:7.5px;letter-spacing:.3px;text-transform:uppercase;color:#6b6b6b;margin:16px 0 4px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:8.5px;padding:4px 4px;border-bottom:1px solid #1a1a1a}
+td{padding:5px 4px;border-bottom:.5px solid #e0e0e0;vertical-align:top}
+td.n{font-weight:bold}
+.flag{background:#fff3b0}
+.note{font-size:9.5px;line-height:1.45;margin-top:10px}
+.foot{position:absolute;left:.5in;right:.5in;bottom:.35in;border-top:.6px solid #c8c8c8;padding-top:4px;text-align:center;font-size:7.5px;color:#444}
+.foot b{color:#b5121b}.foot .red{color:#b5121b;margin-top:2px}
+.photos{display:flex;gap:8px;margin-top:6px}
+.ph{width:1.55in;height:1.1in;background:#ececec;border:.6px solid #c8c8c8;display:flex;align-items:flex-end;padding:4px;font-size:7.5px;color:#555}
+.sig{margin-top:22px;display:flex;gap:40px}
+.sig>div{flex:1;border-top:.8px solid #1a1a1a;padding-top:3px;font-size:8px;color:#555}
+.pen{font-family:"Times New Roman",serif;font-style:italic;font-size:20px;color:#14213d;height:26px}
+.tag{display:inline-block;border:1px solid #b5121b;color:#b5121b;font-size:7.5px;font-weight:bold;padding:1px 5px;border-radius:2px;letter-spacing:.3px}

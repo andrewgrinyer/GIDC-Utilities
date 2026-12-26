@@ -77,6 +77,8 @@ begin
     cols := cols || ', p.email_verified_at, (p.email_verified_at is not null) as email_verified';
   end if;
   if 'measure_tech' = any(has) then cols := cols || ', p.measure_tech'; end if;
+  -- installer.sql (Tools 3.124) adds this; kept if it is there
+  if 'install_manager' = any(has) then cols := cols || ', p.install_manager'; end if;
   cols := cols || ', p.change_order, p.supplier_name, d.name as dealer_name';
   execute 'drop view if exists public.portal_users';
   execute format('create view public.portal_users %s as select %s from public.profiles p '

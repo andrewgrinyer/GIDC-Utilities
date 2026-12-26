@@ -112,14 +112,23 @@ Deno.serve(async (req) => {
       return json({ error: "No import key is set up yet. Add KPI_IMPORT_KEY " +
         "under Edge Functions, Secrets." }, 400);
 
+    // Security review 25 Dec 2026: the web leads Google Sheet gets its own
+    // key, WEB_LEADS_KEY, that only sends the web_leads count here (and only
+    // match and track to web-leads). The server key stays off the sheet.
     const given = req.headers.get("x-gidc-key") ?? "";
-    if (!given || !sameSecret(given, secret)) {
+    const sheetKey = Deno.env.get("WEB_LEADS_KEY") ?? "";
+    const isServer = !!given && sameSecret(given, secret);
+    const isSheet = !isServer && !!given && !!sheetKey && sameSecret(given, sheetKey);
+    if (!isServer && !isSheet) {
       console.log("refused: wrong or missing x-gidc-key");
       return json({ error: "Not allowed" }, 401);
     }
 
     let body: { rows?: Row[]; source?: string; refresh_portal?: boolean };
     try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+    if (isSheet && (body.refresh_portal === true || !Array.isArray(body.rows) ||
+        body.rows.some((r) => String(r?.metric ?? "").trim() !== "web_leads")))
+      return json({ error: "The web leads key only sends the web_leads count" }, 403);
 
     const rows = Array.isArray(body.rows) ? body.rows : [];
     if (!rows.length) return json({ error: "No rows" }, 400);

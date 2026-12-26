@@ -154,12 +154,12 @@ function Save-PrldInFolder([string] $folder, [string] $project, [byte[]] $bytes)
 }
 
 # ---- the Factory Door Pro XML: is it the right one -----------------------
-function Test-FdpXml([string] $path, $prld) {
+function Test-FdpXml([string] $path, $prld, [string] $alsoName = '') {
   if (-not (Test-Path -LiteralPath $path)) { throw "Factory Door Pro did not save $path" }
   [xml] $x = Get-Content -LiteralPath $path -Raw
   $p = $x.ProlinerDoor.Project
   if (-not $p) { throw "$path is not a Proliner XML" }
-  if ((Norm $p.Name) -ne (Norm $prld.Project)) { throw "The XML is for project '$($p.Name)', not '$($prld.Project)'" }
+  if ((Norm $p.Name) -ne (Norm $prld.Project) -and (-not $alsoName -or (Norm $p.Name) -ne (Norm $alsoName))) { throw "The XML is for project '$($p.Name)', not '$($prld.Project)'" }
   $names = @($x.SelectNodes('//Measurements/Measurement') | ForEach-Object { $_.GetAttribute('Name').Trim() })
   $missing = @($prld.Openings | Where-Object { $names -notcontains $_ })
   if ($missing.Count) { throw ("The XML is missing opening(s) " + ($missing -join ', ')) }

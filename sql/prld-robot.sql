@@ -37,6 +37,10 @@ create table if not exists public.prld_robot_runs (
   at         timestamptz not null default now()
 );
 create index if not exists prld_robot_runs_order on public.prld_robot_runs (order_id, stage, at desc);
+-- Andrew 24 Dec 2026: the Final Measure PRLD (stage 1) makes DRAFT door
+-- drawings for the tech to go over with the customer, and no XML. Each run
+-- keeps its drafts here: [{door, name, path}] in the order-files bucket.
+alter table public.prld_robot_runs add column if not exists drafts jsonb;
 alter table public.prld_robot_runs enable row level security;
 revoke all on table public.prld_robot_runs from public, anon, authenticated;
 

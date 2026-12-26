@@ -11,7 +11,7 @@
   the paint-signoff function, sql/paint-signoff.sql). Opened from the email
   link measurement.gidc.ca/paint#t=<secret>. No login: the secret in the
   link is the key, and it never leaves the # so it reaches no server log.
-  The homeowner picks a colour for each group of doors (the four standard
+  The homeowner picks ONE colour for all of their doors (Andrew 24 Dec; the four standard
   Sherwin Williams colours or Benjamin Moore Chantilly Lace, Semi Gloss),
   types their name and signs. The server records the time and IP address
   and puts the colour on the order itself.
@@ -73,6 +73,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const tc = s => String(s || '').replace(/\b([a-z])/g, m => m.toUpperCase());
 const token = (/[#&]t=([A-Za-z0-9_-]{40,60})/.exec(location.hash || '') || [])[1] || '';
 let V = null, sig = '', busy = false;
+const AS_SOLD = '__as_sold__';
 
 async function api(body){
   const r = await fetch(FN, {method:'POST', headers:{apikey:KEY, Authorization:'Bearer ' + KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -86,7 +87,10 @@ const doorsText = g => 'Door' + (g.doors.length > 1 ? 's ' : ' ') + g.doors.join
 
 function show(h){ $('main').innerHTML = h; window.scrollTo(0, 0); }
 function done(v){
-  const lines = (v.picks || []).map(p => '<tr><td>Door' + (p.doors.length > 1 ? 's ' : ' ') + esc(p.doors.join(', ')) + '</td><td><b>' + esc(p.to) + '</b>, Semi Gloss</td></tr>').join('');
+  const ps = v.picks || [], doors = ps.flatMap(p => p.doors);
+  const lines = !ps.length ? '' : new Set(ps.map(p => p.to)).size === 1
+    ? '<tr><td>All Doors (' + esc(doors.join(', ')) + ')</td><td><b>' + esc(ps[0].to) + '</b>, Semi Gloss</td></tr>'
+    : ps.map(p => '<tr><td>Door' + (p.doors.length > 1 ? 's ' : ' ') + esc(p.doors.join(', ')) + '</td><td><b>' + esc(p.to) + '</b>, Semi Gloss</td></tr>').join('');
   show('<div class="ok">&#10003;</div><h1>Thank You, Your Paint Colour Is Confirmed</h1>' +
     '<p>Signed by ' + esc(v.name || '') + (v.signedAt ? ' on ' + esc(new Date(v.signedAt).toLocaleString('en-CA', {dateStyle:'long', timeStyle:'short'})) : '') + '.</p>' +
     (lines ? '<table><tr><th>Doors</th><th>Paint Colour</th></tr>' + lines + '</table>' : '') +
@@ -105,29 +109,41 @@ function form(){
       '<tr><td><i style="background:' + (SWATCH[p.name] || '#fff') + '"></i><b>' + esc(p.name) + '</b></td><td>' + esc(p.code) + '</td><td>' + esc(p.maker) + '</td></tr>').join('') + '</table>' +
     '<p class="sub">Colours on a screen are a guide only. Ask your salesperson to see a painted sample.</p>' +
     '<h2>Your Doors</h2>';
-  v.colours.forEach((g, i) => {
-    h += '<div class="group"><b>' + esc(doorsText(g)) + '</b>' +
-      (g.colour && !/^no colour/i.test(g.colour) && !/^std white$/i.test(g.colour) ? '<div class="sub">On your order now: ' + esc(g.colour) + '</div>' : '') +
-      '<div class="row" style="margin-top:10px"><span class="sw" id="sw' + i + '"></span><select id="pick' + i + '" data-i="' + i + '" aria-label="Paint colour for ' + esc(doorsText(g)) + '">' +
-      '<option value="">Choose a Colour</option>' + v.paints.map(p => '<option value="' + esc(p.name) + '">' + esc(paintText(p)) + '</option>').join('') +
-      (g.keep ? '<option value="' + esc(g.colour) + '">Keep ' + esc(g.colour) + ' (On My Order)</option>' : '') +
-      '</select></div></div>';
-  });
+  // One colour for every door on the order (Andrew 24 Dec 2026), not one per door.
+  // "Keep" is offered only when every door already has the same real colour.
+  // A job SOLD in two or more colours may keep them as sold (Andrew 24 Dec: "we
+  // will do it but don't want to freely offer it"), so that is the only other
+  // choice: there is never a colour per door.
+  const real = c => !!c && !/^no colour/i.test(c) && !/^std white$/i.test(c);
+  const now = v.colours.map(g => g.colour).filter(real);
+  const allReal = now.length === v.colours.length;
+  const same = allReal && new Set(now.map(c => c.toLowerCase())).size === 1;
+  const asSold = allReal && !same && v.colours.every(g => g.keep || v.paints.some(p => p.name.toLowerCase() === g.colour.trim().toLowerCase()));
+  const keep = same && v.colours.every(g => g.keep) ? v.colours[0].colour : '';
+  h += '<div class="group">' + v.colours.map(g => '<div><b>' + esc(doorsText(g)) + '</b>' +
+      (asSold ? ' <span class="sub">' + esc(g.colour) + '</span>' : '') + '</div>').join('') +
+    (same ? '<div class="sub">On your order now: ' + esc(v.colours[0].colour) + '</div>' : '') +
+    '<div class="sub" style="margin-top:10px">' + (asSold ? 'Your Paint Colour' : 'One Colour for All of Your Doors') + '</div>' +
+    '<div class="row" style="margin-top:4px"><span class="sw" id="sw0"></span><select id="pick0" aria-label="Paint colour for all of your doors">' +
+    '<option value="">Choose a Colour</option>' + v.paints.map(p => '<option value="' + esc(p.name) + '">' + esc(paintText(p)) + '</option>').join('') +
+    (keep ? '<option value="' + esc(keep) + '">Keep ' + esc(keep) + ' (On My Order)</option>' : '') +
+    (asSold ? '<option value="' + AS_SOLD + '">Keep the Colours on My Order (As Sold)</option>' : '') +
+    '</select></div></div>';
   if((v.hardware || []).length) h += '<h2>Hardware Changes</h2><div class="group">' + v.hardware.map(x =>
     '<div><b>Door ' + esc(x.opening) + (x.location ? ', ' + esc(x.location) : '') + '</b>: ' + esc(x.now || '') +
     (x.was ? ' <span class="sub">(was ' + esc(x.was) + ')</span>' : '') + '</div>').join('') + '</div>';
   h += '<div class="warn">Please choose as soon as you can. A delay in choosing your paint colour adds to your lead time and can delay your installation.</div>' +
     '<p class="sub">Custom colours are available for an extra charge. Please contact ' + esc(v.rep) + ' for more information.</p>' +
     '<h2>Sign to Confirm</h2>' +
-    '<p class="confirm">I Confirm the Paint Colour' + (v.colours.length > 1 ? 's' : '') + ' Above' + ((v.hardware || []).length ? ' and the Hardware Changes' : '') +
-    '. My Doors Will Be Painted in ' + (v.colours.length > 1 ? 'These Colours' : 'This Colour') + ' in a Semi Gloss Finish, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
+    '<p class="confirm">I Confirm the Paint Colour Above' + ((v.hardware || []).length ? ' and the Hardware Changes' : '') +
+    '. My Doors Will Be Painted as Chosen Above in a Semi Gloss Finish, and a Colour Cannot Be Changed Once the Doors Are in Production.</p>' +
     '<label for="nm" class="sub">Your Full Name</label><input type="text" id="nm" autocomplete="name" value="' + esc(tc(v.customer || '')) + '">' +
     '<div class="pad"><canvas id="sig" aria-label="Sign here"></canvas><span class="hint" id="hint">Sign here with your finger or mouse</span></div>' +
     '<div style="text-align:right;margin-top:8px"><button class="btn light" id="clr" type="button">Clear</button></div>' +
     '<button class="btn go" id="go" type="button">Sign and Confirm</button><div class="err" id="err"></div>' +
     '<p class="sub" style="margin-top:14px">This link works until ' + esc(new Date(v.expiresAt).toLocaleDateString('en-CA', {dateStyle:'long'})) + '. Questions? Call 877 566 4052.</p>';
   show(h);
-  v.colours.forEach((g, i) => $('pick' + i).addEventListener('change', e => { $('sw' + i).style.background = SWATCH[e.target.value] || ''; }));
+  $('pick0').addEventListener('change', e => { $('sw0').style.background = SWATCH[e.target.value] || ''; });
   pad();
   $('clr').onclick = () => { sig = ''; pad(); };
   $('go').onclick = submit;
@@ -146,8 +162,10 @@ function pad(){
 async function submit(){
   if(busy) return;
   const err = $('err'); err.textContent = '';
-  const picks = V.colours.map((g, i) => $('pick' + i).value);
-  if(picks.some(p => !p)){ err.textContent = 'Choose a colour for ' + (V.colours.length > 1 ? 'every group of doors' : 'your doors') + '.'; return; }
+  const one = $('pick0').value;
+  if(!one){ err.textContent = 'Choose a colour for your doors.'; return; }
+  // the same colour on every door, or each group keeps its own colour as sold
+  const picks = V.colours.map(g => one === AS_SOLD ? g.colour : one);
   const name = $('nm').value.trim();
   if(!name){ err.textContent = 'Type your full name.'; return; }
   if(!sig){ err.textContent = 'Sign in the box.'; return; }
