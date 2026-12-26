@@ -187,15 +187,43 @@ function chip(cls, name, sub, val, mark, yn){
     (mark ? '<em>' + mark + '</em>' : '') + '</div>';
 }
 function YN(y){ return '<span class="' + (y ? 'sel' : '') + '">Yes</span> <span class="' + (y ? '' : 'sel') + '">No</span>'; }
-function doorSvg(which, num, colour){
-  var c = colour || '#2563eb';
-  var h = '<svg viewBox="0 0 460 420" width="420" height="384" font-family="Segoe UI,Arial" font-weight="800">' +
-    '<rect x="150" y="20" width="160" height="320" fill="#fff" stroke="#111" stroke-width="5"/>';
-  if (which === 'w') h += '<line x1="150" y1="362" x2="310" y2="362" stroke="' + c + '" stroke-width="6"/><path d="M150 362 l18 -11 v22z M310 362 l-18 -11 v22z" fill="' + c + '"/>' +
-    '<text x="230" y="412" text-anchor="middle" font-size="44" fill="' + c + '">' + num + '</text>';
-  else h += '<line x1="120" y1="20" x2="120" y2="340" stroke="' + c + '" stroke-width="6"/><path d="M120 20 l-11 18 h22z M120 340 l-11 -18 h22z" fill="' + c + '"/>' +
-    '<text x="110" y="190" text-anchor="end" font-size="40" fill="' + c + '">' + num + '</text>';
-  return h + '</svg>';
+/* drawn to true scale (Andrew 26 Dec: the scale must not be off) */
+function doorSvg(which, num, colour, W, H){
+  var c = colour || '#2563eb', k = Math.min(320 / H, 260 / W), w = W * k, h = H * k, x = 230 - w / 2, y = 20;
+  var o = '<svg viewBox="0 0 460 420" width="420" height="384" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="#fff" stroke="#111" stroke-width="4"/>';
+  if (which === 'w') o += '<line x1="' + x + '" y1="' + (h + 42) + '" x2="' + (x + w) + '" y2="' + (h + 42) + '" stroke="' + c + '" stroke-width="5"/>' +
+    '<path d="M' + x + ' ' + (h + 42) + ' l14 -9 v18z M' + (x + w) + ' ' + (h + 42) + ' l-14 -9 v18z" fill="' + c + '"/>' +
+    '<text x="230" y="' + (h + 90) + '" text-anchor="middle" font-size="40" fill="' + c + '">' + num + '</text>';
+  else o += '<line x1="' + (x - 26) + '" y1="' + y + '" x2="' + (x - 26) + '" y2="' + (y + h) + '" stroke="' + c + '" stroke-width="5"/>' +
+    '<path d="M' + (x - 26) + ' ' + y + ' l-9 14 h18z M' + (x - 26) + ' ' + (y + h) + ' l-9 -14 h18z" fill="' + c + '"/>' +
+    '<text x="' + (x - 40) + '" y="190" text-anchor="end" font-size="36" fill="' + c + '">' + num + '</text>';
+  return o + '</svg>';
+}
+/* bore, whole door to scale: 36 x 79 1/2 door, 2 1/8 hole, centre 36 up and 2 3/8 in from the right edge (door B) */
+function boreA(){
+  var k = 320 / 79.5, w = 36 * k, x = 250 - w / 2, y = 20, b = y + 79.5 * k, cx = x + w - 2.375 * k, cy = b - 36 * k, r = 1.0625 * k;
+  return '<svg viewBox="0 0 520 380" width="500" height="365" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + (79.5 * k) + '" fill="#fff" stroke="#111" stroke-width="4"/>' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#111"/>' +
+    '<line x1="' + cx + '" y1="' + (cy + r + 2) + '" x2="' + cx + '" y2="' + b + '" stroke="#16a34a" stroke-width="4"/>' +
+    '<path d="M' + cx + ' ' + (cy + r + 2) + ' l-7 12 h14z M' + cx + ' ' + b + ' l-7 -12 h14z" fill="#16a34a"/>' +
+    '<text x="' + (cx + 14) + '" y="' + (b - 60) + '" font-size="36" fill="#16a34a">34 15/16"</text>' +
+    '<text x="' + (cx + 14) + '" y="' + (cy + 6) + '" font-size="17" fill="#111">2 1/8" hole</text>' +
+    '<text x="250" y="372" text-anchor="middle" font-size="15" fill="#64748b">Whole door, to scale</text></svg>';
+}
+/* backset, close up of the edge to scale: 6" of door width, 8" of height around the hole */
+function boreB(){
+  var k = 50, R = 470, top = 30, cx = R - 2.375 * k, cy = top + 4 * k, r = 1.0625 * k;
+  return '<svg viewBox="0 0 520 380" width="500" height="365" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<path d="M' + (R - 6 * k) + ' ' + top + ' H' + R + ' V' + (top + 8 * k) + ' H' + (R - 6 * k) + '" fill="#fff" stroke="#111" stroke-width="4"/>' +
+    '<path d="M' + (R - 6 * k) + ' ' + top + ' l-8 40 l16 40 l-16 40 l16 40 l-16 40 l16 40 l-16 40 l8 40" fill="none" stroke="#94a3b8" stroke-width="2"/>' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#e2e8f0" stroke="#111" stroke-width="4"/>' +
+    '<line x1="' + (cx + r) + '" y1="' + cy + '" x2="' + R + '" y2="' + cy + '" stroke="#2563eb" stroke-width="5"/>' +
+    '<path d="M' + (cx + r) + ' ' + cy + ' l13 -8 v16z M' + R + ' ' + cy + ' l-13 -8 v16z" fill="#2563eb"/>' +
+    '<text x="' + (R - 10) + '" y="' + (cy - r - 18) + '" text-anchor="end" font-size="36" fill="#2563eb">1 5/16"</text>' +
+    '<text x="' + R + '" y="' + (top + 8 * k + 24) + '" text-anchor="end" font-size="16" fill="#64748b">door edge</text>' +
+    '<text x="200" y="372" text-anchor="middle" font-size="15" fill="#64748b">Close up of the door edge, to scale</text></svg>';
 }
 function lay(head, chips, left, cap, draw, foot){
   return head + '<div class="chips">' + chips + '</div><div class="split"><div class="half">' + left + '</div>' +
@@ -208,14 +236,14 @@ if (s === 1) {
     chip('ok', 'Height', 'Drawing 79"', '79"', '&#10003;') + chip('on', 'Width', 'Drawing 14 3/4"', '', '') +
     chip('ok', 'Bore Hole', 'Drawing: none', '', '&#10003;', YN(false)) + chip('off', 'Bore Height', 'only with a bore', '', '') + chip('off', 'Backset', 'only with a bore', '', ''),
     '<div class="show"><small>Width</small>14 <span style="color:#94a3b8;font-size:30px">pick the eighths</span></div><div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(14, 14) + '<div class="lab">Eighths</div>' + frGrid(-1),
-    'Width: edge to edge', doorSvg('w', '14 3/4"'),
+    'Width: edge to edge', doorSvg('w', '14 3/4"', null, 14.75, 79),
     FOOT('Within 1/8" of the drawing is good. It moves to the next box by itself.', 'Cancel', 'Save Door 4A', 'dis'));
 } else if (s === 2) {
   C.innerHTML = lay(HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded', '1 Size Off', true),
     chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('bad', 'Width', 'Drawing 36"', '35 3/4"', '&#10007;') +
     chip('ok', 'Bore Hole', 'Drawing: finger pull', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', 'Drawing 34 15/16"', '35"', '&#10003;') + chip('ok', 'B: Backset', 'Drawing 1 5/16"', '1 1/4"', '&#10003;'),
     '<div class="warn"><b>Width is 1/4" under the drawing</b>Measured 35 3/4", the drawing says 36".</div><div class="show"><small>Width</small>35 3/4"</div><div class="lab">Inches</div>' + inchGrid(36, 35) + '<div class="lab">Eighths</div>' + frGrid(6),
-    'Width: edge to edge', doorSvg('w', '36"', '#dc2626'),
+    'Width: edge to edge', doorSvg('w', '36"', '#dc2626', 36, 79.5),
     FOOT('Measure Again first. Still off: Quality Hold (cannot be primed) and an email to Brendan, Nathan and Andrew.', 'Measure Again', 'Quality Hold', 'red'));
 } else if (s === 3) {
   C.innerHTML = lay(HD('3A', '12045 Smith &middot; Double Swing AST, passive door', '2 Panel Shaker &middot; T-Astragal 1/2" on the Prodim drawing &middot; scanned as Initial Sanded', 'Astragal Check'),
@@ -229,8 +257,16 @@ if (s === 1) {
     chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('ok', 'Width', 'Drawing 36"', '36"', '&#10003;') +
     chip('ok', 'Bore Hole', 'Drawing: finger pull', '', '&#10003;', YN(true)) + chip('on', 'A: Bore Height', 'Drawing 34 15/16"', '', '') + chip('', 'B: Backset', 'Drawing 1 5/16"', '', ''),
     '<div class="show"><small>A: Bore Height</small><span style="color:#94a3b8">pick the inches</span></div><div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(34, -1) + '<div class="lab">Eighths</div>' + frGrid(-1),
-    'A: bottom of the door to the bottom of the hole', sv.replace('width="560" height="300"', 'width="520" height="279"'),
+    'A: bottom of the door to the bottom of the hole', boreA(),
     FOOT('34 7/8 or 35 both count as good (within 1/8").', 'Cancel', 'Save Door 5B', 'dis'));
+} else if (s === 7) {
+  C.innerHTML = lay(HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded', 'Size Check, 4 of 5 done'),
+    chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('ok', 'Width', 'Drawing 36"', '36"', '&#10003;') +
+    chip('ok', 'Bore Hole', 'Drawing: finger pull', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', 'Drawing 34 15/16"', '35"', '&#10003;') + chip('on', 'B: Backset', 'Drawing 1 5/16"', '', ''),
+    '<div class="show"><small>B: Backset</small><span style="color:#94a3b8">pick the inches</span></div><div class="lab">Inches (dashed = the drawing)</div>' +
+      '<div class="grid">' + [0,1,2,3,4].map(function(n){ return '<span class="' + (n === 1 ? 'exp' : '') + '">' + n + '</span>'; }).join('') + '</div><div class="lab">Eighths</div>' + frGrid(-1),
+    'B: edge of the door to the near edge of the hole', boreB(),
+    FOOT('1 1/4 or 1 3/8 both count as good (within 1/8").', 'Cancel', 'Save Door 5B', 'dis'));
 }
 </script>
 </body>
