@@ -112,28 +112,19 @@ if (s === 1) {
      '<div style="flex:1"></div><div class="foot" style="width:100%"><div class="note">No offers Check Again first; still No puts the door on Quality Hold with an email to Brendan, Nathan and Andrew. A passive door with an astragal gets this, then the astragal check.</div><span class="btn">Cancel</span></div>' +
    '</div>';
 } else if (s === 6) {
-  var sv = '<svg viewBox="0 0 520 300" width="520" height="300" font-family="Segoe UI,Arial" font-weight="700">' +
-    '<text x="10" y="24" font-size="17" fill="#334155">Bottom corner of the door, face view</text>' +
-    '<path d="M60 40 L60 260 L500 260" fill="none" stroke="#111" stroke-width="4"/>' +
-    '<text x="420" y="282" font-size="15" fill="#64748b">door bottom</text>' +
-    '<text x="48" y="220" font-size="15" fill="#64748b" transform="rotate(-90 48 220)">door edge</text>' +
-    '<circle cx="160" cy="110" r="46" fill="#e0e7ff" stroke="#111" stroke-width="3"/>' +
-    '<text x="160" y="106" text-anchor="middle" font-size="15" fill="#111">2 1/8"</text><text x="160" y="124" text-anchor="middle" font-size="13" fill="#555">bore</text>' +
-    '<line x1="160" y1="156" x2="160" y2="260" stroke="#16a34a" stroke-width="4"/>' +
-    '<path d="M160 156 l-8 14 h16z M160 260 l-8 -14 h16z" fill="#16a34a"/>' +
-    '<text x="172" y="214" font-size="20" fill="#16a34a">A: bore bottom edge to door bottom</text>' +
-    '<text x="172" y="238" font-size="17" fill="#16a34a">34 15/16"  (centre 36" less 1 1/16")</text>' +
-    '<line x1="60" y1="110" x2="114" y2="110" stroke="#2563eb" stroke-width="4"/>' +
-    '<path d="M60 110 l14 -8 v16z M114 110 l-14 -8 v16z" fill="#2563eb"/>' +
-    '<text x="216" y="70" font-size="20" fill="#2563eb">B: door edge to bore near edge</text>' +
-    '<text x="216" y="94" font-size="17" fill="#2563eb">1 5/16"  (backset 2 3/8" less 1 1/16")</text>' +
-    '<text x="250" y="290" text-anchor="middle" font-size="13" fill="#64748b">(not to scale: the bore is 36" up)</text></svg>';
+  /* one measurement at a time: the drawing shows only the box being filled */
+  var sv = '<svg viewBox="0 0 560 300" width="560" height="300" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<path d="M70 20 L70 270 L540 270" fill="none" stroke="#111" stroke-width="6"/>' +
+    '<circle cx="190" cy="100" r="60" fill="#e2e8f0" stroke="#111" stroke-width="4"/>' +
+    '<line x1="190" y1="160" x2="190" y2="270" stroke="#16a34a" stroke-width="6"/>' +
+    '<path d="M190 160 l-11 18 h22z M190 270 l-11 -18 h22z" fill="#16a34a"/>' +
+    '<text x="220" y="232" font-size="46" fill="#16a34a">34 15/16"</text></svg>';
   C.innerHTML = '<div class="hd"><div class="no">5B</div><div><div class="t">12045 Smith &middot; ByPass, door B of 2</div><div class="s">2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded</div></div><div class="tag">Size Check, 3 of 5 done</div></div>' +
    '<div class="body"><div class="left">' +
      f('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + f('ok', 'Width', 'Drawing 36"', '36"', '&#10003;') +
      '<div class="f ok"><div class="l"><b>Bore Hole</b><span>Drawing: 2 1/8" finger pull</span></div><div class="yn"><span class="sel">Yes</span><span>No</span></div><div class="m">&#10003;</div></div>' +
      f('on', 'A: Bore Height', 'Door bottom to bore bottom edge: 34 15/16"', '', '') + f('', 'B: Backset', 'Door edge to bore near edge: 1 5/16"', '', '') +
-   '</div><div class="right"><div class="draw" style="flex:0 0 auto;padding:4px">' + sv + '</div>' +
+   '</div><div class="right"><div class="lab" style="font-size:16px;color:#111">A: Bottom of the door to the bottom of the hole</div><div class="draw" style="flex:0 0 auto;padding:6px">' + sv + '</div>' +
      '<div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(34, -1) + '<div class="lab">Eighths</div>' + frGrid(-1) + '<div style="flex:1"></div>' +
      '<div class="foot"><div class="note">34 15/16" is between two eighths: 34 7/8 and 35 both count as good (within 1/8").</div><span class="btn">Cancel</span><span class="btn dis">Save Door 5B</span></div>' +
    '</div></div>';
