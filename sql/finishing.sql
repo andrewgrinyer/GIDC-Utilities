@@ -96,7 +96,19 @@ begin
               and exists (select 1 from public.profiles p
                            where p.id = auth.uid() %s and p.role = 'sanding'));
     $b$ $f$, act);
+  -- Andrew 26 Dec 2026: only ADMINS take a door off Quality Hold (size
+  -- check or QC), on the admin QC Hold tab.
+  execute format($f$
+    create or replace function public.can_clear_finish_hold()
+    returns boolean language sql stable security definer set search_path = public as $b$
+      select exists (select 1 from public.profiles p
+                      where p.id = auth.uid() %s and p.role = 'admin');
+    $b$ $f$, act);
 end $$;
+comment on function public.can_clear_finish_hold is
+  'Who may take a door off Quality Hold (Andrew 26 Dec 2026): admin only. An allowlist.';
+revoke all on function public.can_clear_finish_hold() from public, anon;
+grant execute on function public.can_clear_finish_hold() to authenticated;
 comment on function public.can_see_finishing is
   'Who may read the Finishing screen: admin, user, manufacturing, and sanding (Andrew 20 Dec: '
   'the Initial Sand and Final Sand tabs only). An allowlist.';
@@ -284,6 +296,25 @@ begin
     return jsonb_build_object('ok', false, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
       'message', label || ' is not primed yet (it is ' || word || ')');
   end if;
+  -- Andrew 26 Dec 2026: a door on Quality Hold is cleared by an admin only.
+  -- A size check hold is cleared with Off Hold (finish_hold_clear), never at QC.
+  if s = 7 and p_step in ('qc_pass','qc_repaint','qc_hold') then
+    if exists (select 1 from finish_marks m where m.panel_id = (f_panel->>'id')::int and m.state <> 'undone'
+                 and m.step = 'size_hold'
+                 and not exists (select 1 from finish_marks x where x.panel_id = m.panel_id and x.state <> 'undone'
+                                   and (x.made_at, x.id) > (m.made_at, m.id))) then
+      return jsonb_build_object('ok', false, 'held', true, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
+        'message', label || ' is on a size check hold. An admin takes it off hold on the QC Hold tab');
+    end if;
+    if p_step = 'qc_hold' then
+      return jsonb_build_object('ok', false, 'already', true, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
+        'message', label || ' is already on Quality Hold');
+    end if;
+    if not public.can_clear_finish_hold() then
+      return jsonb_build_object('ok', false, 'held', true, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
+        'message', label || ' is on Quality Hold. An admin clears it on the QC Hold tab');
+    end if;
+  end if;
   if p_step = 'qc_pass' and s = 6 then
     return jsonb_build_object('ok', false, 'already', true, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
       'message', label || ' has already passed QC');
@@ -351,6 +382,10 @@ begin
   -- the sanding role takes back sanding marks only
   if not public.can_finish_step(m.step) then raise exception 'Not allowed'; end if;
   if m.state = 'undone' then return jsonb_build_object('ok', true, 'message', 'Already taken back'); end if;
+  -- Andrew 26 Dec 2026: only an admin takes a door off hold
+  if m.step in ('qc_hold','size_hold') and m.state <> 'undone' and not public.can_clear_finish_hold() then
+    return jsonb_build_object('ok', false, 'message', 'Only an admin takes a door off Quality Hold, on the QC Hold tab');
+  end if;
   if exists (select 1 from finish_marks x
               where x.state <> 'undone' and x.made_at > m.made_at
                 and x.panel_id in (select panel_id from finish_marks

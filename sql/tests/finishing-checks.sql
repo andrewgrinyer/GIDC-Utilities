@@ -6,6 +6,8 @@ insert into auth.users(id,email) values (md5('manufacturing')::uuid,'manufacturi
 update profiles set name='Kevin', role='manufacturing' where id=md5('manufacturing')::uuid;
 insert into auth.users(id,email) values (md5('installer2')::uuid,'installer2@x.ca');
 update profiles set name='installer2', role='installer' where id=md5('installer2')::uuid;
+insert into auth.users(id,email) values (md5('boss')::uuid,'boss@x.ca');
+update profiles set name='Andrew', role='admin' where id=md5('boss')::uuid;
 
 \echo -- the cutting server loads one order: bypass op 6 (doors 15372, 15373, trim sticker 8598), swing op 7 (15374, Access says Painted)
 set role service_role;
@@ -74,7 +76,9 @@ select finish_mark('qc_pass', '15372')->>'message' m;
 select finish_stage(15372) a, finish_stage(15373) b, finish_stage(15374) c;
 select finish_mark('final_sand', '15373')->>'message' m;
 select finish_order(4955, 'paint')->>'message' m;
-\echo -- the held door passes after a look (want passed, stage 6)
+\echo -- the held door: manufacturing cannot pass it (Andrew 26 Dec: admins only, want refusal); an admin passes it (want passed, stage 6)
+select finish_mark('qc_pass', null, 15374)->>'message' m;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false) \g /dev/null
 select finish_mark('qc_pass', null, 15374)->>'message' m;
 select finish_stage(15374) c;
 reset role;

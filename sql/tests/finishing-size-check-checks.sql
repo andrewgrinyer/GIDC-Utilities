@@ -6,6 +6,8 @@ update profiles set name='Sam', role='sanding' where id=md5('sander')::uuid;
 insert into auth.users(id,email) values (md5('manufacturing')::uuid,'manufacturing@x.ca');
 update profiles set name='Kevin', role='manufacturing' where id=md5('manufacturing')::uuid;
 insert into auth.users(id,email) values (md5('stranger')::uuid,'stranger@x.ca');
+insert into auth.users(id,email) values (md5('boss')::uuid,'boss@x.ca');
+update profiles set name='Andrew', role='admin' where id=md5('boss')::uuid;
 
 set role service_role;
 select cut_load('[
@@ -39,9 +41,13 @@ select finish_size_check(15372, '{}', 'pass')->>'message' m;
 \echo -- door B held (want held, stage 7, note), prime skips it (want 1 door + 1 trim? no trim sanded yet -> 1 door)
 select finish_size_check(15373, '{"w":{"want":36,"got":[35.75,35.75]}}', 'hold', 'Width 35 3/4 measured twice, drawing 36')->>'message' m;
 select finish_stage(15373) b, (select note from finish_marks where panel_id = 15373 order by id desc limit 1) note;
-\echo -- the sanding role cannot clear the hold (want refusal); manufacturing can (want Off hold, stage 1)
+\echo -- only an admin clears the hold (Andrew 26 Dec): sanding refused, manufacturing refused, QC pass refused, admin Off hold, stage 1
 select finish_hold_clear(15373);
 select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
+select finish_hold_clear(15373);
+select finish_mark('qc_pass', '15373')->>'message' m;
+select finish_undo((select max(id) from finish_marks where panel_id = 15373 and step = 'size_hold'))->>'message' m;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
 select finish_hold_clear(15373)->>'message' m;
 select finish_stage(15373) b;
 select set_config('request.jwt.claim.sub', md5('sander')::uuid::text, false);
@@ -67,6 +73,14 @@ select finish_trim_mark('qc_pass', 8598, 'V')->>'message' m;
 select finish_trim_undo((select max(id) from finish_trim_marks where step='qc_pass'))->>'message' m;
 select finish_undo((select max(id) from finish_marks where step='paint'))->>'message' m;
 select finish_trim_stage(8598, 'V', 'Order Pending') v;
+\echo -- QC hold on door A: manufacturing holds, cannot pass or undo it (want 2 refusals); admin passes (want passed QC)
+select finish_order(4955, 'paint')->>'message' m;
+select finish_mark('qc_hold', null, 15372, 'chip')->>'message' m;
+select finish_mark('qc_pass', '15372')->>'message' m;
+select finish_undo((select max(id) from finish_marks where panel_id = 15372 and step = 'qc_hold'))->>'message' m;
+select set_config('request.jwt.claim.sub', md5('boss')::uuid::text, false);
+select finish_mark('qc_pass', null, 15372)->>'message' m;
+select set_config('request.jwt.claim.sub', md5('manufacturing')::uuid::text, false);
 \echo -- door status target: B on hold earlier now cleared; mark hold again for status (want Quality Hold on line 8598)
 select set_config('request.jwt.claim.sub', md5('sander')::uuid::text, false);
 select finish_size_check(15373, '{}', 'hold', 'Bore not there')->>'held' h;

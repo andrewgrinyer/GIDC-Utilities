@@ -40,7 +40,7 @@
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/cutting/drawings.js"></script>
-<script src="sizecheck.js?v=3.153"></script>
+<script src="sizecheck.js?v=3.154"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%}
@@ -53,6 +53,28 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .tabs button.on{background:#fff;color:#111}.tabs button.on b{background:#111}
 body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab="paint"],body.sandonly .tabs button[data-tab="qc"],body.sandonly .tabs button[data-tab="passed"]{display:none}
 .tabs button[data-tab="passed"].on{background:#dcfce7}
+/* QC Hold tab (Andrew 26 Dec 2026): admins only */
+.tabs button[data-tab="hold"]{box-shadow:inset 0 0 0 2px #d97706}
+.hq{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.hq .sec{background:#fff;border-radius:12px;padding:10px 14px}
+.hq h2{margin:2px 0 4px;font-size:19px}.hq .sub{color:#555;font-size:14px;margin-bottom:6px}
+.hq .row{display:flex;gap:14px;align-items:flex-start;border-top:1px solid #edf0f4;padding:12px 2px}
+.hq .row:first-of-type{border-top:0}
+.hq .no{font-size:26px;font-weight:800;background:#fef3c7;border:2px solid #d97706;border-radius:10px;padding:4px 10px;min-width:84px;text-align:center}
+.hq .who{flex:1;min-width:0}.hq .who b{font-size:17px}.hq .who .m{color:#555;font-size:14px;margin-top:2px}
+.hq .why{margin-top:6px;font-weight:800;color:#92400e;font-size:15px}
+.hq .meas{margin-top:4px;font-size:14px;color:#333}
+.hq .meas span{display:inline-block;background:#fef2f2;border:1px solid #fca5a5;border-radius:7px;padding:2px 8px;margin:2px 6px 2px 0}
+.hq .meas span.ok{background:#f0fdf4;border-color:#86efac}
+.hq .tw{font-size:12.5px;font-weight:800;border-radius:7px;padding:2px 8px;display:inline-block;margin-left:6px;vertical-align:2px}
+.hq .tw.sz{background:#dbeafe;color:#1e40af}.hq .tw.qc{background:#ede9fe;color:#5b21b6}.hq .tw.tr{background:#fee2e2;color:#991b1b}
+.hq .when{width:190px;font-size:13.5px;color:#333;line-height:1.5}
+.hq .go{display:flex;flex-direction:column;gap:6px;width:220px}
+.hq .go button{border:0;border-radius:10px;font-weight:800;font-size:15px;padding:12px;cursor:pointer;font-family:inherit}
+.hq .b1{background:#16a34a;color:#fff}.hq .b2{background:#fff;color:#b91c1c;box-shadow:inset 0 0 0 2px #dc2626}.hq .b3{background:#e5e7eb;color:#111}
+.hq .wait{background:#f1f5f9;border-radius:10px;padding:10px 12px;font-weight:700;font-size:14px;color:#334155;text-align:center}
+.hq .empty{padding:30px;text-align:center;color:#555}
+.hq .foot{color:#666;font-size:13px;padding:0 4px}
 /* Tools 3.96 Passed tab: a search typed on the page's own keys (a paired scanner hides the iPad keyboard) */
 .find{display:flex;align-items:center;gap:8px}
 .find .q{flex:1;min-width:0;height:46px;border:2px solid #2563eb;border-radius:10px;background:#fff;font-size:19px;font-weight:700;padding:0 12px;font-family:inherit;outline:none;-webkit-appearance:none}
@@ -142,6 +164,7 @@ body.sandonly .tabs button[data-tab="prime"],body.sandonly .tabs button[data-tab
     <button data-tab="paint">Paint <b id="n-paint">0</b></button>
     <button data-tab="qc">QC <b id="n-qc">0</b></button>
     <button data-tab="passed">Passed <b id="n-passed">0</b></button>
+    <button data-tab="hold" id="t-hold" style="display:none">QC Hold <b id="n-hold">0</b></button>
   </div>
   <div class="scan"><div id="scanbox" tabindex="-1" data-ready="Ready to scan"></div><div id="toast"></div></div>
 </div>
@@ -315,8 +338,12 @@ function load(){
     get('/rest/v1/production_board_lines?select=access_order_id,step,day&step=in.(prime,paint)&day=gte.' + iso(from)).catch(function(){ return []; }),
     // null when sql/finishing-size-check.sql is not installed yet: then Initial Sand works as before
     api('/rest/v1/finish_trim_marks?select=id,step,how,batch,access_order_id,door_order_id,part,note,by_name,made_at,state&made_at=gte.' + since + '&order=made_at.desc,id.desc')
-      .then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
+      .then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+    // QC Hold tab (admins only): the size checks that held a door or sent trim back, and open mis-cuts
+    state.admin ? get('/rest/v1/finish_size_checks?select=id,kind,panel_id,door_order_id,part,label,answers,result,problem,by_name,made_at,emailed_at&result=neq.pass&made_at=gte.' + since + '&order=made_at.desc,id.desc').catch(function(){ return []; }) : Promise.resolve([]),
+    state.admin ? get('/rest/v1/cut_miscuts?select=id,panel_id,reason,state,reported_at&state=eq.open').catch(function(){ return []; }) : Promise.resolve([])
   ]).then(function(res){
+    state.checks = res[5] || []; state.miscuts = res[6] || [];
     state.orders = res[0] || []; state.scans = res[1] || []; state.marks = res[2] || []; state.tmarks = Array.isArray(res[4]) ? res[4] : []; state.sizeCheck = Array.isArray(res[4]);
     var s = {}; (res[3] || []).forEach(function(r){ var k = s[r.access_order_id] = s[r.access_order_id] || {}; if (!k[r.step] || r.day < k[r.step]) k[r.step] = r.day; });
     state.sched = s;
@@ -369,6 +396,7 @@ function render(){
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
   document.getElementById('n-passed').textContent = passedToday();
+  if (state.admin) document.getElementById('n-hold').textContent = holdRows().length;
   [].forEach.call(document.querySelectorAll('.tabs button'), function(b){ b.className = b.dataset.tab === state.tab ? 'on' : ''; });
   var keepScroll = {}; [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ keepScroll[e.className] = e.scrollTop; });
   var M = document.getElementById('main');
@@ -376,6 +404,7 @@ function render(){
   else if (state.tab === 'final') M.innerHTML = doorTab('final', L.fin);
   else if (state.tab === 'qc') M.innerHTML = doorTab('qc', L.qc);
   else if (state.tab === 'passed') passedRender(M);
+  else if (state.tab === 'hold') M.innerHTML = state.admin ? holdTab() : '<div class="hq"><div class="empty">The QC Hold tab is for admins.</div></div>';
   else M.innerHTML = paintTab(L, state.tab === 'prime' ? 'prime' : 'paint');
   [].forEach.call(document.querySelectorAll('.grid,.wrap,.sched'), function(e){ if (keepScroll[e.className]) e.scrollTop = keepScroll[e.className]; });
 }
@@ -435,7 +464,7 @@ function tileHead(d, cls, mark){
 function sandTile(d, S){
   // Andrew 26 Dec: a door that failed the size check is held here until the office takes it off hold
   if (S.step === 'sand' && sizeHeld(d)) return tileHead(d, ' hold', '!') + '<div class="why">' + esc((d.last.note || 'SIZE CHECK').replace(/^Size Check:\s*/i, 'SIZE CHECK HOLD: ')) + '</div>' +
-    (sandOnly ? '<div class="tag">Quality Hold. The office takes it off hold</div>' : '<div class="qb"><button class="no2" data-unhold="' + d.panel.id + '">Off Hold</button></div>') + '</div>';
+    '<div class="tag">Quality Hold. An admin clears it on the QC Hold tab</div></div>';
   if (d.stage >= S.to) return tileHead(d, ' done', '&#10003;') + (d.stage > S.to ? '<div class="tag">' + WORD[d.stage] + '</div>' : '') + '</div>';
   if (d.stage < S.from) return tileHead(d, ' off', '') + '<div class="tag">' + S.notYet + '</div></div>';
   return tileHead(d, '', '') + (repaint(d) ? '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' : '') + '</div>';
@@ -443,9 +472,10 @@ function sandTile(d, S){
 function qcTile(d){
   var id = d.panel.id;
   if (d.stage === 6) return tileHead(d, ' done', '&#10003;') + '</div>';
-  if (sizeHeld(d)) return tileHead(d, ' hold', '!') + '<div class="why">' + esc((d.last.note || '').replace(/^Size Check:\s*/i, 'SIZE CHECK HOLD: ')) + '</div><div class="tag">Cleared on Initial Sand</div></div>';
+  if (sizeHeld(d)) return tileHead(d, ' hold', '!') + '<div class="why">' + esc((d.last.note || '').replace(/^Size Check:\s*/i, 'SIZE CHECK HOLD: ')) + '</div><div class="tag">An admin clears it on the QC Hold tab</div></div>';
+  // Andrew 26 Dec: only an admin takes a door off hold, on the QC Hold tab
   if (d.stage === 7) return tileHead(d, ' hold', '!') + '<div class="why">QUALITY HOLD' + (d.last && d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' +
-    '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Repaint</button></div></div>';
+    '<div class="tag">An admin clears it on the QC Hold tab</div></div>';
   if (repaint(d)) return tileHead(d, ' fail', '&#10007;') + '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div><div class="tag">Back to Final Sand</div></div>';
   if (d.stage === 5) return tileHead(d, '', '') + (d.last && d.last.step === 'qc_back' ? '<div class="back">SENT BACK' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' : '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
   return tileHead(d, ' off', '') + '<div class="tag">' + WORD[d.stage] + ', not painted yet</div></div>';
@@ -470,6 +500,104 @@ function trimTile(x, tab){
   if (x.stage === 5) return head('', '') + '<div class="qb"><button class="ok" data-tpass="' + x.code + '">Pass</button><button class="no2" data-tfail="' + x.code + '">Repaint</button></div></div>';
   return head(' off', '') + '<div class="tag">' + WORD[x.stage] + ', not painted yet</div></div>';
 }
+/* ---------- QC Hold tab (Andrew 26 Dec 2026) ----------------------------------------
+   "Admin should have a qc hold screen added to the finishing app." Only admins
+   see it, and only admins take a door off hold (Andrew picked that). Every door
+   held at the size check or at QC, plus trim sent back to Cutting, oldest first. */
+var MISWHY = ['Wrong Size', 'Damaged', 'Wrong Style', 'Miscut'];
+function whenText(ts){ if (!ts) return ''; var d = new Date(ts); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()] + ', ' + clock(ts); }
+function holdRows(){
+  var rows = [];
+  state.orders.forEach(function(o){
+    if (/cancel/i.test(o.order_status || '')) return;
+    doorsOf(o).forEach(function(d){ if (d.stage === 7) rows.push({ kind: sizeHeld(d) ? 'size' : 'qc', d: d, at: d.last ? d.last.made_at : '' }); });
+    trimsOf(o).forEach(function(x){ if (x.stage === -1) rows.push({ kind: 'trim', x: x, at: x.last ? x.last.made_at : '' }); });
+  });
+  rows.sort(function(a, b){ return String(a.at).localeCompare(String(b.at)); });
+  return rows;
+}
+function checkFor(r){
+  var cs = state.checks || [];
+  for (var i = 0; i < cs.length; i++) {
+    var c = cs[i];
+    if (r.kind === 'size' && c.kind === 'door' && c.panel_id === r.d.panel.id && c.result === 'hold') return c;
+    if (r.kind === 'trim' && c.kind === 'trim' && c.door_order_id === r.x.line.id && c.part === r.x.part && c.result === 'remake') return c;
+  }
+  return null;
+}
+function holdMeas(c){
+  var items = c && c.answers && Array.isArray(c.answers.items) ? c.answers.items : [];
+  return items.map(function(it){
+    var got = (it.got || []), bad = it.ok === false, txt;
+    if (it.kind === 'yn' || it.kind === 'show') txt = it.name + ': ' + (got.length ? got.map(function(g){ return g ? 'Yes' : 'No'; }).join(', then ') : 'not answered');
+    else txt = it.name + ': ' + (bad && it.want != null ? 'drawing ' + F(it.want) + ', measured ' : '') + (got.length ? got.map(function(g){ return F(g); }).join(' then ') : 'not measured');
+    return '<span' + (bad ? '' : ' class="ok"') + '>' + esc(txt) + '</span>';
+  }).join('');
+}
+function holdTab(){
+  var rows = holdRows(), mis = {}; (state.miscuts || []).forEach(function(m){ mis[m.panel_id] = m; });
+  var h = '<div class="hq"><div class="sec"><h2>On Quality Hold</h2><div class="sub">Admins only. Every door held at the size check (Initial Sand) or at QC, oldest first. Access shows these lines as Quality Hold.</div>';
+  if (!rows.length) h += '<div class="empty">Nothing is on hold.</div>';
+  rows.forEach(function(r){
+    if (r.kind === 'trim') {
+      var x = r.x, ct = checkFor(r);
+      h += '<div class="row"><div class="no">' + esc(x.code) + '</div><div class="who"><b>' + esc(x.order.order_no + ' ' + (x.order.client || '')) + '</b><span class="tw tr">TRIM REMAKE</span>' +
+        '<div class="m">' + esc(x.name + ' ' + F(x.len || 0) + ', trim for door ' + x.line.opening) + '</div>' +
+        '<div class="why">Not the size on the drawing (No twice): back at Cutting</div></div>' +
+        '<div class="when">By ' + esc((x.last && x.last.by_name) || (ct && ct.by_name) || 'someone') + '<br>' + esc(whenText(r.at)) + (ct && ct.emailed_at ? '<br>Emailed Brendan, Nathan, Andrew' : '') + '</div>' +
+        '<div class="go"><div class="wait">Waiting For Cutting</div></div></div>';
+      return;
+    }
+    var d = r.d, id = d.panel.id, c = r.kind === 'size' ? checkFor(r) : null, m = mis[id];
+    var who = d.last ? d.last.by_name : '', why;
+    if (r.kind === 'size') why = (c && c.problem) || String((d.last && d.last.note) || 'Size check').replace(/^Size Check:\s*/i, '');
+    else why = 'QUALITY HOLD' + (d.last && d.last.note ? ': ' + d.last.note : '');
+    h += '<div class="row"><div class="no">' + esc(d.label) + '</div><div class="who"><b>' + esc(d.order.order_no + ' ' + (d.order.client || '')) + '</b>' +
+      (r.kind === 'size' ? '<span class="tw sz">SIZE CHECK</span>' : '<span class="tw qc">QC</span>') +
+      '<div class="m">' + esc([d.type, d.style, d.line.colour].filter(Boolean).join(' \u00b7 ')) + '</div>' +
+      '<div class="why">' + esc(why) + '</div>' + (c ? '<div class="meas">' + holdMeas(c) + '</div>' : '') + '</div>' +
+      '<div class="when">' + (d.last ? 'Held by ' + esc(who || 'someone') + '<br>' + esc(whenText(d.last.made_at)) : 'Quality Hold in Access') +
+      (c && c.emailed_at ? '<br>Emailed Brendan, Nathan, Andrew' : '') + '</div><div class="go">';
+    if (r.kind === 'size') {
+      h += '<button class="b1" data-unhold="' + id + '">Off Hold: Check Again</button>' +
+        (m ? '<div class="wait">Sent To Cutting As Mis Cut (' + esc(m.reason) + ')</div>' : '<button class="b3" data-miscut="' + id + '">Send To Cutting As Mis Cut</button>');
+    } else {
+      h += '<button class="b1" data-pass="' + id + '">Pass QC</button><button class="b2" data-fail="' + id + '">Send To Repaint</button>';
+    }
+    h += '</div></div>';
+  });
+  h += '</div><div class="foot">Off Hold: Check Again sends a size check door back to Cut, so it is scanned on Initial Sand and checked again. Pass QC and Send To Repaint work as on the QC tab.</div></div>';
+  return h;
+}
+function miscutCard(id){
+  var d = doorById(id); if (!d) return;
+  modal = true;
+  var pick = 'Wrong Size', c = checkFor({ kind: 'size', d: d });
+  var tip = document.createElement('div'); tip.className = 'tip';
+  tip.innerHTML = '<div class="card"><h3>Send Door ' + esc(d.label) + ' To Cutting</h3><p>' + esc(name(d.order)) + ' \u00b7 ' + esc(d.type) + '. Cutting shows it as a mis cut to remake, and Ashley and Andrew are emailed to order a replacement.</p>' +
+    MISWHY.map(function(w, i){ return '<button class="opt' + (i ? '' : ' on') + '" data-pick="' + w + '">' + w + '</button>'; }).join('') +
+    '<div class="row2"><button data-x style="background:#e5e7eb">Cancel</button><button data-go style="background:#dc2626;color:#fff">Send To Cutting</button></div></div>';
+  document.body.appendChild(tip);
+  function close(){ modal = false; tip.remove(); box.focus({ preventScroll: true }); }
+  tip.addEventListener('click', function(e){
+    var p = e.target.closest('[data-pick]');
+    if (p) { pick = p.dataset.pick; [].forEach.call(tip.querySelectorAll('[data-pick]'), function(b){ b.classList.toggle('on', b === p); }); return; }
+    if (e.target.closest('[data-x]') || e.target === tip) return close();
+    if (e.target.closest('[data-go]')) {
+      close();
+      rpc('cut_miscut', { p_panel: id, p_reason: pick, p_note: 'Size check hold' + (c && c.problem ? ': ' + c.problem : '') }).then(function(r){
+        if (!r.ok) throw new Error(r.message);
+        toast('ok', 'Door ' + d.label + ' sent to Cutting as a mis cut. Emailing Ashley and Andrew\u2026');
+        load();
+        return api('/functions/v1/cut-miscut-alert', { method: 'POST', body: JSON.stringify({ id: r.id }) }).then(function(x){
+          if (!x.ok) throw new Error('the email would not send');
+          toast('ok', 'Door ' + d.label + ': Ashley and Andrew have been emailed.');
+        }).catch(function(e2){ toast('bad', 'Door ' + d.label + ' is on Cutting, but ' + e2.message + '. Tell Ashley directly.'); });
+      }).catch(oops);
+    }
+  });
+}
+
 /* Andrew 18 Dec: Prime and Paint are two tabs, so the tabs run in shop order:
    Initial Sand, Prime, Final Sand, Paint, QC. */
 function paintTab(L, only){
@@ -647,6 +775,7 @@ function after(r){
 function oops(e){ beep(false); toast('bad', e.message); }
 function scan(code){
   if (state.tab === 'passed') return passedScan(code);
+  if (state.tab === 'hold') { beep(false); toast('bad', 'On the QC Hold tab, use the buttons on each door. Scans work on the other tabs.'); return; }
   if (state.tab === 'prime' || state.tab === 'paint') { beep(false); toast('bad', (state.tab === 'prime' ? 'Prime' : 'Paint') + ' moves whole orders with the buttons. Scan doors on Initial Sand, Final Sand or QC.'); return; }
   if (/^\s*\d{1,9}\s*[VLRFvlrf]\s*$/.test(code)) return trimScan(code.replace(/\s/g, '').toUpperCase());
   rpc('finish_mark', { p_step: SANDS[state.tab] ? SANDS[state.tab].step : 'qc_pass', p_code: code }).then(after).catch(oops);
@@ -818,9 +947,10 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 document.addEventListener('click', function(e){
   if (modal) return;
-  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo],[data-key],[data-back],[data-trim],[data-tpass],[data-tfail],[data-tundo],[data-unhold]');
+  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo],[data-key],[data-back],[data-trim],[data-tpass],[data-tfail],[data-tundo],[data-unhold],[data-miscut]');
   if (!t) return;
   if (t.dataset.tab && sandOnly && !SANDS[t.dataset.tab]) return;
+  if (t.dataset.tab === 'hold' && !state.admin) return;
   if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); render(); return focusBox(); }
   if (t.dataset.key) return passedKey(t.dataset.key);
   if (t.dataset.back) return backCard(Number(t.dataset.back));
@@ -829,6 +959,7 @@ document.addEventListener('click', function(e){
   function go(p){ state.busy = true; var done = function(){ state.busy = false; }; p.then(done, done); }
   if (t.dataset.pass) { e.stopPropagation(); return go(rpc('finish_mark', { p_step: 'qc_pass', p_panel: Number(t.dataset.pass) }).then(after).catch(oops)); }
   if (t.dataset.fail) { e.stopPropagation(); return failCard(Number(t.dataset.fail)); }
+  if (t.dataset.miscut) { e.stopPropagation(); return miscutCard(Number(t.dataset.miscut)); }
   if (t.dataset.unhold) { e.stopPropagation(); return go(rpc('finish_hold_clear', { p_panel: Number(t.dataset.unhold) }).then(after).catch(oops)); }
   if (t.dataset.tpass || t.dataset.tfail) {
     e.stopPropagation(); var tx = trimByCode(t.dataset.tpass || t.dataset.tfail); if (!tx) return;
@@ -854,6 +985,9 @@ function start(){
   if (!window.GIDCAuth) return;
   GIDCAuth.load();
   GIDCAuth.whoami().then(function(me){
+    // Andrew 26 Dec: the QC Hold tab is for admins only
+    if (me && me.role === 'admin') { state.admin = true; document.getElementById('t-hold').style.display = ''; load().catch(function(){}); }
+    else if (state.tab === 'hold') { state.tab = 'sand'; remember(); render(); }
     if (!GIDCAuth.isSanding || !GIDCAuth.isSanding(me)) return;
     sandOnly = true;
     document.body.classList.add('sandonly');

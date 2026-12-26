@@ -102,7 +102,7 @@ function emailFor(m: Check) {
     ["When", when(m.made_at)],
   ];
   const what = hold
-    ? "This door was measured at Initial Sand and is still off after Measure Again. It is on Quality Hold and cannot be primed until the office takes it off hold on the Finishing screen."
+    ? "This door was measured at Initial Sand and is still off after Measure Again. It is on Quality Hold and cannot be primed until an admin takes it off hold on the QC Hold tab of the Finishing screen."
     : "This trim piece was checked at Initial Sand and is not the size on the drawing (answered No twice). It goes back to Cutting as a remake: it shows as not cut on the Cutting screen again.";
   const subject = `${title}: ${show(m.label)}, Job ${show(m.order_no)} ${show(m.client)}`;
   const tr = (k: string, v: string) =>

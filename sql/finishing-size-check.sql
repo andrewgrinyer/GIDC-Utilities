@@ -37,8 +37,9 @@
 --    finish_size_check()    a door's check is done: pass makes the Initial
 --                           Sand mark, hold makes a size_hold mark (Access
 --                           Quality Hold).
---    finish_hold_clear()    the office takes a door off a size hold: it goes
---                           back to Cut, to be checked again.
+--    finish_hold_clear()    an ADMIN takes a door off a size hold (QC Hold
+--                           tab, Andrew 26 Dec): it goes back to Cut, to be
+--                           checked again.
 --    finish_trim_find()     what a trim sticker (DoorOrderID + V/L/R/F) is.
 --    finish_trim_check()    a trim piece's Yes or No at Initial Sand.
 --    finish_trim_mark()     a trim piece scanned or tapped on another step.
@@ -270,7 +271,7 @@ create or replace function public.finish_hold_clear(p_panel integer)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m finish_marks;
 begin
-  if not public.can_use_finishing() then raise exception 'Not allowed'; end if;
+  if not public.can_clear_finish_hold() then raise exception 'Not allowed'; end if;
   select * into m from finish_marks where panel_id = p_panel and state <> 'undone' order by made_at desc, id desc limit 1;
   if m.id is null or m.step <> 'size_hold' then
     return jsonb_build_object('ok', false, 'message', 'That door is not on a size check hold');

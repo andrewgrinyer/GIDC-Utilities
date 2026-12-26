@@ -76,7 +76,11 @@ function rest(url, body) {
   page.on('pageerror', e => fails.push('page error: ' + e.message));
   await page.route('**/*', async r => {
     const u = new URL(r.request().url());
-    if (u.hostname === 'api.test') return r.fulfill({ status: 200, contentType: 'application/json', body: rest(u.href, r.request().postData()) });
+    if (u.hostname === 'api.test') {
+      // a table this database lacks answers 404, as Supabase would (the page then falls back)
+      let body; try { body = rest(u.href, r.request().postData()); } catch (e) { return r.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"not found"}' }); }
+      return r.fulfill({ status: 200, contentType: 'application/json', body });
+    }
     if (u.pathname === '/gate.js') return r.fulfill({ contentType: 'text/javascript', body:
       "window.GIDCAuth={load:function(){},whoami:function(){return Promise.resolve({role:'manufacturing'});},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
     if (u.pathname === '/guard.js') return r.fulfill({ contentType: 'text/javascript', body: '' });

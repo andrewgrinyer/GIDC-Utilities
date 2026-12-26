@@ -9,9 +9,10 @@ const { execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', 'tools-site');
 const SHOTS = process.argv[2] || null;
-const SHOP = "md5('manufacturing')::uuid";
+const SHOP = "md5('manufacturing')::uuid", BOSS = "md5('boss')::uuid";
+let WHO = SHOP;   // who the page is signed in as (the QC Hold tab is admins only)
 function sql(q, asShop) {
-  const pre = asShop ? `set role authenticated; select set_config('request.jwt.claim.sub', ${SHOP}::text, false) \\g /dev/null\n` : '';
+  const pre = asShop ? `set role authenticated; select set_config('request.jwt.claim.sub', ${WHO}::text, false) \\g /dev/null\n` : '';
   return execFileSync('psql', ['-h', '/tmp/pg', '-p', '5499', '-U', 'postgres', '-X', '-q', '-tA', 't'], { input: pre + q + ';\n' }).toString().trim();
 }
 const lit = s => "'" + String(s).replace(/'/g, "''") + "'";
@@ -31,6 +32,8 @@ const L = {
 const orders = [{ order_id: 7201, order_no: '12045', client: 'Smith, Jane', cut_date: d(-1), lines: Object.values(L) }];
 sql(`set role service_role; select cut_load(${lit(JSON.stringify(orders))}::jsonb, ${lit(d(-84))}, ${lit(d(28))}) \\g /dev/null`);
 sql(`update cut_state set last_seen = now() where id = 1`);
+sql(`insert into auth.users(id,email) select ${BOSS},'boss@x.ca' where not exists (select 1 from auth.users where id = ${BOSS})`);
+sql(`update profiles set name='Andrew', role='admin' where id=${BOSS}`);
 sql(`create table if not exists production_board_lines (access_order_id int, step text, day date)`);
 sql(`grant select on production_board_lines to authenticated`);
 for (const l of Object.values(L)) for (const p of l.panels) sql(`select cut_scan(${lit(p.id)})`, true);
@@ -70,7 +73,7 @@ function rest(url, body) {
       return r.fulfill({ status: 200, contentType: 'application/json', body: rest(u.href, r.request().postData()) });
     }
     if (u.pathname === '/gate.js') return r.fulfill({ contentType: 'text/javascript', body:
-      "window.GIDCAuth={load:function(){},whoami:function(){return Promise.resolve({role:'manufacturing'});},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
+      "window.GIDCAuth={load:function(){},whoami:function(){return Promise.resolve({role:window.__role||'manufacturing'});},api:function(p,o){o=o||{};return fetch('https://api.test'+p,{method:o.method||'GET',body:o.body});}};" });
     if (u.pathname === '/guard.js') return r.fulfill({ contentType: 'text/javascript', body: '' });
     const f = path.join(ROOT, u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname);
     if (fs.existsSync(f)) return r.fulfill({ path: f });
@@ -120,10 +123,26 @@ function rest(url, body) {
   await tap('.szc [data-hold]'); await page.waitForTimeout(700);
   ok(/Quality Hold/.test(await toast()) && stage(B) === '7', 'door B on Quality Hold: ' + await toast());
   ok(sql(`select problem from finish_size_checks where panel_id = ${B}`).includes('Width measured 35 3/4'), 'the hold says what was off: ' + sql(`select problem from finish_size_checks where panel_id = ${B}`));
-  ok(!!(await page.$(`[data-unhold="${B}"]`)), 'the held door shows Off Hold on Initial Sand');
+  ok(!(await page.$(`[data-unhold="${B}"]`)) && /admin clears it on the QC Hold tab/.test(await page.textContent('#main')), 'Initial Sand has no Off Hold: an admin clears it on the QC Hold tab');
+  ok(await page.$eval('#t-hold', e => getComputedStyle(e).display === 'none'), 'the QC Hold tab is hidden from a non admin');
   await shot('45-size-check-hold-tile.png');
+  // the admin QC Hold tab (Andrew 26 Dec): only admins take a door off hold
+  WHO = BOSS;
+  await page.addInitScript(() => { window.__role = 'admin'; });
+  await page.reload(); await page.waitForSelector('.o');
+  await tap('[data-tab="hold"]'); await page.waitForTimeout(400);
+  const hq = await page.textContent('#main');
+  ok(/On Quality Hold/.test(hq) && /SIZE CHECK/.test(hq) && /Width/.test(hq) && /measured 35 3\/4/.test(hq), 'QC Hold lists door B with the reason and the sizes measured: ' + hq.slice(0, 160).replace(/\s+/g, ' '));
+  ok(!!(await page.$(`[data-miscut="${B}"]`)), 'QC Hold offers Send To Cutting As Mis Cut');
+  ok((await page.textContent('#n-hold')).trim() === '1', 'the tab counts 1 on hold');
+  await shot('51-qc-hold-tab.png');
   await tap(`[data-unhold="${B}"]`); await page.waitForTimeout(700);
-  ok(stage(B) === '1', 'Off Hold puts it back to Cut, to check again');
+  ok(stage(B) === '1', 'Off Hold: Check Again puts it back to Cut, to check again');
+  ok(/Nothing is on hold/.test(await page.textContent('#main')), 'QC Hold is empty again');
+  WHO = SHOP;
+  await page.addInitScript(() => { window.__role = 'manufacturing'; });
+  await page.reload(); await page.waitForSelector('.o');
+  await tap('[data-tab="sand"]');
 
   // 3. a swing door: the hinge engraving
   await scan(L.swing.panels[0].id);
