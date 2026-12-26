@@ -59,6 +59,9 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .draw{border:1px solid #d5dbe3;border-radius:12px;background:#fbfcfe;flex:1;display:flex;align-items:center;justify-content:center}
 .q{position:fixed;left:12px;bottom:10px;background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;padding:6px 10px;font-weight:800;color:#92400e;font-size:14px;max-width:1150px}
 
+.kp{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.kp span{border:1px solid #cfd6df;border-radius:11px;background:#fafafc;font-size:26px;font-weight:700;text-align:center;padding:13px 0}
+.kp span.x{font-size:17px;padding:18px 0;background:#eef2f7}
 /* 26 Dec layout (Andrew): measurements across the top, entry left half, drawing right half */
 .chips{display:flex;gap:8px}
 .chip{flex:1;border:2px solid #cfd6df;border-radius:12px;padding:8px 10px;min-width:0;position:relative}
@@ -267,6 +270,86 @@ if (s === 1) {
       '<div class="grid">' + [0,1,2,3,4].map(function(n){ return '<span class="' + (n === 1 ? 'exp' : '') + '">' + n + '</span>'; }).join('') + '</div><div class="lab">Eighths</div>' + frGrid(-1),
     'B: edge of the door to the near edge of the hole', boreB(),
     FOOT('1 1/4 or 1 3/8 both count as good (within 1/8").', 'Cancel', 'Save Door 5B', 'dis'));
+}
+
+/* 26 Dec (Andrew): never show the required size before it is measured, or the tech can skip measuring.
+   Inches typed on a plain keypad (no answer in the middle), no dashed button, no numbers on the drawings.
+   A first miss only says "off, measure again"; the drawing size shows only at Quality Hold. */
+function keypad(){ return '<div class="kp">' + ['1','2','3','4','5','6','7','8','9','0'].map(function(d){ return '<span>' + d + '</span>'; }).join('') + '</div><div class="kp" style="grid-template-columns:1fr 1fr;margin-top:7px"><span class="x">Clear</span><span class="x">Back</span></div>'; }
+function arrowOnly(svgText){ return svgText.replace(/<text[^>]*fill="#(2563eb|16a34a|dc2626)"[^>]*>[^<]*<\/text>/g, ''); }
+var GOOD = 'Good';
+var HD5 = function(tag, red){ return HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; scanned as Initial Sanded', tag, red); };
+
+/* bore height: whole door to scale on the left, zoomed in hole on the right (Andrew 26 Dec: make clear they measure to the BOTTOM of the hole) */
+function boreAZoom(){
+  var k = 300 / 79.5, w = 36 * k, x = 30, y = 20, b = y + 79.5 * k, cx = x + w - 2.375 * k, cy = b - 36 * k, r = 1.0625 * k;
+  var o = '<svg viewBox="0 0 560 380" width="540" height="366" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + (79.5 * k) + '" fill="#fff" stroke="#111" stroke-width="4"/>' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#111"/>' +
+    '<line x1="' + cx + '" y1="' + (cy + r + 2) + '" x2="' + cx + '" y2="' + b + '" stroke="#16a34a" stroke-width="4"/>' +
+    '<path d="M' + cx + ' ' + (cy + r + 2) + ' l-6 11 h12z M' + cx + ' ' + b + ' l-6 -11 h12z" fill="#16a34a"/>' +
+    '<rect x="' + (cx - 16) + '" y="' + (cy - 16) + '" width="32" height="32" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="5 4"/>' +
+    '<text x="' + (x + w / 2) + '" y="' + (b + 26) + '" text-anchor="middle" font-size="15" fill="#64748b">Whole door, to scale</text>';
+  /* zoom box: 5" of door around the hole at 44 px per inch */
+  var Z = 44, zx = 250, zy = 40, zw = 290, zh = 270, hx = zx + zw - 2.375 * Z, hy = zy + 95, hr = 1.0625 * Z, bot = zy + zh;
+  o += '<line x1="' + (cx + 16) + '" y1="' + (cy - 16) + '" x2="' + zx + '" y2="' + zy + '" stroke="#2563eb" stroke-width="2" stroke-dasharray="5 4"/>' +
+    '<line x1="' + (cx + 16) + '" y1="' + (cy + 16) + '" x2="' + zx + '" y2="' + bot + '" stroke="#2563eb" stroke-width="2" stroke-dasharray="5 4"/>' +
+    '<rect x="' + zx + '" y="' + zy + '" width="' + zw + '" height="' + zh + '" fill="#fff" stroke="#2563eb" stroke-width="3" stroke-dasharray="8 5"/>' +
+    '<line x1="' + (zx + zw) + '" y1="' + zy + '" x2="' + (zx + zw) + '" y2="' + bot + '" stroke="#111" stroke-width="5"/>' +
+    '<circle cx="' + hx + '" cy="' + hy + '" r="' + hr + '" fill="#e2e8f0" stroke="#111" stroke-width="4"/>' +
+    '<line x1="' + (hx - hr - 18) + '" y1="' + (hy + hr) + '" x2="' + (hx + hr + 18) + '" y2="' + (hy + hr) + '" stroke="#16a34a" stroke-width="3" stroke-dasharray="6 4"/>' +
+    '<line x1="' + hx + '" y1="' + (hy + hr) + '" x2="' + hx + '" y2="' + (bot - 4) + '" stroke="#16a34a" stroke-width="5"/>' +
+    '<path d="M' + hx + ' ' + (hy + hr) + ' l-9 15 h18z" fill="#16a34a"/>' +
+    '<text x="' + (zx + 12) + '" y="' + (hy + hr + 26) + '" font-size="17" fill="#16a34a">bottom of the hole</text>' +
+    '<text x="' + (hx - 14) + '" y="' + (bot - 40) + '" text-anchor="end" font-size="16" fill="#16a34a">down to the</text>' +
+    '<text x="' + (hx - 14) + '" y="' + (bot - 20) + '" text-anchor="end" font-size="16" fill="#16a34a">bottom of the door</text>' +
+    '<text x="' + (zx + zw / 2) + '" y="' + (zy - 12) + '" text-anchor="middle" font-size="16" fill="#2563eb">Zoomed in</text>';
+  return o + '</svg>';
+}
+if (s === 1) {
+  C.innerHTML = lay(HD('4A', '12045 Smith &middot; BiFold, panel A of 2', '2 Panel Shaker &middot; Simply White OC-117 &middot; scanned as Initial Sanded', 'Size Check, 2 of 3 done'),
+    chip('ok', 'Height', GOOD, '79"', '&#10003;') + chip('on', 'Width', 'edge to edge', '', '') +
+    chip('ok', 'Bore Hole', 'is there one?', '', '&#10003;', YN(false)) + chip('off', 'Bore Height', 'only with a bore', '', '') + chip('off', 'Backset', 'only with a bore', '', ''),
+    '<div class="show"><small>Width</small>14 <span style="color:#94a3b8;font-size:30px">pick the eighths</span></div><div class="lab">Inches</div>' + keypad() + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'Measure the width, edge to edge', arrowOnly(doorSvg('w', '', null, 14.75, 79)),
+    FOOT('Type the inches, then tap the eighths. It moves to the next box by itself.', 'Cancel', 'Save Door 4A', 'dis'));
+} else if (s === 2) {
+  C.innerHTML = lay(HD5('Measure Again', true),
+    chip('ok', 'Height', GOOD, '79 1/2"', '&#10003;') + chip('bad', 'Width', 'off, measure again', '35 3/4"', '&#10007;') +
+    chip('ok', 'Bore Hole', 'is there one?', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', GOOD, '35"', '&#10003;') + chip('ok', 'B: Backset', GOOD, '1 1/4"', '&#10003;'),
+    '<div class="warn"><b>Width does not match the drawing</b>Measure the width again and enter what you get.</div><div class="show"><small>Width</small><span style="color:#94a3b8">type the inches</span></div><div class="lab">Inches</div>' + keypad() + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'Measure the width again, edge to edge', arrowOnly(doorSvg('w', '', '#dc2626', 36, 79.5)),
+    FOOT('The drawing size is not shown until the second measurement is in.', 'Cancel', 'Save Door 5B', 'dis'));
+} else if (s === 8) {
+  C.innerHTML = lay(HD5('Still Off', true),
+    chip('ok', 'Height', GOOD, '79 1/2"', '&#10003;') + chip('bad', 'Width', 'measured twice', '35 3/4"', '&#10007;') +
+    chip('ok', 'Bore Hole', 'is there one?', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', GOOD, '35"', '&#10003;') + chip('ok', 'B: Backset', GOOD, '1 1/4"', '&#10003;'),
+    '<div class="warn"><b>Width is 1/4" under the drawing</b>Measured 35 3/4" twice. The drawing says 36".</div><div style="font-size:17px;line-height:1.45;color:#333;padding:6px 4px">This door goes on <b>Quality Hold</b>. It cannot be primed until it is cleared. Brendan, Nathan and Andrew get an email with the order, the door and both measurements.</div>',
+    'Width: drawing 36", measured 35 3/4"', doorSvg('w', '36"', '#dc2626', 36, 79.5),
+    FOOT('', 'Cancel', 'Quality Hold', 'red'));
+} else if (s === 3) {
+  C.innerHTML = lay(HD('3A', '12045 Smith &middot; Double Swing AST, passive door', '2 Panel Shaker &middot; scanned as Initial Sanded', 'Astragal Check'),
+    chip('ok', 'Hinge Engraving SMI 3', 'checked first', '', '&#10003;', YN(true)) + chip('ok', 'Astragal Installed?', 'T-Astragal', '', '&#10003;', YN(true)) + chip('ok', 'Flush Bolt Machined Out?', 'T-Astragal only', '', '&#10003;', YN(true)) + chip('on', 'Astragal Width', 'the T stem', '', ''),
+    '<div class="show"><small>Astragal Width</small><span style="color:#94a3b8">pick the size</span></div><div class="lab">Astragal stem width</div>' +
+      '<div class="fr" style="grid-template-columns:repeat(3,1fr)">' + ['1/8','1/4','3/8','1/2','5/8','3/4','7/8','1"','1 1/8'].map(function(x){ return '<span>' + x + '</span>'; }).join('') + '</div>',
+    'Measure the width of the T astragal stem', svg.replace('width="600" height="340"', 'width="520" height="295"')
+      .replace(/<text x="300" y="294"[^<]*<\/text>/, '<text x="300" y="300" text-anchor="middle" font-size="22" fill="#2563eb">Measure the width of the T astragal stem</text>')
+      .replace(/<text x="300" y="322"[^<]*<\/text>/, ''),
+    FOOT('A flat astragal only asks if it is installed. Flush bolt No: Check Again, then Quality Hold + email.', 'Cancel', 'Save Door 3A', 'dis'));
+} else if (s === 6) {
+  C.innerHTML = lay(HD5('Size Check, 3 of 5 done'),
+    chip('ok', 'Height', GOOD, '79 1/2"', '&#10003;') + chip('ok', 'Width', GOOD, '36"', '&#10003;') +
+    chip('ok', 'Bore Hole', 'is there one?', '', '&#10003;', YN(true)) + chip('on', 'A: Bore Height', 'to the bottom of the hole', '', '') + chip('', 'B: Backset', 'edge to the hole', '', ''),
+    '<div class="show"><small>A: Bore Height</small><span style="color:#94a3b8">type the inches</span></div><div class="lab">Inches</div>' + keypad() + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'A: bottom of the door to the bottom of the hole', boreAZoom(),
+    FOOT('Measure to the edge of the hole. The app does the math.', 'Cancel', 'Save Door 5B', 'dis'));
+} else if (s === 7) {
+  C.innerHTML = lay(HD5('Size Check, 4 of 5 done'),
+    chip('ok', 'Height', GOOD, '79 1/2"', '&#10003;') + chip('ok', 'Width', GOOD, '36"', '&#10003;') +
+    chip('ok', 'Bore Hole', 'is there one?', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', GOOD, '35"', '&#10003;') + chip('on', 'B: Backset', 'edge to the hole', '', ''),
+    '<div class="show"><small>B: Backset</small><span style="color:#94a3b8">type the inches</span></div><div class="lab">Inches</div>' + keypad() + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'B: edge of the door to the near edge of the hole', arrowOnly(boreB()),
+    FOOT('Measure to the edge of the hole. The app does the math.', 'Cancel', 'Save Door 5B', 'dis'));
 }
 </script>
 </body>
