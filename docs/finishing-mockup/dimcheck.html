@@ -58,6 +58,22 @@ body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;co
 .warn b{font-size:18px;display:block;margin-bottom:2px}
 .draw{border:1px solid #d5dbe3;border-radius:12px;background:#fbfcfe;flex:1;display:flex;align-items:center;justify-content:center}
 .q{position:fixed;left:12px;bottom:10px;background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;padding:6px 10px;font-weight:800;color:#92400e;font-size:14px;max-width:1150px}
+
+/* 26 Dec layout (Andrew): measurements across the top, entry left half, drawing right half */
+.chips{display:flex;gap:8px}
+.chip{flex:1;border:2px solid #cfd6df;border-radius:12px;padding:8px 10px;min-width:0;position:relative}
+.chip b{display:block;font-size:14.5px}.chip span{display:block;font-size:12.5px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip i{display:block;font-style:normal;font-size:24px;font-weight:800;margin-top:2px}.chip i.e{color:#94a3b8;font-size:16px;font-weight:500;padding:5px 0}
+.chip.on{border-color:#2563eb;background:#eff6ff;box-shadow:0 0 0 3px #bfdbfe}
+.chip.ok{border-color:#16a34a;background:#f0fdf4}.chip.bad{border-color:#dc2626;background:#fef2f2}.chip.bad i{color:#b91c1c}
+.chip.off{opacity:.4}
+.chip em{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:7px;color:#fff;font-style:normal;text-align:center;line-height:24px;font-weight:800}
+.chip.ok em{background:#16a34a}.chip.bad em{background:#dc2626}
+.chip .yn span{display:inline-block;padding:4px 12px;font-size:14px;margin-top:4px}
+.split{flex:1;display:flex;gap:16px;min-height:0}
+.split .half{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.split .draw{flex:1;flex-direction:column;gap:6px}
+.dcap{font-size:17px;font-weight:800;color:#111;text-align:center}
 </style>
 </head>
 <body>
@@ -162,6 +178,59 @@ if (s === 1) {
      '<div style="flex:1"></div>' +
      '<div class="foot"><div class="note">Single swing doors and active doors get no pop up. A flat astragal only asks if it is installed.</div><span class="btn">Cancel</span><span class="btn dis">Save Door 3A</span></div>' +
    '</div></div>';
+}
+
+/* ---- 26 Dec layout: chips across the top, entry left, drawing right ---- */
+function chip(cls, name, sub, val, mark, yn){
+  return '<div class="chip ' + cls + '"><b>' + name + '</b><span>' + sub + '</span>' +
+    (yn ? '<div class="yn">' + yn + '</div>' : '<i class="' + (val ? '' : 'e') + '">' + (val || 'to measure') + '</i>') +
+    (mark ? '<em>' + mark + '</em>' : '') + '</div>';
+}
+function YN(y){ return '<span class="' + (y ? 'sel' : '') + '">Yes</span> <span class="' + (y ? '' : 'sel') + '">No</span>'; }
+function doorSvg(which, num, colour){
+  var c = colour || '#2563eb';
+  var h = '<svg viewBox="0 0 460 420" width="420" height="384" font-family="Segoe UI,Arial" font-weight="800">' +
+    '<rect x="150" y="20" width="160" height="320" fill="#fff" stroke="#111" stroke-width="5"/>';
+  if (which === 'w') h += '<line x1="150" y1="362" x2="310" y2="362" stroke="' + c + '" stroke-width="6"/><path d="M150 362 l18 -11 v22z M310 362 l-18 -11 v22z" fill="' + c + '"/>' +
+    '<text x="230" y="412" text-anchor="middle" font-size="44" fill="' + c + '">' + num + '</text>';
+  else h += '<line x1="120" y1="20" x2="120" y2="340" stroke="' + c + '" stroke-width="6"/><path d="M120 20 l-11 18 h22z M120 340 l-11 -18 h22z" fill="' + c + '"/>' +
+    '<text x="110" y="190" text-anchor="end" font-size="40" fill="' + c + '">' + num + '</text>';
+  return h + '</svg>';
+}
+function lay(head, chips, left, cap, draw, foot){
+  return head + '<div class="chips">' + chips + '</div><div class="split"><div class="half">' + left + '</div>' +
+    '<div class="half"><div class="draw"><div class="dcap">' + cap + '</div>' + draw + '</div>' + foot + '</div></div>';
+}
+var HD = function(no, t, sub, tag, red){ return '<div class="hd"><div class="no">' + no + '</div><div><div class="t">' + t + '</div><div class="s">' + sub + '</div></div><div class="tag"' + (red ? ' style="background:#fee2e2;color:#991b1b"' : '') + '>' + tag + '</div></div>'; };
+var FOOT = function(note, b1, b2, cls){ return '<div class="foot"><div class="note">' + note + '</div><span class="btn">' + b1 + '</span><span class="btn ' + (cls || 'go') + '">' + b2 + '</span></div>'; };
+if (s === 1) {
+  C.innerHTML = lay(HD('4A', '12045 Smith &middot; BiFold, panel A of 2', '2 Panel Shaker &middot; Simply White OC-117 &middot; scanned as Initial Sanded', 'Size Check, 2 of 3 done'),
+    chip('ok', 'Height', 'Drawing 79"', '79"', '&#10003;') + chip('on', 'Width', 'Drawing 14 3/4"', '', '') +
+    chip('ok', 'Bore Hole', 'Drawing: none', '', '&#10003;', YN(false)) + chip('off', 'Bore Height', 'only with a bore', '', '') + chip('off', 'Backset', 'only with a bore', '', ''),
+    '<div class="show"><small>Width</small>14 <span style="color:#94a3b8;font-size:30px">pick the eighths</span></div><div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(14, 14) + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'Width: edge to edge', doorSvg('w', '14 3/4"'),
+    FOOT('Within 1/8" of the drawing is good. It moves to the next box by itself.', 'Cancel', 'Save Door 4A', 'dis'));
+} else if (s === 2) {
+  C.innerHTML = lay(HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded', '1 Size Off', true),
+    chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('bad', 'Width', 'Drawing 36"', '35 3/4"', '&#10007;') +
+    chip('ok', 'Bore Hole', 'Drawing: finger pull', '', '&#10003;', YN(true)) + chip('ok', 'A: Bore Height', 'Drawing 34 15/16"', '35"', '&#10003;') + chip('ok', 'B: Backset', 'Drawing 1 5/16"', '1 1/4"', '&#10003;'),
+    '<div class="warn"><b>Width is 1/4" under the drawing</b>Measured 35 3/4", the drawing says 36".</div><div class="show"><small>Width</small>35 3/4"</div><div class="lab">Inches</div>' + inchGrid(36, 35) + '<div class="lab">Eighths</div>' + frGrid(6),
+    'Width: edge to edge', doorSvg('w', '36"', '#dc2626'),
+    FOOT('Measure Again first. Still off: Quality Hold (cannot be primed) and an email to Brendan, Nathan and Andrew.', 'Measure Again', 'Quality Hold', 'red'));
+} else if (s === 3) {
+  C.innerHTML = lay(HD('3A', '12045 Smith &middot; Double Swing AST, passive door', '2 Panel Shaker &middot; T-Astragal 1/2" on the Prodim drawing &middot; scanned as Initial Sanded', 'Astragal Check'),
+    chip('ok', 'Hinge Engraving SMI 3', 'checked first', '', '&#10003;', YN(true)) + chip('ok', 'Astragal Installed?', 'T-Astragal on the drawing', '', '&#10003;', YN(true)) + chip('on', 'Astragal Width', 'Drawing 1/2" (stem only)', '', ''),
+    '<div class="show"><small>Astragal Width</small><span style="color:#94a3b8">pick the size</span></div><div class="lab">Astragal width (dashed = the drawing)</div>' +
+      '<div class="fr" style="grid-template-columns:repeat(3,1fr)">' + ['1/8','1/4','3/8','1/2','5/8','3/4','7/8','1"','1 1/8'].map(function(x){ return '<span' + (x === '1/2' ? ' style="border:2px dashed #2563eb"' : '') + '>' + x + '</span>'; }).join('') + '</div>',
+    'How far the stem sticks out past the door', svg.replace('width="600" height="340"', 'width="520" height="295"'),
+    FOOT('A flat astragal only asks if it is installed.', 'Cancel', 'Save Door 3A', 'dis'));
+} else if (s === 6) {
+  C.innerHTML = lay(HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded', 'Size Check, 3 of 5 done'),
+    chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('ok', 'Width', 'Drawing 36"', '36"', '&#10003;') +
+    chip('ok', 'Bore Hole', 'Drawing: finger pull', '', '&#10003;', YN(true)) + chip('on', 'A: Bore Height', 'Drawing 34 15/16"', '', '') + chip('', 'B: Backset', 'Drawing 1 5/16"', '', ''),
+    '<div class="show"><small>A: Bore Height</small><span style="color:#94a3b8">pick the inches</span></div><div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(34, -1) + '<div class="lab">Eighths</div>' + frGrid(-1),
+    'A: bottom of the door to the bottom of the hole', sv.replace('width="560" height="300"', 'width="520" height="279"'),
+    FOOT('34 7/8 or 35 both count as good (within 1/8").', 'Cancel', 'Save Door 5B', 'dis'));
 }
 </script>
 </body>
