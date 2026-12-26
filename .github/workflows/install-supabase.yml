@@ -136,7 +136,7 @@ jobs:
                 echo "Would run $(wc -l < "$f") lines. First lines:"; head -n 12 "$f" ;;
               read-only)
                 if /tmp/q.sh "set default_transaction_read_only = on;
-          $(cat "$f")" > /tmp/out.json; then jq . /tmp/out.json | head -c 60000; else echo "::error::$f failed:"; cat /tmp/out.json; fail=1; fi ;;
+          $(cat "$f")" > /tmp/out.json; then jq . /tmp/out.json | head -c 400000; else echo "::error::$f failed:"; cat /tmp/out.json; fail=1; fi ;;
               install)
                 if /tmp/q.sh "$(cat "$f")" > /tmp/out.json; then
                   echo "Ran $f. Result:"; jq . /tmp/out.json | head -c 20000
@@ -246,7 +246,7 @@ jobs:
           SAMPLE: ${{ inputs.qbo_sample }}
         run: |
           set -uo pipefail
-          case "$SAMPLE" in test_dealer|test_retail|test_project|move_projects) ;; *) echo "::error::Unknown sample $SAMPLE"; exit 1;; esac
+          case "$SAMPLE" in test_dealer|test_retail|test_project|move_projects|pdf_preview) ;; *) echo "::error::Unknown sample $SAMPLE"; exit 1;; esac
           key=$(curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/api-keys?reveal=true" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
           [ -z "$key" ] && { echo "::error::No service key"; exit 1; }
           echo "::add-mask::$key"
@@ -254,5 +254,5 @@ jobs:
           if [ "$SAMPLE" = test_retail ] && [ -f tests/fixtures/qbo-retail-sample.json ]; then
             body=$(jq -c --arg a "$SAMPLE" '. + {action: $a}' tests/fixtures/qbo-retail-sample.json)
           else body="{\"action\":\"$SAMPLE\"}"; fi
-          curl -sS -X POST "https://$PROJECT_REF.supabase.co/functions/v1/qbocallback" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "$body" | jq -c 'del(.run.pdf_b64)' | head -c 6000
+          curl -sS -X POST "https://$PROJECT_REF.supabase.co/functions/v1/qbocallback" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "$body" | jq -c 'del(.run.pdf_b64)' | head -c 40000
           echo

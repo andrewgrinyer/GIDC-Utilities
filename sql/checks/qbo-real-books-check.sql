@@ -9,7 +9,7 @@ need_retail(n) as (values ('Closet'),('Credit Card Fee'),('Discount'),('GMD Door
   ('GMD Doors:By Pass Door Track'),('GMD Doors:Door Disposal'),('GMD Doors:Installation'),('GMD Doors:Jamb/Trim'),('GMD Doors:Paint'),
   ('GMD Doors:Paint-Glass'),('GMD Doors:Pivot'),('GMD Doors:Pocket Door'),('GMD Doors:Re Stile'),('GMD Doors:Rerail'),
   ('GMD Doors:Router & Stop'),('Hardware:Barn Door Handle'),('Hardware:Bifold Knob'),('Hardware:Customer Supplied'),
-  ('Hardware:Finger Pull'),('Hardware:Hinge'),('Hardware:Mag Catch'),('Hardware:Pocket Door Latch'),('Save The Tax Promotion'),
+  ('Hardware:Finger Pull'),('Hardware:Hinge'),('Hardware:Mag Catch'),('Hardware:Pocket Door Latch'),
   ('Service Fee'),('GMD Doors:2 Panel Shaker'),('GMD Doors:1 Lite Privacy'),('GMD Doors:2 Panel Roman'),('GMD Doors:Flat Slab'),
   ('GDL Door Line:Bi-fold'),('GDL Door Line:Mirror By-Pass Set'),('GDL Door Line:Privacy ByPass Set'),('Tariff')),
 dealer_items as (select distinct l->>'item' as n from dealer_invoices d, jsonb_array_elements(d.lines::jsonb) l

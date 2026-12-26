@@ -355,7 +355,7 @@ async function dealerInvoiceBody(c: Conn, rec: any, L: Awaited<ReturnType<typeof
   const lines: any[] = [];
   for (const l of rec.lines ?? []) {
     let item = findItem(L, l.item);
-    if (!item && opts.makeMissing) {
+    if (!item && opts.makeMissing && !opts.dryRun) {
       const acct = (await q1(c, "select * from Account where AccountType = 'Income' maxresults 1")).Account?.[0];
       item = (await qboPost(c, "item", { Name: String(l.item).slice(0, 100), Type: "Service", IncomeAccountRef: { value: acct.Id } })).Item;
       L.items.push(item);
@@ -507,7 +507,7 @@ const RETAIL_FIXED: Record<string, string> = {
   "Finger Pull": "Hardware:Finger Pull", "Mag Catch": "Hardware:Mag Catch", "Hinge": "Hardware:Hinge",
   "Customer SPLY Hardware": "Hardware:Customer Supplied", "Customer Supplied": "Hardware:Customer Supplied",
   "Discount": "Discount", "Closet": "Closet", "Credit Card Fee": "Credit Card Fee",
-  "Save The Tax Promotion": "Save The Tax Promotion",
+  "Save The Tax Promotion": "Discount",          // Andrew 21 Dec: under the normal retail Discount item, its own description stays
   // the contract's Hardware box, by its row names
   "Mag": "Hardware:Mag Catch", "Bifold Knob": "Hardware:Bifold Knob", "Barn Door Trk": "GMD Doors:Barn Door Tracking",
   "Barn Door Handle": "Hardware:Barn Door Handle", "Pocket": "Hardware:Pocket Door Latch", "Pivot/Prm Bifold": "GMD Doors:Pivot",   // confirmed by Andrew 21 Dec
@@ -561,7 +561,7 @@ function retailProjectName(address: string, soldOn: string) {
 const fmt$ = (n: number) => "$" + money2(n).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const addDays = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10);
 
-async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string; customerRef?: string } = {}) {
+async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look, opts: { makeMissing?: boolean; docNumber?: string; customerRef?: string; dryRun?: boolean } = {}) {
   const problems: string[] = [];
   // "karla" typed in Access reads "Karla"; a name already in capitals is left as typed
   const cap = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").replace(/(^|[\s'-])([a-z])/g, (_m, a, b) => a + b.toUpperCase());
@@ -583,7 +583,9 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
     else if (same) display = `${name} ${street.split(" ")[0]}`.trim();     // a different person with the same name
   }
   let created = false;
-  if (!cust && name) {
+  if (!cust && name && opts.dryRun) {                // a preview makes nothing: the customer it would make
+    cust = { Id: "", DisplayName: display, _new: true };
+  } else if (!cust && name) {
     cust = (await qboPost(c, "customer", {
       DisplayName: display.slice(0, 100), GivenName: first.slice(0, 100) || undefined, FamilyName: last.slice(0, 100) || undefined,
       PrimaryEmailAddr: email ? { Address: email } : undefined, PrimaryPhone: phone ? { FreeFormNumber: phone } : undefined,
@@ -596,7 +598,7 @@ async function retailInvoiceBody(c: Conn, job: any, acc: any, inv: any, L: Look,
   // the project the office makes by hand; the TEST company gets a stand in
   const projectName = retailProjectName(street, soldOn);
   // the office's project, when it is there (no stand in sub customers: Andrew 20 Dec)
-  const project = cust && projectName && !opts.customerRef ? await findProject(c, cust.Id, projectName) : null;
+  const project = cust?.Id && projectName && !opts.customerRef ? await findProject(c, cust.Id, projectName) : null;
   // tax: HST on everything sold; a status card job (5%) needs its own code
   const hst = inv.statusCard ? L.taxCodes.find((x) => /5\s*%|gst/i.test(x.Name) && !/zero|exempt/i.test(x.Name)) : findTax(L, "H");
   if (!hst) problems.push(inv.statusCard ? "No 5% tax code for a Status Card job in QuickBooks." : 'The tax code "HST ON" is not in QuickBooks.');
@@ -720,6 +722,242 @@ async function testRetail(userId: string, jobId?: string, given?: any) {
 // ---- GIDC retail for real: one invoice per sold job (Andrew 20 and 21 Dec) ---
 // The invoice of the signed contract (job.data.qboInvoice, or sent by the
 // Quotation Utility's catch up) goes in once; qbo_retail_invoices remembers it.
+// ---- has this job been invoiced already, by hand? (Andrew 22 Dec) -----------
+// Many sold jobs were invoiced by the office before this tool. Before a retail
+// invoice is made (button, Catch Up or the automatic run), QuickBooks is
+// searched for a customer with the same email, the same name, the same street
+// address, or the job's project; any invoice of theirs dated from 60 days
+// before the sale on is shown, and nothing is made unless an admin says so.
+let custCache: { at: number; list: any[] } | null = null;
+async function allCustomers(c: Conn) {
+  if (custCache && Date.now() - custCache.at < 10 * 60 * 1000) return custCache.list;
+  custCache = { at: Date.now(), list: await queryAll(c, "Customer") };
+  return custCache.list;
+}
+async function earlierInvoices(c: Conn, job: any, acc: any) {
+  const first = String(acc?.first_name ?? "").trim(), last = String(acc?.last_name ?? "").trim();
+  const name = norm([first, last].filter(Boolean).join(" ") || job.data?.customer || "");
+  const email = norm(acc?.email ?? job.data?.email ?? "");
+  const street = String(acc?.address ?? job.data?.address ?? "").split(",")[0].trim();
+  const m = street.match(/^(\d+[A-Za-z]?)\s+(\S+)/);
+  const addrKey = m ? norm(`${m[1]} ${m[2]}`) : "";
+  const soldOn = String(acc?.sold_on ?? "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const projectName = norm(retailProjectName(street, soldOn));
+  const all = await allCustomers(c);
+  const why = new Map<string, string>();
+  for (const x of all) {
+    const reasons: string[] = [];
+    if (email && norm(x.PrimaryEmailAddr?.Address) === email) reasons.push("same email");
+    if (name && (norm(x.DisplayName) === name || norm(`${x.GivenName ?? ""} ${x.FamilyName ?? ""}`) === name)) reasons.push("same name");
+    if (addrKey && [x.BillAddr?.Line1, x.BillAddr?.Line2, x.ShipAddr?.Line1, x.ShipAddr?.Line2].some((l) => norm(l).startsWith(addrKey))) reasons.push("same street address");
+    if (projectName && norm(x.DisplayName) === projectName) reasons.push("the job's project");
+    if (reasons.length) why.set(String(x.Id), reasons.join(", "));
+  }
+  for (const x of all) if (x.ParentRef?.value && why.has(String(x.ParentRef.value)) && !why.has(String(x.Id)))
+    why.set(String(x.Id), why.get(String(x.ParentRef.value))! + " (its project)");
+  const ids = [...why.keys()];
+  if (!ids.length) return [];
+  const from = addDays(soldOn, -60), out: any[] = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    const list = ids.slice(i, i + 30).map((x) => `'${esc(x)}'`).join(",");
+    const inv = (await q1(c, `select * from Invoice where CustomerRef in (${list}) and TxnDate >= '${from}'`)).Invoice ?? [];
+    for (const v of inv) out.push({ doc: v.DocNumber ?? "", date: v.TxnDate, total: v.TotalAmt, currency: v.CurrencyRef?.value,
+      customer: v.CustomerRef?.name ?? "", why: why.get(String(v.CustomerRef?.value)) ?? "" });
+  }
+  return out.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
+}
+const earlierWords = (list: any[]) => "Already invoiced in QuickBooks? " + list.map((x) =>
+  `#${x.doc} ${x.date} ${fmt$(x.total)} ${x.customer} (${x.why})`).join("; ") + ".";
+
+// The QuickBooks Invoice button shows this before anything is made.
+async function retailPreview(jobId: string, given?: any) {
+  const job = (await dbGet(`jobs?id=eq.${encodeURIComponent(jobId)}&select=id,data,access_estimate_id,access_order_no`))[0];
+  if (!job) throw new Error("That job is not there.");
+  const acc = job.access_estimate_id ? (await dbGet(`access_customers?estimate_id=eq.${job.access_estimate_id}&select=*`))[0] : null;
+  const inv = given ?? job.data?.qboInvoice;
+  if (!inv || !Array.isArray(inv.lines)) throw new Error("The invoice is not worked out yet.");
+  const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=doc,qbo_id`))[0];
+  const c = await accessToken();
+  const L = await lookups(c);
+  const out: Record<string, unknown> = { env: ENV, sold: Boolean(acc?.sold_on), already: done?.qbo_id ? done.doc : null };
+  try {
+    const { body, cust, project, projectName } = await retailInvoiceBody(c, job, acc, inv, L, { dryRun: true });
+    const itemName = new Map(L.items.map((x: any) => [String(x.Id), x.FullyQualifiedName ?? x.Name]));
+    const taxName = new Map(L.taxCodes.map((x: any) => [String(x.Id), x.Name]));
+    Object.assign(out, {
+      customer: cust?.DisplayName ?? "", new_customer: Boolean(cust?._new), project: project?.FullyQualifiedName ?? null, project_to_make: project ? null : projectName,
+      date: body.TxnDate, due: body.DueDate, email: body.BillEmail?.Address ?? "", deposit: body.Deposit ?? 0, message: body.CustomerMemo?.value ?? "",
+      lines: body.Line.map((l: any) => ({ item: itemName.get(String(l.SalesItemLineDetail.ItemRef.value)) ?? "", desc: l.Description, qty: l.SalesItemLineDetail.Qty,
+        rate: l.SalesItemLineDetail.UnitPrice, amount: l.Amount, tax: taxName.get(String(l.SalesItemLineDetail.TaxCodeRef?.value)) ?? "" })),
+      sub: inv.sub, tax: inv.tax, grand: inv.grand,
+      number: ENV === "production" ? String((await nextNumber()).next) : `T${job.access_order_no ?? ""}`,
+    });
+  } catch (e) { out.problem = String((e as Error).message ?? e); }
+  out.earlier = acc ? await earlierInvoices(c, job, acc) : [];
+  return out;
+}
+
+// ---- invoice PDFs into the customer's order folder (Andrew 24 Dec) ---------
+// Every GIDC retail (CAD) invoice, the office's hand made ones too, is matched
+// to its Access order and kept as QuickBooks prints it: in Storage (the
+// installer app) and, through the server program, in the order folder named
+// "Invoice <number> - <Access order> <Last>.pdf". Read only in QuickBooks.
+const BUCKET = "order-invoices";
+const houseNos = (...lines: unknown[]) => {
+  const out = new Set<string>();
+  for (const l of lines) {
+    const t = String(l ?? "");
+    const pm = t.match(/^\d{4}-(\d+[A-Za-z]?)\s/);           // a project "2026-228 St George"
+    if (pm) out.add(pm[1].toLowerCase());
+    const m = t.trim().match(/^(\d+[A-Za-z]?)\s+\S/);
+    if (m) out.add(m[1].toLowerCase());
+  }
+  return out;
+};
+const lastWord = (s: unknown) => norm(String(s ?? "").replace(/\s+\d.*$/, "")).split(" ").filter(Boolean).pop() ?? "";
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+async function soldOrders(from: string) {
+  const since = addDays(from, -150);
+  return await dbGet(`access_customers?sold_on=gte.${since}&order_no=not.is.null&select=estimate_id,order_id,order_no,first_name,last_name,address,email,sold_on`);
+}
+function matchInvoice(inv: any, byId: Map<string, any>, sold: any[], toolMade: Map<string, string>) {
+  const fromTool = toolMade.get(String(inv.Id));
+  if (fromTool) {
+    const a = sold.filter((x) => String(x.order_no) === fromTool);
+    if (a.length === 1) return { order: a[0], note: "made by this tool" };
+  }
+  const cust = byId.get(String(inv.CustomerRef?.value)) ?? null;
+  const parent = cust?.ParentRef?.value ? byId.get(String(cust.ParentRef.value)) ?? null : null;
+  const who = parent ?? cust;
+  const emails = new Set([inv.BillEmail?.Address, who?.PrimaryEmailAddr?.Address, cust?.PrimaryEmailAddr?.Address].map(norm).filter(Boolean));
+  const lasts = new Set([who?.FamilyName, lastWord(who?.DisplayName), lastWord(inv.CustomerRef?.name?.split(":")[0])].map(norm).filter(Boolean));
+  const nos = houseNos(inv.ShipAddr?.Line1, inv.ShipAddr?.Line2, inv.BillAddr?.Line1, inv.BillAddr?.Line2, inv.BillAddr?.Line3,
+    who?.BillAddr?.Line1, who?.ShipAddr?.Line1, cust?.Job ? cust.DisplayName : "");
+  const day = String(inv.TxnDate ?? "");
+  const near = sold.filter((a) => a.sold_on >= addDays(day, -150) && a.sold_on <= addDays(day, 30));
+  const byEmail = near.filter((a) => a.email && emails.has(norm(a.email)));
+  const byNameHouse = near.filter((a) => lasts.has(norm(a.last_name)) && [...houseNos(a.address)].some((n) => nos.has(n)));
+  const both = byEmail.filter((a) => byNameHouse.includes(a));
+  const pick = both.length === 1 ? both : byNameHouse.length === 1 ? byNameHouse : byEmail.length === 1 && !byNameHouse.length ? byEmail : [];
+  if (pick.length === 1) return { order: pick[0], note: both.length ? "same email, name and house number" : byNameHouse.length ? "same name and house number" : "same email" };
+  const seen = [...new Set([...byEmail, ...byNameHouse].map((a) => a.order_no))];
+  return { order: null, note: seen.length > 1 ? `more than one Access order fits (${seen.join(", ")})` : "no Access order fits (name, house number or email)" };
+}
+async function storagePut(path: string, b64: string) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const r = await call("storage put", `${SB_URL}/storage/v1/object/${BUCKET}/${path}`, { method: "POST",
+    headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, "Content-Type": "application/pdf", "x-upsert": "true" }, body: u }, 40000);
+  if (!r.ok) throw new Error(`Storage refused the PDF (${r.status}). Is sql/order-invoices.sql installed?`);
+}
+async function storageLink(path: string) {
+  const r = await call("storage sign", `${SB_URL}/storage/v1/object/sign/${BUCKET}/${path}`, { method: "POST", headers: svc, body: JSON.stringify({ expiresIn: 1800 }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.signedURL) return null;
+  return `${SB_URL}/storage/v1${j.signedURL}`;
+}
+// last name for the file: Access first, else the QuickBooks customer's last word ("Marie Alvina Payne:2026-2372 Bruswick" = Payne)
+const fileLast = (a: any, inv: any) => safeName(String(a?.last_name ?? "").trim()) ||
+  safeName(String(inv.CustomerRef?.name ?? "").split(":")[0].trim().split(/\s+/).pop() ?? "") || "Customer";
+async function keepInvoice(c: Conn, inv: any, m: { order: any; note: string }) {
+  const base = { qbo_id: String(inv.Id), qbo_number: inv.DocNumber ?? "", customer: inv.CustomerRef?.name ?? "", total: inv.TotalAmt,
+    balance: inv.Balance, qbo_updated: inv.MetaData?.LastUpdatedTime ?? null, match_note: m.note };
+  if (!m.order) {
+    await dbWrite("POST", "order_invoices?on_conflict=qbo_id", { ...base, access_order_id: null, order_no: null }, "resolution=merge-duplicates,return=minimal");
+    return { doc: inv.DocNumber, matched: false, note: m.note };
+  }
+  const a = m.order, last = fileLast(a, inv);
+  const fileName = safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${a.order_no} ${last}`) + ".pdf";
+  const path = `${a.order_no}/${inv.Id}.pdf`;
+  await storagePut(path, await qboPdf(c, inv.Id));
+  await dbWrite("POST", "order_invoices?on_conflict=qbo_id", { ...base, access_order_id: a.order_id ?? null, order_no: String(a.order_no),
+    first_name: a.first_name ?? null, last_name: a.last_name ?? null, sold_on: a.sold_on ?? null, file_name: fileName, storage_path: path,
+    saved_at: new Date().toISOString(), filed_at: null, file_problem: null }, "resolution=merge-duplicates,return=minimal");
+  return { doc: inv.DocNumber, matched: true, order: a.order_no, file: fileName };
+}
+async function pdfSync() {
+  const st = (await dbGet(`qbo_settings?env=eq.${ENV}&select=pdf_from`))[0];
+  const from = String(st?.pdf_from ?? "2026-11-01").slice(0, 10);
+  const state = (await dbGet(`qbo_pdf_state?env=eq.${ENV}&select=*`))[0] ?? {};
+  const c = await accessToken();
+  const cursor = state.cursor_at ? new Date(state.cursor_at).toISOString() : `${from}T00:00:00Z`;
+  const fresh = ((await q1(c, `select * from Invoice where MetaData.LastUpdatedTime >= '${cursor}' orderby MetaData.LastUpdatedTime maxresults 60`)).Invoice ?? []);
+  const have = new Map<string, string>();
+  if (fresh.length) for (const r of await dbGet(`order_invoices?qbo_id=in.(${fresh.map((x: any) => `"${x.Id}"`).join(",")})&select=qbo_id,qbo_updated`))
+    have.set(r.qbo_id, r.qbo_updated ? new Date(r.qbo_updated).toISOString() : "");
+  const todo = fresh.filter((x: any) => x.CurrencyRef?.value === "CAD" && String(x.TxnDate) >= from &&
+    have.get(String(x.Id)) !== new Date(x.MetaData?.LastUpdatedTime ?? 0).toISOString());
+  // the install morning: this day's installs get their invoice saved again, balance current
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Toronto", hour: "numeric", hour12: false }));
+  const morning: any[] = [];
+  if (hour >= 5 && hour < 10 && state.morning_done !== today) {
+    const orders = (await dbGet(`production_board_installs?kind=eq.Install&starts_at=gte.${today}T00:00:00&starts_at=lt.${addDays(today, 1)}T00:00:00&select=order_no`))
+      .map((x: any) => String(x.order_no)).filter(Boolean);
+    if (orders.length) for (const r of await dbGet(`order_invoices?order_no=in.(${orders.map((o: string) => `"${o}"`).join(",")})&select=qbo_id`))
+      if (!todo.some((x: any) => String(x.Id) === r.qbo_id)) morning.push(r.qbo_id);
+  }
+  const out: any[] = [], failed: any[] = [];
+  if (todo.length || morning.length) {
+    const byId = new Map((await allCustomers(c)).map((x: any) => [String(x.Id), x]));
+    const sold = await soldOrders(from);
+    const toolMade = new Map((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&qbo_id=not.is.null&select=qbo_id,order_no`)).map((x: any) => [String(x.qbo_id), String(x.order_no ?? "")]));
+    for (const inv of todo.slice(0, 20)) {
+      try { out.push(await keepInvoice(c, inv, matchInvoice(inv, byId, sold, toolMade))); }
+      catch (e) { failed.push({ doc: inv.DocNumber, why: String((e as Error).message ?? e).slice(0, 300) }); }
+    }
+    for (const id of morning.slice(0, 20)) {
+      try { const inv = (await qbo(c, `invoice/${id}`)).Invoice; out.push({ ...(await keepInvoice(c, inv, matchInvoice(inv, byId, sold, toolMade))), morning: true }); }
+      catch (e) { failed.push({ id, why: String((e as Error).message ?? e).slice(0, 300) }); }
+    }
+  }
+  // the cursor moves past what was done; an invoice that failed is tried again next run
+  const doneUpTo = failed.length ? null : (todo.length > 20 ? todo[19] : fresh[fresh.length - 1])?.MetaData?.LastUpdatedTime;
+  await dbWrite("POST", "qbo_pdf_state?on_conflict=env", { env: ENV, ...(doneUpTo ? { cursor_at: doneUpTo } : {}),
+    ...(morning.length || (hour >= 5 && hour < 10) ? { morning_done: today } : {}), last_run: new Date().toISOString(),
+    last_result: { saved: out.length, failed } }, "resolution=merge-duplicates,return=minimal");
+  // what the server still has to put in the order folders
+  const due = await dbGet("order_invoices?filed_at=is.null&storage_path=not.is.null&access_order_id=not.is.null&select=qbo_id,order_no,first_name,last_name,sold_on,file_name,storage_path&order=saved_at.asc&limit=25");
+  const to_file = [];
+  for (const d of due) to_file.push({ ...d, url: await storageLink(d.storage_path) });
+  return { env: ENV, saved: out, failed, to_file };
+}
+async function pdfFiled(results: any[]) {
+  let n = 0;
+  for (const r of (results ?? []).slice(0, 50)) {
+    const id = String(r.qbo_id ?? "");
+    if (!/^\d+$/.test(id)) continue;
+    await dbWrite("PATCH", `order_invoices?qbo_id=eq.${id}`, r.folder_path
+      ? { folder_path: String(r.folder_path).slice(0, 500), filed_at: new Date().toISOString(), file_problem: null }
+      : { file_problem: String(r.problem ?? "not filed").slice(0, 500), filed_at: new Date().toISOString() });
+    n++;
+  }
+  return { recorded: n };
+}
+// Admins and the install Action: what would be saved, writing nothing but one
+// sample PDF into qbo_test_runs to look at.
+async function pdfPreview(userId: string) {
+  const st = (await dbGet(`qbo_settings?env=eq.${ENV}&select=pdf_from`))[0];
+  const from = String(st?.pdf_from ?? "2026-11-01").slice(0, 10);
+  const c = await accessToken();
+  const recent = ((await q1(c, `select * from Invoice where TxnDate >= '${from}' orderby TxnDate desc maxresults 300`)).Invoice ?? [])
+    .filter((x: any) => x.CurrencyRef?.value === "CAD");
+  const byId = new Map((await allCustomers(c)).map((x: any) => [String(x.Id), x]));
+  const sold = await soldOrders(from);
+  const toolMade = new Map((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&qbo_id=not.is.null&select=qbo_id,order_no`)).map((x: any) => [String(x.qbo_id), String(x.order_no ?? "")]));
+  const rows = recent.map((inv: any) => {
+    const m = matchInvoice(inv, byId, sold, toolMade);
+    const last = m.order ? fileLast(m.order, inv) : "";
+    return { id: inv.Id, doc: inv.DocNumber, date: inv.TxnDate, customer: inv.CustomerRef?.name, total: inv.TotalAmt, balance: inv.Balance,
+      order: m.order?.order_no ?? null, file: m.order ? safeName(`Invoice ${inv.DocNumber ?? inv.Id} - ${m.order.order_no} ${last}`) + ".pdf" : null, note: m.note };
+  });
+  const sample = rows.find((r: any) => r.order);
+  if (sample) await dbWrite("POST", "qbo_test_runs", { env: ENV, kind: "invoice_pdf", ran_by: userId,
+    source: { doc: sample.doc, order: sample.order, file: sample.file }, pdf_b64: await qboPdf(c, sample.id) }).catch(() => {});
+  return { env: ENV, from, count: rows.length, matched: rows.filter((r: any) => r.order).length, sample: sample?.file ?? null,
+    unmatched: rows.filter((r: any) => !r.order), matched_list: rows.filter((r: any) => r.order).map((r: any) => `${r.file} (${r.note})`) };
+}
+
 // Andrew 21 Dec: retail and dealer invoices share ONE run of numbers ("dealer
 // invoice numbers should follow in succession with the retail invoices"). The
 // floor is the highest plain number in QuickBooks plus one; the database hands
@@ -743,7 +981,7 @@ async function nextNumber() {
   const row = (await dbGet(`qbo_numbers?env=eq.${ENV}&select=last_no`))[0];
   return { next: Math.max(floor, Number(row?.last_no ?? 0) + 1) };
 }
-async function retailSend(userId: string, jobId: string, given?: any) {
+async function retailSend(userId: string, jobId: string, given?: any, force = false) {
   if (!jobId) throw new Error("Which job?");
   const done = (await dbGet(`qbo_retail_invoices?env=eq.${ENV}&job_id=eq.${encodeURIComponent(jobId)}&select=*`))[0];
   if (done?.qbo_id) return { job_id: jobId, ok: true, already: true, doc: done.doc, total: done.total };
@@ -757,6 +995,15 @@ async function retailSend(userId: string, jobId: string, given?: any) {
   const record = (x: Record<string, unknown>) => dbWrite("POST", "qbo_retail_invoices?on_conflict=env,job_id",
     { env: ENV, job_id: job.id, order_no: job.access_order_no, invoice: inv, sent_by: /^0{8}-/.test(userId) ? null : userId, ...x },
     "resolution=merge-duplicates,return=minimal");
+  // never twice: an invoice the office made by hand stops it unless an admin says go
+  if (!force) {
+    const earlier = await earlierInvoices(c, job, acc);
+    if (earlier.length) {
+      const m = earlierWords(earlier);
+      await record({ error: m.slice(0, 1000) });
+      return { job_id: jobId, ok: false, problem: m, earlier };
+    }
+  }
   try {
     const L = await lookups(c);
     let docNumber: string | undefined;
@@ -807,7 +1054,8 @@ async function autoRun() {
     if (ids.length) {
       const jobs = await dbGet(`jobs?access_estimate_id=in.(${ids.slice(0, 300).join(",")})&data->qboInvoice=not.is.null&select=id`);
       const have = new Set((await dbGet(`qbo_retail_invoices?env=eq.${ENV}&select=job_id,qbo_id,created_at,error`))
-        .filter((r: any) => r.qbo_id || Date.now() - new Date(r.created_at).getTime() < 864e5)   // a failure tries again next day
+        .filter((r: any) => r.qbo_id || /^Already invoiced/.test(String(r.error ?? "")) ||   // a hand invoice found: never by itself
+          Date.now() - new Date(r.created_at).getTime() < 864e5)   // a failure tries again next day
         .map((r: any) => r.job_id));
       for (const j of jobs.filter((x: any) => !have.has(x.id)).slice(0, 5)) sent.push(await retailSend("00000000-0000-0000-0000-000000000000", j.id));
     }
@@ -1097,6 +1345,9 @@ Deno.serve(async (req) => {
     const kpiKey = Deno.env.get("KPI_IMPORT_KEY") ?? "";
     const gidcKey = req.headers.get("x-gidc-key") ?? "";
     if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "auto") return json({ ok: true, ...(await autoRun()) });
+    // the server program that files invoice PDFs into the order folders (Andrew 24 Dec)
+    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_sync") return json({ ok: true, ...(await pdfSync()) });
+    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_filed") return json({ ok: true, ...(await pdfFiled(body.results)) });
     const userId = await adminId(req);
     if (!userId) return json({ error: "Administrators only." }, 403);
     const keys = Boolean(CLIENT_ID && CLIENT_SECRET);
@@ -1131,7 +1382,9 @@ Deno.serve(async (req) => {
     if (body.action === "dealer_check") return json({ ok: true, ...(await dealerCheck(body.invoices)) });
     if (body.action === "dealer_send") return json({ ok: true, ...(await dealerSend(body.ids)) });
     if (body.action === "test_dealer") return json({ ok: true, run: await testDealer(userId, body.invoice_id) });
-    if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice)) });
+    if (body.action === "retail_send") return json({ ok: true, ...(await retailSend(userId, String(body.job_id ?? ""), body.invoice, body.force === true)) });
+    if (body.action === "pdf_preview") return json({ ok: true, ...(await pdfPreview(userId)) });
+    if (body.action === "retail_preview") return json({ ok: true, ...(await retailPreview(String(body.job_id ?? ""), body.invoice)) });
     if (body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     if (body.action === "move_projects") return json({ ok: true, ...(await moveToProjects()) });
     if (body.action === "test_project") return json({ ok: true, run: await testProject(userId) });
