@@ -23,6 +23,14 @@
 //   Nothing the sheet sends for a match is kept. The rules are in
 //   web_leads_match(), sql/web-leads-sold.sql.
 //
+//   the same script (refreshSalesTab, daily) keeps its "sales" tab up to
+//   date with every sold retail order (Andrew, 15 December 2026). The
+//   server's load carries, on each sold estimate, "sale": the row for
+//   that tab by column name ({ "OrderID": 123, "SalesDate": "...",
+//   "ClientName": "...", "SiteAddress": "...", ... }).
+//     { "action": "sold_orders" }
+//     -> { "orders": [ { "OrderID": 123, ... } ], "sales_sent_at": "..." }
+//
 //   the same script (sendLeadsToTracker, every five minutes) sends the
 //   last 30 days of leads to the Web Leads tracker on the tools site
 //   (Andrew, 26 November 2026). These ARE kept, in web_lead_tracker,
@@ -137,7 +145,14 @@ Deno.serve(async (req) => {
                       "Content-Type": "application/json" };
 
     // ---- the server's hourly load -----------------------------------
-    if (body.action === "load") {
+    // "load" sends everything in one go (the old server script);
+    // "load_part" sends it in parts of about a thousand, with the same
+    // "run" id and "last": true on the final part (16 December 2026: the
+    // one big load ran past Supabase's statement timeout).
+    const part = body.action === "load_part";
+    if (body.action === "load" || part) {
+      const run = String((body as { run?: unknown }).run ?? "");
+      if (part && !/^[A-Za-z0-9_-]{8,64}$/.test(run)) return json({ error: "No run id" }, 400);
       if (!Array.isArray(body.sales)) return json({ error: "No sales" }, 400);
       if (body.sales.length > MAX_SALES)
         return json({ error: `Too many sales in one go. Send at most ${MAX_SALES}.` }, 413);
@@ -160,11 +175,18 @@ Deno.serve(async (req) => {
           created_on: made,
           sold_on: sold,
           price: price != null && Number.isFinite(price) ? price : null,
+          // the row for the sheet's "sales" tab, by column name, sold ones only
+          sale: sold && s.sale && typeof s.sale === "object" && !Array.isArray(s.sale) &&
+                JSON.stringify(s.sale).length <= 20000 ? s.sale : null,
         });
       }
       const counts = body.counts && typeof body.counts === "object" ? body.counts : null;
-      const ran = await call("load", `${url}/rest/v1/rpc/web_lead_sales_load`,
-        { method: "POST", headers: asAdmin, body: JSON.stringify({ p_rows: rows, p_counts: counts }) });
+      const ran = part
+        ? await call("load part", `${url}/rest/v1/rpc/web_lead_sales_load_part`,
+            { method: "POST", headers: asAdmin, body: JSON.stringify({ p_run: run, p_rows: rows,
+              p_last: (body as { last?: unknown }).last === true, p_counts: counts }) })
+        : await call("load", `${url}/rest/v1/rpc/web_lead_sales_load`,
+            { method: "POST", headers: asAdmin, body: JSON.stringify({ p_rows: rows, p_counts: counts }) });
       if (!ran.ok) return json({ error: "The sales would not load", detail: await ran.text() }, 500);
       const did = await ran.json();
       return json({ sent: body.sales.length, dropped: dropped.length ? dropped.slice(0, 50) : undefined, ...did });
@@ -250,7 +272,24 @@ Deno.serve(async (req) => {
       return json({ ...did, dropped: dropped || undefined, statuses, notes });
     }
 
-    return json({ error: "Say which: action load, match or track" }, 400);
+    // ---- every sold order, for the sheet's "sales" tab -------------
+    // Andrew, 15 December 2026. Answers the copy the server last sent.
+    if (body.action === "sold_orders") {
+      const ran = await call("sold orders", `${url}/rest/v1/rpc/web_lead_sold_orders`,
+        { method: "POST", headers: asAdmin, body: "{}" });
+      if (!ran.ok) return json({ error: "Could not read the sold orders", detail: await ran.text() }, 500);
+      const orders = await ran.json();
+      let sentAt: string | null = null;
+      const last = await call("last run",
+        `${url}/rest/v1/web_lead_sales_runs?id=eq.1&select=sent_at`, { headers: asAdmin });
+      if (last.ok) {
+        const r = await last.json();
+        if (Array.isArray(r) && r[0]) sentAt = r[0].sent_at;
+      }
+      return json({ orders, sales_sent_at: sentAt });
+    }
+
+    return json({ error: "Say which: action load, load_part, match, track or sold_orders" }, 400);
   } catch (e) {
     console.log("failed:", (e as Error)?.message ?? e);
     return json({ error: (e as Error)?.message ?? "Something went wrong" }, 500);

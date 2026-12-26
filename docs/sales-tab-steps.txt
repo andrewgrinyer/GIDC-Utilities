@@ -1,0 +1,50 @@
+EVERY SOLD ORDER INTO THE "sales" TAB OF THE WEB LEADS GOOGLE SHEET
+Every sold retail order in Access goes on the sales tab, one row per order, in the
+tab's own columns (OrderID through LastUpdated). The first run adds every sold order
+the tab does not have yet. After that, each morning between 5 and 6 it adds the new
+ones to the bottom. Rows already on the tab are never changed, moved or removed, so
+notes typed there stay. Dealer and wholesale orders are left out.
+
+Do the steps in order.
+
+1. SUPABASE, SQL editor
+   Open 1-supabase-web-leads-sold.sql, paste it all in, Run.
+   Safe to run twice. It only adds; the web leads Status and Sold Price keep working.
+
+2. SUPABASE, Edge Functions
+   Open web-leads, Code, select all and delete.
+   Paste in all of 2-edge-function-web-leads.ts and deploy.
+   Verify JWT stays OFF. No new secret.
+
+3. SERVER SVR-GDDC
+   Unzip 3-server-sales-tab.zip into a new folder C:\GIDC\sales-tab
+   Double click 1-TRY-SALES-TAB.bat. It reads Access and sends nothing.
+   Send me what it says, mostly the part THE SHEET'S sales TAB, which shows
+   where each column comes from and how many orders have it filled in.
+
+4. SERVER SVR-GDDC
+   Right click 2-PUT-IN-AND-SEND-NOW.bat, Run as administrator.
+   It puts the new script where the hourly "GIDC web leads sync" task runs it
+   (the old one is kept as .old beside it) and sends once.
+   It should end with "ok. Sent ..." and "Finished".
+
+5. THE GOOGLE SHEET with the web leads
+   Extensions, then Apps Script. Select everything in Code.gs and delete it.
+   Paste in all of 4-google-sheet-script.txt and save (Ctrl S).
+   Choose checkSalesTab and press Run. It writes nothing. The log says how many
+   sold orders Access has, how many are on the sales tab already, and how many it
+   would add. Send me that.
+   Then choose turnOnSalesTab and press Run. It adds them now, then the new ones
+   every morning.
+
+WHERE THE COLUMNS COME FROM
+   Same name on the Orders table first, then Estimates. The rest:
+   OrderStatusName from def_OrderStatus, SalesAssociateSold from def_Employees,
+   ClientName = first and last name, ContactFullNameByLastName = last, first,
+   SiteAddress = Address1 Address2, City, Province PostalCode,
+   ContactPhone and ContactEmail = the phones and emails on the estimate.
+   An order is already on the tab when its OrderID is there.
+
+PRIVACY
+   This tab holds customers' names, addresses, emails and phones. Only share the
+   sheet with the people who need it.
