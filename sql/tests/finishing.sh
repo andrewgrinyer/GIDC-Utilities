@@ -12,7 +12,7 @@ $P t -c "do \$\$ begin create role service_role nologin; exception when duplicat
 files="cutting.sql finishing.sql finishing.sql"
 # after: the three login files too (on the bare live shape a new signup is a
 # "user", so the stranger checks only mean something here)
-[ "$1" = after ] && files="cutting.sql finishing.sql security-tighten.sql two-sided-access.sql email-verification.sql finishing.sql"
+[ "$1" = after ] && files="cutting.sql cut-stickers.sql finishing.sql security-tighten.sql two-sided-access.sql email-verification.sql finishing.sql"
 for f in $files; do
   echo "== $f"; $P t -f "$D"/../$f >/dev/null 2>/tmp/gidc-sql-err || { echo FAIL; cat /tmp/gidc-sql-err; exit 1; }
 done

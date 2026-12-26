@@ -40,6 +40,7 @@
 <script src="/gate.js"></script>
 <script src="/guard.js"></script>
 <script src="/cutting/drawings.js"></script>
+<script src="sizecheck.js?v=3.140"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%}
@@ -179,7 +180,7 @@ function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
    back for repaint), 4 final sanded, 5 painted, 6 QC passed, 7 Quality Hold. */
 var ACCESS = { 'cut': 1, 'initial sanded': 2, 'primed': 3, 'repaint (doors rejected)': 3, 'final sanded': 4,
                'painted': 5, 'final qc completed': 6, 'hardware installed': 6, 'ready for install': 6, 'quality hold': 7 };
-var MARK = { sand: 2, prime: 3, final_sand: 4, paint: 5, qc_pass: 6, qc_repaint: 3, qc_hold: 7, qc_back: 5 };
+var MARK = { sand: 2, prime: 3, final_sand: 4, paint: 5, qc_pass: 6, qc_repaint: 3, qc_hold: 7, qc_back: 5, size_hold: 7 };
 var WORD = ['Not Cut', 'Cut', 'Initial Sanded', 'Primed', 'Final Sanded', 'Painted', 'QC Passed', 'Quality Hold'];
 /* the two sanding tabs: which stage a door must be at, and the step a scan or tap marks */
 var SANDS = { sand:  { from: 1, to: 2, step: 'sand', did: 'sanded', head: 'Doors To Sand', none: 'Nothing waiting to be sanded.', notYet: 'Not marked cut yet' },
@@ -190,10 +191,18 @@ function wasRepaint(d){
   var live = state.marks.filter(function(m){ return m.panel_id === d.panel.id && m.state !== 'undone'; });
   return live.length > 1 && live[1].step === 'qc_repaint';
 }
-var idx = { cut: {}, last: {} };
+var idx = { cut: {}, last: {}, tcut: {}, tlast: {} };
 function index(){
-  idx = { cut: {}, last: {} };
-  state.scans.forEach(function(s){ if (s.kind === 'door' && s.panel_id && s.state !== 'undone' && s.state !== 'undo' && s.state !== 'error') idx.cut[s.panel_id] = true; });
+  idx = { cut: {}, last: {}, tcut: {}, tlast: {} };
+  state.scans.forEach(function(s){
+    if (s.state === 'undone' || s.state === 'undo' || s.state === 'error') return;
+    if (s.kind === 'door' && s.panel_id) idx.cut[s.panel_id] = true;
+    if (s.kind === 'trim') { var k = s.door_order_id + '|' + (s.part || '*'); if (!idx.tcut[k] || s.scanned_at > idx.tcut[k]) idx.tcut[k] = s.scanned_at; }
+  });
+  (state.tmarks || []).forEach(function(m){   // newest first
+    if (m.state === 'undone') return;
+    var k = m.door_order_id + '|' + m.part; if (!idx.tlast[k]) idx.tlast[k] = m;
+  });
   state.marks.forEach(function(m){   // newest first
     if (m.state === 'undone') return;
     if (!idx.last[m.panel_id]) idx.last[m.panel_id] = m;
@@ -203,7 +212,7 @@ function stageOf(line, panel){
   var acc = ACCESS[String(line.status || '').trim().toLowerCase()] || 0;
   var m = idx.last[panel.id];
   if (!m) return Math.max(acc, idx.cut[panel.id] ? 1 : 0);
-  if (m.step === 'qc_repaint' || m.step === 'qc_hold' || m.step === 'qc_back') return MARK[m.step];   // sent back: whatever Access says
+  if (m.step === 'qc_repaint' || m.step === 'qc_hold' || m.step === 'qc_back' || m.step === 'size_hold') return MARK[m.step];   // sent back or held: whatever Access says
   return Math.max(acc, MARK[m.step] || 0);
 }
 
@@ -240,6 +249,36 @@ function doorsOf(o){
   });
   return out;
 }
+/* ---------- trim (Andrew 26 Dec: trim follows every step like doors) ----------
+   Valance, bump stops and floor strip, one sticker each (DoorOrderID + V/L/R/F).
+   The same rules as finish_trim_stage() in sql/finishing-size-check.sql:
+   -1 back at Cutting for a remake, 0 not cut, 1 cut ... 6 QC passed. */
+var TMARK = { sand: 2, prime: 3, final_sand: 4, paint: 5, qc_pass: 6, qc_repaint: 3 };
+var PART = { V: 'Valance', L: 'Bump Stop Left', R: 'Bump Stop Right', F: 'Floor Strip' };
+function trimParts(l){ var a = []; if (l.valance > 0) a.push('V'); if (l.bump_stops) { a.push('L'); a.push('R'); } if (l.floor_strip && !l.gdl) a.push('F'); return a; }
+function trimLen(l, part){ return part === 'V' || part === 'F' ? (l.valance || (part === 'F' ? l.open_w : 0)) : part === 'L' ? l.bump_l : part === 'R' ? l.bump_r : 0; }
+function trimStage(l, part){
+  var cutA = idx.tcut[l.id + '|' + part], cutB = idx.tcut[l.id + '|*'], cut = cutA && cutB ? (cutA > cutB ? cutA : cutB) : (cutA || cutB);
+  var m = idx.tlast[l.id + '|' + part];
+  if (m && m.step === 'remake') return cut && cut > m.made_at ? 1 : -1;
+  if (m) return TMARK[m.step] || 0;
+  return cut || (ACCESS[String(l.status || '').trim().toLowerCase()] || 0) >= 1 ? 1 : 0;
+}
+function trimsOf(o){
+  var out = [];
+  (o.lines || []).forEach(function(l){
+    trimParts(l).forEach(function(p){
+      out.push({ kind: 'trim', order: o, line: l, part: p, name: PART[p], len: trimLen(l, p), code: l.id + p,
+                 stage: trimStage(l, p), last: idx.tlast[l.id + '|' + p] || null });
+    });
+  });
+  return out;
+}
+function trimByCode(code){
+  for (var i = 0; i < state.orders.length; i++) { var ts = trimsOf(state.orders[i]); for (var j = 0; j < ts.length; j++) if (ts[j].code === code) return ts[j]; }
+  return null;
+}
+function sizeHeld(d){ return d.stage === 7 && d.last && d.last.step === 'size_hold'; }
 function colourOf(o){
   var c = {}; (o.lines || []).forEach(function(l){ if (l.colour) c[l.colour] = 1; });
   return Object.keys(c).join(', ') || 'Colour not set';
@@ -249,7 +288,7 @@ function schedOf(o, step){ return (state.sched[o.access_order_id] || {})[step] |
    or Access at Cut or later), and not every door through QC. */
 function inView(o){
   if (/cancel/i.test(o.order_status || '')) return false;
-  var ds = doorsOf(o);
+  var ds = doorsOf(o).concat(trimsOf(o));
   return ds.some(function(d){ return d.stage >= 1; }) && ds.some(function(d){ return d.stage !== 6; });
 }
 function matches(o){
@@ -271,11 +310,14 @@ function load(){
   var from = new Date(); from.setDate(from.getDate() - 70);
   return Promise.all([
     get('/rest/v1/cut_orders?select=access_order_id,order_no,client,cut_date,order_status,lines&order=cut_date,order_no'),
-    get('/rest/v1/cut_scans?select=id,kind,panel_id,state&kind=eq.door&scanned_at=gte.' + since),
+    get('/rest/v1/cut_scans?select=id,kind,panel_id,door_order_id,part,state,scanned_at&scanned_at=gte.' + since),
     get('/rest/v1/finish_marks?select=id,step,how,batch,access_order_id,panel_id,note,by_name,made_at,state&made_at=gte.' + since + '&order=made_at.desc,id.desc'),
-    get('/rest/v1/production_board_lines?select=access_order_id,step,day&step=in.(prime,paint)&day=gte.' + iso(from)).catch(function(){ return []; })
+    get('/rest/v1/production_board_lines?select=access_order_id,step,day&step=in.(prime,paint)&day=gte.' + iso(from)).catch(function(){ return []; }),
+    // null when sql/finishing-size-check.sql is not installed yet: then Initial Sand works as before
+    api('/rest/v1/finish_trim_marks?select=id,step,how,batch,access_order_id,door_order_id,part,note,by_name,made_at,state&made_at=gte.' + since + '&order=made_at.desc,id.desc')
+      .then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
   ]).then(function(res){
-    state.orders = res[0] || []; state.scans = res[1] || []; state.marks = res[2] || [];
+    state.orders = res[0] || []; state.scans = res[1] || []; state.marks = res[2] || []; state.tmarks = Array.isArray(res[4]) ? res[4] : []; state.sizeCheck = Array.isArray(res[4]);
     var s = {}; (res[3] || []).forEach(function(r){ var k = s[r.access_order_id] = s[r.access_order_id] || {}; if (!k[r.step] || r.day < k[r.step]) k[r.step] = r.day; });
     state.sched = s;
     index(); render();
@@ -301,15 +343,17 @@ function lists(){
   var all = state.orders.filter(function(o){ return inView(o) && matches(o) !== false; });
   var sand = [], prime = [], fin = [], paint = [], qc = [], nSand = 0, nFinal = 0, nQc = 0;
   all.forEach(function(o){
-    var ds = doorsOf(o), c = [0, 0, 0, 0, 0, 0, 0, 0];
-    ds.forEach(function(d){ c[d.stage]++; });
-    o._c = c; o._n = ds.length;
-    if (!ds.length) return;
-    if (c[1]) { sand.push(o); nSand += c[1]; }
-    if (c[2]) prime.push(o);
-    if (c[3]) { fin.push(o); nFinal += c[3]; }
-    if (c[4]) paint.push(o);
-    if (c[5] + c[7] || ds.some(repaint)) { qc.push(o); nQc += c[5] + c[7]; }
+    var ds = doorsOf(o), ts = trimsOf(o), c = [0, 0, 0, 0, 0, 0, 0, 0], t = [0, 0, 0, 0, 0, 0, 0, 0], held = 0;
+    ds.forEach(function(d){ c[d.stage]++; if (sizeHeld(d)) held++; });
+    ts.forEach(function(x){ if (x.stage >= 0) t[x.stage]++; });
+    o._c = c; o._t = t; o._n = ds.length; o._nt = ts.length; o._held = held;
+    if (!ds.length && !ts.length) return;
+    if (c[1] + t[1] || held) { sand.push(o); nSand += c[1] + t[1]; }
+    if (c[2] + t[2]) prime.push(o);
+    if (c[3] + t[3]) { fin.push(o); nFinal += c[3] + t[3]; }
+    if (c[4] + t[4]) paint.push(o);
+    // a size check hold is cleared on Initial Sand, never at QC
+    if (c[5] + c[7] - held + t[5] || ds.some(repaint)) { qc.push(o); nQc += c[5] + c[7] - held + t[5]; }
   });
   sand.sort(byPrime); prime.sort(byPrime);
   fin.sort(function(a, b){ return String(schedOf(a, 'paint') || a.cut_date).localeCompare(String(schedOf(b, 'paint') || b.cut_date)); });
@@ -320,8 +364,8 @@ function lists(){
 function render(){
   var L = lists();
   document.getElementById('n-sand').textContent = L.nSand;
-  document.getElementById('n-prime').textContent = L.prime.reduce(function(t, o){ return t + o._c[2]; }, 0);
-  document.getElementById('n-paint').textContent = L.paint.reduce(function(t, o){ return t + o._c[4]; }, 0);
+  document.getElementById('n-prime').textContent = L.prime.reduce(function(t, o){ return t + o._c[2] + o._t[2]; }, 0);
+  document.getElementById('n-paint').textContent = L.paint.reduce(function(t, o){ return t + o._c[4] + o._t[4]; }, 0);
   document.getElementById('n-final').textContent = L.nFinal;
   document.getElementById('n-qc').textContent = L.nQc;
   document.getElementById('n-passed').textContent = passedToday();
@@ -369,21 +413,29 @@ function doorTab(tab, list){
     top = c[6] + ' passed \u00b7 ' + failed + ' failed \u00b7 ' + c[5] + ' to check';
   }
   h += '<div class="ph"><div><div class="t">' + esc(name(open)) + '</div><div class="s">' + esc(sub2.join(' \u00b7 ')) + '</div></div><div class="p">' + top + '</div></div>';
-  h += '<div class="hint">' + (S ? 'Scan a door sticker, or tap a door to mark it ' + S.did + '. Tap a green door again to take it back.'
+  h += '<div class="hint">' + (S ? (tab === 'sand' ? 'Scan a door or trim sticker, or tap it: the size check opens first. Tap a green one again to take it back.' : 'Scan a door or trim sticker, or tap it to mark it ' + S.did + '. Tap a green one again to take it back.')
                                              : 'Scan a door sticker to PASS it, or tap Pass or Fail on the door. Tap a passed door again to take it back.') + '</div>';
   /* Andrew 20 Dec: only doors marked cut. On Initial Sand a door not cut yet is
      left off (a line says how many); it shows once Cutting scans it. */
   var shown = tab === 'sand' ? ds.filter(function(d){ return d.stage >= 1; }) : ds, hidden = ds.length - shown.length;
-  h += '<div class="grid">' + shown.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + '</div>';
-  if (hidden) h += '<div class="foot"><b>' + plural(hidden, 'door') + ' on this order ' + (hidden === 1 ? 'is' : 'are') + ' not marked cut yet</b>, so ' + (hidden === 1 ? 'it is' : 'they are') + ' not shown. ' + (hidden === 1 ? 'It shows' : 'They show') + ' once the Cutting screen scans ' + (hidden === 1 ? 'it' : 'them') + '.</div>';
+  var ts = trimsOf(open), tshown = tab === 'sand' ? ts.filter(function(x){ return x.stage !== 0; }) : ts;
+  hidden += ts.length - tshown.length;
+  h += '<div class="grid">' + shown.map(function(d){ return S ? sandTile(d, S) : qcTile(d); }).join('') + tshown.map(function(x){ return trimTile(x, tab); }).join('') + '</div>';
+  if (hidden) h += '<div class="foot"><b>' + plural(hidden, 'piece') + ' on this order ' + (hidden === 1 ? 'is' : 'are') + ' not marked cut yet</b>, so ' + (hidden === 1 ? 'it is' : 'they are') + ' not shown. ' + (hidden === 1 ? 'It shows' : 'They show') + ' once the Cutting screen scans ' + (hidden === 1 ? 'it' : 'them') + '.</div>';
   h += '<div class="foot">Saved here as you go. Access moves a few seconds later, once every door on a line has reached the step.</div>';
   return h + '</div>';
 }
 function tileHead(d, cls, mark){
+  // Andrew 26 Dec: the size check never shows a door's size before it is measured, so
+  // Initial Sand does not print the size on a door still to check
+  var sz = state.tab === 'sand' && d.stage <= 1 ? 'Size check' : d.size;
   return '<div class="d' + cls + (state.just === d.panel.id ? ' just' : '') + '" data-door="' + d.panel.id + '"><div class="ck">' + mark + '</div>' +
-    '<div class="no">' + esc(d.label) + '</div><div class="sz">' + esc(d.size) + '</div><div class="st">' + esc(d.type) + '</div><div class="st">' + esc(d.style) + '</div>';
+    '<div class="no">' + esc(d.label) + '</div><div class="sz">' + esc(sz) + '</div><div class="st">' + esc(d.type) + '</div><div class="st">' + esc(d.style) + '</div>';
 }
 function sandTile(d, S){
+  // Andrew 26 Dec: a door that failed the size check is held here until the office takes it off hold
+  if (S.step === 'sand' && sizeHeld(d)) return tileHead(d, ' hold', '!') + '<div class="why">' + esc((d.last.note || 'SIZE CHECK').replace(/^Size Check:\s*/i, 'SIZE CHECK HOLD: ')) + '</div>' +
+    (sandOnly ? '<div class="tag">Quality Hold. The office takes it off hold</div>' : '<div class="qb"><button class="no2" data-unhold="' + d.panel.id + '">Off Hold</button></div>') + '</div>';
   if (d.stage >= S.to) return tileHead(d, ' done', '&#10003;') + (d.stage > S.to ? '<div class="tag">' + WORD[d.stage] + '</div>' : '') + '</div>';
   if (d.stage < S.from) return tileHead(d, ' off', '') + '<div class="tag">' + S.notYet + '</div></div>';
   return tileHead(d, '', '') + (repaint(d) ? '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' : '') + '</div>';
@@ -391,17 +443,38 @@ function sandTile(d, S){
 function qcTile(d){
   var id = d.panel.id;
   if (d.stage === 6) return tileHead(d, ' done', '&#10003;') + '</div>';
+  if (sizeHeld(d)) return tileHead(d, ' hold', '!') + '<div class="why">' + esc((d.last.note || '').replace(/^Size Check:\s*/i, 'SIZE CHECK HOLD: ')) + '</div><div class="tag">Cleared on Initial Sand</div></div>';
   if (d.stage === 7) return tileHead(d, ' hold', '!') + '<div class="why">QUALITY HOLD' + (d.last && d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' +
     '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Repaint</button></div></div>';
   if (repaint(d)) return tileHead(d, ' fail', '&#10007;') + '<div class="why">REPAINT' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div><div class="tag">Back to Final Sand</div></div>';
   if (d.stage === 5) return tileHead(d, '', '') + (d.last && d.last.step === 'qc_back' ? '<div class="back">SENT BACK' + (d.last.note ? ': ' + esc(d.last.note) : '') + '</div>' : '') + '<div class="qb"><button class="ok" data-pass="' + id + '">Pass</button><button class="no2" data-fail="' + id + '">Fail</button></div></div>';
   return tileHead(d, ' off', '') + '<div class="tag">' + WORD[d.stage] + ', not painted yet</div></div>';
 }
+function trimTile(x, tab){
+  function head(cls, mark){
+    return '<div class="d' + cls + (state.just === x.code ? ' just' : '') + '" data-trim="' + x.code + '"><div class="ck">' + mark + '</div>' +
+      '<div class="no">' + esc(x.code) + '</div><div class="sz">' + esc(x.name) + ' ' + esc(F(x.len || 0)) + '</div><div class="st">Trim for door ' + esc(x.line.opening) + '</div>';
+  }
+  if (x.stage === -1) return head(' fail', '&#10007;') + '<div class="why">REMAKE AT CUTTING</div><div class="tag">Shows again once it is cut</div></div>';
+  if (tab === 'sand') {
+    if (x.stage >= 2) return head(' done', '&#10003;') + (x.stage > 2 ? '<div class="tag">' + WORD[x.stage] + '</div>' : '') + '</div>';
+    return head('', '') + '</div>';
+  }
+  if (tab === 'final') {
+    if (x.stage >= 4) return head(' done', '&#10003;') + (x.stage > 4 ? '<div class="tag">' + WORD[x.stage] + '</div>' : '') + '</div>';
+    if (x.stage < 3) return head(' off', '') + '<div class="tag">Not primed yet</div></div>';
+    return head('', '') + (x.last && x.last.step === 'qc_repaint' ? '<div class="why">REPAINT' + (x.last.note ? ': ' + esc(x.last.note) : '') + '</div>' : '') + '</div>';
+  }
+  if (x.stage === 6) return head(' done', '&#10003;') + '</div>';
+  if (x.stage === 3 && x.last && x.last.step === 'qc_repaint') return head(' fail', '&#10007;') + '<div class="why">REPAINT</div><div class="tag">Back to Final Sand</div></div>';
+  if (x.stage === 5) return head('', '') + '<div class="qb"><button class="ok" data-tpass="' + x.code + '">Pass</button><button class="no2" data-tfail="' + x.code + '">Repaint</button></div></div>';
+  return head(' off', '') + '<div class="tag">' + WORD[x.stage] + ', not painted yet</div></div>';
+}
 /* Andrew 18 Dec: Prime and Paint are two tabs, so the tabs run in shop order:
    Initial Sand, Prime, Final Sand, Paint, QC. */
 function paintTab(L, only){
   function row(o, step){
-    var c = o._c, n = o._n, ready = step === 'prime' ? c[2] : c[4];
+    var c = o._c, t = o._t || [0, 0, 0, 0, 0, 0, 0, 0], n = o._n, tready = step === 'prime' ? t[2] : t[4], ready = step === 'prime' ? c[2] : c[4];
     var behind = step === 'prime' ? c[0] + c[1] : c[0] + c[1] + c[2] + c[3];
     var rep = step === 'paint' ? doorsOf(o).filter(function(d){ return d.stage === 4 && d.last && d.last.step === 'final_sand' && wasRepaint(d); }).length : 0;
     var day = schedOf(o, step);
@@ -409,9 +482,9 @@ function paintTab(L, only){
     if (rep) warn += '<span class="warn red">' + plural(rep, 'door') + ' back for repaint</span> ';
     if (behind) warn += '<span class="warn">' + plural(behind, 'door') + ' not ' + (step === 'prime' ? 'initial sanded' : 'final sanded') + ' yet: ' + (behind === 1 ? 'it stays' : 'they stay') + ' behind</span>';
     return '<div class="row"><div class="who"><b>' + esc(name(o)) + '</b><div>' + esc(colourOf(o)) + '</div>' + warn + '</div>' +
-      '<div class="cnt"><b>' + ready + ' of ' + n + '</b> ' + (step === 'prime' ? 'sanded' : 'final sanded') + '</div>' +
+      '<div class="cnt"><b>' + ready + ' of ' + n + '</b> ' + (step === 'prime' ? 'sanded' : 'final sanded') + (tready ? '<div>+ ' + plural(tready, 'trim piece') + '</div>' : '') + '</div>' +
       '<div class="day">' + (day ? (step === 'prime' ? 'Prime ' : 'Paint ') + nice(day) : '') + '</div>' +
-      '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + plural(ready, 'Door') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
+      '<div class="go"><button class="' + (step === 'paint' ? 'paint' : '') + '" data-move="' + step + '" data-order="' + o.access_order_id + '">Mark ' + (ready ? plural(ready, 'Door') : '') + (ready && tready ? ' + ' : '') + (tready ? tready + ' Trim' : '') + ' ' + (step === 'prime' ? 'Primed' : 'Painted') + '</button></div></div>';
   }
   var h = '<div class="wrap">';
   if (only === 'prime') h += '<div class="sec"><h2>Ready To Prime</h2>' + (L.prime.length ? L.prime.map(function(o){ return row(o, 'prime'); }).join('') : '<div class="empty">No initial sanded doors waiting.</div>') + '</div>';
@@ -420,15 +493,21 @@ function paintTab(L, only){
   var today = iso(new Date()), b = {}, order = [];
   state.marks.forEach(function(m){
     if (m.how !== 'order' || m.step !== only || m.state === 'undone' || iso(new Date(m.made_at)) !== today) return;
-    if (!b[m.batch]) { b[m.batch] = { first: m, n: 0 }; order.push(m.batch); }
+    if (!b[m.batch]) { b[m.batch] = { first: m, n: 0, t: 0 }; order.push(m.batch); }
     b[m.batch].n++;
   });
+  (state.tmarks || []).forEach(function(m){
+    if (m.how !== 'order' || m.step !== only || m.state === 'undone' || iso(new Date(m.made_at)) !== today) return;
+    if (!b[m.batch]) { b[m.batch] = { first: m, n: 0, t: 0, trimOnly: true }; order.push(m.batch); }
+    b[m.batch].t++;
+  });
+  order.sort(function(a, z){ return String(b[z].first.made_at).localeCompare(String(b[a].first.made_at)); });
   h += '<div class="sec"><h2>Done Today</h2>' + (order.length ? order.map(function(k){
     var x = b[k], m = x.first, o = orderById(m.access_order_id);
     return '<div class="row"><div class="who"><b>' + esc(o ? name(o) : 'Order ' + m.access_order_id) + '</b><div>' + esc(o ? colourOf(o) : '') + '</div></div>' +
-      '<div class="cnt"><b>' + x.n + '</b> ' + (m.step === 'prime' ? 'primed' : 'painted') + ' ' + clock(m.made_at) + '</div>' +
+      '<div class="cnt"><b>' + (x.n ? x.n : x.t + ' trim') + '</b> ' + (x.n && x.t ? '+ ' + x.t + ' trim ' : '') + (m.step === 'prime' ? 'primed' : 'painted') + ' ' + clock(m.made_at) + '</div>' +
       '<div class="day">' + (m.by_name ? 'by ' + esc(String(m.by_name).split(' ')[0]) : '') + '</div>' +
-      '<div class="go"><button class="grey" data-undo="' + m.id + '">Undo</button></div></div>';
+      '<div class="go"><button class="grey" ' + (x.trimOnly ? 'data-tundo' : 'data-undo') + '="' + m.id + '">Undo</button></div></div>';
   }).join('') : '<div class="empty">Nothing moved yet today.</div>') + '</div>';
   h += '<div class="foot">Each button moves the whole order at once, only the doors that are ready: ' + (only === 'prime' ? 'initial sanded doors become primed. ' : 'final sanded doors become painted. ') +
        'Access moves a few seconds later, once every door on a line has reached the step.</div></div>';
@@ -558,6 +637,7 @@ function beep(ok){
     o.frequency.value = ok ? 1200 : 220; g.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.5)); } catch (e) {}
 }
 function after(r){
+  if (r && r.check === true && r.panel) return openCheck(r.panel);   // a sand scan: the size check first
   beep(!!r.ok); toast(r.ok ? 'ok' : 'bad', (r.ok ? '\u2713 ' : '') + r.message);
   if (r.order_id && (r.ok || r.already) && (SANDS[state.tab] || state.tab === 'qc')) { if (state.open[state.tab] !== r.order_id) state.openedAt = Date.now(); state.open[state.tab] = r.order_id; remember(); }
   if (r.panel) state.just = r.panel;
@@ -568,7 +648,65 @@ function oops(e){ beep(false); toast('bad', e.message); }
 function scan(code){
   if (state.tab === 'passed') return passedScan(code);
   if (state.tab === 'prime' || state.tab === 'paint') { beep(false); toast('bad', (state.tab === 'prime' ? 'Prime' : 'Paint') + ' moves whole orders with the buttons. Scan doors on Initial Sand, Final Sand or QC.'); return; }
+  if (/^\s*\d{1,9}\s*[VLRFvlrf]\s*$/.test(code)) return trimScan(code.replace(/\s/g, '').toUpperCase());
   rpc('finish_mark', { p_step: SANDS[state.tab] ? SANDS[state.tab].step : 'qc_pass', p_code: code }).then(after).catch(oops);
+}
+/* ---------- the size check (Andrew 26 Dec): Initial Sand only -------------------- */
+function checkCtx(){
+  return { rpc: rpc, api: api, F: F, D: D,
+           done: function(r){ modal = false; alertIfNeeded(r); after(r); },
+           cancel: function(){ modal = false; toast('info', 'Size check cancelled. Nothing was marked.'); focusBox(true); },
+           oops: function(e){ oops(e); } };
+}
+function alertIfNeeded(r){
+  if (!r || !(r.held || r.remake) || !r.check) return;
+  api('/functions/v1/finish-size-alert', { method: 'POST', body: JSON.stringify({ id: r.check }) })
+    .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){ if (!x.ok) toast('bad', j.error || 'The email did not send. Tell Brendan, Nathan and Andrew.'); }); })
+    .catch(function(){ toast('bad', 'The email did not send. Tell Brendan, Nathan and Andrew.'); });
+}
+function openCheck(panel){
+  var d = doorById(panel);
+  if (!d) { beep(false); toast('bad', 'Door ' + panel + ' is not on the screen yet. Wait a moment and scan again.'); return load(); }
+  if (!window.GidcSizeCheck) { beep(false); toast('bad', 'The size check did not load. Reload the page.'); return; }
+  if (state.open.sand !== d.order.access_order_id) state.openedAt = Date.now();
+  state.open.sand = d.order.access_order_id; remember(); render();
+  beep(true); modal = true;
+  d.title = name(d.order) + ' \u00b7 ' + d.type + (d.line.qty > 1 || (d.line.panels || []).length > 1 ? ', door ' + d.label : '');
+  d.sub = [d.style, colourOf(d.order)].filter(Boolean).join(' \u00b7 ');
+  GidcSizeCheck.door(d, checkCtx());
+}
+function openTrimCheck(x, scanned){
+  if (!window.GidcSizeCheck) { beep(false); toast('bad', 'The size check did not load. Reload the page.'); return; }
+  if (state.open.sand !== x.order.access_order_id) state.openedAt = Date.now();
+  state.open.sand = x.order.access_order_id; remember(); render();
+  beep(true); modal = true;
+  x.title = name(x.order) + ' \u00b7 ' + x.name + ', door ' + x.line.opening; x.sub = colourOf(x.order); x.scanned = scanned || null;
+  GidcSizeCheck.trim(x, checkCtx());
+}
+function trimScan(code){
+  var x = trimByCode(code);
+  if (!x) return rpc('finish_trim_find', { p_code: code }).then(function(r){ beep(false); toast('bad', r.message || ('Sticker ' + code + ' is not on the screen')); }).catch(oops);
+  if (state.tab === 'sand') {
+    if (x.stage === 1) return openTrimCheck(x, code);
+    beep(false);
+    return toast('bad', x.name + ' ' + code + (x.stage === -1 ? ' is back at Cutting for a remake' : x.stage === 0 ? ' is not marked cut yet. Scan it on the Cutting screen first' : ' is already ' + WORD[x.stage].toLowerCase()));
+  }
+  var step = state.tab === 'final' ? 'final_sand' : 'qc_pass';
+  return rpc('finish_trim_mark', { p_step: step, p_line: x.line.id, p_part: x.part, p_code: code }).then(function(r){ state.just = code; return after(r); }).catch(oops);
+}
+function tapTrim(code){
+  var x = trimByCode(code); if (!x) return;
+  var undoIt = function(){ return rpc('finish_trim_undo', { p_mark: x.last.id }).then(function(r){ state.just = code; toast(r.ok ? 'info' : 'bad', x.name + ' ' + code + ': ' + r.message); return load(); }).catch(oops); };
+  if (state.tab === 'sand') {
+    if (x.stage === 1) return openTrimCheck(x, null);
+    if (x.stage === 2 && x.last && x.last.step === 'sand') return undoIt();
+  } else if (state.tab === 'final') {
+    if (x.stage === 3) return rpc('finish_trim_mark', { p_step: 'final_sand', p_line: x.line.id, p_part: x.part }).then(function(r){ state.just = code; return after(r); }).catch(oops);
+    if (x.stage === 4 && x.last && x.last.step === 'final_sand') return undoIt();
+  } else if (state.tab === 'qc') {
+    if (x.last && (x.last.step === 'qc_pass' || x.last.step === 'qc_repaint')) return undoIt();
+  }
+  toast('info', x.name + ' ' + code + (x.stage === -1 ? ' is back at Cutting for a remake.' : ' is ' + (WORD[x.stage] || 'not cut') + '.'));
 }
 function doorById(id){
   for (var i = 0; i < state.orders.length; i++) {
@@ -580,6 +718,7 @@ function doorById(id){
 function tapSand(id, S){
   var d = doorById(id); if (!d) return;
   if (d.stage < S.from) { toast('info', 'Door ' + d.label + ' is ' + WORD[d.stage] + '.'); return; }
+  if (d.stage === S.from && S.step === 'sand' && state.sizeCheck) return openCheck(id);
   if (d.stage === S.from) return rpc('finish_mark', { p_step: S.step, p_panel: id }).then(after).catch(oops);
   if (d.stage === S.to && d.last && d.last.step === S.step) {
     return rpc('finish_undo', { p_mark: d.last.id }).then(function(r){ state.just = id; toast(r.ok ? 'info' : 'bad', 'Door ' + d.label + ': ' + r.message); return load(); }).catch(oops);
@@ -679,7 +818,7 @@ window.addEventListener('focus', function(){ box.classList.remove('lost'); box.f
 
 document.addEventListener('click', function(e){
   if (modal) return;
-  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo],[data-key],[data-back]');
+  var t = e.target.closest('[data-tab],[data-open],[data-pass],[data-fail],[data-door],[data-move],[data-undo],[data-key],[data-back],[data-trim],[data-tpass],[data-tfail],[data-tundo],[data-unhold]');
   if (!t) return;
   if (t.dataset.tab && sandOnly && !SANDS[t.dataset.tab]) return;
   if (t.dataset.tab) { state.tab = t.dataset.tab; state.just = null; remember(); render(); return focusBox(); }
@@ -690,6 +829,13 @@ document.addEventListener('click', function(e){
   function go(p){ state.busy = true; var done = function(){ state.busy = false; }; p.then(done, done); }
   if (t.dataset.pass) { e.stopPropagation(); return go(rpc('finish_mark', { p_step: 'qc_pass', p_panel: Number(t.dataset.pass) }).then(after).catch(oops)); }
   if (t.dataset.fail) { e.stopPropagation(); return failCard(Number(t.dataset.fail)); }
+  if (t.dataset.unhold) { e.stopPropagation(); return go(rpc('finish_hold_clear', { p_panel: Number(t.dataset.unhold) }).then(after).catch(oops)); }
+  if (t.dataset.tpass || t.dataset.tfail) {
+    e.stopPropagation(); var tx = trimByCode(t.dataset.tpass || t.dataset.tfail); if (!tx) return;
+    return go(rpc('finish_trim_mark', { p_step: t.dataset.tpass ? 'qc_pass' : 'qc_repaint', p_line: tx.line.id, p_part: tx.part }).then(function(r){ state.just = tx.code; return after(r); }).catch(oops));
+  }
+  if (t.dataset.trim) return go(tapTrim(t.dataset.trim) || Promise.resolve());
+  if (t.dataset.tundo) { t.disabled = true; return go(rpc('finish_trim_undo', { p_mark: Number(t.dataset.tundo) }).then(function(r){ toast(r.ok ? 'info' : 'bad', r.message); return load(); }).catch(oops)); }
   if (t.dataset.door) { var id = Number(t.dataset.door); if (SANDS[state.tab]) return go(tapSand(id, SANDS[state.tab]) || Promise.resolve()); return go(tapQcDone(id) || Promise.resolve()); }
   if (t.dataset.move) {
     t.disabled = true;

@@ -133,7 +133,7 @@ create table if not exists public.finish_marks (
 );
 alter table public.finish_marks drop constraint if exists finish_marks_step_ok;
 alter table public.finish_marks add constraint finish_marks_step_ok
-  check (step in ('sand','prime','final_sand','paint','qc_pass','qc_repaint','qc_hold','qc_back'));
+  check (step in ('sand','prime','final_sand','paint','qc_pass','qc_repaint','qc_hold','qc_back','size_hold'));
 alter table public.finish_marks drop constraint if exists finish_marks_how_ok;
 alter table public.finish_marks add constraint finish_marks_how_ok check (how in ('scan','hand','order'));
 alter table public.finish_marks drop constraint if exists finish_marks_state_ok;
@@ -201,10 +201,11 @@ begin
   select step into m from finish_marks where panel_id = p_panel and state <> 'undone' order by made_at desc, id desc limit 1;
   if m is null then return greatest(acc, case when cut then 1 else 0 end); end if;
   ms := case m when 'sand' then 2 when 'prime' then 3 when 'final_sand' then 4 when 'paint' then 5
-               when 'qc_pass' then 6 when 'qc_repaint' then 3 when 'qc_hold' then 7 when 'qc_back' then 5 end;
-  -- a QC fail, or a door sent back from the Passed tab, goes back (or is
-  -- held) whatever Access says
-  if m in ('qc_repaint','qc_hold','qc_back') then return ms; end if;
+               when 'qc_pass' then 6 when 'qc_repaint' then 3 when 'qc_hold' then 7 when 'qc_back' then 5
+               when 'size_hold' then 7 end;
+  -- a QC fail, a door sent back from the Passed tab, or a door held by the
+  -- size check (Tools 3.13x, Andrew 26 Dec) goes back (or is held) whatever Access says
+  if m in ('qc_repaint','qc_hold','qc_back','size_hold') then return ms; end if;
   return greatest(acc, ms);
 end $$;
 revoke all on function public.finish_stage(integer) from public, anon;
@@ -264,6 +265,13 @@ begin
   word := case s when 0 then 'not marked cut' when 1 then 'cut' when 2 then 'initial sanded' when 3 then 'primed'
                  when 4 then 'final sanded' when 5 then 'painted' when 6 then 'QC passed' else 'on Quality Hold' end;
 
+  -- Andrew 26 Dec 2026: every door gets the size check (or the hinge check)
+  -- at Initial Sand. A sand mark is only made by finish_size_check() in
+  -- sql/finishing-size-check.sql; a scan here tells the screen to open it.
+  if p_step = 'sand' and s = 1 and to_regprocedure('public.finish_size_check(integer,jsonb,text,text)') is not null then
+    return jsonb_build_object('ok', false, 'check', true, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
+      'message', label || ': size check first');
+  end if;
   if p_step = 'sand' and s = 0 then
     return jsonb_build_object('ok', false, 'order_id', f_order, 'order_no', f_no, 'panel', (f_panel->>'id')::int,
       'message', label || ' is not marked cut yet. Scan it on the Cutting screen first');

@@ -13,6 +13,7 @@
 --               qc_pass     -> Final QC Completed
 --               qc_repaint  -> Repaint (Doors Rejected)
 --               qc_hold     -> Quality Hold
+--               size_hold   -> Quality Hold (size check at Initial Sand, Andrew 26 Dec)
 --               qc_back     -> Painted (Tools 3.96: sent back from the Passed tab;
 --                              the server moves it back because Access still
 --                              shows the Final QC Completed it wrote)
@@ -63,7 +64,7 @@ returns jsonb language sql stable security definer set search_path = public as $
   per_line as (
     select ln.access_order_id, ln.line, cardinality(ln.panels) as doors,
            count(m.panel_id) as marked,
-           bool_or(m.step = 'qc_hold') as hold,
+           bool_or(m.step in ('qc_hold','size_hold')) as hold,
            bool_or(m.step = 'qc_repaint') as repaint,
            min(case m.step when 'sand' then 1 when 'prime' then 2 when 'final_sand' then 3
                            when 'paint' then 4 when 'qc_pass' then 5 when 'qc_repaint' then 2
