@@ -27,7 +27,7 @@
 <script src="/orders/drawing.js"></script>
 <script src="/installer/layouts.js?v=3.147"></script>
 <script src="/installer/jambs.js?v=3.147"></script>
-<script src="/orders/door-docs.js?v=3.151"></script>
+<script src="/orders/door-docs.js?v=3.152"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
@@ -115,6 +115,8 @@ input.txt{font-size:15px;padding:8px 10px;border-radius:8px;border:2px solid #cb
 /* the door drawing, over the page (Andrew 23 Dec) */
 .dwlink{background:#14181f;color:#fff;font-size:13px;padding:6px 10px;border-radius:8px;white-space:nowrap}
 .clist{display:flex;flex-wrap:wrap;gap:8px}
+.cdraft{background:#fff7ed;border:2px solid #f59e0b;color:#7c2d12;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:14px}
+.cdraft.old{background:#fef2f2;border-color:#dc2626;color:#7f1d1d}
 .dwlink.none{background:#e5e7eb;color:#555}
 #dwg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:44px 14px 14px}
 .dwg-box{background:#fff;border-radius:12px;width:min(1100px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden}
@@ -226,10 +228,17 @@ function drawList(){
    the closet PDFs the server copies from the customer's folder */
 function closetCard(c){
   if(!c) return '';
-  var fs = c.files || [];
+  var fs = c.files || [], ck = closetChecked(c);
   return '<div class="card"><h2>Closets <span class="n">' + (c.count ? c.count + ' On The Quotation Utility Job' : 'Sold On This Order') + '</span></h2>' +
+    (fs.length ? '<div class="cdraft' + (ck.old ? ' old' : '') + '"><b>DRAFT COPIES.</b> ' + esc(ck.text) + ' Confirm With The Job Folder Before Measuring Or Installing.</div>' : '') +
     (fs.length ? '<div class="clist">' + fs.map(function(f, i){ return '<button class="dwlink" data-cl="' + i + '">' + esc(String(f.name).replace(/\.pdf$/i, '')) + '</button>'; }).join('') + '</div>'
-               : '<div class="muted">No closet drawing has been copied from the customer\u2019s order folder yet. The server looks for PDFs with \u201cCloset\u201d in the name.</div>') + '</div>';
+               : '<div class="muted">Check With The Office For The Closet Drawings.</div>') + '</div>';
+}
+function closetChecked(c){
+  if(!c || !c.checked_at) return {old: true, text: 'Not Yet Checked Against The Job Folder.'};
+  var m = Math.round((Date.now() - new Date(c.checked_at).getTime()) / 60000);
+  var t = m < 1 ? 'Just Now' : m < 60 ? m + (m === 1 ? ' Minute' : ' Minutes') + ' Ago' : new Date(c.checked_at).toLocaleString('en-CA', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+  return {old: m > 30 || c.folder_found === false, text: (c.folder_found === false ? 'Job Folder Not Found When Last Checked ' : 'Checked Against The Job Folder ') + t + '.'};
 }
 function loadOrder(){
   $('app').innerHTML = '<div class="card muted">Loading the order…</div>';
@@ -369,7 +378,7 @@ function drawOrder(){
   L.forEach(function(l){ l.build_down = on(bd, l); if(on(mv, l)) l.mini_valance = true;
     var r = portalRow(l.opening); l.swing_code = r ? String((r.final && r.final.swing) || r.swing || '').toUpperCase() : ''; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-cl]'), function(b){
-    b.onclick = function(){ var f = ((d.closets || {}).files || [])[+b.getAttribute('data-cl')]; if(f) GidcDoorDocs.openCloset(f); }; });
+    b.onclick = function(){ var f = ((d.closets || {}).files || [])[+b.getAttribute('data-cl')]; if(f) GidcDoorDocs.openCloset(f, closetChecked(d.closets)); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwm]'), function(b){
     b.onclick = function(){ GidcDoorDocs.openMissing(h, L[+b.getAttribute('data-dwm')]); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dwi]'), function(b){

@@ -24,7 +24,7 @@
 <script src="../hwscan/zxing-library-0.21.3.min.js"></script>
 <script src="hospitals.js?v=3.126"></script>
 <script src="layouts.js?v=3.123.1"></script>
-<script src="jambs.js?v=3.147"></script>
+<script src="jambs.js?v=3.152"></script>
 <script src="schedule1.js?v=3.115"></script>
 <style>
 :root{--ink:#17171A;--red:#C80000;--mut:#6E6E76;--rule:#E2E2E6;--paper:#F6F6F7;--ok:#16a34a;--okbg:#e8f6ec;--warn:#C2410C;--warnbg:#fff4e5;--blue:#1e40af;--bluebg:#eff6ff}
@@ -958,8 +958,8 @@ function screenJob(id){
   var cfiles = ((S.data && S.data.closets) || []).filter(function(c){ return j.access_order_id && c.order_id === j.access_order_id; });
   var ncl = (o && o.job && o.job.closets) || 0;
   var closet = cfiles.length
-    ? '<div class="card" style="padding:4px 10px">' + cfiles.map(function(c){ return '<div class="ck" data-closet="' + esc(c.path) + '">\ud83d\udcc4 <span style="flex:1">' + esc(c.name.replace(/\.pdf$/i, '')) + '</span><b style="color:#C80000">Open \u203a</b></div>'; }).join('') + '</div>'
-    : ncl ? '<div class="card" style="font-size:14px">' + ncl + ' closet' + (ncl === 1 ? '' : 's') + ' on this job, but no closet PDF was found in the customer\u2019s order folder. The server looks for PDFs with \u201cCloset\u201d in the name.</div>'
+    ? '<div class="card" style="padding:4px 10px">' + closetCheckedLine(cfiles[0].checked_at) + cfiles.map(function(c){ return '<div class="ck" data-closet="' + esc(c.path) + '" data-cname="' + esc(c.name) + '" data-checked="' + esc(c.checked_at || '') + '">\ud83d\udcc4 <span style="flex:1">' + esc(c.name.replace(/\.pdf$/i, '')) + ' <span class="tag" style="background:#C80000;color:#fff">DRAFT</span></span><b style="color:#C80000">Open \u203a</b></div>'; }).join('') + '</div>'
+    : ncl ? '<div class="card" style="font-size:14px">' + ncl + ' closet' + (ncl === 1 ? '' : 's') + ' on this job. No closet drawing is in the app: Check With The Office For The Closet Drawings.</div>'
     : '';
   var btn;
   if(done) btn = '<button class="btn ok" disabled>Signed Off ' + hm(new Date(((S.data.signoffs || []).filter(function(s){ return s.appt_id === j.appt_id; })[0] || {}).signed_at)) + '</button>';
@@ -1042,6 +1042,73 @@ function photoDoors(j){
   ds.forEach(function(l){ out.push({no: String(l.opening || ''), where: l.location || '', type: l.type || ''}); });
   if(!out.length && j.doors) for(var i = 1; i <= Math.ceil(j.doors); i++) out.push({no: String(i), where: '', type: ''});
   return out.filter(function(d){ return /^\d+[A-Za-z]?$/.test(d.no); });
+}
+/* Closet drawings are a DRAFT copy (Andrew 24 Dec: "I'd hate for the drawings to be
+   updated on the server and not on the app and have something measured/installed
+   wrong"). Every page gets a big diagonal DRAFT and a band with the time the server last
+   checked the job folder; the same wording as Order Details. */
+function closetAgo(at){
+  if(!at) return null; var m = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
+  return m < 1 ? 'Just Now' : m < 60 ? m + ' Minute' + (m === 1 ? '' : 's') + ' Ago' : m < 1440 ? Math.round(m / 60) + ' Hour' + (Math.round(m / 60) === 1 ? '' : 's') + ' Ago'
+       : new Date(at).toLocaleString('en-CA', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+}
+function closetStale(at){ return !at || Date.now() - new Date(at).getTime() > 30 * 60000; }
+function closetBand(at){
+  var a = closetAgo(at);
+  return 'Draft Copy. ' + (a ? 'Checked Against The Job Folder ' + a + '.' : 'Not Yet Checked Against The Job Folder.') + ' Confirm With The Job Folder Before Measuring Or Installing.';
+}
+function closetCheckedLine(at){
+  return '<div style="font-size:13px;padding:6px 0;font-weight:700;color:' + (closetStale(at) ? '#C80000' : '#555') + '">' + esc(closetBand(at)) + '</div>';
+}
+var pdfjsReady = null;
+function loadPdfjs(){
+  if(window.pdfjsLib) return Promise.resolve();
+  return pdfjsReady || (pdfjsReady = new Promise(function(ok, bad){
+    var sc = document.createElement('script'); sc.src = '/cutting/pdfjs-3.11.174.min.js';
+    sc.onload = function(){ pdfjsLib.GlobalWorkerOptions.workerSrc = '/cutting/pdfjs-worker-3.11.174.min.js'; ok(); };
+    sc.onerror = function(){ pdfjsReady = null; bad(new Error('Could not load the PDF viewer')); };
+    document.head.appendChild(sc); }));
+}
+function closetDraft(path, name, at){
+  var old = document.getElementById('closetPop'); if(old) old.remove();
+  var d = document.createElement('div'); d.id = 'closetPop';
+  d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#333;display:flex;flex-direction:column';
+  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;background:#17171A;color:#fff;padding:10px 12px">' +
+    '<b style="flex:1;font-size:16px">' + esc(String(name || 'Closet Drawing').replace(/\.pdf$/i, '')) + '</b><button id="closetX" class="btn red" style="width:auto;padding:8px 16px;font-size:15px">Close \u2715</button></div>' +
+    '<div style="background:' + (closetStale(at) ? '#C80000' : '#F2C200') + ';color:' + (closetStale(at) ? '#fff' : '#000') + ';font-weight:800;font-size:15px;padding:10px 12px">' + esc(closetBand(at)) + '</div>' +
+    '<div id="closetPages" style="flex:1;overflow:auto;padding:10px;-webkit-overflow-scrolling:touch"><div style="color:#fff;padding:20px">Loading the drawing\u2026</div></div>';
+  document.body.appendChild(d);
+  document.getElementById('closetX').onclick = function(){ d.remove(); };
+  var box = document.getElementById('closetPages');
+  Promise.all([fn({action: 'closet', path: path}), loadPdfjs()]).then(function(r){
+    return pdfjsLib.getDocument({url: r[0].url}).promise;
+  }).then(function(pdf){
+    box.innerHTML = '';
+    var chain = Promise.resolve();
+    for(var i = 1; i <= pdf.numPages; i++) (function(n){ chain = chain.then(function(){ return pdf.getPage(n).then(function(pg){
+      var w = Math.min(box.clientWidth - 20, 1400), v0 = pg.getViewport({scale: 1}), sc = Math.max(0.5, w / v0.width) * (window.devicePixelRatio || 1);
+      var vp = pg.getViewport({scale: sc}), c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height; c.style.cssText = 'display:block;width:100%;max-width:1400px;margin:0 auto 12px;background:#fff';
+      box.appendChild(c);
+      var g = c.getContext('2d');
+      return pg.render({canvasContext: g, viewport: vp}).promise.then(function(){ draftMark(g, c.width, c.height, at); });
+    }); }); })(i);
+    return chain;
+  }).catch(function(e){ box.innerHTML = '<div style="color:#fff;padding:20px">' + esc(e.message || 'Could not open the drawing') + '</div>'; });
+}
+function draftMark(g, w, h, at){
+  g.save(); g.translate(w / 2, h / 2); g.rotate(-Math.atan2(h, w));
+  var fs = Math.round(Math.hypot(w, h) / 5.5); g.font = '900 ' + fs + 'px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.globalAlpha = 0.22; g.fillStyle = '#C80000'; g.fillText('DRAFT', 0, 0);
+  g.globalAlpha = 0.5; g.lineWidth = Math.max(2, fs / 40); g.strokeStyle = '#C80000'; g.strokeText('DRAFT', 0, 0); g.restore();
+  var lh = Math.max(16, Math.round(h / 60)); g.save(); g.font = '700 ' + lh + 'px Arial, sans-serif';
+  var lines = [], cur = '';   // wrap, never cut the warning short
+  closetBand(at).split(' ').forEach(function(wd){ var t = cur ? cur + ' ' + wd : wd; if(cur && g.measureText(t).width > w - 20){ lines.push(cur); cur = wd; } else cur = t; });
+  if(cur) lines.push(cur);
+  var bh = Math.round(lines.length * lh * 1.3 + lh * 0.6);
+  g.globalAlpha = 0.9; g.fillStyle = '#C80000'; g.fillRect(0, 0, w, bh);
+  g.globalAlpha = 1; g.fillStyle = '#fff'; g.textBaseline = 'top';
+  lines.forEach(function(t, i){ g.fillText(t, 10, Math.round(lh * 0.3 + i * lh * 1.3)); }); g.restore();
 }
 /* Andrew 24 Dec: the whole order, as the Order Details page shows it, in a pop up over the job.
    Same site and sign in; the page's own search and back bar are hidden so it stays on this order. */
@@ -1279,9 +1346,7 @@ function wire(){
   if($('s1close')) $('s1close').onclick = function(){ S.showS1 = false; draw(); };
   if($('majorTell')) $('majorTell').onclick = majorTell;
   Array.prototype.forEach.call(document.querySelectorAll('[data-closet]'), function(el){ el.onclick = function(){
-    var w = window.open('', '_blank');
-    fn({action: 'closet', path: el.getAttribute('data-closet')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
-      .catch(function(e){ if(w) w.close(); alertMsg(e.message); }); }; });
+    closetDraft(el.getAttribute('data-closet'), el.getAttribute('data-cname'), el.getAttribute('data-checked')); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-inv]'), function(el){ el.onclick = function(){
     var w = window.open('', '_blank');
     fn({action: 'invoice', qbo_id: el.getAttribute('data-inv')}).then(function(r){ if(w) w.location = r.url; else location.href = r.url; })
