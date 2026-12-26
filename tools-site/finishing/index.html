@@ -527,7 +527,8 @@ function checkFor(r){
 }
 function holdMeas(c){
   var items = c && c.answers && Array.isArray(c.answers.items) ? c.answers.items : [];
-  return items.map(function(it){
+  // only what was measured or answered: a hold stops the check, so later boxes are empty
+  return items.filter(function(it){ return (it.got || []).length; }).map(function(it){
     var got = (it.got || []), bad = it.ok === false, txt;
     if (it.kind === 'yn' || it.kind === 'show') txt = it.name + ': ' + (got.length ? got.map(function(g){ return g ? 'Yes' : 'No'; }).join(', then ') : 'not answered');
     else txt = it.name + ': ' + (bad && it.want != null ? 'drawing ' + F(it.want) + ', measured ' : '') + (got.length ? got.map(function(g){ return F(g); }).join(' then ') : 'not measured');
