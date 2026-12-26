@@ -247,11 +247,11 @@ if (s === 1) {
     FOOT('Measure Again first. Still off: Quality Hold (cannot be primed) and an email to Brendan, Nathan and Andrew.', 'Measure Again', 'Quality Hold', 'red'));
 } else if (s === 3) {
   C.innerHTML = lay(HD('3A', '12045 Smith &middot; Double Swing AST, passive door', '2 Panel Shaker &middot; T-Astragal 1/2" on the Prodim drawing &middot; scanned as Initial Sanded', 'Astragal Check'),
-    chip('ok', 'Hinge Engraving SMI 3', 'checked first', '', '&#10003;', YN(true)) + chip('ok', 'Astragal Installed?', 'T-Astragal on the drawing', '', '&#10003;', YN(true)) + chip('on', 'Astragal Width', 'Drawing 1/2" (stem only)', '', ''),
+    chip('ok', 'Hinge Engraving SMI 3', 'checked first', '', '&#10003;', YN(true)) + chip('ok', 'Astragal Installed?', 'T-Astragal on the drawing', '', '&#10003;', YN(true)) + chip('ok', 'Flush Bolt Machined Out?', 'T-Astragal only', '', '&#10003;', YN(true)) + chip('on', 'Astragal Width', 'Drawing 1/2" (stem only)', '', ''),
     '<div class="show"><small>Astragal Width</small><span style="color:#94a3b8">pick the size</span></div><div class="lab">Astragal width (dashed = the drawing)</div>' +
       '<div class="fr" style="grid-template-columns:repeat(3,1fr)">' + ['1/8','1/4','3/8','1/2','5/8','3/4','7/8','1"','1 1/8'].map(function(x){ return '<span' + (x === '1/2' ? ' style="border:2px dashed #2563eb"' : '') + '>' + x + '</span>'; }).join('') + '</div>',
     'How far the stem sticks out past the door', svg.replace('width="600" height="340"', 'width="520" height="295"'),
-    FOOT('A flat astragal only asks if it is installed.', 'Cancel', 'Save Door 3A', 'dis'));
+    FOOT('A flat astragal only asks if it is installed. Flush bolt No: Check Again, then Quality Hold + email.', 'Cancel', 'Save Door 3A', 'dis'));
 } else if (s === 6) {
   C.innerHTML = lay(HD('5B', '12045 Smith &middot; ByPass, door B of 2', '2 Panel Shaker &middot; finger pull round &middot; scanned as Initial Sanded', 'Size Check, 3 of 5 done'),
     chip('ok', 'Height', 'Drawing 79 1/2"', '79 1/2"', '&#10003;') + chip('ok', 'Width', 'Drawing 36"', '36"', '&#10003;') +
