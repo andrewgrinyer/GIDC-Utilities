@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finishing QC Hold tab mockup</title>
+<!-- Mockup only (Andrew 26 Dec 2026): "Admin should have a qc hold screen added to the finishing app".
+     A tab only admins see: every door (and trim piece) on hold, in one place. Not wired. -->
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:"Segoe UI",-apple-system,Arial,sans-serif;background:#e9edf2;color:#111;display:flex;flex-direction:column}
+.top{flex:0 0 64px;background:#14181f;color:#fff;display:flex;align-items:center;padding:0 14px;gap:10px}
+.logo{font-weight:600;font-size:20px;margin-right:8px}
+.tabs{display:flex;gap:6px}
+.tabs b{display:flex;align-items:center;gap:6px;height:46px;padding:0 9px;border-radius:10px;background:#2b323d;color:#cbd5e1;font-size:16px}
+.tabs b.on{background:#fff;color:#111}
+.tabs i{font-style:normal;background:#475569;color:#fff;border-radius:20px;padding:1px 9px;font-size:14px}.tabs b.on i{background:#d97706}
+.tabs b.adm{border:2px solid #d97706}
+.wrap{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.sec{background:#fff;border-radius:12px;padding:10px 14px}
+.sec h2{margin:2px 0 4px;font-size:19px}.sec .sub{color:#555;font-size:14px;margin-bottom:6px}
+.row{display:flex;gap:14px;align-items:flex-start;border-top:1px solid #edf0f4;padding:12px 2px}
+.row:first-of-type{border-top:0}
+.no{font-size:28px;font-weight:800;background:#fef3c7;border:2px solid #d97706;border-radius:10px;padding:4px 10px;min-width:84px;text-align:center}
+.who{flex:1;min-width:0}
+.who b{font-size:17px}.who .m{color:#555;font-size:14px;margin-top:2px}
+.why{margin-top:6px;font-weight:800;color:#92400e;font-size:15px}
+.meas{margin-top:4px;font-size:14px;color:#333}
+.meas span{display:inline-block;background:#fef2f2;border:1px solid #fca5a5;border-radius:7px;padding:2px 8px;margin:2px 6px 2px 0}
+.meas span.ok{background:#f0fdf4;border-color:#86efac}
+.tagw{font-size:12.5px;font-weight:800;border-radius:7px;padding:2px 8px;display:inline-block;margin-left:6px;vertical-align:2px}
+.tagw.sz{background:#dbeafe;color:#1e40af}.tagw.qc{background:#ede9fe;color:#5b21b6}.tagw.tr{background:#fee2e2;color:#991b1b}
+.when{width:190px;font-size:13.5px;color:#333;line-height:1.5}
+.go{display:flex;flex-direction:column;gap:6px;width:210px}
+.go button{border:0;border-radius:10px;font-weight:800;font-size:15px;padding:11px 12px;cursor:pointer;font-family:inherit}
+.b1{background:#16a34a;color:#fff}.b2{background:#fff;color:#b91c1c;border:2px solid #dc2626!important}.b3{background:#e5e7eb;color:#111}
+.foot{color:#666;font-size:13px;padding:0 4px}
+</style>
+</head>
+<body>
+<div class="top"><div class="logo">Finishing</div><div class="tabs"><b>Initial Sand <i>14</i></b><b>Prime <i>6</i></b><b>Final Sand <i>4</i></b><b>Paint <i>2</i></b><b>QC <i>5</i></b><b>Passed <i>9</i></b><b class="on adm">QC Hold <i>4</i></b></div></div>
+<div class="wrap">
+<div class="sec">
+  <h2>On Quality Hold</h2>
+  <div class="sub">Admins only. Every door held at the size check (Initial Sand) or at QC, oldest first. Access shows these lines as Quality Hold.</div>
+
+  <div class="row"><div class="no">5B</div>
+    <div class="who"><b>12045 Smith, Jane</b><span class="tagw sz">SIZE CHECK</span><div class="m">ByPass, door B of 2 · 2 Panel Shaker · Simply White OC-117</div>
+      <div class="why">Width does not match the drawing</div>
+      <div class="meas"><span>Width: drawing 36", measured 35 3/4" then 35 3/4"</span><span class="ok">Height 79 1/2"</span><span class="ok">Bore 35" / 1 1/4"</span></div></div>
+    <div class="when">Held by Sam<br>Fri 26 Dec, 9:14 AM<br>Emailed Brendan, Nathan, Andrew</div>
+    <div class="go"><button class="b1">Off Hold: Check Again</button><button class="b3">Send To Cutting As Mis Cut</button></div></div>
+
+  <div class="row"><div class="no">3A</div>
+    <div class="who"><b>12045 Smith, Jane</b><span class="tagw sz">SIZE CHECK</span><div class="m">Double Swing AST, passive · 2 Panel Shaker</div>
+      <div class="why">Flush bolt not machined out (checked twice)</div>
+      <div class="meas"><span class="ok">Hinge SMI 3</span><span class="ok">Astragal installed</span><span>Flush bolt: No, then No</span></div></div>
+    <div class="when">Held by Sam<br>Fri 26 Dec, 9:20 AM<br>Emailed Brendan, Nathan, Andrew</div>
+    <div class="go"><button class="b1">Off Hold: Check Again</button><button class="b3">Send To Cutting As Mis Cut</button></div></div>
+
+  <div class="row"><div class="no">2A</div>
+    <div class="who"><b>12028 Wong, Lee</b><span class="tagw qc">QC</span><div class="m">Pocket · 5 Panel Shaker · Hale Navy HC-154</div>
+      <div class="why">QUALITY HOLD: chip on the bottom edge</div></div>
+    <div class="when">Held by Kevin<br>Thu 25 Dec, 3:40 PM</div>
+    <div class="go"><button class="b1">Pass QC</button><button class="b2">Send To Repaint</button></div></div>
+
+  <div class="row"><div class="no">9604V</div>
+    <div class="who"><b>12045 Smith, Jane</b><span class="tagw tr">TRIM REMAKE</span><div class="m">Valance 72", trim for door 5</div>
+      <div class="why">Not the size on the drawing (No twice): back at Cutting</div></div>
+    <div class="when">By Sam<br>Fri 26 Dec, 9:31 AM<br>Emailed Brendan, Nathan, Andrew</div>
+    <div class="go"><button class="b3">Waiting For Cutting</button></div></div>
+</div>
+<div class="foot">Off Hold: Check Again sends a size check door back to Cut, so it is scanned on Initial Sand and checked again. Pass QC and Send To Repaint work as on the QC tab.</div>
+</div>
+</body>
+</html>

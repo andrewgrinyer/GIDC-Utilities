@@ -226,12 +226,24 @@ function astragalSvg(){
     '<text x="300" y="300" text-anchor="middle" font-size="22" fill="#2563eb">Measure the width of the T astragal stem</text></svg>';
 }
 function hingeSvg(txt){
-  return svgOpen(460, 360) +
-    '<rect x="150" y="10" width="160" height="340" fill="#fff" stroke="#111" stroke-width="4"/>' +
-    '<rect x="150" y="60" width="26" height="70" fill="#fde68a" stroke="#b45309" stroke-width="3"/>' +
-    '<rect x="150" y="230" width="26" height="70" fill="#fde68a" stroke="#b45309" stroke-width="3"/>' +
-    '<text x="190" y="100" font-size="15" fill="#b45309">hinge pocket</text>' +
-    '<text x="230" y="200" text-anchor="middle" font-size="15" fill="#64748b">Look in the hinge pockets</text></svg>';
+  /* Andrew 26 Dec: a SIDE view, looking straight at the hinge edge of the
+     door. The engraving is only in the TOP hinge pocket. True scale: edge
+     1 3/8", pocket 3 1/2" x 1 1/8", 7" from the top (19 px per inch on the
+     left, 57 px per inch in the zoom). */
+  var t = esc(txt || 'SMI 1');
+  return svgOpen(460, 400) +
+    '<text x="83" y="26" text-anchor="middle" font-size="15" fill="#334155">Top of door</text>' +
+    '<rect x="70" y="40" width="26" height="304" fill="#f5e6c8" stroke="#111" stroke-width="2"/>' +
+    '<line x1="70" y1="344" x2="96" y2="344" stroke="#f5e6c8" stroke-width="4"/>' +
+    '<rect x="70" y="173" width="21" height="67" fill="#d9b77e" stroke="#b45309" stroke-width="3"/>' +
+    '<text x="83" y="372" text-anchor="middle" font-size="15" fill="#334155">Hinge edge</text>' +
+    '<line x1="91" y1="173" x2="270" y2="100" stroke="#b45309" stroke-width="2" stroke-dasharray="6 5"/>' +
+    '<line x1="91" y1="240" x2="270" y2="300" stroke="#b45309" stroke-width="2" stroke-dasharray="6 5"/>' +
+    '<text x="309" y="58" text-anchor="middle" font-size="17" font-weight="700" fill="#b45309">Top hinge pocket</text>' +
+    '<rect x="270" y="72" width="78" height="256" fill="#f5e6c8" stroke="#111" stroke-width="2"/>' +
+    '<rect x="270" y="100" width="64" height="200" fill="#d9b77e" stroke="#b45309" stroke-width="4"/>' +
+    '<text x="302" y="200" text-anchor="middle" dominant-baseline="central" font-size="30" font-weight="800" fill="#78350f" transform="rotate(-90 302 200)">' + t + '</text>' +
+    '<text x="230" y="394" text-anchor="middle" font-size="17" fill="#64748b">Look in the top hinge pocket</text></svg>';
 }
 
 /* ---------- the check card --------------------------------------------------- */
@@ -307,7 +319,7 @@ function door(d, ctx){
     if (x.key === 'bh') return ['A: bottom of the door to the bottom of the hole', boreHeightSvg(d._W, d._H)];
     if (x.key === 'bs') return ['B: edge of the door to the near edge of the hole', backsetSvg()];
     if (x.key === 'stem') return ['Measure the width of the T astragal stem', astragalSvg()];
-    if (x.key === 'hinge') return ['Hinge pocket engraving', hingeSvg()];
+    if (x.key === 'hinge') return ['Top hinge pocket engraving', hingeSvg(x.show)];
     return [x.name, astragalSvg()];
   }
   function leftFor(x){
@@ -320,7 +332,7 @@ function door(d, ctx){
     } else if (x.kind === 'stem') {
       h += '<div class="show"><small>' + esc(x.name) + '</small><span class="pl">pick the size</span></div><div class="lab">T astragal stem width</div>' + stems();
     } else if (x.kind === 'show') {
-      h += '<div class="say">This should be engraved in the hinge pocket:</div><div class="eng">' + esc(x.show) + '</div>' +
+      h += '<div class="say">This should be engraved in the top hinge pocket:</div><div class="eng">' + esc(x.show) + '</div>' +
         '<div class="say2">Same on the active and the passive door. Is it right?</div><div class="big"><button class="y" data-yn="1">Yes</button><button class="n" data-yn="0">No</button></div>';
     } else {
       h += '<div class="say">' + esc(x.name) + '</div>' + (x.key === 'bore' ? '<div class="say2">A 2 1/8" round hole for a finger pull.</div>' : '') +
