@@ -20,6 +20,5 @@ select jsonb_build_object(
                   and coalesce(qual, 'true') = 'true' and coalesce(with_check, 'true') = 'true'),
   'staff_logins', (select count(*) from public.profiles where role in ('admin','user','sales','manufacturing')),
   'staff_logins_inactive', (select count(*) from public.profiles where role in ('admin','user','sales','manufacturing') and active = false),
-  'verification_switch_on', public.verification_required(),
   'staff_logins_unverified', (select count(*) from public.profiles where role in ('admin','user','sales','manufacturing') and email_verified_at is null)
 ) as jobs_fix;
