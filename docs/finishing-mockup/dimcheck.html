@@ -100,7 +100,7 @@ if (s === 1) {
    '</div><div class="right">' +
      '<div class="warn"><b>Width is 1/4" under the drawing</b>Measured 35 3/4", the drawing says 36". More than 1/8" off.</div>' +
      '<div class="show"><small>Width</small>35 3/4"</div><div class="lab">Inches</div>' + inchGrid(36, 35) + '<div class="lab">Eighths</div>' + frGrid(6) + '<div style="flex:1"></div>' +
-     '<div class="foot"><div class="note">Measure again, or put the door on Quality Hold with the sizes as the note.</div><span class="btn">Measure Again</span><span class="btn red">Quality Hold</span></div>' +
+     '<div class="foot"><div class="note">Measure Again first. If it is still off, Quality Hold: the door cannot be primed, the sizes are the note, and Brendan, Nathan and Andrew get an email.</div><span class="btn">Measure Again</span><span class="btn red">Quality Hold</span></div>' +
    '</div></div>';
 } else if (s === 4) {
   C.innerHTML = '<div class="hd"><div class="no" style="font-size:24px;padding:8px 14px">TRIM</div><div><div class="t">12045 Smith &middot; Opening 5, ByPass &middot; Bump Stop Left</div><div class="s">Sticker 9805L &middot; scanned as Initial Sanded &middot; one screen per piece</div></div><div class="tag">Size Check</div></div>' +
@@ -109,7 +109,7 @@ if (s === 1) {
      '<div style="font-size:84px;font-weight:800;line-height:1">79 3/4" long?</div>' +
      '<div style="font-size:20px;color:#555">3/4 x 3 1/2 pine &middot; Bump Stop Right (9805R) and the Valance (9805V) get their own screen when scanned</div>' +
      '<div style="display:flex;gap:20px;margin-top:10px"><span class="btn go" style="font-size:30px;padding:26px 80px">Yes</span><span class="btn red" style="font-size:30px;padding:26px 80px">No</span></div>' +
-     '<div style="flex:1"></div><div class="foot" style="width:100%"><div class="note">Yes ticks it as Initial Sanded. No asks why and puts the piece on the Cutting screen as a remake (same as Mis Cut Reorder).</div><span class="btn">Cancel</span></div>' +
+     '<div style="flex:1"></div><div class="foot" style="width:100%"><div class="note">Yes ticks it as Initial Sanded. No offers Measure Again first; still No puts the piece on the Cutting screen as a remake and emails Nathan, Brendan and Andrew.</div><span class="btn">Cancel</span></div>' +
    '</div>';
 } else {
   var svg = '<svg viewBox="0 0 600 340" width="600" height="340" font-family="Segoe UI,Arial" font-weight="700">' +
@@ -121,18 +121,19 @@ if (s === 1) {
     '<path d="M410 140 L410 204 L432 204 L432 140 L470 140 L470 122 L370 122 L370 140 Z" fill="#fde68a" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/>' +
     '<text x="420" y="84" text-anchor="middle" font-size="16" fill="#b45309">T astragal (cap on the face,</text>' +
     '<text x="420" y="104" text-anchor="middle" font-size="16" fill="#b45309">stem fills the gap)</text>' +
-    '<line x1="30" y1="250" x2="432" y2="250" stroke="#2563eb" stroke-width="3"/>' +
-    '<line x1="30" y1="214" x2="30" y2="270" stroke="#2563eb" stroke-width="3"/><line x1="432" y1="214" x2="432" y2="270" stroke="#2563eb" stroke-width="3"/>' +
-    '<path d="M30 250 l14 -8 v16z M432 250 l-14 -8 v16z" fill="#2563eb"/>' +
-    '<text x="231" y="294" text-anchor="middle" font-size="21" fill="#2563eb">Measure: door edge to the face of the stem</text>' +
-    '<text x="231" y="322" text-anchor="middle" font-size="18" fill="#2563eb">Drawing 18 1/2" (door 18" + astragal 1/2")</text></svg>';
+    '<line x1="410" y1="210" x2="410" y2="262" stroke="#2563eb" stroke-width="3"/><line x1="432" y1="210" x2="432" y2="262" stroke="#2563eb" stroke-width="3"/>' +
+    '<line x1="360" y1="250" x2="410" y2="250" stroke="#2563eb" stroke-width="3"/><line x1="432" y1="250" x2="482" y2="250" stroke="#2563eb" stroke-width="3"/>' +
+    '<path d="M410 250 l-14 -8 v16z M432 250 l14 -8 v16z" fill="#2563eb"/>' +
+    '<text x="300" y="294" text-anchor="middle" font-size="21" fill="#2563eb">Measure: how far the stem sticks out past the door</text>' +
+    '<text x="300" y="322" text-anchor="middle" font-size="18" fill="#2563eb">Drawing 1/2" (T-Astragal size on the Prodim drawing)</text></svg>';
   C.innerHTML = '<div class="hd"><div class="no">3A</div><div><div class="t">12045 Smith &middot; Double Swing AST, passive door</div><div class="s">2 Panel Shaker &middot; T-Astragal 1/2" (from the Prodim drawing) &middot; scanned as Initial Sanded</div></div><div class="tag">Astragal Check</div></div>' +
    '<div class="body"><div class="left">' +
      '<div class="f ok"><div class="l"><b>Astragal Installed?</b><span>T-Astragal 1/2" on the drawing</span></div><div class="yn"><span class="sel">Yes</span><span>No</span></div><div class="m">&#10003;</div></div>' +
-     f('on', 'Door Width + Astragal', 'Drawing 18 1/2"', '', '') +
+     f('on', 'Astragal Width', 'Drawing 1/2" (the stem only)', '', '') +
      '<div class="draw" style="padding:6px">' + svg.replace('width="600" height="340"', 'width="420" height="238"') + '</div>' +
-   '</div><div class="right"><div class="show"><small>Door + Astragal</small>18 <span style="color:#94a3b8">pick the eighths</span></div><div class="lab">Inches (dashed = the drawing)</div>' + inchGrid(18, 18) +
-     '<div class="lab">Eighths</div>' + frGrid(-1) + '<div style="flex:1"></div>' +
+   '</div><div class="right"><div class="show"><small>Astragal Width</small><span style="color:#94a3b8">pick the size</span></div><div class="lab">Astragal width (dashed = the drawing)</div>' +
+     '<div class="fr" style="grid-template-columns:repeat(5,1fr)">' + ['1/8','1/4','3/8','1/2','5/8','3/4','7/8','1"','1 1/8','1 1/4'].map(function(x){ return '<span' + (x === '1/2' ? ' style="border:2px dashed #2563eb"' : '') + '>' + x + '</span>'; }).join('') + '</div>' +
+     '<div style="flex:1"></div>' +
      '<div class="foot"><div class="note">Single swing doors and active doors get no pop up. A flat astragal only asks if it is installed.</div><span class="btn">Cancel</span><span class="btn dis">Save Door 3A</span></div>' +
    '</div></div>';
 }
