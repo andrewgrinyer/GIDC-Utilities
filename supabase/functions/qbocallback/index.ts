@@ -1344,10 +1344,13 @@ Deno.serve(async (req) => {
     // the minute sync (measurement-sync) may run the automatic step only
     const kpiKey = Deno.env.get("KPI_IMPORT_KEY") ?? "";
     const gidcKey = req.headers.get("x-gidc-key") ?? "";
-    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "auto") return json({ ok: true, ...(await autoRun()) });
+    // security review 25 Dec 2026: compare the server key in constant time, like every other function
+    const keyOk = (() => { if (!gidcKey || !kpiKey || gidcKey.length !== kpiKey.length) return false;
+      let d = 0; for (let i = 0; i < kpiKey.length; i++) d |= gidcKey.charCodeAt(i) ^ kpiKey.charCodeAt(i); return d === 0; })();
+    if (keyOk && body.action === "auto") return json({ ok: true, ...(await autoRun()) });
     // the server program that files invoice PDFs into the order folders (Andrew 24 Dec)
-    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_sync") return json({ ok: true, ...(await pdfSync()) });
-    if (gidcKey && kpiKey && gidcKey === kpiKey && body.action === "pdf_filed") return json({ ok: true, ...(await pdfFiled(body.results)) });
+    if (keyOk && body.action === "pdf_sync") return json({ ok: true, ...(await pdfSync()) });
+    if (keyOk && body.action === "pdf_filed") return json({ ok: true, ...(await pdfFiled(body.results)) });
     const userId = await adminId(req);
     if (!userId) return json({ error: "Administrators only." }, 403);
     const keys = Boolean(CLIENT_ID && CLIENT_SECRET);

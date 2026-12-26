@@ -445,6 +445,14 @@ Deno.serve(async (req) => {
 
     let j = await jobOf(body.appt);
     if (!j && action !== "problem") return json({ error: "That job is not on the schedule" }, 404);
+    // Security review 25 Dec 2026: an installer acts only on jobs they are
+    // invited to (the same jobs their app shows). Office logins (admin, user)
+    // and Install Managers keep every job.
+    if (j && prof.role === "installer") {
+      const ok = await call("is it their job", `${url}/rest/v1/rpc/install_appt_ok`, {
+        method: "POST", headers: { ...asCaller, "Content-Type": "application/json" }, body: JSON.stringify({ p_appt: j.appt_id }) });
+      if (!ok.ok || (await ok.json().catch(() => false)) !== true) return json({ error: "That job is not one of yours" }, 403);
+    }
     // the truck they are really driving today, not the calendar it is booked in
     if (j) {
       const d = await one<{ truck: string }>("their truck", `install_days?day=eq.${j.day}&installer=eq.${encodeURIComponent(user.id)}&select=truck`);

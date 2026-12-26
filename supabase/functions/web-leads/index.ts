@@ -131,8 +131,14 @@ Deno.serve(async (req) => {
       return json({ error: "No import key is set up yet. Add KPI_IMPORT_KEY " +
         "under Edge Functions, Secrets." }, 400);
 
+    // Security review 25 Dec 2026: the Google Sheet has its own key,
+    // WEB_LEADS_KEY, good only for match and track. The server key
+    // (KPI_IMPORT_KEY) keeps every action.
     const given = req.headers.get("x-gidc-key") ?? "";
-    if (!given || !sameSecret(given, secret)) {
+    const sheetKey = Deno.env.get("WEB_LEADS_KEY") ?? "";
+    const isServer = !!given && sameSecret(given, secret);
+    const isSheet = !isServer && !!given && !!sheetKey && sameSecret(given, sheetKey);
+    if (!isServer && !isSheet) {
       console.log("refused: wrong or missing x-gidc-key");
       return json({ error: "Not allowed" }, 401);
     }
@@ -140,6 +146,8 @@ Deno.serve(async (req) => {
     let body: { action?: string; sales?: Record<string, unknown>[];
                 leads?: Record<string, unknown>[]; counts?: unknown };
     try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+    if (isSheet && body.action !== "match" && body.action !== "track")
+      return json({ error: "The web leads key only matches and tracks leads" }, 403);
 
     const asAdmin = { apikey: service, Authorization: `Bearer ${service}`,
                       "Content-Type": "application/json" };

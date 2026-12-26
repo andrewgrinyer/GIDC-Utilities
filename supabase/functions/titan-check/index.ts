@@ -39,6 +39,22 @@ Deno.serve(async (req) => {
     if (!key || !tok) return json({ ok: false, error: "TITAN_ACCESS_KEY and TITAN_TOKEN are not both set" }, 400);
     const db = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" };
 
+    // Security review 25 Dec 2026: only the server side (the install Action's
+    // service key) or a Grinyer administrator may run this check; each run
+    // spends paid Google Maps calls.
+    {
+      const auth = req.headers.get("Authorization") ?? "";
+      let claim: { role?: string } = {};
+      try { claim = JSON.parse(atob((auth.split(" ")[1] || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { /* not a JWT */ }
+      const server = auth === `Bearer ${service}` || claim.role === "service_role";
+      if (!server) {
+        const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+        const a = auth ? await call(`${url}/rest/v1/rpc/is_admin`, { method: "POST",
+          headers: { apikey: anon || service, Authorization: auth, "Content-Type": "application/json" }, body: "{}" }).catch(() => null) : null;
+        if (!a || !a.ok || (await a.json().catch(() => false)) !== true) return json({ error: "Administrators only" }, 403);
+      }
+    }
+
     // Google route check (23 Dec): shop to the first install of today, now
     // and at its booked start. Answers minutes only, never the address.
     let body: Record<string, unknown> = {};
